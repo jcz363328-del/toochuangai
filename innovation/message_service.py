@@ -425,7 +425,7 @@ class MessageService:
             url = f"https://open.feishu.cn/open-apis/contact/v3/departments/{department_id}/children"
             params = {
                 "department_id_type": "open_department_id",
-                "page_size": 100,
+                "page_size": 50,
                 "fetch_child": False
             }
 
@@ -436,7 +436,7 @@ class MessageService:
                 if page_token:
                     params["page_token"] = page_token
 
-                response = requests.get(url, headers=headers, params=params)
+                response = requests.get(url, headers=headers, params=params, timeout=15)
                 result = response.json()
                 if result.get("code") != 0:
                     print(f"❌ 获取子部门失败: {result.get('msg')}")
@@ -444,6 +444,8 @@ class MessageService:
 
                 items = (result.get("data", {}) or {}).get("items", []) or []
                 for item in items:
+                    if (item.get("status") or {}).get("is_deleted"):
+                        continue
                     did = item.get("open_department_id") or item.get("department_id") or item.get("id")
                     if isinstance(did, str) and self._is_department_id(did):
                         all_dept_ids.append(did)
