@@ -56,7 +56,7 @@
                         items = exists
                             ? items.filter(item => (item.id || itemId(item.menu, item.href)) !== info.id)
                             : [...items, info];
-                        localStorage.setItem(storageKey, JSON.stringify(items));
+                        window.dashboardFavorites.save(storageKey, items);
                         render();
                     });
                     card.appendChild(button);
@@ -85,7 +85,11 @@
         }
         fetch('/api/dashboard/favorites/context', {headers: {'Accept': 'application/json'}})
             .then(response => response.ok ? response.json() : null)
-            .then(body => install(body && body.user_key))
+            .then(async body => {
+                const userKey = body && body.user_key;
+                await window.dashboardFavorites?.hydrate(userKey);
+                install(userKey);
+            })
             .catch(() => {});
     }
 

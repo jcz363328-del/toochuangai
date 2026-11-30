@@ -46,7 +46,7 @@
     } catch (error) { catalogError = error.message; }
     sidebar.replaceChildren();
     let revision = 0;
-    let selected = 'overview';
+    let selected = 'favorites';
     const userKey = catalogUserKey;
     const storageKey = `dashboard_favorite_items:${userKey}`;
     function saved() { try { return JSON.parse(localStorage.getItem(storageKey) || '[]'); } catch (_) { return []; } }
@@ -177,7 +177,7 @@
                 const title = document.createElement('strong'); title.textContent = item.menu;
                 const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = 'favorite-toggle';
                 const refresh = () => { const active = saved().some(value => value.id === item.id); favorite.classList.toggle('active', active); favorite.innerHTML = active ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>'; favorite.setAttribute('aria-label', active ? '取消收藏' : '收藏功能'); };
-                favorite.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); const values = saved(); const exists = values.some(value => value.id === item.id); localStorage.setItem(storageKey, JSON.stringify(exists ? values.filter(value => value.id !== item.id) : values.concat(item))); refresh(); if (selected === 'favorites') render('favorites'); });
+                favorite.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); const values = saved(); const exists = values.some(value => value.id === item.id); window.dashboardFavorites.save(storageKey, exists ? values.filter(value => value.id !== item.id) : values.concat(item)); refresh(); if (selected === 'favorites') render('favorites'); });
                 refresh(); card.append(icon, title);
                 if (locked) { const label = document.createElement('span'); label.className = 'workspace-lock'; label.textContent = '未开通权限'; card.append(label); }
                 else card.append(favorite);
@@ -202,5 +202,6 @@
         }
     });
     document.getElementById('featureSearch')?.addEventListener('input', event => applyWorkspaceSearch(event.target.value));
-    render('overview');
+    await window.dashboardFavoritesReady;
+    render('favorites');
 })();

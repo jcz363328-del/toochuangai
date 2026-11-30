@@ -523,6 +523,7 @@
     </div>
     <button onclick="document.getElementById('dev-panel').style.display='none'" style="position: absolute; top: 5px; right: 8px; background: none; border: none; font-size: 16px; cursor: pointer;">×</button>
 </div>
+<script src="{{ url_for('static', filename='js/dashboard_favorites_store.js') }}"></script>
 <script>
     function _logMenuClick(menu, href) {
         const payload = JSON.stringify({menu: menu || '', href: href || ''});
@@ -610,7 +611,7 @@
         });
     }
 
-    function initFavorites() {
+    async function initFavorites() {
         const grid = document.getElementById('quickFavorites');
         if (!grid) return;
         const userKey = {{ (permission_debug_user_name or user_id or user_name or 'guest')|tojson }};
@@ -634,6 +635,7 @@
         const storageKey = `dashboard_favorites:${userKey}`;
         const secondaryStorageKey = `dashboard_favorite_items:${userKey}`;
         const hiddenDefaultsStorageKey = `dashboard_hidden_default_favorites:${userKey}`;
+        await window.dashboardFavorites?.hydrate(userKey);
         const defaultMenus = new Set(
             Array.from(grid.querySelectorAll('.quick-card[data-menu]'))
                 .map(card => (card.dataset.menu || '').trim())
@@ -689,8 +691,8 @@
         }
         let hiddenDefaults = loadHiddenDefaults();
         const save = () => {
-            localStorage.setItem(storageKey, JSON.stringify(saved));
-            localStorage.setItem(hiddenDefaultsStorageKey, JSON.stringify(hiddenDefaults));
+            window.dashboardFavorites.save(storageKey, saved);
+            window.dashboardFavorites.save(hiddenDefaultsStorageKey, hiddenDefaults);
         };
 
         function removeAddedCards() {
@@ -785,7 +787,7 @@
                     event.stopPropagation();
                     const sourceId = source.id || `${source.menu}::${source.href}`;
                     secondaryItems = secondaryItems.filter(item => (item.id || `${item.menu}::${item.href}`) !== sourceId);
-                    localStorage.setItem(secondaryStorageKey, JSON.stringify(secondaryItems));
+                    window.dashboardFavorites.save(secondaryStorageKey, secondaryItems);
                     render();
                 });
                 grid.appendChild(card);
@@ -1004,7 +1006,7 @@
         }
     });
 
-    initFavorites();
+    window.dashboardFavoritesReady = initFavorites();
     bindClickableElements();
     bindSearch();
     bindSideNavigation();
@@ -1012,6 +1014,6 @@
 </script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261110-audit">
 <script id="workspaceCatalog" type="application/json">{{ (workspace_catalog or {})|tojson }}</script>
-<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261110-ai-private"></script>
+<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261130-favorites"></script>
 </body>
 </html>

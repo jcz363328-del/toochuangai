@@ -4237,6 +4237,31 @@ def api_dashboard_favorites_context():
     )
 
 
+@app.route('/api/dashboard/favorites/state', methods=['GET', 'PATCH'])
+def api_dashboard_favorites_state():
+    from core.dashboard_favorites import read_or_update
+
+    user_id = str(session.get('feishu_user_id') or '').strip()
+    if not user_id:
+        return jsonify({'success': False, 'message': '请先登录'}), 401
+    context = api_dashboard_favorites_context().get_json()
+    user_key = context['user_key']
+    if request.args.get('user_key') != user_key:
+        return jsonify({'success': False, 'message': '收藏身份已切换，请刷新页面'}), 409
+    change = None
+    if request.method == 'PATCH':
+        change = request.get_json(silent=True)
+        if not isinstance(change, dict):
+            return jsonify({'success': False, 'message': '收藏数据格式无效'}), 400
+    try:
+        state = read_or_update(f'{user_id}\n{user_key}', change)
+        response = jsonify({'success': True, 'state': state})
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+
+
 @app.route('/api/dashboard/workspace/catalog')
 def dashboard_workspace_catalog(accessible=None):
     return _workspace_routes.dashboard_workspace_catalog(
