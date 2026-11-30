@@ -5,7 +5,7 @@ from bjc import sf_db, dui_db  # 导入数据库相关操作
 from datetime import datetime  # 处理日期和时间
 import pandas as pd  # 处理数据库中导出的相关数据
 from innovation.message_service import MessageService  # 导入统一消息发送服务
-from innovation.config import APP_CONFIG, DEPARTMENTS, RENAMED_DEPARTMENTS
+from innovation.config import APP_CONFIG, DEPARTMENTS, INNOVATION_MANAGE_URL, RENAMED_DEPARTMENTS
 from innovation.grouped_todos import ARCHIVED_FLOW, GROUP_HANDLED, GROUP_PENDING, active_flow_predicate
 from department_permissions import permission_manager
 from tools import escape_sql_literal as _escape_sql_literal_for_pytds
@@ -469,7 +469,7 @@ def _innovation_notify_initiator_on_comment(project_id, commenter_name, comment_
     else:
         comment_preview = '你的提案收到了新的评论'
 
-    manage_url = "http://223.78.73.100:8000/innovation/manage"
+    manage_url = INNOVATION_MANAGE_URL
     message = (
         "💬 你的创新提案收到了新评论\n\n"
         f"提案编号：{project_id}\n"
@@ -1662,7 +1662,7 @@ def _notify_submitted_innovation(company_key, project_id, title, initiator, dead
     try:
         message_service = MessageService(company_key)
         # 构建通知消息模板
-        manage_url = "http://223.78.73.100:8000/innovation/manage"
+        manage_url = INNOVATION_MANAGE_URL
         deadline_text = f"\n截止时间：{deadline}" if deadline else ""
         watcher_ids, initiator_departments, matched_operation_departments = _innovation_collect_operation_watcher_ids(
             initiator,
