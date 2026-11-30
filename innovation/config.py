@@ -17,6 +17,7 @@ FEISHU_CONFIG = FEISHU_CONFIGS['company1']
 # ... 其他配置保持不变 ...
 # 数据库配置
 DATABASE_PATH = 'innovation.db'
+INNOVATION_MANAGE_URL = 'http://www.toochuangai.com:8000/innovation/manage'
 
 # 应用配置
 DEFAULT_UPLOAD_FOLDER = relocate_storage_path(r'D:\tuchuangai\创新图片')

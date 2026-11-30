@@ -13,11 +13,10 @@ import requests
 
 from bjc import sf_db
 
-from .config import DEPARTMENT_FEISHU_MAPPING
+from .config import DEPARTMENT_FEISHU_MAPPING, INNOVATION_MANAGE_URL
 from .grouped_todos import active_flow_predicate
 
 
-MANAGE_URL = "http://223.78.73.100:8000/innovation/manage"
 DEPARTMENT_ALIASES = {
     "内容生产工厂": "内容生产工厂",
     "TK项目": "内容生产工厂",
@@ -457,7 +456,7 @@ def build_pending_reminder_message(assignee, projects, now_dt=None):
         ])
     lines.extend([
         "请尽快进入创新管理处理：",
-        MANAGE_URL,
+        INNOVATION_MANAGE_URL,
     ])
     return "\n".join(lines).strip()
 
