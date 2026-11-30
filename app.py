@@ -226,6 +226,7 @@ _TAVILY_API_KEY = env("TAVILY_API_KEY")
 _GOOGLE_CSE_API_KEY = env("GOOGLE_CSE_API_KEY")
 _GOOGLE_CSE_CX = env("GOOGLE_CSE_CX")
 _STRATEGY_TRAINING_VIDEO_DIR = relocate_storage_path(r"D:\tuchuangai\3.17-战略分解培训")
+_ENTERPRISE_AI_TRAINING_VIDEO_DIR = relocate_storage_path(r"D:\tuchuangai\企业级AI运营体系的构建和落地")
 _ROCOCO_TRAINING_VIDEO_DIR = relocate_storage_path(r"D:\tuchuangai\洛可可培训")
 _CHUANSHI_TRAINING_ROOT_DIR = relocate_storage_path(r"D:\tuchuangai\2026-7-9传世启动仪式")
 _CHUANSHI_TRAINING_IMAGE_DIR = os.path.join(_CHUANSHI_TRAINING_ROOT_DIR, "图片")
@@ -4125,6 +4126,59 @@ def chuanshi_training_video_file(relpath):
         _CHUANSHI_TRAINING_VIDEO_DIR=_CHUANSHI_TRAINING_VIDEO_DIR,
         _VIDEO_EXTENSIONS=_VIDEO_EXTENSIONS,
         _send_annual_moment_file=_send_annual_moment_file,
+    )
+
+
+@app.route('/training_videos/playback/<course>/status/<path:relpath>', methods=['GET', 'POST'])
+def training_playback_status(course, relpath):
+    if not session.get('feishu_user_id'):
+        return jsonify(success=False, message='请先登录'), 401
+    from core.training_streams import status
+    try:
+        result, _ = status(course, relpath, enqueue=request.method == 'POST')
+    except FileNotFoundError:
+        return jsonify(success=False, message='视频不存在'), 404
+    result['url'] = url_for('training_playback_file', course=course, relpath=relpath)
+    response = jsonify(success=True, **result)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route('/training_videos/playback/<course>/files/<path:relpath>')
+def training_playback_file(course, relpath):
+    if not session.get('feishu_user_id'):
+        return redirect(url_for('feishu_auth'))
+    from core.training_streams import status
+    try:
+        result, path = status(course, relpath)
+    except FileNotFoundError:
+        return '视频不存在', 404
+    if result['status'] != 'ready':
+        return '流畅版尚未准备好', 404
+    response = send_file(path, mimetype='video/mp4', conditional=True, max_age=3600)
+    response.headers['Cache-Control'] = 'private, max-age=3600'
+    return response
+
+
+@app.route('/training_videos/enterprise-ai')
+def enterprise_ai_training_videos():
+    return _training_media.folder_training_videos(
+        folder=_ENTERPRISE_AI_TRAINING_VIDEO_DIR,
+        page_title='企业级AI运营体系的构建和落地',
+        endpoint='enterprise_ai_training_video_file',
+        extensions=_VIDEO_EXTENSIONS,
+        collect_files=_collect_annual_moment_files,
+        redirect=redirect,
+        render_template=render_template,
+        session=session,
+        url_for=url_for,
+    )
+
+
+@app.route('/training_videos/enterprise-ai/files/<path:relpath>')
+def enterprise_ai_training_video_file(relpath):
+    return _send_annual_moment_file(
+        _ENTERPRISE_AI_TRAINING_VIDEO_DIR, relpath, _VIDEO_EXTENSIONS,
     )
 
 

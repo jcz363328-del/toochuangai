@@ -167,6 +167,29 @@ def training_videos(
     return render_template('培训与活动/training_videos.html')
 
 
+def _prepare_course_videos(videos, course, url_for):
+    for video in videos:
+        video['status_url'] = url_for('training_playback_status', course=course, relpath=video['relpath'])
+    return videos
+
+
+def folder_training_videos(
+    *, folder, page_title, endpoint, extensions, collect_files,
+    redirect, render_template, session, url_for,
+):
+    if not session.get('feishu_user_id'):
+        return redirect(url_for('feishu_auth'))
+    groups = {}
+    for video in _prepare_course_videos(collect_files(folder, extensions, endpoint), 'enterprise-ai', url_for):
+        groups.setdefault(video['folder_name'], []).append(video)
+    return render_template(
+        '培训与活动/course_training_videos.html',
+        page_title=page_title,
+        grouped_videos=[{'folder_name': name, 'videos': videos} for name, videos in groups.items()],
+        folder_path=folder,
+    )
+
+
 def chuanshi_training(
     *,
     _CHUANSHI_TRAINING_IMAGE_DIR,
@@ -194,9 +217,15 @@ def chuanshi_training(
         _VIDEO_EXTENSIONS,
         'chuanshi_training_video_file'
     )
+    _prepare_course_videos(videos, 'chuanshi', url_for)
+    groups = {}
+    for video in videos:
+        groups.setdefault(video['folder_name'], []).append(video)
     return render_template(
-        '培训与活动/annual_moments.html',
+        '培训与活动/course_training_videos.html',
         page_title='传世培训',
+        grouped_videos=[{'folder_name': name, 'videos': items} for name, items in groups.items()],
+        training_images=images,
         page_icon='fa-solid fa-photo-film',
         back_url=url_for('training_videos'),
         back_label='返回培训视频',
@@ -262,9 +291,11 @@ def strategy_training_videos(
                     rel_file = os.path.join(rel_dir, name).replace('\\', '/')
                     video_url = url_for('strategy_training_video_file_by_path', relpath=rel_file)
                     folder_name = rel_dir.replace('\\', '/')
+                rel_file = os.path.relpath(file_path, folder).replace('\\', '/')
                 videos.append({
-                    "name": name,
-                    "url": video_url
+                    'name': name, 'url': video_url, 'relpath': rel_file,
+                    'status_url': url_for('training_playback_status', course='strategy', relpath=rel_file),
+                    'size_label': _annual_moments_file_size_label(os.path.getsize(file_path)),
                 })
             if videos:
                 grouped_videos.append({
@@ -272,7 +303,8 @@ def strategy_training_videos(
                     "videos": videos
                 })
     return render_template(
-        '培训与活动/strategy_training_videos.html',
+        '培训与活动/course_training_videos.html',
+        page_title='战略分解培训视频',
         grouped_videos=grouped_videos,
         folder_path=folder
     )
@@ -395,15 +427,18 @@ def rococo_training_videos(
                     rel_file = os.path.relpath(file_path, root_folder).replace('\\', '/')
                     display_name = os.path.relpath(file_path, folder_path).replace('\\', ' / ')
                     videos.append({
-                        "name": display_name,
-                        "url": url_for('rococo_training_video_file_by_path', relpath=rel_file)
+                        'name': display_name,
+                        'url': url_for('rococo_training_video_file_by_path', relpath=rel_file),
+                        'status_url': url_for('training_playback_status', course='rococo', relpath=rel_file),
+                        'size_label': _annual_moments_file_size_label(os.path.getsize(file_path)),
                     })
             grouped_videos.append({
                 "folder_name": folder_name,
                 "videos": videos
             })
     return render_template(
-        '培训与活动/rococo_training_videos.html',
+        '培训与活动/course_training_videos.html',
+        page_title='洛可可培训',
         grouped_videos=grouped_videos,
         folder_path=root_folder
     )
