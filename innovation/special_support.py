@@ -7,6 +7,7 @@ import threading
 from bjc import dui_db
 from department_permissions import permission_manager
 from flask import has_request_context, session
+from innovation.config import DEPARTMENTS, RENAMED_DEPARTMENTS
 
 
 _STORAGE_READY = False
@@ -262,7 +263,10 @@ def user_in_receiver_department(receiver_department: str, user_id: str) -> bool:
                     departments.add(name)
         except Exception:
             pass
-    return any(_same_department(name, target) for name in departments)
+    target = RENAMED_DEPARTMENTS.get(target, target)
+    if any(_same_department(RENAMED_DEPARTMENTS.get(name, name), target) for name in departments):
+        return True
+    return target in DEPARTMENTS and special_subject_in_departments((target,))
 
 
 

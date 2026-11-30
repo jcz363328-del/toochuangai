@@ -14,6 +14,7 @@ import requests
 from bjc import sf_db
 
 from .config import DEPARTMENT_FEISHU_MAPPING
+from .grouped_todos import active_flow_predicate
 
 
 MANAGE_URL = "http://223.78.73.100:8000/innovation/manage"
@@ -329,6 +330,7 @@ def load_overdue_pending_projects(now_dt=None, query_fn=sf_db):
         WITH pending_projects AS (
             SELECT [项目编号]
             FROM chuangxin_liuzhuan1
+            WHERE {active_flow_predicate()}
             GROUP BY [项目编号]
             HAVING COUNT(*) > 0
                AND SUM(
@@ -352,6 +354,7 @@ def load_overdue_pending_projects(now_dt=None, query_fn=sf_db):
             INNER JOIN pending_projects pending
                     ON pending.[项目编号] = flow.[项目编号]
             WHERE LTRIM(RTRIM(ISNULL(flow.[状态], ''))) = N'待承接'
+              AND {active_flow_predicate('flow')}
               AND flow.[流转时间] IS NOT NULL
               AND LTRIM(RTRIM(ISNULL(flow.[承接人], ''))) <> ''
             GROUP BY flow.[项目编号], LTRIM(RTRIM(flow.[承接人]))

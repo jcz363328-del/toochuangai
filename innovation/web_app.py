@@ -5,11 +5,12 @@ from bjc import sf_db, dui_db  # 导入数据库相关操作
 from datetime import datetime  # 处理日期和时间
 import pandas as pd  # 处理数据库中导出的相关数据
 from innovation.message_service import MessageService  # 导入统一消息发送服务
-from innovation.config import APP_CONFIG, DEPARTMENTS
+from innovation.config import APP_CONFIG, DEPARTMENTS, RENAMED_DEPARTMENTS
+from innovation.grouped_todos import ARCHIVED_FLOW, GROUP_HANDLED, GROUP_PENDING, active_flow_predicate
 from department_permissions import permission_manager
 from tools import escape_sql_literal as _escape_sql_literal_for_pytds
 from tools import safe_print as _safe_print
-from innovation.special_support import ensure_special_storage, user_in_receiver_department
+from innovation.special_support import ensure_special_storage, special_subject_in_departments, user_in_receiver_department
 from innovation.home_snapshots import read_snapshot
 import os
 from io import BytesIO  # 用于操作文件和目录
@@ -185,7 +186,7 @@ def _normalize_innovation_department(department_name):
     name = str(department_name or '').strip()
     if name in CONTENT_FACTORY_DEPARTMENT_ALIASES:
         return CONTENT_FACTORY_DEPARTMENT
-    return name
+    return RENAMED_DEPARTMENTS.get(name, name)
 
 
 def _innovation_department_filter_values(department_name):
@@ -193,7 +194,9 @@ def _innovation_department_filter_values(department_name):
     normalized = _normalize_innovation_department(department_name)
     if normalized == CONTENT_FACTORY_DEPARTMENT:
         return [CONTENT_FACTORY_DEPARTMENT, 'TK项目', 'TK_离职', 'Tk_离职', 'TK']
-    return [normalized] if normalized else []
+    if not normalized:
+        return []
+    return [normalized, *(old for old, current in RENAMED_DEPARTMENTS.items() if current == normalized)]
 
 
 def _innovation_department_sql_values(department_name):
@@ -693,7 +696,6 @@ def index():  # 定义首页处理函数
 @app.route('/submit', endpoint='innovation.innovation_submit')  # 定义路由,提交页面的路由
 def submit():
     """提交页面"""
-    from config import DEPARTMENTS  # 从配置文件中获取部门列表
     raw_name = session.get('feishu_user_name', '')
     name_parts = str(raw_name).split('（', 1) if raw_name else []
     feishu_user_name = name_parts[0].strip() if name_parts else str(raw_name).strip()
@@ -1160,6 +1162,7 @@ def manage():
     _safe_print(f"🔍 创新管理页面访问 - 用户: {feishu_user_name}, 是否委员会成员: {is_committee_member}")
 
     return render_template('manage.html',
+                           departments=DEPARTMENTS,
                            is_admin=True,
                            feishu_user_name=feishu_user_name,
                            feishu_user_id=feishu_user_id,
@@ -1286,6 +1289,7 @@ def manage_demo():
     feishu_user_name = name_parts[0].strip() if name_parts else str(raw_name).strip()
     return render_template(
         'manage_demo.html',
+        departments=DEPARTMENTS,
         feishu_user_name=feishu_user_name or '当前用户',
     )
 
@@ -2293,7 +2297,7 @@ def get_innovations():
                         项目编号, 流转ID, 承接人, 状态, 分数, 处理备注,
                         流转时间, 处理时间, 委员会打分, 操作类型, 流转次数
                     FROM chuangxin_liuzhuan1
-                    WHERE 项目编号 IN ({project_id_clause})
+                    WHERE 项目编号 IN ({project_id_clause}) AND {active_flow_predicate()}
                     ORDER BY 项目编号, 流转次数 DESC, 流转时间 DESC
                 """) or []
                 for flow_row in flow_rows:
@@ -2733,6 +2737,7 @@ def transfer_innovation():
             UPDATE chuangxin_liuzhuan1 
             SET 状态 = '已流转', 处理时间 = '{current_time}', 处理备注 = '流转至{new_department}'
             WHERE 项目编号 = {project_id} AND 承接人 IN ({current_handler_values}) AND 状态 = '待承接'
+              AND {active_flow_predicate()}
         """
 
         dui_db(update_current_sql)
@@ -2801,7 +2806,10 @@ def get_flow_details(project_id):
                 流转时间,
                 状态,
                 处理时间,
-                处理备注
+                处理备注,
+                分数,
+                委员会打分,
+                liuzhuan_leixing
             FROM chuangxin_liuzhuan1 
             WHERE 项目编号 = {project_id}
             ORDER BY 流转次数, 流转时间
@@ -2819,7 +2827,10 @@ def get_flow_details(project_id):
                 'flow_time': row[4],
                 'status': row[5],
                 'handle_time': row[6],
-                'handle_notes': row[7]
+                'handle_notes': row[7],
+                'score': row[8],
+                'committee_score': row[9],
+                'merged_history': row[10] == ARCHIVED_FLOW,
             })
 
         return jsonify({
@@ -2838,7 +2849,7 @@ def get_flow_details(project_id):
 def get_project_departments(project_id):
     """获取项目的承接部门列表"""
     try:
-        # 查询该项目的所有流转记录
+        # 历史流转仍可在流转详情查看。
         sql = f"""
             SELECT 
                 流转ID,
@@ -2849,7 +2860,8 @@ def get_project_departments(project_id):
                 流转时间,
                 处理时间
             FROM chuangxin_liuzhuan1 
-            WHERE 项目编号 = {project_id}
+            WHERE 项目编号 = {project_id} AND {active_flow_predicate()}
+              AND (liuzhuan_leixing IS NULL OR liuzhuan_leixing <> '{GROUP_HANDLED}')
             ORDER BY 流转次数, 流转时间
         """
 
@@ -2956,7 +2968,12 @@ def handle_innovation():
                 return jsonify({'success': False, 'message': '预计完成时间格式无效'}), 400
 
         # 获取项目信息
-        project_sql = f"SELECT 标题, 发起人 FROM chuangxin_tibao1 WHERE 编号 = {innovation_id}"
+        project_sql = f"""
+            SELECT p.标题, p.发起人, flow.承接人, flow.liuzhuan_leixing
+            FROM chuangxin_tibao1 p
+            LEFT JOIN chuangxin_liuzhuan1 flow ON flow.项目编号 = p.编号 AND flow.流转ID = {flow_id}
+            WHERE p.编号 = {innovation_id}
+        """
         _safe_print(f"🔍 查询项目信息SQL: {project_sql}")
         project_info = sf_db(project_sql)
 
@@ -2966,7 +2983,14 @@ def handle_innovation():
                 'message': '项目不存在'
             }), 404
 
-        title, initiator = project_info[0]
+        title, initiator, receiver, flow_type = project_info[0]
+        if receiver is None or flow_type in {ARCHIVED_FLOW, GROUP_HANDLED}:
+            return jsonify({'success': False, 'message': '该待办已合并或不存在，请刷新列表'}), 409
+        if flow_type == GROUP_PENDING:
+            if not special_subject_in_departments((receiver,)):
+                return jsonify({'success': False, 'message': '只有承接部门成员可以处理此待办'}), 403
+            if status not in {'进行中', '已拒绝', '已完成'}:
+                return jsonify({'success': False, 'message': '处理状态无效'}), 400
         _safe_print(f"📝 项目信息: 标题={title}, 发起人={initiator}")
 
         # 处理评分等级转换
@@ -3036,6 +3060,10 @@ def handle_innovation():
                 );
             """
 
+        group_claim = ""
+        if flow_type == GROUP_PENDING:
+            group_claim = f"AND liuzhuan_leixing = '{GROUP_PENDING}'"
+
         flow_update_sql = f"""
             SET XACT_ABORT ON;
 
@@ -3050,9 +3078,13 @@ def handle_innovation():
                     WHEN '{committee_score_escaped}' = '' THEN 委员会打分
                     ELSE '{committee_score_escaped}'
                 END,
+                liuzhuan_leixing = CASE WHEN liuzhuan_leixing = '{GROUP_PENDING}'
+                    THEN '{GROUP_HANDLED}' ELSE liuzhuan_leixing END,
                 处理时间 = '{current_time}',
                 操作类型='{operation_type_escaped}'
-            WHERE 流转ID = {flow_id} AND 项目编号 = {innovation_id};
+            WHERE 流转ID = {flow_id} AND 项目编号 = {innovation_id}
+              AND {active_flow_predicate()} {group_claim};
+            IF @@ROWCOUNT = 0 THROW 51042, N'创新流转已变化，请刷新列表', 1;
 
             {responsible_insert_sql}
         """
@@ -3258,7 +3290,7 @@ def update_committee_score():
             AND 流转ID = (
                 SELECT TOP 1 流转ID 
                 FROM chuangxin_liuzhuan1 
-                WHERE 项目编号 = {innovation_id}
+                WHERE 项目编号 = {innovation_id} AND {active_flow_predicate()}
                 ORDER BY 处理时间 DESC, 流转ID DESC
             )
         """
@@ -3343,7 +3375,7 @@ def submit_to_meeting():
             AND 流转ID = (
                 SELECT TOP 1 流转ID 
                 FROM chuangxin_liuzhuan1 
-                WHERE 项目编号 = {innovation_id}
+                WHERE 项目编号 = {innovation_id} AND {active_flow_predicate()}
                 ORDER BY 处理时间 DESC, 流转ID DESC
             )
         """

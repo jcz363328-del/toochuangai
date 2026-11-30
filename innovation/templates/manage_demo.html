@@ -851,16 +851,9 @@ main.container {
                     </select>
                     <select class="form-select" id="departmentFilter" aria-label="承接部门">
                         <option value="">全部承接部门</option>
-                        <option value="AI部">AI部</option>
-                        <option value="内容生产工厂">内容生产工厂</option>
-                        <option value="技术部">技术部</option>
-                        <option value="研发部">研发部</option>
-                        <option value="运营一部">运营一部</option>
-                        <option value="运营二部">运营二部</option>
-                        <option value="运营三部">运营三部</option>
-                        <option value="运营六部">运营六部</option>
-                        <option value="采购部">采购部</option>
-                        <option value="人力行政部">人力行政部</option>
+                        {% for department in departments %}
+                            <option value="{{ department }}">{{ department }}</option>
+                        {% endfor %}
                     </select>
                     <select class="form-select wide-filter" id="operationFilter" aria-label="处理类型">
                         <option value="">全部处理类型</option>

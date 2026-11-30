@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import ast
+import re
 import unittest
 from pathlib import Path
+
+from jinja2 import Template
+
+from innovation.config import DEPARTMENTS, RENAMED_DEPARTMENTS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +34,7 @@ def _load_department_helpers():
             nodes.append(node)
         elif isinstance(node, ast.FunctionDef) and node.name in helper_names:
             nodes.append(node)
-    namespace = {}
+    namespace = {"RENAMED_DEPARTMENTS": RENAMED_DEPARTMENTS}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "innovation/web_app.py", "exec"), namespace)
     return namespace
 
@@ -39,10 +44,17 @@ class InnovationContentFactoryDepartmentTests(unittest.TestCase):
         departments_source = CONFIG_SOURCE.split("DEPARTMENT_FEISHU_MAPPING", 1)[0]
         self.assertIn("'内容生产工厂'", departments_source)
         self.assertNotIn("'TK项目'", departments_source)
-        self.assertIn('<option value="内容生产工厂">内容生产工厂</option>', MANAGE_SOURCE)
-        self.assertIn('<option value="内容生产工厂">内容生产工厂</option>', MANAGE_DEMO_SOURCE)
-        self.assertNotIn('<option value="TK项目">', MANAGE_SOURCE)
-        self.assertNotIn('<option value="TK项目">', MANAGE_DEMO_SOURCE)
+        for source, field in (
+            (MANAGE_SOURCE, "departmentFilter"),
+            (MANAGE_SOURCE, "initiatorDepartmentFilter"),
+            (MANAGE_DEMO_SOURCE, "departmentFilter"),
+        ):
+            markup = re.search(rf'<select\b[^>]*\bid="{field}"[^>]*>.*?</select>', source, re.S).group()
+            rendered = Template(markup).render(departments=DEPARTMENTS)
+            current_options = re.findall(r'<option value="([^"]+)">', rendered.split("<optgroup", 1)[0])
+            self.assertEqual(current_options, DEPARTMENTS)
+            for excluded in ("TK项目", "外部顾问", "教育板块"):
+                self.assertNotIn(f'<option value="{excluded}">', rendered)
 
     def test_historical_department_names_are_normalized_and_filterable(self):
         helpers = _load_department_helpers()
@@ -56,6 +68,8 @@ class InnovationContentFactoryDepartmentTests(unittest.TestCase):
             filter_values("内容生产工厂"),
             ["内容生产工厂", "TK项目", "TK_离职", "Tk_离职", "TK"],
         )
+        self.assertEqual(normalize("AI部"), "流程与AI部")
+        self.assertEqual(filter_values("人力资源与行政部"), ["人力资源与行政部", "人力行政部"])
 
     def test_hr_innovation_dashboard_uses_content_factory_display_name(self):
         self.assertIn("CASE WHEN 部门 IN ('TK_离职','TK项目')", HR_ROUTES_SOURCE)

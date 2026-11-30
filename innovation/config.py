@@ -32,26 +32,29 @@ APP_CONFIG = {
     'allowed_extensions': {'png', 'jpg', 'jpeg', 'gif'}
 }
 
-# 部门配置 - 更新为与飞书部门映射一致
+# 旧名称仍用于匹配历史提案、飞书会话和联系人数据。
+RENAMED_DEPARTMENTS = {
+    'AI部': '流程与AI部',
+    '人力行政部': '人力资源与行政部',
+}
+
+# 承接部门使用飞书组织架构中的现行名称。
 DEPARTMENTS = [
-    '内容生产工厂',
+    '董事会',
     '总经办',
-    '运营一部',
-    '运营二部',
-    '运营三部',
-    '运营七部',
-    '运营六部',
-    '采购部',
-    '研发部',
-    '技术部',
-    '视觉设计部',
-    '摄影部',
-    'AI部',
-    '财务部',
-    '人力行政部',
-    '新人组',
-    '仓储部',
-    '深圳团队'
+    '财经管理部',
+    '人力资源与行政部',
+    '流程与AI部',
+    '品牌中心',
+    '供应链中心',
+    '睫毛品类事业部',
+    '彩妆品类事业部',
+    '新业务拓展部',
+    '内容生产工厂',
+    'TK运营部',
+    '亚马逊运营部',
+    '沃尔玛运营部',
+    '独立站运营部',
 ]
 
 # 状态配置
@@ -101,3 +104,6 @@ DEPARTMENT_FEISHU_MAPPING = {
 
 # 默认通知接收者（当部门没有负责人时使用）
 DEFAULT_NOTIFICATION_RECEIVER = 'ou_4aa5b621905240b4a8dfee6628be8422'  # 人力行政部负责人
+
+for previous_name, current_name in RENAMED_DEPARTMENTS.items():
+    DEPARTMENT_FEISHU_MAPPING[current_name] = DEPARTMENT_FEISHU_MAPPING[previous_name]

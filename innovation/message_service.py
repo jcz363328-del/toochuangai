@@ -18,13 +18,14 @@ from bjc import sf_db, dui_db
 from secret_settings import get_feishu_message_config, relocate_storage_path
 
 try:
-    from .config import DEPARTMENT_FEISHU_MAPPING, DEFAULT_NOTIFICATION_RECEIVER
+    from .config import DEPARTMENT_FEISHU_MAPPING, DEFAULT_NOTIFICATION_RECEIVER, RENAMED_DEPARTMENTS
 except Exception:
     try:
-        from config import DEPARTMENT_FEISHU_MAPPING, DEFAULT_NOTIFICATION_RECEIVER
+        from config import DEPARTMENT_FEISHU_MAPPING, DEFAULT_NOTIFICATION_RECEIVER, RENAMED_DEPARTMENTS
     except Exception:
         DEPARTMENT_FEISHU_MAPPING = {}
         DEFAULT_NOTIFICATION_RECEIVER = ""
+        RENAMED_DEPARTMENTS = {}
 
 
 class MessageService:
@@ -333,6 +334,10 @@ class MessageService:
                     members = self.get_department_personal_members(dept_id)
                     if members:
                         return members
+
+            for old_name, current_name in RENAMED_DEPARTMENTS.items():
+                if department_identifier == current_name:
+                    return self.get_department_contacts(old_name)
 
             mapped_targets = self._resolve_mapping_targets(department_identifier)
             if mapped_targets:
