@@ -14,10 +14,7 @@
         body {
             margin: 0;
             font-family: 'Microsoft YaHei', Arial, sans-serif;
-            background:
-                radial-gradient(circle at top left, rgba(129, 140, 248, 0.10), transparent 24%),
-                radial-gradient(circle at top right, rgba(34, 197, 94, 0.08), transparent 20%),
-                #f4f6fb;
+            background: #f4f6fb;
             color: #1f2a44;
             overflow-x: hidden;
         }
@@ -28,11 +25,11 @@
             position: sticky;
             top: 0;
             z-index: 10;
-            min-height: 70px;
+            min-height: 62px;
             border-bottom: 1px solid rgba(226, 232, 240, 0.9);
             background: rgba(255, 255, 255, 0.88);
             backdrop-filter: blur(14px);
-            padding: 14px 24px;
+            padding: 10px 24px;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -86,66 +83,28 @@
             box-shadow: 0 12px 28px rgba(106, 92, 255, 0.24);
         }
         .container {
-            max-width: 1480px;
-            margin: 0 auto;
-            padding: 18px;
+            padding: 18px clamp(16px, 1.5vw, 30px);
             display: grid;
             gap: 14px;
         }
         .card {
             background: rgba(255, 255, 255, 0.94);
             border: 1px solid rgba(226, 232, 240, 0.92);
-            border-radius: 20px;
+            border-radius: 14px;
             padding: 18px;
-            box-shadow: 0 10px 36px rgba(15, 23, 42, 0.05);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.035);
         }
-        .hero-card {
-            padding: 16px 18px 14px;
-        }
-        .hero-top {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 14px;
-            margin-bottom: 14px;
-        }
-        .hero-title {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            flex: 0 0 auto;
-        }
-        .hero-controls {
-            flex: 1 1 auto;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            align-items: stretch;
-        }
-        .hero-title h2 {
-            margin: 0;
-            font-size: 28px;
-            line-height: 1.2;
-            color: #27344c;
-        }
-        .status-line {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 13px;
-            color: #6b7280;
-        }
-        .status-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 5px 10px;
-            border-radius: 999px;
-            background: #ecfdf5;
-            color: #0f9f6e;
-            border: 1px solid #c9f5e4;
-            font-weight: 600;
+        .history-controls { min-width: 0; }
+        .history-query-status { color: #475569; font-size: 12px; }
+        .offline-menu summary { list-style: none; white-space: nowrap; }
+        .offline-menu summary::-webkit-details-marker { display: none; }
+        .offline-panel {
+            position: absolute;
+            top: calc(100% + 10px);
+            right: 24px;
+            width: min(760px, calc(100vw - 48px));
+            max-height: 75vh;
+            overflow-y: auto;
         }
         .filter-row {
             display: grid;
@@ -159,6 +118,7 @@
             border-radius: 16px;
             background: #f8f9fe;
         }
+        .offline-filter { grid-template-columns: minmax(0, 1fr) 145px auto 145px auto; }
         .history-filter-actions {
             display: inline-flex;
             gap: 8px;
@@ -166,10 +126,9 @@
             justify-content: flex-end;
             flex-wrap: wrap;
         }
-        .btn.export-primary { color:#fff; border-color:#6d5efc; background:linear-gradient(135deg,#6d5efc,#5847eb); box-shadow:0 8px 18px rgba(109,94,252,.22); }
-        .export-date-help { margin:8px 4px 0; color:#6d5efc; font-size:12px; font-weight:600; text-align:right; }
+        .btn.export-primary { color:#5847eb; border-color:#c8bfff; background:#fff; }
         .history-search-row {
-            grid-template-columns: minmax(150px, 1fr) minmax(180px, 1.2fr) minmax(140px, 0.85fr) 148px 24px 148px auto;
+            grid-template-columns: minmax(130px, 0.65fr) minmax(200px, 2fr) minmax(135px, 0.8fr) 142px 14px 142px auto;
         }
         .field {
             border: 1px solid #dde4f0;
@@ -177,6 +136,7 @@
             padding: 11px 13px;
             font-size: 14px;
             width: 100%;
+            min-width: 0;
             background: #fff;
             color: #334155;
             outline: none;
@@ -193,40 +153,25 @@
         .stats {
             display: grid;
             grid-template-columns: repeat(5, minmax(0, 1fr));
-            gap: 12px;
+            gap: 0;
+            padding: 10px;
         }
         .stat-item {
             display: flex;
             align-items: center;
-            gap: 12px;
-            border: 1px solid #e8edf6;
-            border-radius: 16px;
-            padding: 16px;
-            background: linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
-            min-height: 88px;
-        }
-        .stat-icon {
-            width: 42px;
-            height: 42px;
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
             justify-content: center;
-            font-size: 18px;
-            flex: 0 0 auto;
+            gap: 10px;
+            padding: 8px 12px;
+            min-width: 0;
         }
-        .stat-icon.purple { background: #f0ebff; color: #6d5efc; }
-        .stat-icon.blue { background: #e9f2ff; color: #3b82f6; }
-        .stat-icon.green { background: #e8fbf5; color: #10b981; }
-        .stat-icon.orange { background: #fff5e7; color: #f59e0b; }
-        .stat-icon.indigo { background: #eef2ff; color: #6366f1; }
+        .stat-item + .stat-item { border-inline-start: 1px solid #e7ecf5; }
         .stat-title {
             color: #708198;
             font-size: 13px;
             margin-bottom: 4px;
         }
         .stat-value {
-            font-size: 34px;
+            font-size: 28px;
             line-height: 1;
             font-weight: 700;
             color: #25324d;
@@ -234,10 +179,12 @@
         }
         .sections {
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 14px;
+            grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+            align-items: start;
+            gap: 16px;
         }
         .section-card {
+            min-width: 0;
             padding: 14px 14px 12px;
         }
         .section-head {
@@ -330,7 +277,7 @@
             font-weight: 600;
         }
         .item-title {
-            font-size: 27px;
+            font-size: 19px;
             font-weight: 700;
             line-height: 1.22;
             margin-bottom: 10px;
@@ -348,6 +295,15 @@
         .item-submeta strong {
             font-weight: 600;
             color: #6b7280;
+        }
+        .report-summary {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            overflow-wrap: anywhere;
+            line-height: 1.55;
+            color: #475569;
         }
         .item-raw {
             padding: 0;
@@ -478,12 +434,6 @@
             align-items: flex-start;
             gap: 12px;
             flex-wrap: wrap;
-            width: 100%;
-        }
-        .debug-tools strong {
-            color: #0f172a;
-            font-size: 14px;
-            line-height: 40px;
         }
         .debug-tools .field {
             max-width: 260px;
@@ -840,11 +790,56 @@
             padding-top: 14px;
             min-width: 0;
         }
+        .stats { text-align: center; }
+        .stat-value { color: #6045dc; }
+        .history-search-row { background: #fff; }
+        .section-head { flex-wrap: wrap; }
+        .section-head .pager { margin: 0; justify-content: flex-end; gap: 5px; }
+        .section-head .pager-btn { padding: 4px 8px; min-width: 28px; }
+        .pager-btn[aria-current="page"] { color: #6045dc; border-color: #9887ed; background: #f5f1ff; opacity: 1; }
+        .sections .list { gap: 0; padding: 0; }
+        .report-row {
+            display: grid;
+            grid-template-columns: 108px minmax(0, 1fr);
+            padding: 14px 0;
+            border-top: 1px solid #e7ecf5;
+        }
+        .report-row-date {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 6px;
+            padding-right: 10px;
+            border-inline-end: 1px solid #e7ecf5;
+        }
+        .report-row-date .time-text {
+            display: grid;
+            white-space: nowrap;
+            font-size: 13px;
+            line-height: 1.45;
+            font-variant-numeric: tabular-nums;
+        }
+        .report-row-time { color: #69778e; font-size: 12px; font-weight: 400; }
+        .report-row .feedback-pill { padding: 3px 7px; }
+        .report-row .feedback-actions { gap: 8px; }
+        .report-row .detail-trigger { color: #563cce; font-weight: 700; }
+        .report-row .item-submeta span { overflow-wrap: anywhere; }
+        .pager[hidden] { display: none; }
+        .report-empty {
+            display: grid;
+            place-items: center;
+            min-height: 134px;
+            border-top: 1px solid #e7ecf5;
+            color: #69778e;
+            font-size: 13px;
+        }
+        .report-row-content { min-width: 0; padding-inline-start: 14px; }
+        .report-row .item-title { font-size: 17px; margin-bottom: 5px; overflow-wrap: anywhere; }
+        .report-row .item-submeta { margin-bottom: 5px; align-items: center; }
+        .report-row .feedback-row { margin-top: 6px; padding-top: 0; border-top: 0; }
         @media (max-width: 1100px) {
             .stats { grid-template-columns: repeat(2, 1fr); }
             .sections { grid-template-columns: 1fr; }
-            .hero-top { flex-direction: column; }
-            .hero-controls { width: 100%; }
             .filter-row,
             .history-search-row {
                 width: 100%;
@@ -874,6 +869,7 @@
             }
             .head-actions {
                 width: 100%;
+                flex-wrap: wrap;
             }
             .head-actions .btn-link {
                 width: 100%;
@@ -887,12 +883,9 @@
                 border-radius: 16px;
                 padding: 12px;
             }
-            .hero-card {
-                padding: 12px;
-            }
-            .hero-title h2 {
-                font-size: 22px;
-            }
+            .offline-panel { left: 10px; right: 10px; width: auto; top: calc(100% + 4px); }
+            .stat-item + .stat-item { border-inline-start: none; }
+            .report-row { grid-template-columns: 87px minmax(0, 1fr); }
             .stats { grid-template-columns: 1fr; }
             .filter-row,
             .history-search-row {
@@ -925,7 +918,6 @@
                 border-radius: 14px;
             }
             .debug-tools .field { max-width: none; }
-            .debug-tools strong { line-height: 1.4; }
             .item-title {
                 font-size: 21px;
                 letter-spacing: 0;
@@ -1062,81 +1054,73 @@
         <span>报告历史记录</span>
     </div>
     <div class="head-actions">
+        {% if history_debug_enabled %}
+        <details class="offline-menu">
+            <summary class="btn-link">权限测试</summary>
+            <div class="card offline-panel debug-tools">
+            <select id="debugScopeMode" class="field">
+                {% for one in history_debug_options %}
+                <option value="{{ one.value }}">{{ one.label }}</option>
+                {% endfor %}
+            </select>
+            <span class="debug-note">仅对飞书名为周俊成显示，用于临时模拟历史记录权限视角。</span>
+            </div>
+        </details>
+        {% endif %}
+        <details class="offline-menu">
+            <summary class="btn-link"><i class="fas fa-file-code"></i> 离线报告</summary>
+            <div class="card offline-panel">
+                <div class="section-head">
+                    <h3 class="section-title"><i class="fas fa-file-code"></i>生成离线 HTML 报告</h3>
+                    <div class="section-meta">生成后的文件会出现在下方报告历史记录中</div>
+                </div>
+                <div class="filter-row offline-filter">
+                    <input id="historyReportUserName" class="field" value="{{ user_name or history_filter_name or '' }}" placeholder="飞书用户名" {% if not history_analysis_is_department_leader %}readonly{% endif %}>
+                    <input id="historyReportStartDate" class="field" type="date" aria-label="报告开始日期">
+                    <div class="range-split">~</div>
+                    <input id="historyReportEndDate" class="field" type="date" aria-label="报告结束日期">
+                    <button id="historyGenerateReportBtn" class="btn primary" type="button">整合分析</button>
+                </div>
+                <div class="section-meta" id="historyGenerateMeta" style="margin-top:10px;">状态：待生成</div>
+                <div id="historyGenerateResult" class="item-raw" style="margin-top:10px;">请选择日期范围后生成。</div>
+                <div class="section-head" style="margin-top:14px;">
+                    <h3 class="section-title"><i class="fas fa-folder-open"></i>离线 HTML 报告历史</h3>
+                    <button id="refreshHistoryAnalysisBtn" type="button" class="btn">刷新</button>
+                </div>
+                <div id="historyAnalysisList" class="list" style="margin-top:10px;"></div>
+            </div>
+        </details>
         <a href="{{ url_for('dashboard_xiaotu_report_center') }}" class="btn-link">返回报告智能体</a>
     </div>
 </div>
 
 <div class="container">
-    <div class="card hero-card">
-        <div class="hero-top">
-            <div class="hero-title">
-                <h2>历史总览</h2>
-                <div class="status-line">
-                    <span>状态</span>
-                    <span class="status-badge"><i class="fas fa-circle-check"></i><span id="queryMeta">查询完成</span></span>
-                </div>
-            </div>
-            <div class="hero-controls">
-                <div class="filter-row history-search-row">
-                    <input id="filterName" class="field" placeholder="{{ '按姓名筛选（默认显示所有提报记录）' if history_can_view_all_uploads else ('按姓名筛选（默认显示可见范围内提报）' if history_restricted_to_allowed_departments else '按姓名筛选（默认当前用户）') }}" value="{{ history_filter_name or '' }}">
-                    <input id="filterKeyword" class="field" placeholder="搜索内容关键词（标题/正文/图片/AI分析）">
-                    <select id="filterDepartment" class="field">
-                        <option value="">全部部门</option>
-                    </select>
-                    <input id="filterDateStart" class="field" type="date" aria-label="导出开始日期" title="开始日期">
-                    <div class="range-split">~</div>
-                    <input id="filterDateEnd" class="field" type="date" aria-label="导出结束日期" title="结束日期">
-                    <div class="history-filter-actions">
-                        <button id="searchBtn" class="btn primary">查询</button>
-                        <button id="downloadHistoryBtn" class="btn export-primary" type="button"><i class="fas fa-download"></i>按日期导出日报</button>
-                    </div>
-                </div>
-                <div class="export-date-help"><i class="fas fa-circle-info"></i> 选择上方开始、结束日期后点击“按日期导出日报”；原格式和上传图片会一并保留。</div>
-                {% if history_debug_enabled %}
-                <div class="debug-tools">
-                    <strong>权限测试</strong>
-                    <select id="debugScopeMode" class="field">
-                        {% for one in history_debug_options %}
-                        <option value="{{ one.value }}">{{ one.label }}</option>
-                        {% endfor %}
-                    </select>
-                    <span class="debug-note">仅对飞书名为周俊成显示，用于临时模拟历史记录权限视角。</span>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-        <div class="stats" id="statsBox"></div>
-    </div>
-
-    <div class="card section-card" style="margin-bottom:16px;">
-        <div class="section-head">
-            <h3 class="section-title"><i class="fas fa-file-code"></i>生成离线 HTML 报告</h3>
-            <div class="section-meta">生成后的文件会出现在下方报告历史记录中</div>
-        </div>
-        <div class="filter-row" style="margin-top:12px;">
-            <input id="historyReportUserName" class="field" value="{{ user_name or history_filter_name or '' }}" placeholder="飞书用户名" {% if not history_analysis_is_department_leader %}readonly{% endif %}>
-            <input id="historyReportStartDate" class="field" type="date">
+    <div class="history-controls">
+        <div class="filter-row history-search-row">
+            <input id="filterName" class="field" placeholder="按姓名筛选" aria-label="按姓名筛选" value="{{ history_filter_name or '' }}">
+            <input id="filterKeyword" class="field" placeholder="搜索标题、正文、图片或 AI 分析" aria-label="搜索报告内容">
+            <select id="filterDepartment" class="field">
+                <option value="">全部部门</option>
+            </select>
+            <input id="filterDateStart" class="field" type="date" aria-label="导出开始日期" title="开始日期">
             <div class="range-split">~</div>
-            <input id="historyReportEndDate" class="field" type="date">
-            <button id="historyGenerateReportBtn" class="btn primary" type="button">整合分析</button>
+            <input id="filterDateEnd" class="field" type="date" aria-label="导出结束日期" title="结束日期">
+            <div class="history-filter-actions">
+                <button id="searchBtn" class="btn primary">查询</button>
+                <button id="downloadHistoryBtn" title="按日期导出日报，原格式和上传图片会一并保留" class="btn export-primary" type="button"><i class="fas fa-download"></i>导出日报</button>
+            </div>
         </div>
-        <div class="section-meta" id="historyGenerateMeta" style="margin-top:10px;">状态：待生成</div>
-        <div id="historyGenerateResult" class="item-raw" style="margin-top:10px;">请选择日期范围后生成。</div>
-        <div class="section-head" style="margin-top:14px;">
-            <h3 class="section-title"><i class="fas fa-folder-open"></i>离线 HTML 报告历史</h3>
-            <button id="refreshHistoryAnalysisBtn" type="button" class="btn">刷新</button>
-        </div>
-        <div id="historyAnalysisList" class="list" style="margin-top:10px;"></div>
+        <div class="history-query-status" role="status" id="queryMeta" hidden>查询完成</div>
     </div>
+    <div class="stats card" id="statsBox"></div>
 
     <div class="sections">
         <div class="card section-card">
             <div class="section-head">
                 <h3 class="section-title"><i class="fas fa-cloud-arrow-up"></i>{{ '全部提报' if history_can_view_all_uploads else ('可见范围内的提报' if history_restricted_to_allowed_departments else '我提报的') }}</h3>
-                <div class="section-meta" id="uploadedMeta">共 0 条</div>
+                <div id="uploadedPager" class="pager"></div>
             </div>
             <div id="uploadedList" class="list"></div>
-            <div id="uploadedPager" class="pager"></div>
         </div>
         <div class="card section-card">
             <div class="section-head">
@@ -1410,17 +1394,16 @@
         const box = document.getElementById('statsBox');
         const s = stats || {};
         box.innerHTML = [
-            ['提报总数', s.uploaded_total || 0, 'fa-cloud-arrow-up', 'purple'],
-            ['收到提报', s.received_total || 0, 'fa-download', 'blue'],
-            ['今日提报', s.uploaded_today || 0, 'fa-paper-plane', 'green'],
-            ['今日收到', s.received_today || 0, 'fa-inbox', 'orange'],
-            ['提报来源人数', s.received_unique_senders || 0, 'fa-users', 'indigo'],
+            ['提报总数', s.uploaded_total || 0],
+            ['收到提报', s.received_total || 0],
+            ['今日提报', s.uploaded_today || 0],
+            ['今日收到', s.received_today || 0],
+            ['提报来源人数', s.received_unique_senders || 0],
         ].map((x) => `
             <div class="stat-item">
-                <div class="stat-icon ${x[3]}"><i class="fas ${x[2]}"></i></div>
                 <div class="stat-content">
                     <div class="stat-title">${x[0]}</div>
-                    <div class="stat-value">${x[1]}</div>
+                    <div class="stat-value">${Number(x[1]).toLocaleString('zh-CN')}</div>
                 </div>
             </div>
         `).join('');
@@ -1539,14 +1522,16 @@
             actionParts.push(`<button type="button" class="item-action detail-trigger" data-source="${escapeHtml(source)}" data-index="${idx}">查看详情 <i class="fas fa-arrow-right"></i></button>`);
         }
         let html = `<div class="feedback-row"><div class="feedback-bar">${pills.join('')}</div><div class="feedback-actions">${actionParts.join('')}</div></div>`;
-        if (source === 'uploaded') {
+        if (detailMode && source === 'uploaded') {
             html += renderDeliveryStatus(x, idx, detailMode);
         }
-        html += renderLikeUsersSection(x);
+        if (detailMode) html += renderLikeUsersSection(x);
         html += renderFeedbackEditor(idx, source, detailMode, 'comment');
         html += renderFeedbackEditor(idx, source, detailMode, 'reply');
-        html += renderFeedbackSection('评论记录', commentItems, 'comment', '暂无评论', source, idx, detailMode);
-        html += renderFeedbackSection('回复记录', replyItems, 'reply', '暂无回复', source, idx, detailMode);
+        if (detailMode) {
+            html += renderFeedbackSection('评论记录', commentItems, 'comment', '暂无评论', source, idx, detailMode);
+            html += renderFeedbackSection('回复记录', replyItems, 'reply', '暂无回复', source, idx, detailMode);
+        }
         return html;
     }
     function getHistoryRows(sourceType) {
@@ -1828,6 +1813,22 @@
         const page = Math.max(1, Number(pageInfo.page) || 1);
         const totalPages = Math.max(1, Number(pageInfo.total_pages) || 1);
         const total = Math.max(0, Number(pageInfo.total) || 0);
+        if (key === 'uploaded') {
+            const numbers = [...new Set([1, page - 1, page, page + 1, totalPages])]
+                .filter((number) => number >= 1 && number <= totalPages)
+                .sort((a, b) => a - b);
+            const pageButton = (target, label, ariaLabel, disabled = false) =>
+                `<button type="button" class="pager-btn" data-page-source="uploaded" data-page-target="${target}" aria-label="${ariaLabel}" ${target === page ? 'aria-current="page"' : ''} ${disabled ? 'disabled' : ''}>${label}</button>`;
+            const links = numbers.map((number, index) =>
+                (index && number - numbers[index - 1] > 1 ? '<span aria-hidden="true">…</span>' : '') +
+                pageButton(number, number, `第 ${number} 页`, number === page)
+            ).join('');
+            box.innerHTML = `<span class="pager-info">共 ${total.toLocaleString('zh-CN')} 条</span>
+                ${pageButton(page - 1, '‹', '上一页', page <= 1)}${links}
+                ${pageButton(page + 1, '›', '下一页', page >= totalPages)}`;
+            return;
+        }
+        box.hidden = total === 0;
         box.innerHTML = `
             <button type="button" class="pager-btn" data-page-source="${escapeHtml(key)}" data-page-target="${page - 1}" ${page <= 1 ? 'disabled' : ''}>上一页</button>
             <span class="pager-info">第 ${page} / ${totalPages} 页，共 ${total} 条</span>
@@ -1838,40 +1839,40 @@
         const box = document.getElementById(elId);
         const rawRows = Array.isArray(list) ? list : [];
         const rows = sourceType === 'received' ? getFilteredReceivedRows(rawRows) : rawRows;
-        const metaId = elId === 'uploadedList' ? 'uploadedMeta' : 'receivedMeta';
-        const metaEl = document.getElementById(metaId);
-        if (metaEl && elId === 'uploadedList') {
-            const pageInfo = HISTORY_PAGINATION.uploaded || {};
-            metaEl.textContent = '共 ' + (pageInfo.total || 0) + ' 条 | 第 ' + (pageInfo.page || 1) + ' / ' + (pageInfo.total_pages || 1) + ' 页';
-        }
-        if (metaEl && elId !== 'uploadedList') renderReceivedFilterBar(rawRows);
+        if (sourceType === 'received') renderReceivedFilterBar(rawRows);
         if (!rows.length) {
-            box.innerHTML = '<div class="item"><div class="item-empty">暂无数据</div></div>';
+            box.innerHTML = '<div class="report-empty">暂无符合条件的报告</div>';
             return;
         }
         box.innerHTML = rows.map((x) => {
             const dataIndex = Array.isArray(rawRows) ? rawRows.indexOf(x) : -1;
-            const riqi = escapeHtml(safeText(x.riqi));
+            const timestamp = safeText(x.riqi).trim();
+            const [reportDate, reportTime] = timestamp.split(/[T ]/, 2);
             const xingming = escapeHtml(safeText(x.xingming));
             const biaoti = escapeHtml(stripHtmlText(x.biaoti || '未命名标题') || '未命名标题');
             const leixing = escapeHtml(safeText(x.leixing || '-'));
             const renyuan = escapeHtml(safeText(x.renyuanleixing || '-'));
             const jieshouren = escapeHtml(safeText(x.jieshouren || '-'));
-            const tupianlujin = safeText(x.tupianlujin || '');
-            return `<div class="item">
-                <div class="item-h">
-                    <span class="time-text">${riqi}</span>
+            const summary = stripHtmlText(x.zhengwen || '');
+            return `<article class="report-row">
+                <div class="report-row-date">
+                    <span class="time-text">
+                        <span>${escapeHtml(reportDate)}</span>
+                        ${reportTime ? `<span class="report-row-time">${escapeHtml(reportTime)}</span>` : ''}
+                    </span>
                     <span class="tag">${leixing}</span>
-                    <span class="tag">${renyuan}</span>
                 </div>
+                <div class="report-row-content">
                 <div class="item-title">${biaoti}</div>
                 <div class="item-submeta">
                     <span><strong>提报人:</strong> ${xingming}</span>
                     <span><strong>接收人:</strong> ${jieshouren}</span>
+                    <span class="tag">${renyuan}</span>
                 </div>
-                <div class="item-raw">${renderContentWithImages(x.zhengwen, tupianlujin)}</div>
+                <div class="report-summary">${escapeHtml(summary)}</div>
                 ${renderFeedback(x, dataIndex, sourceType, false)}
-            </div>`;
+                </div>
+            </article>`;
         }).join('');
     }
     function openDetail(sourceType, index) {
@@ -1930,6 +1931,7 @@
         const uploadedPage = Math.max(1, Number(opts.uploadedPage || HISTORY_PAGINATION.uploaded.page || 1));
         const receivedPage = Math.max(1, Number(opts.receivedPage || HISTORY_PAGINATION.received.page || 1));
         const meta = document.getElementById('queryMeta');
+        meta.hidden = false;
         meta.textContent = '查询中...';
         try {
             qs.set('uploaded_page', String(uploadedPage));
@@ -1960,6 +1962,7 @@
             renderPager('uploaded');
             renderPager('received');
             meta.textContent = '查询完成';
+            meta.hidden = true;
             maybeAutoOpenFocusedReport();
         } catch (e) {
             const msg = safeText((e && e.message) || e);
