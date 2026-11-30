@@ -21,6 +21,7 @@ import json
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import uuid
 import random
 from openpyxl import Workbook
@@ -1649,10 +1650,105 @@ def innovation_get_react_stats():
         return jsonify({'success': False, 'message': str(e)}), 500
 
 
+_SUBMISSION_NOTIFICATIONS = ThreadPoolExecutor(max_workers=2, thread_name_prefix='innovation-notify')
+
+
+def _notify_submitted_innovation(company_key, project_id, title, initiator, deadline, content, dept_list):
+    notify_summary = {
+        'success': 0,
+        'failed': 0,
+        'failed_departments': []
+    }
+    try:
+        message_service = MessageService(company_key)
+        # 构建通知消息模板
+        manage_url = "http://223.78.73.100:8000/innovation/manage"
+        deadline_text = f"\n截止时间：{deadline}" if deadline else ""
+        watcher_ids, initiator_departments, matched_operation_departments = _innovation_collect_operation_watcher_ids(
+            initiator,
+            dept_list
+        )
+        _safe_print(
+            f"📌 发起人部门: {initiator_departments or []}, "
+            f"命中的运营部门: {matched_operation_departments or []}, "
+            f"额外观察人数量: {len(watcher_ids)}"
+        )
+
+        notification_message = f"""🚀 新的创新项目待承接
+
+项目标题：{title}
+承接部门：{', '.join(dept_list)}
+发起人：{initiator}{deadline_text}
+
+项目内容：
+{content}
+
+📋 点击链接进入管理页面处理：
+{manage_url}"""
+
+        # 先按部门收集成员，再跨部门去重后发送，避免同一承接人收到多条重复通知
+        total_success = 0
+        total_failed = 0
+        unique_member_ids = []
+        unique_member_seen = set()
+
+        for dept_name in dept_list:
+            try:
+                dept_members = message_service.get_department_contacts(dept_name) or []
+                dept_unique_count = 0
+                for member_id in dept_members:
+                    oid = str(member_id or '').strip()
+                    if not oid or oid in unique_member_seen:
+                        continue
+                    unique_member_seen.add(oid)
+                    unique_member_ids.append(oid)
+                    dept_unique_count += 1
+                if not dept_members:
+                    notify_summary['failed_departments'].append(dept_name)
+                _safe_print(f"📋 部门 {dept_name} 去重后新增通知对象 {dept_unique_count} 人")
+            except Exception as dept_error:
+                _safe_print(f"⚠️ 读取部门 {dept_name} 成员失败: {dept_error}")
+                notify_summary['failed_departments'].append(dept_name)
+
+        for watcher_id in watcher_ids:
+            if not watcher_id or watcher_id in unique_member_seen:
+                continue
+            unique_member_seen.add(watcher_id)
+            unique_member_ids.append(watcher_id)
+        if watcher_ids:
+            _safe_print(f"📋 已追加运营观察人通知对象 {len(watcher_ids)} 个")
+
+        for member_id in unique_member_ids:
+            try:
+                ok = bool(message_service.send_message(member_id, notification_message))
+                if ok:
+                    total_success += 1
+                    notify_summary['success'] += 1
+                else:
+                    total_failed += 1
+                    notify_summary['failed'] += 1
+                    _safe_print(f"❌ 承接人通知发送失败: {member_id}")
+            except Exception as member_error:
+                total_failed += 1
+                notify_summary['failed'] += 1
+                _safe_print(f"⚠️ 承接人通知发送异常 {member_id}: {member_error}")
+
+        _safe_print(
+            f"📱 创新项目通知发送完成: 去重后接收人 {len(unique_member_ids)} 个，"
+            f"成功 {total_success} 条，失败 {total_failed} 条"
+        )
+
+    except Exception as feishu_error:
+        _safe_print(f"⚠️ 飞书通知发送失败: {feishu_error}")
+        notify_summary['failed'] += 1
+        notify_summary['failed_departments'].extend(dept_list)
+
+    _safe_print(f'创新提案 {project_id} 后台通知结果: {notify_summary}')
+
+
 @app.route('/api/submit_innovation', methods=['POST'])  # 定义新项目提交路由
 def submit_innovation():
     try:
-        message_service = get_message_service()  # 获取消息服务实例（根据URL参数选择公司配置）
         title = request.form.get('title', '').strip()  # 获取表单数据，移除空格
         content = request.form.get('content', '').strip()  # 获取表单内容，移除空格
         raw_name = session.get('feishu_user_name', '')
@@ -1833,94 +1929,15 @@ def submit_innovation():
                 _safe_print(f"✅ 为 {dept} 创建流转记录成功")
             except Exception as flow_error:
                 _safe_print(f"❌ 为 {dept} 创建流转记录失败: {flow_error}")
-        # 5. 发送飞书通知给承接部门的所有成员
-        notify_summary = {
-            'success': 0,
-            'failed': 0,
-            'failed_departments': []
-        }
+        notify_summary = {'status': 'queued'}
         try:
-            # 构建通知消息模板
-            manage_url = "http://223.78.73.100:8000/innovation/manage"
-            deadline_text = f"\n截止时间：{deadline}" if deadline else ""
-            watcher_ids, initiator_departments, matched_operation_departments = _innovation_collect_operation_watcher_ids(
-                initiator,
-                dept_list
+            _SUBMISSION_NOTIFICATIONS.submit(
+                _notify_submitted_innovation, request.args.get('company', 'company1'),
+                project_id, title, initiator, deadline, content, dept_list,
             )
-            _safe_print(
-                f"📌 发起人部门: {initiator_departments or []}, "
-                f"命中的运营部门: {matched_operation_departments or []}, "
-                f"额外观察人数量: {len(watcher_ids)}"
-            )
-
-            notification_message = f"""🚀 新的创新项目待承接
-
-项目标题：{title}
-承接部门：{', '.join(dept_list)}
-发起人：{initiator}{deadline_text}
-
-项目内容：
-{content}
-
-📋 点击链接进入管理页面处理：
-{manage_url}"""
-
-            # 先按部门收集成员，再跨部门去重后发送，避免同一承接人收到多条重复通知
-            total_success = 0
-            total_failed = 0
-            unique_member_ids = []
-            unique_member_seen = set()
-
-            for dept_name in dept_list:
-                try:
-                    dept_members = message_service.get_department_contacts(dept_name) or []
-                    dept_unique_count = 0
-                    for member_id in dept_members:
-                        oid = str(member_id or '').strip()
-                        if not oid or oid in unique_member_seen:
-                            continue
-                        unique_member_seen.add(oid)
-                        unique_member_ids.append(oid)
-                        dept_unique_count += 1
-                    if dept_unique_count <= 0:
-                        notify_summary['failed_departments'].append(dept_name)
-                    _safe_print(f"📋 部门 {dept_name} 去重后新增通知对象 {dept_unique_count} 人")
-                except Exception as dept_error:
-                    _safe_print(f"⚠️ 读取部门 {dept_name} 成员失败: {dept_error}")
-                    notify_summary['failed_departments'].append(dept_name)
-
-            for watcher_id in watcher_ids:
-                if not watcher_id or watcher_id in unique_member_seen:
-                    continue
-                unique_member_seen.add(watcher_id)
-                unique_member_ids.append(watcher_id)
-            if watcher_ids:
-                _safe_print(f"📋 已追加运营观察人通知对象 {len(watcher_ids)} 个")
-
-            for member_id in unique_member_ids:
-                try:
-                    ok = bool(message_service.send_message(member_id, notification_message))
-                    if ok:
-                        total_success += 1
-                        notify_summary['success'] += 1
-                    else:
-                        total_failed += 1
-                        notify_summary['failed'] += 1
-                        _safe_print(f"❌ 承接人通知发送失败: {member_id}")
-                except Exception as member_error:
-                    total_failed += 1
-                    notify_summary['failed'] += 1
-                    _safe_print(f"⚠️ 承接人通知发送异常 {member_id}: {member_error}")
-
-            _safe_print(
-                f"📱 创新项目通知发送完成: 去重后接收人 {len(unique_member_ids)} 个，"
-                f"成功 {total_success} 条，失败 {total_failed} 条"
-            )
-
-        except Exception as feishu_error:
-            _safe_print(f"⚠️ 飞书通知发送失败: {feishu_error}")
-            notify_summary['failed'] += 1
-            notify_summary['failed_departments'].extend(dept_list)
+        except RuntimeError as exc:
+            notify_summary = {'status': 'failed', 'failed': 1, 'failed_departments': dept_list}
+            _safe_print(f'创新提案 {project_id} 无法安排后台通知: {exc}')
 
         # 6. 提案提交后，后台异步更新向量与相似度（按编号）
         _run_vector_update_async(project_id)

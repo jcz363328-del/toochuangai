@@ -188,7 +188,7 @@
                     <li><i class="bi bi-check-circle text-success"></i> 请详细描述创新项目的背景、目标和预期效果</li>
                     <li><i class="bi bi-check-circle text-success"></i> 可选择多个承接部门，便于项目快速推进</li>
 <!--                    <li><i class="bi bi-check-circle text-success"></i> 可上传相关图片或文档作为补充说明</li>-->
-                    <li><i class="bi bi-check-circle text-success"></i> 提交后将自动通知相关部门负责人</li>
+                    <li><i class="bi bi-check-circle text-success"></i> 提交后将通过飞书通知承接部门成员</li>
                 </ul>
             </div>
         </div>
@@ -237,8 +237,11 @@ document.getElementById('submitForm').addEventListener('submit', function(e) {
     })
     .then(response => {
         if (response.data.success) {
-            InnovationApp.showMessage('提案提交成功！可在“创新提案管理”中查看进度。', 'success');
             const notify = response.data.notify || {};
+            const successMessage = notify.status === 'queued'
+                ? '提案提交成功，飞书通知将在后台发送。'
+                : '提案提交成功！可在“创新提案管理”中查看进度。';
+            InnovationApp.showMessage(successMessage, 'success');
             if ((notify.failed || 0) > 0) {
                 const failedDepts = (notify.failed_departments || []).join('、');
                 InnovationApp.showMessage(

@@ -49,7 +49,8 @@ class MessageService:
             return self._access_token
         r = requests.post(
             "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
-            json={"app_id": self.app_id, "app_secret": self.app_secret}
+            json={"app_id": self.app_id, "app_secret": self.app_secret},
+            timeout=15,
         )
         data = r.json() or {}
         token = data.get("tenant_access_token")
@@ -217,7 +218,7 @@ class MessageService:
             return False
         r = requests.post(
             f"{msg_url}?receive_id_type={rid_type}",
-            headers=headers, json=payload
+            headers=headers, json=payload, timeout=15
         ).json()
         success = r.get("code") == 0
         # Windows 服务控制台可能使用 GBK，无法输出 emoji。
@@ -385,7 +386,7 @@ class MessageService:
                 if page_token:
                     params["page_token"] = page_token
 
-                response = requests.get(url, headers=headers, params=params)
+                response = requests.get(url, headers=headers, params=params, timeout=15)
                 result = response.json()
 
                 if result.get('code') != 0:
