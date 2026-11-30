@@ -1489,6 +1489,7 @@ def generate_database_dataset(
             settings,
             generated_rows,
             query_executor=query_executor,
+            params={key: settings[key] for key in ("target_a", "target_b", "target_c", "sea_target_a", "sea_target_b", "sea_target_c") if key in settings},
         )
     except Exception:
         suggestions = {}

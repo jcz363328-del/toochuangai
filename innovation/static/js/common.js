@@ -2,35 +2,43 @@
 
 // 显示消息提示
 function showMessage(message, type = 'info') {
-    const alertClass = {
-        'success': 'alert-success',
-        'error': 'alert-danger',
-        'warning': 'alert-warning',
-        'info': 'alert-info'
-    }[type] || 'alert-info';
-
-    const alertHtml = `
-        <div class="alert ${alertClass} alert-dismissible fade show" role="alert">
-            ${message}
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-    `;
-
-    // 移除现有的消息
-    const existingAlerts = document.querySelectorAll('.alert');
-    existingAlerts.forEach(alert => alert.remove());
-
-    // 添加新消息到页面顶部
-    const container = document.querySelector('.container');
-    container.insertAdjacentHTML('afterbegin', alertHtml);
-
-    // 3秒后自动消失
-    setTimeout(() => {
-        const alert = document.querySelector('.alert');
-        if (alert) {
-            alert.remove();
-        }
-    }, 3000);
+    const variants = {
+        success: ['success', 'check-circle-fill', '操作成功'],
+        error: ['danger', 'exclamation-circle-fill', '操作失败'],
+        warning: ['warning', 'exclamation-triangle-fill', '请注意'],
+        info: ['info', 'info-circle-fill', '提示']
+    };
+    const [color, icon, title] = variants[type] || variants.info;
+    let region = document.getElementById('innovationMessageRegion');
+    if (!region) {
+        region = document.createElement('div');
+        region.id = 'innovationMessageRegion';
+        region.className = 'innovation-message-region';
+        region.setAttribute('aria-label', '操作反馈');
+        document.body.appendChild(region);
+    }
+    const notice = document.createElement('div');
+    notice.className = `innovation-message alert alert-${color}`;
+    notice.setAttribute('role', type === 'error' || type === 'warning' ? 'alert' : 'status');
+    notice.setAttribute('aria-atomic', 'true');
+    notice.innerHTML = `<i class="bi bi-${icon} innovation-message-icon" aria-hidden="true"></i>
+        <div class="innovation-message-content"><strong></strong><div></div></div>
+        <button type="button" class="btn-close" aria-label="关闭提示"></button>`;
+    notice.querySelector('strong').textContent = title;
+    notice.querySelector('.innovation-message-content div').textContent = message;
+    const dismiss = () => { clearTimeout(timer); notice.remove(); };
+    notice.querySelector('button').addEventListener('click', dismiss);
+    region.appendChild(notice);
+    let timer;
+    const scheduleDismiss = () => {
+        clearTimeout(timer);
+        timer = setTimeout(dismiss, type === 'error' || type === 'warning' ? 12000 : 8000);
+    };
+    notice.addEventListener('mouseenter', () => clearTimeout(timer));
+    notice.addEventListener('mouseleave', scheduleDismiss);
+    notice.addEventListener('focusin', () => clearTimeout(timer));
+    notice.addEventListener('focusout', scheduleDismiss);
+    scheduleDismiss();
 }
 
 // 显示加载状态

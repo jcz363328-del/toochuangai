@@ -12,6 +12,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from integrations import purchase_audit
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file, session
 from openpyxl import Workbook, load_workbook
 
@@ -1055,7 +1056,7 @@ def purchase_plan():
     for index, row in enumerate(sheet.get("rows") or []):
         qty = _number(row[indexes["订货量"]])
         if qty > 10:
-            items.append({"index": index, "sku": str(row[indexes["SKU"]] or ""), "store": str(row[indexes["店铺"]] or ""), "quantity": int(round(qty))})
+            items.append({"index": index, "sku": str(row[indexes["SKU"]] or ""), "store": str(row[indexes["店铺"]] or ""), "quantity": int(round(qty)), "purchaser": str(row[columns.index("运营")] or "") if "运营" in columns else user_name})
     if request.method == "POST":
         body = request.get_json(silent=True) or {}
         confirmed = body.get("items") if isinstance(body, dict) else None
@@ -1072,17 +1073,62 @@ def purchase_plan():
             if quantity <= 0:
                 return jsonify({"success": False, "message": "采购数量必须大于 0"}), 400
             items.append({**item, "quantity": quantity})
-    workbook = Workbook()
-    sheet_out = workbook.active
-    sheet_out.title = "Sheet1"
-    headers = ["*SKU", "店铺", "FNSKU", "专属类型", "MSKU", "供应商", "*计划采购量", "备注"]
-    sheet_out.append(headers)
-    for item in items:
-        sheet_out.append([item["sku"], item["store"], "", "", "", "", item["quantity"], f"成品SKU：{item['sku']}"])
-    output_dir = get_output_dir(create=True) / "_采购计划"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    destination = output_dir / f"{date.today().isoformat()}_{uuid.uuid4().hex[:8]}下单导入.xlsx"
-    workbook.save(destination)
-    response = send_file(destination, as_attachment=True, download_name=f"{date.today().month}.{date.today().day}下单导入.xlsx", max_age=0)
-    response.headers["X-Purchase-Plan-Rows"] = str(len(items))
+    if not items:
+        return jsonify(success=False, message="没有可导出的采购明细"), 400
+    filename = f"{date.today().month}.{date.today().day}下单导入.xlsx"
+    audit_items = [{"source_sku":item["sku"], "sku":item["sku"], "store":item["store"],
+                    "purchaser":item["purchaser"], "quantity":item["quantity"], "warehouse":""} for item in items]
+    try:
+        with purchase_audit.trace(module="TK补货", action="生成Excel导入模板",
+                                 user_id=str(session.get("feishu_user_id") or ""), user_name=user_name,
+                                 items=audit_items, filename=filename, snapshot=snapshot.name,
+                                 queue_dir=get_output_dir(create=True) / "_留痕补偿") as audit:
+            workbook = Workbook()
+            sheet_out = workbook.active
+            sheet_out.title = "Sheet1"
+            headers = ["*SKU", "店铺", "FNSKU", "专属类型", "MSKU", "供应商", "*计划采购量", "备注"]
+            sheet_out.append(headers)
+            for item in items:
+                sheet_out.append([item["sku"], item["store"], "", "", "", "", item["quantity"], f"成品SKU：{item['sku']}"])
+            output_dir = get_output_dir(create=True) / "_采购计划"
+            output_dir.mkdir(parents=True, exist_ok=True)
+            destination = output_dir / f"{date.today().isoformat()}_{uuid.uuid4().hex[:8]}下单导入.xlsx"
+            workbook.save(destination)
+            response = send_file(destination, as_attachment=True, download_name=f"{date.today().month}.{date.today().day}下单导入.xlsx", max_age=0)
+            response.headers["X-Purchase-Plan-Rows"] = str(len(items))
+        response.headers["X-Audit-ID"] = audit.id
+        response.headers["X-Audit-Pending"] = "1" if audit.pending else "0"
+        return response
+    except purchase_audit.AuditUnavailable as exc:
+        return jsonify(success=False, message=str(exc)), 503
+
+
+
+@daily_replenishment_tiktok_bp.route("/api/ai/daily-replenishment-tiktok/preferences", methods=("GET", "PUT"))
+@require_permission(PERMISSION_NAME)
+def table_preferences():
+    """User preferences live beside persistent snapshots, never in image/code layers."""
+    import json
+    import sqlite3
+    from contextlib import closing
+    owner = str(session.get("feishu_user_id") or _current_user_name()).strip()
+    if not owner:
+        return jsonify(success=False, message="请先登录"), 401
+    path = get_output_dir(create=True) / "table_preferences.sqlite3"
+    with closing(sqlite3.connect(path, timeout=15)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS table_preferences (owner TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        if request.method == "PUT":
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict) or payload.get("version") != 1:
+                return jsonify(success=False, message="表格设置格式无效"), 400
+            encoded = json.dumps(payload, ensure_ascii=False)
+            if len(encoded.encode("utf-8")) > 262144:
+                return jsonify(success=False, message="表格设置过大"), 400
+            db.execute("INSERT INTO table_preferences(owner,payload) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload", (owner, encoded))
+            db.commit()
+        else:
+            row = db.execute("SELECT payload FROM table_preferences WHERE owner=?", (owner,)).fetchone()
+            payload = json.loads(row[0]) if row else None
+    response = jsonify(success=True, preferences=payload)
+    response.headers["Cache-Control"] = "no-store"
     return response

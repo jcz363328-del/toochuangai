@@ -166,3 +166,33 @@ body.innovation-app .innovation-management-surface .tab-pane > .mt-3 { margin-to
     .leaderboard-row > strong { grid-column: 3; }
     .innovation-leaderboard { padding: 4px; }
 }
+
+
+/* 操作反馈始终在视口内，并显示在处理弹窗之上。 */
+.innovation-message-region {
+    position: fixed;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10900;
+    width: min(520px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    pointer-events: none;
+}
+.innovation-message-region .innovation-message {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 20px;
+    margin: 0 0 12px;
+    border: 2px solid currentColor;
+    border-radius: 14px;
+    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.22);
+    pointer-events: auto;
+}
+.innovation-message-icon { font-size: 28px; line-height: 1.2; }
+.innovation-message-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.innovation-message-content strong { display: block; font-size: 18px; margin-bottom: 4px; }
+.innovation-message-content div { font-size: 15px; line-height: 1.6; }
+.innovation-message .btn-close { flex-shrink: 0; }

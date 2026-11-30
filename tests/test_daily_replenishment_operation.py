@@ -16,6 +16,12 @@ from tests.test_daily_replenishment import build_sample_dataset
 class DailyReplenishmentOperationTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
+        self.audit_start = patch.object(operation.purchase_audit, "_start")
+        self.audit_finish = patch.object(operation.purchase_audit, "_write_result")
+        self.audit_start.start()
+        self.audit_finish.start()
+        self.addCleanup(self.audit_start.stop)
+        self.addCleanup(self.audit_finish.stop)
         self.old_dir = app_module.app.config.get("DAILY_REPLENISHMENT_OPERATION_OUTPUT_DIR")
         app_module.app.config.update(
             TESTING=True,
@@ -25,6 +31,92 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session["feishu_user_id"] = "dev_operation_test_user"
             session["feishu_user_name"] = "测试用户"
+
+    def test_scoping_does_not_copy_hidden_rows_or_unrequested_sheets(self):
+        class NoCopy:
+            def __deepcopy__(self, memo):
+                raise AssertionError("Unauthorized or unrequested data was copied")
+        source = {"sheets": {
+            base.SHEET_NAME: {"columns": ["SKU", "店铺"],
+                              "rows": [["A", 1, {"x": [1]}], ["B", 2, NoCopy()]],
+                              "comments": {"0": {"0": "visible"}, "1": NoCopy()},
+                              "styles": {"0": {"0": ["visible"]}, "1": NoCopy()}},
+            "每日库存": {"rows": [["B", NoCopy()]]},
+            "unknown": {"rows": [[NoCopy()]]},
+        }}
+        access = {"read_stores": {"1"}, "visible_skus": {"A"}}
+        result = operation._scope_snapshot_payload(source, access, sheet_names={base.SHEET_NAME})
+        self.assertEqual({base.SHEET_NAME}, set(result["sheets"]))
+        main = result["sheets"][base.SHEET_NAME]
+        self.assertEqual(1, len(main["rows"]))
+        main["rows"][0][2]["x"].append(2)
+        main["styles"]["0"]["0"].append("changed")
+        self.assertEqual([1], source["sheets"][base.SHEET_NAME]["rows"][0][2]["x"])
+        self.assertEqual(["visible"], source["sheets"][base.SHEET_NAME]["styles"]["0"]["0"])
+
+    def test_initial_and_lazy_requests_reauthorize_and_reject_old_versions(self):
+        payload = {"sheets": {
+            base.SHEET_NAME: {"columns": ["SKU", "店铺"], "rows": [["A", 1], ["B", 2]]},
+            "每日库存": {"columns": ["SKU", "数量"], "rows": [["A", 10], ["B", 20]]},
+        }}
+        with app_module.app.app_context():
+            path = operation.get_shared_snapshot_path()
+            operation.save_json_snapshot(path, payload)
+        access = {"read_stores": {"1"}, "write_stores": set(), "visible_skus": {"A"}, "can_write": False}
+        url = "/api/ai/daily-replenishment-operation/data"
+        with patch.object(app_module.permission_manager, "check_user_permission", return_value=(True, "test")), patch.object(operation, "scoped_query_executor", return_value=(lambda sql: [], access)) as permissions:
+            initial = self.client.get(url + "?view=initial")
+            self.assertEqual(200, initial.status_code)
+            body = initial.get_json()
+            self.assertEqual({base.SHEET_NAME}, set(body["sheets"]))
+            self.assertIn("每日库存", body["available_sheets"])
+            version = body["snapshot"]["client_cache_key"]
+            lazy = self.client.get(url, query_string={"sheet": "每日库存", "version": version})
+            self.assertEqual([["A", 10]], lazy.get_json()["sheets"]["每日库存"]["rows"])
+            self.assertEqual(400, self.client.get(url, query_string={"sheet": "unknown"}).status_code)
+            access["read_stores"] = {"2"}
+            access["visible_skus"] = {"B"}
+            self.assertEqual(409, self.client.get(url, query_string={"sheet": "每日库存", "version": version}).status_code)
+            changed = self.client.get(url, query_string={"sheet": "每日库存"})
+            self.assertEqual([["B", 20]], changed.get_json()["sheets"]["每日库存"]["rows"])
+            self.assertEqual(5, permissions.call_count)
+        self.assertEqual(payload["sheets"], operation.load_snapshot(path)["sheets"])
+
+    def test_json_snapshot_roundtrip_without_excel_or_response_metadata(self):
+        with app_module.app.app_context():
+            path = operation.get_shared_snapshot_path()
+            payload = operation._sheet_payload({"main": build_sample_dataset(), "sheets": {}})
+            payload["stores"] = ["private response metadata"]
+            with patch.object(operation, "load_workbook", side_effect=AssertionError("Excel read")):
+                operation.save_json_snapshot(path, payload)
+                operation._snapshot_cache.clear()
+                restored = operation.load_snapshot_cached(path)
+            self.assertEqual(".json", path.suffix)
+            self.assertEqual(payload["sheets"], restored["sheets"])
+            self.assertNotIn("stores", restored)
+            self.assertFalse(path.with_suffix(".xlsx").exists())
+
+    def test_json_snapshot_failed_write_preserves_previous_version(self):
+        path = Path(self.temp_dir.name) / "snapshot.json"
+        payload = {"sheets": {"main": {"rows": [[1]]}}}
+        operation.save_json_snapshot(path, payload)
+        before = path.read_bytes()
+        with patch.object(operation.os, "replace", side_effect=OSError("disk failure")):
+            with self.assertRaises(OSError):
+                operation.save_json_snapshot(path, {"sheets": {}})
+        self.assertEqual(before, path.read_bytes())
+        self.assertEqual([path], list(path.parent.iterdir()))
+
+    def test_legacy_excel_snapshot_remains_readable_and_new_json_takes_priority(self):
+        with app_module.app.app_context():
+            path = operation.get_shared_snapshot_path()
+            legacy = path.with_suffix(".xlsx")
+            operation.save_operation_workbook({"main": build_sample_dataset(), "sheets": {}}, legacy)
+            self.assertEqual(legacy, operation.get_shared_today_snapshot())
+            payload = operation.load_snapshot(legacy)
+            operation.save_json_snapshot(path, payload)
+            self.assertEqual(path, operation.get_shared_today_snapshot())
+            self.assertEqual(payload["sheets"], operation.load_snapshot(path)["sheets"])
 
     def test_table_preferences_persist_across_clients_and_are_user_scoped(self):
         url = "/api/ai/daily-replenishment-operation/preferences"
@@ -60,6 +152,26 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
             self.assertTrue(all(route['country'] == row['country'] for row in body['countries'] for route in row['routes']))
             self.assertEqual(403, self.client.get(url.replace('sku=A', 'sku=B')).status_code)
             self.assertEqual(405, self.client.post(url).status_code)
+
+    def test_fba_quantity_persists_to_own_snapshot_and_recalculates_days(self):
+        columns = ['国','店','SKU','ASIN','MSKU','FBA库存','FBA在途','日均销量','发货量','发货后FBA可售天数']
+        with app_module.app.app_context():
+            shared = operation.get_shared_snapshot_path()
+            operation.save_operation_workbook({'main':build_sample_dataset(), 'sheets':{'FBA发货':{'columns':columns,'rows':[['美国',1,'SKU-A','ASIN-A','MSKU-A',100,20,10,0,12]]}}, 'generation':{}}, shared)
+        record = {'国':'美国','店':1,'SKU':'SKU-A','ASIN':'ASIN-A','MSKU':'MSKU-A'}
+        response = self.request('POST','/api/ai/daily-replenishment-operation/fba-quantity',json={'record':record,'quantity':80})
+        self.assertEqual(200,response.status_code,response.get_json())
+        self.assertEqual(20,response.get_json()['after_days'])
+        with app_module.app.app_context():
+            row = operation.load_snapshot(operation.get_today_snapshot(user_name='测试用户'))['sheets']['FBA发货']['rows'][0]
+            original = operation.load_snapshot(shared)['sheets']['FBA发货']['rows'][0]
+        self.assertEqual(80,row[8])
+        self.assertEqual(20,row[9])
+        self.assertEqual(0,original[8])
+        for value in (-1,True,1.5,2147483648):
+            self.assertEqual(400,self.request('POST','/api/ai/daily-replenishment-operation/fba-quantity',json={'record':record,'quantity':value}).status_code)
+        self.assertEqual(403,self.request('POST','/api/ai/daily-replenishment-operation/fba-quantity',json={'record':dict(record,店=2),'quantity':1}).status_code)
+        self.assertEqual(409,self.request('POST','/api/ai/daily-replenishment-operation/fba-quantity',json={'record':dict(record,SKU='missing'),'quantity':1}).status_code)
 
     def tearDown(self):
         if self.old_dir is None:

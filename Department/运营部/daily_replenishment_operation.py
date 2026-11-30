@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 import tempfile
 import hashlib
 import copy
@@ -21,6 +22,7 @@ from openpyxl.comments import Comment
 
 import daily_replenishment as base
 from integrations.sellfox import sellfox_purchase
+from integrations import purchase_audit
 from department_permissions import require_permission, is_local_superadmin
 from bjc import dui_db
 from tools import escape_sql_literal
@@ -218,30 +220,63 @@ def get_output_dir(*, create: bool = False) -> Path:
 def get_snapshot_path(snapshot_date: date | None = None, *, user_name: str = "") -> Path:
     target = snapshot_date or date.today()
     owner = _snapshot_owner_key(user_name)
-    return get_output_dir() / "_每日快照" / owner / f"{target:%Y%m%d}日常补货运营.xlsx"
+    return get_output_dir() / "_每日快照" / owner / f"{target:%Y%m%d}日常补货运营.json"
+
+
+def _existing_snapshot(path: Path) -> Path | None:
+    if path.is_file():
+        return path
+    legacy = path.with_suffix(".xlsx")
+    return legacy if legacy.is_file() else None
+
+
+def save_json_snapshot(path: Path, payload: dict[str, Any]) -> None:
+    """Atomically persist only snapshot data, never response/user metadata."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         suffix=".json", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump({"sheets": payload.get("sheets") or {},
+                       "generation": payload.get("generation") or {}},
+                      stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    cache_snapshot_payload(path, payload)
+
+
+def _copy_snapshot(source: Path, destination: Path) -> None:
+    if source.suffix.lower() == destination.suffix.lower():
+        shutil.copy2(source, destination)
+    else:
+        save_json_snapshot(destination, load_snapshot_cached(source))
 
 
 def get_today_snapshot(*, user_name: str = "") -> Path | None:
     path = get_snapshot_path(user_name=user_name)
-    return path if path.is_file() else None
+    return _existing_snapshot(path)
 
 
 def get_shared_today_snapshot() -> Path | None:
     """仅使用明确标记的全量共享快照，不从个人快照猜测全量数据。"""
-    path = get_output_dir() / '_每日快照' / '_shared_full_v1' / f'{date.today():%Y%m%d}日常补货运营.xlsx'
-    return path if path.is_file() else None
+    path = get_output_dir() / '_每日快照' / '_shared_full_v1' / f'{date.today():%Y%m%d}日常补货运营.json'
+    return _existing_snapshot(path)
 
 
 def get_shared_snapshot_path() -> Path:
-    return get_output_dir() / '_每日快照' / '_shared_full_v1' / f'{date.today():%Y%m%d}日常补货运营.xlsx'
+    return get_output_dir() / '_每日快照' / '_shared_full_v1' / f'{date.today():%Y%m%d}日常补货运营.json'
 
 
-def _scope_snapshot_payload(payload: dict[str, Any], access: dict[str, Any]) -> dict[str, Any]:
+def _scope_snapshot_payload(payload: dict[str, Any], access: dict[str, Any], *, sheet_names: set[str] | None = None) -> dict[str, Any]:
     """Filter a shared snapshot to the current user's DianQuanXian store scope."""
-    scoped = copy.deepcopy(payload)
+    scoped = {key: copy.deepcopy(value) for key, value in payload.items() if key != "sheets"}
+    scoped["sheets"] = {}
     stores = {_normalized_store(value) for value in access.get("read_stores") or set()}
     visible_skus = {str(value or "").lstrip("@").strip() for value in access.get("visible_skus") or set()}
-    sheets = scoped.get("sheets") or {}
+    sheets = payload.get("sheets") or {}
 
     def keep_store(row: list[Any], index: int) -> bool:
         return len(row) > index and _normalized_store(row[index]) in stores
@@ -265,20 +300,25 @@ def _scope_snapshot_payload(payload: dict[str, Any], access: dict[str, Any]) -> 
     }
     for name, sheet in sheets.items():
         rule = rules.get(name)
-        if rule is None:
+        # Unknown sheets have no authorization rule and must never be exposed.
+        if rule is None or (sheet_names is not None and name not in sheet_names):
             continue
-        old_rows = list(sheet.get("rows") or [])
+        source_sheet = sheet
+        sheet = {key: copy.deepcopy(value) for key, value in source_sheet.items()
+                 if key not in ("rows", "comments", "styles")}
+        scoped["sheets"][name] = sheet
+        old_rows = source_sheet.get("rows") or []
         kept_indexes = [index for index, row in enumerate(old_rows) if rule(row)]
-        sheet["rows"] = [old_rows[index] for index in kept_indexes]
-        comments = sheet.get("comments") or {}
+        sheet["rows"] = [copy.deepcopy(old_rows[index]) for index in kept_indexes]
+        comments = source_sheet.get("comments") or {}
         sheet["comments"] = {
-            str(new_index): comments[str(old_index)]
+            str(new_index): copy.deepcopy(comments[str(old_index)])
             for new_index, old_index in enumerate(kept_indexes)
             if str(old_index) in comments
         }
-        styles = sheet.get("styles") or {}
+        styles = source_sheet.get("styles") or {}
         sheet["styles"] = {
-            str(new_index): styles[str(old_index)]
+            str(new_index): copy.deepcopy(styles[str(old_index)])
             for new_index, old_index in enumerate(kept_indexes)
             if str(old_index) in styles
         }
@@ -355,6 +395,12 @@ def _save_snapshot_quantity_changes(
     if not resolved:
         return snapshot, 0
 
+    if snapshot.suffix.lower() == ".json":
+        for full_index, quantity in resolved.items():
+            rows[full_index][quantity_index] = quantity
+        save_json_snapshot(snapshot, payload)
+        return snapshot, len(resolved)
+
     snapshot.parent.mkdir(parents=True, exist_ok=True)
     quantity_column = quantity_index + 1
     workbook = load_workbook(snapshot)
@@ -382,17 +428,190 @@ def _save_snapshot_quantity_changes(
 
 def _resolve_snapshot_for_user(user_name: str) -> tuple[Path | None, bool]:
     shared = get_shared_today_snapshot()
-    if shared is None:
-        return None, True
+    if has_request_context() and _parameter_owner():
+        personal = _existing_snapshot(_parameter_snapshot_path(_parameter_owner()))
+        if personal is not None:
+            return personal, False
     own = get_today_snapshot(user_name=user_name)
+    if own is not None:
+        generation = load_snapshot_cached(own, copy_payload=False).get("generation") or {}
+        if generation.get("operation_owner") and generation.get("operation_owner") == (_parameter_owner() if has_request_context() else None):
+            return own, False
+    if shared is None:
+        return own, False
     # 只保留基于本轮全量快照之后的个人订货量修改。
     if own is not None and own.stat().st_mtime_ns > shared.stat().st_mtime_ns:
         return own, False
     return shared, True
 
 
+
+OPERATION_PARAMETER_DEFAULTS = {
+    "target_a": 80, "target_b": 65, "target_c": 55,
+    "low_margin_listing_days": 60, "low_margin_recent_days": 30,
+    "low_margin_threshold": 0.1,
+}
+
+
+def _parameter_owner() -> str:
+    return str(session.get("feishu_user_id") or "").strip()
+
+
+def _parameter_snapshot_path(owner: str) -> Path:
+    return get_output_dir() / "_每日快照" / ("account_" + hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]) / f"{date.today():%Y%m%d}日常补货运营.json"
+
+
+def _operation_parameters(*, owner: str, values=None):
+    """Persist account settings in the mounted data directory, outside code/images."""
+    import sqlite3
+    from contextlib import closing
+    if not owner:
+        raise ValueError("请先登录")
+    with closing(sqlite3.connect(get_output_dir(create=True) / "operation_parameters.sqlite3", timeout=15)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS operation_parameters (owner TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        if values is not None:
+            db.execute("INSERT INTO operation_parameters(owner,payload) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload", (owner, json.dumps(values)))
+            db.commit()
+        row = db.execute("SELECT payload FROM operation_parameters WHERE owner=?", (owner,)).fetchone()
+    return {**OPERATION_PARAMETER_DEFAULTS, **(json.loads(row[0]) if row else {})}, bool(row)
+
+
+def _validate_operation_parameters(raw):
+    if not isinstance(raw, dict) or set(raw) != set(OPERATION_PARAMETER_DEFAULTS):
+        raise ValueError("请提供完整的六项运营参数")
+    values = {}
+    for key in OPERATION_PARAMETER_DEFAULTS:
+        value = raw[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("参数必须为数字")
+        if key == "low_margin_threshold":
+            if not 0 <= value <= 1:
+                raise ValueError("低毛利率阈值必须在0%到100%之间")
+        elif not 1 <= value <= 365 or int(value) != value:
+            raise ValueError("天数必须为1到365之间的整数")
+        values[key] = float(value) if key == "low_margin_threshold" else int(value)
+    return values
+
+
+def _quantity_calculation_context(owner, settings, rows, generation):
+    """Reuse a snapshot's algorithm inputs across target changes and service restarts."""
+    import sqlite3
+    from contextlib import closing
+    import smart_replenishment
+    basis = {
+        "version": 1,
+        "generated_at": generation.get("generated_at"),
+        "window": {key: settings[key] for key in ("as_of_date", "sales_start", "sales_end", "recent_days", "sales_source")},
+        "rows": [[value for index, value in enumerate(row["values"]) if index not in (13, 14)] for row in rows],
+    }
+    fingerprint = hashlib.sha256(json.dumps(basis, ensure_ascii=False, default=str, sort_keys=True).encode()).hexdigest()
+    with closing(sqlite3.connect(get_output_dir(create=True) / "operation_context.sqlite3", timeout=15)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS calculation_context (owner TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, payload TEXT NOT NULL)")
+        cached = db.execute("SELECT payload FROM calculation_context WHERE owner=? AND fingerprint=?", (owner, fingerprint)).fetchone()
+        if cached:
+            context = json.loads(cached[0])
+            for sku, history in context.get("history", {}).items():
+                context["history"][sku] = [(base._coerce_date(day), qty) for day, qty in history]
+            for key in ("ocean", "clearance"):
+                context[key] = set(context.get(key) or [])
+            return context
+        context = smart_replenishment.build_context(settings, rows, query_executor=base.sf_db, restrict_skus=True, strict_queries=True)
+        encoded = dict(context, ocean=sorted(context.get("ocean") or []), clearance=sorted(context.get("clearance") or []))
+        db.execute("INSERT INTO calculation_context(owner,fingerprint,payload) VALUES (?,?,?) ON CONFLICT(owner) DO UPDATE SET fingerprint=excluded.fingerprint,payload=excluded.payload", (owner, fingerprint, json.dumps(encoded, ensure_ascii=False, default=str)))
+        db.commit()
+    return context
+
+
+def _recalculate_personal_quantities(user_name, owner, values, access):
+    """Recalculate quantities from the existing stock/sales snapshot only."""
+    import smart_replenishment
+    snapshot, _ = _resolve_snapshot_for_user(user_name)
+    if snapshot is None:
+        return None
+    payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
+    main = payload.get("sheets", {}).get(base.SHEET_NAME)
+    if main is None:
+        return None
+    settings = _settings(overrides=values)
+    generation = payload.get("generation") or {}
+    for key in ("as_of_date", "sales_start", "sales_end"):
+        parsed = base._coerce_date(generation.get(key))
+        if parsed:
+            settings[key] = parsed
+    for key in ("recent_days", "sales_source"):
+        if generation.get(key) is not None:
+            settings[key] = generation[key]
+    rows = [{"values": row} for row in main.get("rows", [])]
+    previous_cells = [(row["values"][13], row["values"][14], main.get("comments", {}).get(str(index), {}).get("13", "")) for index, row in enumerate(rows)]
+    params = {key: settings[key] for key in ("target_a", "target_b", "target_c", "sea_target_a", "sea_target_b", "sea_target_c")}
+    context = _quantity_calculation_context(owner, settings, rows, generation)
+    suggestions = smart_replenishment.attach_suggestions(settings, rows, query_executor=base.sf_db, params=params, context=context)
+    comments = main.setdefault("comments", {})
+    for index, row in enumerate(rows):
+        suggestion = suggestions.get(str(row["values"][3] or "").strip())
+        if suggestion:
+            cell = comments.setdefault(str(index), {})
+            previous = str(cell.get("13") or "").split("智能补货建议：", 1)[0].rstrip()
+            note = smart_replenishment.order_comment(suggestion)
+            cell["13"] = f"{previous}\n\n{note}" if previous else note
+    payload["_quantity_updates"] = [{"index": index, "sku": str(row[3] or "").strip(), "store": row[1],
+                                      "quantity": row[13], "after_days": row[14], "comment": comments.get(str(index), {}).get("13", "")}
+                                     for index, row in enumerate(main.get("rows") or [])
+                                     if previous_cells[index] != (row[13], row[14], comments.get(str(index), {}).get("13", ""))]
+    payload.setdefault("generation", {}).update(operation_owner=owner, operation_parameters=values)
+    return payload
+
+
+@daily_replenishment_operation_bp.route("/api/ai/daily-replenishment-operation/parameters", methods=("GET", "PUT"))
+@require_permission(PERMISSION_NAME)
+def operation_parameters():
+    owner = _parameter_owner()
+    if not owner:
+        return jsonify(success=False, message="请先登录"), 401
+    values = None
+    if request.method == "PUT":
+        try:
+            values = _validate_operation_parameters(request.get_json(silent=True))
+        except (ValueError, OverflowError) as exc:
+            return jsonify(success=False, message=str(exc)), 400
+    updated = None
+    updates = None
+    if values is not None:
+        try:
+            with _refresh_lock:
+                user_name = _current_user_name()
+                _, access = scoped_query_executor(user_name)
+                updated = _recalculate_personal_quantities(user_name, owner, values, access)
+                if updated is not None:
+                    updates = updated.pop("_quantity_updates", [])
+                previous, _ = _operation_parameters(owner=owner)
+                parameters, saved = _operation_parameters(owner=owner, values=values)
+                if updated is not None:
+                    snapshot = _parameter_snapshot_path(owner)
+                    try:
+                        save_json_snapshot(snapshot, updated)
+                    except Exception:
+                        _operation_parameters(owner=owner, values=previous)
+                        raise
+                    meta = _snapshot_payload(snapshot, user_name=user_name)
+                    meta["download_available"] = True
+                    _attach_client_cache_meta(meta, snapshot, user_name, access)
+                    updated.update(success=True, snapshot=meta, stores=sorted(access["read_stores"]))
+        except Exception:
+            current_app.logger.exception("Failed to apply personal replenishment parameters")
+            return jsonify(success=False, message="重算订货量失败，参数未应用，请重试"), 500
+    else:
+        parameters, saved = _operation_parameters(owner=owner)
+    response = jsonify(success=True, parameters=parameters, saved=saved, recalculated=updated is not None,
+                       quantity_updates=updates, snapshot=updated.get("snapshot") if updated else None,
+                       generation=updated.get("generation") if updated else None)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 def _settings(source: Path | None = None, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     settings = base.get_generation_settings(source)
+    settings.update({key: OPERATION_PARAMETER_DEFAULTS[key] for key in ("target_a", "target_b", "target_c")})
     listing_days, recent_days, threshold = 60, 30, 0.1
     if source and source.is_file():
         try:
@@ -413,9 +632,11 @@ def _settings(source: Path | None = None, overrides: dict[str, Any] | None = Non
         low_margin_threshold=threshold,
     )
     if overrides:
-        for key in ("low_margin_listing_days", "low_margin_recent_days", "low_margin_threshold"):
+        for key in ("low_margin_listing_days", "low_margin_recent_days", "low_margin_threshold", "target_a", "target_b", "target_c"):
             if key in overrides and overrides[key] is not None:
                 settings[key] = overrides[key]
+    for category in ("a", "b", "c"):
+        settings[f"sea_target_{category}"] = settings[f"target_{category}"]
     return settings
 
 
@@ -481,6 +702,9 @@ def generate_operation_dataset(source: Path | None = None, *, query_executor=bas
 
 
 def save_operation_workbook(dataset: dict[str, Any], destination: Path) -> Path:
+    if destination.suffix.lower() == ".json":
+        save_json_snapshot(destination, _sheet_payload(dataset))
+        return destination
     destination.parent.mkdir(parents=True, exist_ok=True)
     base._save_dataset_workbook(dataset["main"], destination)
     workbook = load_workbook(destination)
@@ -550,6 +774,12 @@ def _sheet_payload(dataset: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_snapshot(path: Path) -> dict[str, Any]:
+    if path.suffix.lower() == ".json":
+        with path.open(encoding="utf-8") as stream:
+            payload = json.load(stream)
+        if not isinstance(payload, dict) or not isinstance(payload.get("sheets"), dict):
+            raise base.DailyReplenishmentError("快照格式无效")
+        return payload
     main_dataset = base.load_daily_replenishment(path)
     workbook = load_workbook(path, read_only=True, data_only=True, keep_links=False)
     try:
@@ -596,18 +826,19 @@ def load_snapshot(path: Path) -> dict[str, Any]:
         workbook.close()
 
 
-def load_snapshot_cached(path: Path) -> dict[str, Any]:
+def load_snapshot_cached(path: Path, *, copy_payload: bool = True) -> dict[str, Any]:
     """按文件修改时间缓存解析后的快照，避免每次进入页面重读 Excel。"""
     cache_key = str(path.resolve())
     modified = path.stat().st_mtime_ns
     with _snapshot_cache_lock:
         cached = _snapshot_cache.get(cache_key)
         if cached and cached[0] == modified:
-            return copy.deepcopy(cached[1])
+            return copy.deepcopy(cached[1]) if copy_payload else cached[1]
     payload = load_snapshot(path)
     with _snapshot_cache_lock:
-        _snapshot_cache[cache_key] = (modified, copy.deepcopy(payload))
-    return payload
+        _snapshot_cache[cache_key] = (modified, payload)
+    # Shared references are read-only and only used by the authorization projector.
+    return copy.deepcopy(payload) if copy_payload else payload
 
 
 def cache_snapshot_payload(path: Path, payload: dict[str, Any]) -> None:
@@ -647,7 +878,7 @@ def _attach_client_cache_meta(
     stores = "\x1f".join(sorted(_normalized_store(value) for value in access.get("read_stores") or set()))
     skus = "\x1f".join(sorted(str(value or "").strip() for value in access.get("visible_skus") or set()))
     scope_hash = hashlib.sha256(f"{stores}|{skus}".encode("utf-8")).hexdigest()[:16]
-    prefix = f"daily-replenishment-operation:v2:{_snapshot_owner_key(user_name)}:"
+    prefix = f"daily-replenishment-operation:v3:{_snapshot_owner_key(user_name)}:"
     meta["client_cache_prefix"] = prefix
     meta["client_cache_key"] = f"{prefix}{path.stat().st_mtime_ns}:{scope_hash}"
     return meta
@@ -690,8 +921,11 @@ def refresh():
             return jsonify({"success": False, "message": "当前用户在 DianQuanXian 中只有阅读权限，不能生成或刷新"}), 403
         stores = set(access["read_stores"])
         uploaded = request.files.get("file")
-        overrides = {}
+        overrides, _ = _operation_parameters(owner=_parameter_owner())
         for form_key, setting_key, caster in (
+            ("targetDaysA", "target_a", int),
+            ("targetDaysB", "target_b", int),
+            ("targetDaysC", "target_c", int),
             ("listingDays", "low_margin_listing_days", int),
             ("recentDays", "low_margin_recent_days", int),
             ("marginThreshold", "low_margin_threshold", float),
@@ -700,8 +934,13 @@ def refresh():
             if raw:
                 try:
                     overrides[setting_key] = caster(raw)
+                    if setting_key in {"target_a", "target_b", "target_c"} and not 1 <= overrides[setting_key] <= 365:
+                        return jsonify({"success": False, "message": "ABC类目标天数必须为1到365之间的整数"}), 400
                 except ValueError:
                     return jsonify({"success": False, "message": "参数格式不正确"}), 400
+        overrides = _validate_operation_parameters(overrides)
+        owner = _parameter_owner()
+        personal_snapshot = _parameter_snapshot_path(owner)
         source = None
         if uploaded and getattr(uploaded, "filename", ""):
             source = base.save_uploaded_workbook(uploaded)
@@ -710,7 +949,7 @@ def refresh():
         job_id = uuid.uuid4().hex
         app = current_app._get_current_object()
         with _refresh_jobs_lock:
-            _refresh_jobs[job_id] = {"status": "queued", "user": user_name}
+            _refresh_jobs[job_id] = {"status": "queued", "user": user_name, "owner": owner}
 
         def run_job():
             try:
@@ -722,15 +961,10 @@ def refresh():
                         _refresh_jobs[job_id]["status"] = "running"
                     with _refresh_lock:
                         dataset = generate_operation_dataset(source, query_executor=base.sf_db, overrides=overrides)
-                        snapshot = get_shared_snapshot_path()
-                        staging = snapshot.with_name(f'.{uuid.uuid4().hex}.xlsx')
-                        try:
-                            save_operation_workbook(dataset, staging)
-                            os.replace(staging, snapshot)
-                        finally:
-                            staging.unlink(missing_ok=True)
-                        payload = _sheet_payload(dataset)
-                        cache_snapshot_payload(snapshot, payload)
+                        snapshot = personal_snapshot
+                        payload = _scope_snapshot_payload(_sheet_payload(dataset), access)
+                        payload.setdefault("generation", {}).update(operation_owner=owner, operation_parameters=overrides)
+                        save_json_snapshot(snapshot, payload)
                     snapshot_meta = _snapshot_payload(snapshot, user_name=user_name)
                     payload = _scope_snapshot_payload(payload, access)
                     snapshot_meta['download_available'] = True
@@ -745,7 +979,7 @@ def refresh():
 
         _refresh_executor.submit(run_job)
         return jsonify({"success": True, "jobId": job_id, "status": "queued", "message": "刷新任务已在后台开始，切换页面不会中断"}), 202
-    except base.DailyReplenishmentError as exc:
+    except (base.DailyReplenishmentError, ValueError, OverflowError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     except Exception as exc:
         current_app.logger.exception("Failed to refresh daily replenishment operation")
@@ -757,7 +991,7 @@ def refresh():
 def refresh_status(job_id):
     with _refresh_jobs_lock:
         job = _refresh_jobs.get(job_id)
-        if not job or job.get("user") != _current_user_name():
+        if not job or job.get("owner") != _parameter_owner():
             return jsonify({"success": False, "message": "刷新任务不存在"}), 404
         result = dict(job)
     if result.get("status") == "completed":
@@ -777,15 +1011,26 @@ def data():
     snapshot, is_shared = _resolve_snapshot_for_user(user_name)
     if snapshot is None:
         return jsonify({"success": False, "message": "今日的智能补货中心-亚马逊快照尚未生成"}), 404
-    payload = load_snapshot_cached(snapshot)
-    # Apply authorization on every response, including a user's own snapshot.
-    # File ownership only selects a cache candidate; it must not grant data scope.
-    payload = _scope_snapshot_payload(payload, access)
     snapshot_meta = _snapshot_payload(snapshot, user_name=user_name)
     snapshot_meta["download_available"] = True
     _attach_client_cache_meta(snapshot_meta, snapshot, user_name, access)
+    expected_version = request.args.get("version")
+    if expected_version and expected_version != snapshot_meta.get("client_cache_key"):
+        return jsonify(success=False, message="快照或店铺权限已变化，请重新加载页面", code="snapshot_changed"), 409
+    selected_sheet = request.args.get("sheet")
+    if selected_sheet and selected_sheet not in SNAPSHOT_SHEET_ORDER:
+        return jsonify(success=False, message="未知工作表"), 400
+    # Authorization is freshly queried above on every initial and lazy request.
+    source = load_snapshot_cached(snapshot, copy_payload=False)
+    wanted = {selected_sheet} if selected_sheet else ({base.SHEET_NAME} if request.args.get("view") == "initial" else None)
+    payload = _scope_snapshot_payload(source, access, sheet_names=wanted)
+    if selected_sheet and selected_sheet not in payload["sheets"]:
+        return jsonify(success=False, message="当前快照不包含此工作表"), 404
+    payload["available_sheets"] = [name for name in SNAPSHOT_SHEET_ORDER if name in source.get("sheets", {})]
     payload.update(success=True, stores=sorted(stores), snapshot=snapshot_meta)
-    return jsonify(payload)
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _sea_shipping_recommendation_sql() -> str:
@@ -858,6 +1103,19 @@ def _write_snapshot_sheet(path: Path, *, rows: list[list[Any]] | None = None, re
 
     The caller holds _refresh_lock so a refresh cannot replace this update.
     """
+    if path.suffix.lower() == ".json":
+        payload = load_snapshot_cached(path)
+        sheets = payload["sheets"]
+        if rows is None:
+            if sheet_name not in sheets:
+                return False
+            existing = sheets[sheet_name].get("rows") or []
+            rows = [row for row in existing if row and str(row[0] or "").lstrip("@").strip() not in (removed_skus or set())]
+            if len(rows) == len(existing):
+                return False
+        sheets[sheet_name] = {"columns": columns or ["SKU", "日均销量"], "rows": rows}
+        save_json_snapshot(path, payload)
+        return True
     workbook = load_workbook(path)
     temp_path = None
     try:
@@ -891,12 +1149,8 @@ def _write_snapshot_sheet(path: Path, *, rows: list[list[Any]] | None = None, re
 def populate_sea_recommendation_snapshot(path: Path, *, query_executor=base.sf_db) -> bool:
     """One-time migration for an existing daily snapshot; never called on page reads."""
     with _refresh_lock:
-        workbook = load_workbook(path, read_only=True)
-        try:
-            if SEA_RECOMMENDATION_SHEET in workbook.sheetnames:
-                return False
-        finally:
-            workbook.close()
+        if SEA_RECOMMENDATION_SHEET in load_snapshot_cached(path).get("sheets", {}):
+            return False
         items = _normalize_sea_shipping_rows(query_executor(_sea_shipping_recommendation_sql()) or [])
         return _write_snapshot_sheet(path, rows=[[item["sku"], item["avg_daily_sales"]] for item in items])
 
@@ -1134,48 +1388,27 @@ COMMIT TRANSACTION;""", params=(sku, sku, note, stamp, sku, sku, stamp, note, us
             if is_shared:
                 own = get_snapshot_path(user_name=user_name)
                 own.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(snapshot, own)
+                _copy_snapshot(snapshot, own)
                 snapshot = own
-            workbook = load_workbook(snapshot)
-            temp_path = None
-            try:
-                ws = workbook[base.SHEET_NAME]
-                if base.STYLE_SHEET_NAME not in workbook.sheetnames:
-                    metadata = workbook.create_sheet(base.STYLE_SHEET_NAME)
-                    metadata.append(["行号", "列序号", "样式"])
-                    metadata.sheet_state = "hidden"
-                metadata = workbook[base.STYLE_SHEET_NAME]
-                if base.COMMENT_SHEET_NAME not in workbook.sheetnames:
-                    comments = workbook.create_sheet(base.COMMENT_SHEET_NAME)
-                    comments.append(["行号", "列序号", "批注"])
-                    comments.sheet_state = "hidden"
-                comments = workbook[base.COMMENT_SHEET_NAME]
-                for index, row in enumerate(main["rows"]):
-                    if str(row[sku_col] or "").strip() != sku:
-                        continue
-                    remark_col = columns.index("备注")
-                    previous = str(row[remark_col] or "")
-                    if note not in previous:
-                        base._write_literal(ws.cell(index + 2, remark_col + 1), "\n".join(filter(None, [previous, note])))
-                    order_cell = ws.cell(index + 2, columns.index("订货量") + 1)
-                    order_cell.value = 0
-                    order_cell.comment = Comment("智能补货建议：0 件（清货产品，不下单）\n" + note, "智能补货")
-                    comments.append([index + 2, columns.index("订货量"), order_cell.comment.text])
-                    for column in range(1, 18):
-                        tokens = list((main.get("styles", {}).get(str(index), {})).get(str(column - 1), []))
-                        if "mark-clearance" not in tokens:
-                            tokens.append("mark-clearance")
-                        metadata.append([index + 2, column - 1, " ".join(tokens)])
-                        base._apply_cell_business_styles(ws.cell(index + 2, column), ["mark-clearance"])
-                with tempfile.NamedTemporaryFile(dir=snapshot.parent, suffix=".xlsx", delete=False) as tmp:
-                    temp_path = Path(tmp.name)
-                workbook.save(temp_path)
-                os.replace(temp_path, snapshot)
-            finally:
-                workbook.close()
-                if temp_path:
-                    temp_path.unlink(missing_ok=True)
-            updated = load_snapshot(snapshot)
+            for index, row in enumerate(main["rows"]):
+                if str(row[sku_col] or "").strip() != sku:
+                    continue
+                remark_col = columns.index("备注")
+                previous = str(row[remark_col] or "")
+                if note not in previous:
+                    row[remark_col] = "\n".join(filter(None, [previous, note]))
+                order_col = columns.index("订货量")
+                row[order_col] = 0
+                main.setdefault("comments", {}).setdefault(str(index), {})[str(order_col)] = "智能补货建议：0 件（清货产品，不下单）\n" + note
+                styles = main.setdefault("styles", {}).setdefault(str(index), {})
+                for column in range(17):
+                    tokens = list(styles.get(str(column), []))
+                    if "mark-clearance" not in tokens:
+                        tokens.append("mark-clearance")
+                    styles[str(column)] = tokens
+            snapshot = snapshot.with_suffix(".json")
+            save_json_snapshot(snapshot, payload)
+            updated = payload
             result = _scope_snapshot_payload(updated, access)
             cache_snapshot_payload(snapshot, updated)
             meta = _snapshot_payload(snapshot, user_name=user_name)
@@ -1220,25 +1453,15 @@ def add_note():
             if is_shared:
                 own = get_snapshot_path(user_name=user_name)
                 own.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(snapshot, own)
+                _copy_snapshot(snapshot, own)
                 snapshot = own
-            workbook = load_workbook(snapshot)
-            temp_path = None
-            try:
-                ws = workbook[base.SHEET_NAME]
-                for index in matching:
-                    previous = str(main["rows"][index][remark_col] or "")
-                    entry = f"运营备注：{note}（{user_name} · {stamp}）"
-                    base._write_literal(ws.cell(index + 2, remark_col + 1), "\n".join(filter(None, [previous, entry])))
-                with tempfile.NamedTemporaryFile(dir=snapshot.parent, suffix=".xlsx", delete=False) as tmp:
-                    temp_path = Path(tmp.name)
-                workbook.save(temp_path)
-                os.replace(temp_path, snapshot)
-            finally:
-                workbook.close()
-                if temp_path:
-                    temp_path.unlink(missing_ok=True)
-            updated = load_snapshot(snapshot)
+            for index in matching:
+                previous = str(main["rows"][index][remark_col] or "")
+                entry = f"运营备注：{note}（{user_name} · {stamp}）"
+                main["rows"][index][remark_col] = "\n".join(filter(None, [previous, entry]))
+            snapshot = snapshot.with_suffix(".json")
+            save_json_snapshot(snapshot, payload)
+            updated = payload
             cache_snapshot_payload(snapshot, updated)
             result = _scope_snapshot_payload(updated, access)
             meta = _snapshot_payload(snapshot, user_name=user_name)
@@ -1293,23 +1516,13 @@ COMMIT TRANSACTION;""", params=(sku, group, kind, sku, group, sku, group, kind))
             if is_shared:
                 own = get_snapshot_path(user_name=user_name)
                 own.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(snapshot, own)
+                _copy_snapshot(snapshot, own)
                 snapshot = own
-            workbook = load_workbook(snapshot)
-            temp_path = None
-            try:
-                ws = workbook[base.SHEET_NAME]
-                for index in matching:
-                    base._write_literal(ws.cell(index + 2, ab_col + 1), ab_value)
-                with tempfile.NamedTemporaryFile(dir=snapshot.parent, suffix=".xlsx", delete=False) as tmp:
-                    temp_path = Path(tmp.name)
-                workbook.save(temp_path)
-                os.replace(temp_path, snapshot)
-            finally:
-                workbook.close()
-                if temp_path:
-                    temp_path.unlink(missing_ok=True)
-            updated = load_snapshot(snapshot)
+            for index in matching:
+                main["rows"][index][ab_col] = ab_value
+            snapshot = snapshot.with_suffix(".json")
+            save_json_snapshot(snapshot, payload)
+            updated = payload
             cache_snapshot_payload(snapshot, updated)
             result = _scope_snapshot_payload(updated, access)
             meta = _snapshot_payload(snapshot, user_name=user_name)
@@ -1341,10 +1554,10 @@ def update_order_quantities():
             if is_shared:
                 own_snapshot = get_snapshot_path(user_name=user_name)
                 own_snapshot.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(snapshot, own_snapshot)
+                _copy_snapshot(snapshot, own_snapshot)
                 snapshot = own_snapshot
             _save_snapshot_quantity_changes(snapshot, access, changes)
-            payload = _scope_snapshot_payload(load_snapshot_cached(snapshot), access)
+            payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
         snapshot_meta = _snapshot_payload(snapshot, user_name=user_name)
         _attach_client_cache_meta(snapshot_meta, snapshot, user_name, access)
         payload.update(success=True, stores=sorted(access["read_stores"]), snapshot=snapshot_meta)
@@ -1366,7 +1579,7 @@ def download():
         return jsonify({"success": False, "message": "今日快照尚未生成"}), 404
     from io import BytesIO
     from openpyxl import Workbook
-    payload = _scope_snapshot_payload(load_snapshot_cached(snapshot), access)
+    payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
     workbook = Workbook()
     workbook.remove(workbook.active)
     for name, sheet in (payload.get('sheets') or {}).items():
@@ -1381,7 +1594,7 @@ def download():
     workbook.save(stream)
     workbook.close()
     stream.seek(0)
-    return send_file(stream, as_attachment=True, download_name=snapshot.name,
+    return send_file(stream, as_attachment=True, download_name=snapshot.with_suffix(".xlsx").name,
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', max_age=0)
 
 
@@ -1676,7 +1889,7 @@ def create_sellfox_purchase_plan():
             snapshot, is_shared = _resolve_snapshot_for_user(user_name)
             if snapshot is None:
                 return jsonify(success=False, message="请先生成今日快照"), 404
-            payload = _scope_snapshot_payload(load_snapshot_cached(snapshot), access)
+            payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
             main = (payload.get("sheets") or {}).get(base.SHEET_NAME) or {}
             rows = _purchase_plan_confirmed_rows(main, confirmations)
             store_col = main["columns"].index("店铺")
@@ -1688,16 +1901,24 @@ def create_sellfox_purchase_plan():
             if is_shared:
                 own = get_snapshot_path(user_name=user_name)
                 own.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(snapshot, own)
+                _copy_snapshot(snapshot, own)
                 snapshot = own
             _save_snapshot_quantity_changes(snapshot, access, confirmations)
         ledger = get_output_dir(create=True) / "_采购计划" / "sellfox_requests.sqlite"
-        result, reused = sellfox_purchase.create_once(api_payload, ledger)
-        return jsonify(success=True, message="该采购计划已创建，请到赛狐查看" if reused else "已在赛狐保存采购计划",
+        sources = [main["rows"][int(item["index"])][main["columns"].index("SKU")] for item in confirmations]
+        with purchase_audit.trace(module="亚马逊补货", action="赛狐创建采购计划",
+                                 user_id=str(session.get("feishu_user_id") or ""), user_name=user_name,
+                                 items=purchase_audit.template_items(rows, sources),
+                                 queue_dir=get_output_dir(create=True) / "_留痕补偿", snapshot=snapshot.name) as audit:
+            result, reused = sellfox_purchase.create_once(api_payload, ledger)
+            audit.result, audit.reused = result, reused
+        return jsonify(success=True, audit_id=audit.id, audit_pending=audit.pending, message="该采购计划已创建，请到赛狐查看" if reused else "已在赛狐保存采购计划",
                        data=result, reused=reused, item_count=len(rows), creator=user_name,
                        warehouse=PURCHASE_PLAN_WAREHOUSE)
     except base.DailyReplenishmentError as exc:
         return jsonify(success=False, message=str(exc)), 400
+    except purchase_audit.AuditUnavailable as exc:
+        return jsonify(success=False, message=str(exc)), 503
     except sellfox_purchase.PurchaseRejected as exc:
         return jsonify(success=False, message=str(exc)), 400
     except sellfox_purchase.PurchaseUncertain as exc:
@@ -1717,7 +1938,7 @@ def purchase_plan():
         snapshot, is_shared = _resolve_snapshot_for_user(user_name)
         if snapshot is None:
             return jsonify({"success": False, "message": "今日的智能补货中心-亚马逊快照尚未生成，请先点“生成 / 刷新”"}), 404
-        payload = _scope_snapshot_payload(load_snapshot_cached(snapshot), access)
+        payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
         sheet_payload = (payload.get("sheets") or {}).get(base.SHEET_NAME) or {}
         confirmed_items: list[dict[str, Any]] | None = None
         if request.method == "POST":
@@ -1730,23 +1951,34 @@ def purchase_plan():
                 if is_shared:
                     own_snapshot = get_snapshot_path(user_name=user_name)
                     own_snapshot.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(snapshot, own_snapshot)
+                    _copy_snapshot(snapshot, own_snapshot)
                     snapshot = own_snapshot
                 _save_snapshot_quantity_changes(snapshot, access, confirmed_items)
         else:
             rows = _purchase_plan_rows(sheet_payload)
 
+        if not rows:
+            raise base.DailyReplenishmentError("没有可导出的采购明细")
         today = date.today()
         download_name = f"{today.month}.{today.day}下单导入.xlsx"
         output_dir = get_output_dir(create=True) / "_采购计划"
         output_dir.mkdir(parents=True, exist_ok=True)
         destination = output_dir / f"{today.isoformat()}_{uuid.uuid4().hex[:8]}下单导入.xlsx"
-        _write_purchase_plan_template(rows, destination)
-
-        response = send_file(destination, as_attachment=True, download_name=download_name, max_age=0)
+        sources = ([sheet_payload["rows"][int(item["index"])][sheet_payload["columns"].index("SKU")] for item in confirmed_items]
+                   if confirmed_items is not None else [item["source_sku"] for item in _purchase_plan_item_details(sheet_payload)])
+        with purchase_audit.trace(module="亚马逊补货", action="生成Excel导入模板",
+                                 user_id=str(session.get("feishu_user_id") or ""), user_name=user_name,
+                                 items=purchase_audit.template_items(rows, sources), filename=download_name,
+                                 queue_dir=get_output_dir(create=True) / "_留痕补偿", snapshot=snapshot.name) as audit:
+            _write_purchase_plan_template(rows, destination)
+            response = send_file(destination, as_attachment=True, download_name=download_name, max_age=0)
+        response.headers["X-Audit-ID"] = audit.id
+        response.headers["X-Audit-Pending"] = "1" if audit.pending else "0"
         response.headers["X-Purchase-Plan-Rows"] = str(len(rows))
         response.headers["X-Purchase-Plan-Min-Qty"] = str(PURCHASE_PLAN_MIN_QTY)
         return response
+    except purchase_audit.AuditUnavailable as exc:
+        return jsonify(success=False, message=str(exc)), 503
     except base.DailyReplenishmentError as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     except Exception as exc:
@@ -1829,3 +2061,49 @@ SELECT SUM(CAST(ISNULL(ShuLiang,0) AS FLOAT)) FROM v_KuCun1 WHERE SKU=N'{safe_sk
     except Exception:
         current_app.logger.exception("Failed to load shipping reference")
         return jsonify(success=False, message="发货参考暂时无法读取，请稍后重试"), 500
+
+
+@daily_replenishment_operation_bp.post("/api/ai/daily-replenishment-operation/fba-quantity")
+@require_permission(PERMISSION_NAME)
+def update_fba_quantity():
+    user = _current_user_name()
+    _, access = scoped_query_executor(user)
+    if not access.get('can_write'):
+        return jsonify(success=False, message="当前用户没有修改发货量的权限"), 403
+    body = request.get_json(silent=True)
+    keys = ('SKU', '店', '国', 'ASIN', 'MSKU')
+    if not isinstance(body, dict) or type(body.get('quantity')) is not int or not 0 <= body['quantity'] <= 2147483647 or not isinstance(body.get('record'), dict):
+        return jsonify(success=False, message="发货量必须为非负整数"), 400
+    identity = {k: str(body['record'].get(k) or '').strip() for k in keys}
+    if not identity['SKU'] or _normalized_store(identity['店']) not in access.get('write_stores', set()):
+        return jsonify(success=False, message="该记录不在当前可写店铺范围内"), 403
+    with _refresh_lock:
+        snapshot, shared = _resolve_snapshot_for_user(user)
+        if snapshot is None:
+            return jsonify(success=False, message="请先生成今日快照"), 404
+        payload = load_snapshot_cached(snapshot)
+        sheet = payload.get('sheets', {}).get('FBA发货', {})
+        columns = sheet.get('columns', [])
+        if any(k not in columns for k in (*keys, '发货量')):
+            return jsonify(success=False, message="快照缺少发货字段，请重新生成"), 400
+        matching = [i for i, row in enumerate(sheet.get('rows', [])) if all(str(row[columns.index(k)] or '').strip() == identity[k] for k in keys)]
+        if len(matching) != 1:
+            return jsonify(success=False, message="记录已变化或存在重复，请刷新后重试"), 409
+        index = matching[0]
+        row = sheet['rows'][index]
+        after = None
+        if all(k in columns for k in ('FBA库存','FBA在途','日均销量','发货后FBA可售天数')):
+            daily = base._as_number(row[columns.index('日均销量')]) or 0
+            stock = sum(base._as_number(row[columns.index(k)]) or 0 for k in ('FBA库存','FBA在途'))
+            after = round((stock + body['quantity']) / daily) if daily > 0 else 999
+        if shared:
+            own = get_snapshot_path(user_name=user)
+            own.parent.mkdir(parents=True, exist_ok=True)
+            _copy_snapshot(snapshot, own)
+            snapshot = own
+        row[columns.index('发货量')] = body['quantity']
+        if after is not None:
+            row[columns.index('发货后FBA可售天数')] = after
+        snapshot = snapshot.with_suffix('.json')
+        save_json_snapshot(snapshot, payload)
+    return jsonify(success=True, quantity=body['quantity'], after_days=after)

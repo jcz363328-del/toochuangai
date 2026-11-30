@@ -375,17 +375,9 @@ def _get_cloud_documents_agent():
     global _cloud_documents_agent
     if _cloud_documents_agent is not None:
         return _cloud_documents_agent
-    file_path = os.path.join(os.path.dirname(__file__), "cloud_documents.py")
-    spec = importlib.util.spec_from_file_location("cloud_documents_module", file_path)
-    if spec is None or spec.loader is None:
-        _cloud_documents_agent = None
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    agent_cls = getattr(module, "CloudDocumentsScoringAgent", None)
-    if agent_cls is None:
-        _cloud_documents_agent = None
-        return None
+    # The root cloud_documents.py is a sys.modules compatibility shim. Loading
+    # it with exec_module leaves the temporary module without the agent class.
+    from integrations.feishu.cloud_documents import CloudDocumentsScoringAgent as agent_cls
     _cloud_documents_agent = agent_cls(
         access_token_getter=permission_manager.get_access_token,
         ocr_image_func=_ocr_images_bytes_with_ai,

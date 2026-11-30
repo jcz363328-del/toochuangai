@@ -9,7 +9,7 @@ from Department.内容生产工厂 import tk_customer_service_routes as routes
 
 class McfExportTests(unittest.TestCase):
     def setUp(self):
-        self.items = [{'SKU': "SKU-A", 'dian': 'SHOP', 'FaYangDingDanHao': '001234567890123456789'}]
+        self.items = [{'SKU': "SKU-A", 'dian': 'SHOP', 'FaYangDingDanHao': '001234567890123456789', 'wanghongdizhi': 'John, 12 Main St, Austin TX 00123, US'}]
         self.base = {'*订单号': self.items[0]['FaYangDingDanHao'], '*收件人': 'John',
                      '电话': '+11234567890', '*邮编': '00123', '*国家二字码': 'US',
                      '州/省': 'TX', '区/县': '', '*城市': 'Austin', '*地址1': '12 Main St', '地址2': ''}
@@ -37,6 +37,18 @@ class McfExportTests(unittest.TestCase):
         self.assertEqual(rows[0]['* Goods ID'], '')
         self.assertIn('绑定邮箱', errors[0]['错误原因'])
 
+    def test_phone_has_us_prefix_without_duplicate_country_code(self):
+        for phone in ('2345678901', '+12345678901', '(+1)2345678901', '1 (234) 567-8901'):
+            with self.subTest(phone=phone):
+                self.base['电话'] = phone
+                rows, _ = routes._tk_customer_service_build_mcf_rows(
+                    self.items, build_export_rows=self.builder, sf_db=self.database)
+                self.assertEqual(rows[0]['* Contact Phone'], '(+1)2345678901')
+        self.base['电话'] = ''
+        rows, _ = routes._tk_customer_service_build_mcf_rows(
+            self.items, build_export_rows=self.builder, sf_db=self.database)
+        self.assertEqual(rows[0]['* Contact Phone'], '')
+
     def test_endpoint_exports_text_ids_and_forwards_filters(self):
         app = Flask(__name__)
         calls = []
@@ -56,10 +68,20 @@ class McfExportTests(unittest.TestCase):
             workbook = load_workbook(BytesIO(response.get_data()))
         sheet = workbook['全部数据']
         self.assertEqual([c.value for c in sheet[1]], routes.MCF_HEADERS)
-        self.assertEqual(sheet['A2'].value, '001234567890123456789')
-        self.assertEqual(sheet['L2'].data_type, 's')
-        self.assertEqual(sheet['E2'].value, '00123')
-        self.assertEqual(sheet['M2'].value, 1)
+        self.assertEqual([c.value or '' for c in sheet[2]], routes.MCF_EXAMPLE_ROW)
+        self.assertEqual(sheet['A3'].value, routes.MCF_INSTRUCTIONS)
+        self.assertEqual(sheet.freeze_panes, 'A4')
+        self.assertEqual(sheet.max_row, 4)
+        self.assertEqual(sheet['A4'].value, '001234567890123456789')
+        self.assertEqual(sheet['N4'].data_type, 's')
+        self.assertEqual(sheet['N4'].value, '2159386248354310')
+        self.assertEqual(sheet['L4'].value, self.items[0]['wanghongdizhi'])
+        self.assertEqual(sheet['M4'].value, 'SKU-A')
+        self.assertEqual(sheet['L1'].value, '短地址')
+        self.assertEqual(sheet['K1'].value, 'Address line 2')
+        self.assertEqual(sheet['E4'].value, '00123')
+        self.assertEqual(sheet['O4'].value, 1)
+        self.assertEqual(sheet['O4'].data_type, 'n')
         self.assertEqual(calls[0][2:], (['SHOP'], ['Alice'], ['ORDER']))
 
 

@@ -237,7 +237,7 @@ document.getElementById('submitForm').addEventListener('submit', function(e) {
     })
     .then(response => {
         if (response.data.success) {
-            InnovationApp.showMessage(response.data.message, 'success');
+            InnovationApp.showMessage('提案提交成功！可在“创新提案管理”中查看进度。', 'success');
             const notify = response.data.notify || {};
             if ((notify.failed || 0) > 0) {
                 const failedDepts = (notify.failed_departments || []).join('、');

@@ -1089,8 +1089,18 @@ def _tk_customer_service_build_export_rows(
 MCF_HEADERS = [
     '* External Order ID', '* Consumer Name', '* Contact Phone', '* E-mail',
     '* Postcode', '* Region', '* State or Region', 'Distrct or County',
-    '* City', '* Address line 1', 'Address line 2', '* Goods ID', '* Goods quantity',
+    '* City', '* Address line 1', 'Address line 2', '短地址', 'SKU', '* Goods ID', '* Goods quantity',
 ]
+
+MCF_EXAMPLE_ROW = [
+    'SPF12345567890', 'John Lee', '(+1)1211223910', 'xx@x.com',
+    '12345', 'US', 'Alabama', 'Baldwin', 'Bay Minette',
+    'Apt. 302, 5th Ave', 'San Jose', '', '', '1.5393E+14', 2,
+]
+MCF_INSTRUCTIONS = (
+    'Please keep the top 3 rows, input data from the 4th row.'
+    'If you have multiple goods id in one order, please repeat the other information and insert a new row.'
+)
 
 
 def _tk_customer_service_build_mcf_rows(items, *, build_export_rows, sf_db):
@@ -1100,6 +1110,14 @@ def _tk_customer_service_build_mcf_rows(items, *, build_export_rows, sf_db):
         return '' if value is None else str(value).strip()
     def key(value):
         return text(value).casefold()
+    def mcf_phone(value):
+        phone = text(value)
+        if not phone:
+            return ''
+        digits = ''.join(char for char in phone if char.isdigit())
+        if len(digits) == 11 and digits.startswith('1'):
+            digits = digits[1:]
+        return '(+1)' + digits
     def lookup(table, column, values, fields):
         result = []
         values = sorted({text(v) for v in values if text(v)})
@@ -1132,10 +1150,11 @@ def _tk_customer_service_build_mcf_rows(items, *, build_export_rows, sf_db):
             errors.append({'订单号': item.get('FaYangDingDanHao', ''), 'SKU': item.get('SKU', ''),
                            '店铺': item.get('dian', ''), '客服备注': item.get('kefubeizhu', ''),
                            '网红地址原文': item.get('wanghongdizhi', ''), '错误原因': '；'.join(issues)})
-        values = [text(row['*订单号']), row['*收件人'], text(row['电话']),
+        values = [text(row['*订单号']), row['*收件人'], mcf_phone(row['电话']),
                   next(iter(email)) if len(email) == 1 else '', text(row['*邮编']),
                   row['*国家二字码'], row['州/省'], row['区/县'], row['*城市'],
-                  row['*地址1'], row['地址2'], next(iter(goods)) if len(goods) == 1 else '', 1]
+                  row['*地址1'], row['地址2'], text(row.get('短地址', item.get('wanghongdizhi', ''))),
+                  text(item.get('SKU')), next(iter(goods)) if len(goods) == 1 else '', 1]
         result.append(dict(zip(MCF_HEADERS, values)))
     return result, errors
 
@@ -1192,12 +1211,15 @@ def api_tk_customer_service_export(
             error_df.to_excel(writer, index=False, sheet_name='导出错误列表')
             if is_mcf:
                 sheet = writer.sheets['全部数据']
+                sheet.insert_rows(2, amount=2)
+                for column, value in enumerate(MCF_EXAMPLE_ROW, start=1):
+                    sheet.cell(row=2, column=column, value=value)
+                sheet.cell(row=3, column=1, value=MCF_INSTRUCTIONS)
                 from openpyxl.styles import Font, PatternFill
                 for cell in sheet[1]:
                     cell.fill = PatternFill('solid', fgColor='212529')
                     cell.font = Font(color='FFFFFF')
-                sheet.freeze_panes = 'A2'
-                sheet.auto_filter.ref = sheet.dimensions
+                sheet.freeze_panes = 'A4'
                 for cells in sheet.iter_rows(min_row=2):
                     for cell in cells[:-1]:
                         cell.number_format = '@'

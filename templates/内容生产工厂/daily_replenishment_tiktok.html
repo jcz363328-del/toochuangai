@@ -4,13 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-Tiktok - 图创AI系统</title>
+
+
 <style>/* ==========================================================================
-   智能补货中心-Tiktok · 前端改版 Demo
-   设计语言：暖纸底 + 细线卡片 + 单一强调色（墨绿），数据用色只做弱底强调
+   智能补货中心-亚马逊 · 运营工作台
+   设计语言：暖纸底 + 细线卡片 + 单一强调色（亮黄），数据用色只做弱底强调
    ========================================================================== */
 
 :root {
-    --paper: #f4f2ec;
+    --paper: #f7f7f2;
     --paper-2: #efece3;
     --surface: #ffffff;
     --surface-2: #fbfaf6;
@@ -24,10 +26,10 @@
     --muted: #857f72;
     --muted-2: #a9a294;
 
-    --accent: #2f6b53;
-    --accent-2: #24543f;
-    --accent-soft: #e9f1ec;
-    --accent-line: #cfe1d6;
+    --accent: #ffdf24;
+    --accent-2: #756000;
+    --accent-soft: #fff9cf;
+    --accent-line: #efdb78;
 
     --danger: #ad2b1f;
     --danger-soft: #fbeae7;
@@ -101,7 +103,7 @@ h1, h2, h3, h4, p { margin: 0; }
     justify-content: space-between;
     gap: 16px;
     height: 54px;
-    padding: 0 22px;
+    padding: 0 14px;
     background: rgba(255, 255, 255, .82);
     backdrop-filter: saturate(180%) blur(14px);
     border-bottom: 1px solid var(--line);
@@ -109,7 +111,7 @@ h1, h2, h3, h4, p { margin: 0; }
 
 .topbar-title {
     min-width: 0;
-    padding: 0 2px;
+    padding: 0;
 }
 .topbar-title .eyebrow {
     font-size: 9.5px;
@@ -212,11 +214,14 @@ h1, h2, h3, h4, p { margin: 0; }
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 8px 14px 34px;
+    padding: 8px 14px 0;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 12px;
+    height: calc(100vh - 54px);
+    min-height: 0;
+    overflow: hidden;
 }
 
 .pagehead {
@@ -394,6 +399,8 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* ------------------------------------------------------------- workspace */
 .ws {
+    flex: 1 1 auto;
+    min-height: 0;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -403,6 +410,7 @@ h1, h2, h3, h4, p { margin: 0; }
 
 .ws-layout {
     min-width: 0;
+    height: 100%;
 }
 
 .sheet-sidebar {
@@ -464,8 +472,67 @@ h1, h2, h3, h4, p { margin: 0; }
     text-align: left;
 }
 .sidebar-status .chip .n { margin-left: auto; }
+.sea-recommendation {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+}
+.sea-recommendation-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 7px 4px;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 620;
+}
+.sea-recommendation-head .count {
+    margin-left: auto;
+    color: var(--muted-2);
+    font-size: 10px;
+    font-weight: 500;
+}
+.sea-recommendation-list {
+    display: grid;
+    gap: 3px;
+    max-height: 190px;
+    overflow-y: auto;
+    padding: 0 2px 2px;
+}
+.sea-recommendation-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 27px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    color: var(--ink-2);
+    font-size: 10.5px;
+}
+.sea-recommendation-row:hover { background: var(--surface); border-color: var(--line-2); }
+.sea-recommendation-row input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); }
+.sea-recommendation-row .sku {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+}
+.sea-recommendation-row .avg { color: var(--accent-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sea-recommendation-empty { padding: 6px 7px; color: var(--muted-2); font-size: 10.5px; }
+.sea-recommendation-actions { display: flex; gap: 4px; margin-top: 5px; }
+.sea-recommendation-actions .link-btn { flex: 0 0 auto; padding: 4px 5px; font-size: 10.5px; }
+.sea-recommendation-actions .btn { flex: 1; min-width: 0; height: 27px; padding: 0 7px; font-size: 10.5px; justify-content: center; }
 
-.ws-main { min-width: 0; }
+.ws-main {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+}
 
 .ws-head {
     display: flex;
@@ -567,6 +634,7 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 
 .ws-tools { display: flex; align-items: center; gap: 4px; }
+.ws-tools .count { margin-left: 8px; }
 .search {
     display: flex;
     align-items: center;
@@ -651,30 +719,12 @@ h1, h2, h3, h4, p { margin: 0; }
 .link-btn:hover { background: var(--accent-soft); }
 .link-btn[hidden] { display: none; }
 
-.notice {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 10px 14px 4px;
-    padding: 9px 12px;
-    border: 1px solid #f0d9d4;
-    border-radius: var(--radius-sm);
-    background: linear-gradient(180deg, #fdf1ef, #fcf7f5);
-    color: #7d2a20;
-    font-size: 12px;
-}
-.notice[hidden] { display: none; }
-.notice .ic { color: var(--danger); }
-.notice b { font-weight: 620; }
-.notice .spacer { flex: 1; }
-.notice .link-btn { color: var(--danger); }
-.notice .link-btn:hover { background: rgba(173, 43, 31, .08); }
-
 /* ----------------------------------------------------------------- table */
 .tablewrap {
+    flex: 1 1 auto;
     overflow: auto;
-    max-height: calc(100vh - 436px);
-    min-height: 340px;
+    max-height: none;
+    min-height: 0;
     background: var(--surface);
     overscroll-behavior: contain;
 }
@@ -770,7 +820,7 @@ td.n { font-variant-numeric: tabular-nums; }
     font-variant-numeric: tabular-nums;
 }
 .qty-input:hover { border-color: var(--line); background: var(--surface); }
-.qty-input:focus { outline: 2px solid var(--accent-line); border-color: var(--accent); background: var(--surface); }
+.qty-input:focus { outline: 2px solid var(--accent-line); border-color: var(--accent); background: var(--surface); color: var(--ink); -webkit-text-fill-color: var(--ink); }
 .qty-input.dirty { border-color: #d6b65e; background: #fff9df; color: var(--ink); }
 td.zero { color: var(--muted-2); }
 td.sku { font-family: var(--mono); font-size: 11.5px; color: var(--ink); letter-spacing: -.01em; }
@@ -825,6 +875,24 @@ body.raw td.mark-recent-sales { background: #00b050 !important; color: #000 !imp
 body.raw td.mark-clearance { background: #a6a6a6 !important; color: #000 !important; }
 body.raw td.mark-new-product, body.raw td.mark-new-local, body.raw td.mark-falling { background: #000 !important; color: #fff !important; }
 
+/* 主表用标签承载状态，数字保留统一的阅读层级。 */
+.grid.label-view tbody td {background:#fff!important;color:#3d4742!important;font-weight:400!important;font-style:normal!important;}
+.grid.label-view tbody tr:hover td {background:#f7faf8!important;}
+.grid.label-view tbody tr.is-active td {background:#eff5f1!important;}
+.grid.label-view tbody tr td:first-child {box-shadow:none!important;}
+.grid.label-view td :is(.t-danger,.t-warn,.t-ocean,.dim,.inf) {color:inherit!important;}
+.grid.label-view .qty-input {width:100%;min-width:48px;box-sizing:border-box;background:#f5f7f6!important;border:1px solid #e0e6e2!important;color:#34443b!important;-webkit-text-fill-color:#34443b!important;}
+.grid.label-view .qty-input.dirty {background:#edf7f0!important;border-color:#69a284!important;}
+.grid.label-view .qty-input:focus {outline:2px solid #d6e9dd;border-color:#478263!important;}
+.sku-identity {display:block;line-height:17px;}
+.sku-statuses {display:flex;gap:4px;align-items:center;margin-top:3px;min-height:16px;font-family:system-ui,sans-serif;letter-spacing:0;}
+.sku-status {display:inline-flex;align-items:center;white-space:nowrap;font-size:10px;line-height:16px;padding:0 6px;border-radius:4px;background:#f0f2f1;color:#66716a;}
+.sku-status.danger {background:#fceceb;color:#aa4740;}
+.sku-status.warn {background:#fff2dd;color:#926821;}
+.sku-status.order {background:#eaf4ed;color:#3d7755;}
+.sku-status.mute {background:#edf0ee;color:#748078;}
+.sku-status.more {padding:0 4px;background:#f4f5f4;color:#879189;cursor:help;}
+.grid.label-view .tag-clear {display:none;}
 /* 可售天数：纯数字显示 */
 td .inf { color: var(--muted-2); }
 
@@ -841,7 +909,6 @@ td .inf { color: var(--muted-2); }
     font-variant-numeric: tabular-nums;
 }
 .ws-foot b { color: var(--ink-2); font-weight: 600; }
-.ws-foot .purpose { color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%; }
 
 .empty {
     padding: 64px 20px;
@@ -1069,7 +1136,7 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
     color: var(--muted-2);
 }
 .pop-search input { flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-size: 11.5px; background: none; }
-.pop-list { flex: 1; overflow: auto; padding: 4px 6px 8px; }
+.pop-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 8px; }
 .filter-option {
     display: flex;
     align-items: center;
@@ -1102,6 +1169,34 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
 }
 .pop-foot .hint { font-size: 10.5px; color: var(--muted); }
 .pop-foot button { font-size: 11px; color: var(--accent); font-weight: 520; }
+
+/* Keep popover controls visible; only the option list scrolls. */
+.pop-head, .pop-search, .pop-foot {flex-shrink:0;}
+.pop.filter-pop {width:320px;max-height:min(480px,calc(100dvh - 24px));}
+.filter-pop .filter-option {min-height:38px;padding:8px 10px;font-size:13px;gap:10px;}
+.filter-pop .filter-option input {width:16px;height:16px;}
+.filter-pop .pop-search {height:36px;}
+.filter-pop .pop-search input {font-size:13px;}
+.filter-pop .pop-foot {flex-wrap:wrap;justify-content:flex-end;}
+.filter-pop .pop-foot .hint {flex:1 0 100%;}
+.filter-pop .pop-foot button {min-height:32px;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);}
+.filter-pop .pop-foot [data-apply] {background:var(--accent);color:white;border-color:var(--accent);}
+.sea-recommendation-head {cursor:pointer;list-style:none;min-height:34px;}
+.sea-recommendation-head::-webkit-details-marker {display:none;}
+.sea-chevron {margin-left:4px;transition:transform .15s;}
+.sea-recommendation[open] .sea-chevron {transform:rotate(180deg);}
+.sea-recommendation:not([open]) {border-left:0;}
+
+#seaRecommendationView[hidden], #replenishmentView[hidden], #stats[hidden] {display:none!important;}
+.sea-directory {margin-top:8px;width:100%;}
+.sea-details .sea-recommendation-list {max-height:calc(100dvh - 260px);min-height:220px;padding:8px 14px;}
+.sea-detail-columns, .sea-details .sea-recommendation-row {display:grid;grid-template-columns:24px minmax(0,1fr) 140px;gap:12px;align-items:center;}
+.sea-detail-columns {padding:12px 22px;background:var(--surface-2);border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);}
+.sea-details .sea-recommendation-row {min-height:46px;padding:9px 8px;border-bottom:1px solid var(--line-2);}
+.sea-details .sea-recommendation-row .sku,.sea-details .sea-recommendation-row .avg {font-size:13px;}
+.sea-details .sea-recommendation-row input {width:16px;height:16px;}
+.sea-detail-hint {margin:6px 0 0;color:var(--muted);font-size:12px;}
+.sea-details .sea-recommendation-actions .btn {height:34px;font-size:12px;flex:none;padding:0 14px;}
 
 .pop.cols { max-height: 420px; }
 .cols-list { display: grid; grid-template-columns: 1fr; gap: 1px; padding: 4px 6px 8px; }
@@ -1306,7 +1401,6 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
 @media (max-width: 1280px) {
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .search input { width: 150px; }
-    .tablewrap { max-height: calc(100vh - 520px); }
 }
 
 @media (max-width: 900px) {
@@ -1317,7 +1411,7 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
     .topbar-title { padding: 0 0 5px; }
     .topbar-right { width: 100%; flex-wrap: wrap; gap: 6px; }
     .topbar .head-actions { width: 100%; padding-bottom: 0; }
-    .page { padding: 16px 12px 26px; }
+    .page { padding: 16px 12px 26px; height: auto; min-height: auto; overflow: visible; }
     .pagehead { flex-direction: column; align-items: flex-start; }
     .head-actions { width: 100%; flex-wrap: wrap; }
     .head-actions .btn { flex: 1; justify-content: center; }
@@ -1335,7 +1429,6 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
     .legend-list { grid-template-columns: 1fr; }
     .drawer { width: calc(100vw - 16px); height: calc(100vh - 16px); border-radius: 10px; }
     .ws-foot { flex-direction: column; align-items: flex-start; }
-    .ws-foot .purpose { max-width: 100%; }
 }
 
 /* ------------------------------------------------------------------ 生产页补充 */
@@ -1349,6 +1442,13 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
 td.zero { color: var(--muted-2); }
 td.dim { color: var(--muted); }
 
+.sales-spark {display:block;width:100%;min-width:120px;height:42px;cursor:crosshair;}
+.trend-large {width:100%;height:190px;}
+.sales-echarts-tooltip {pointer-events:none!important;z-index:150!important;}
+.sales-spark:focus-visible {outline:2px solid #b4d2c0;outline-offset:-2px;border-radius:4px;}
+.spark-cell {padding:1px 6px!important;}
+.spark-heading span {display:block;margin-top:5px;font-size:10px;color:var(--muted);font-weight:400;}
+.spark-missing {font-size:11px;color:var(--muted);}
 /* --------------------------------------------------- 逐日销量走势（明细抽屉） */
 .trend { margin-top: 2px; }
 .trend svg { display: block; width: 100%; height: auto; margin-top: 2px; }
@@ -1357,6 +1457,160 @@ td.dim { color: var(--muted); }
 .trend-sum { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; font-size: 11px; color: var(--muted); }
 .trend-sum b { color: var(--ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 
+
+/* 运营表：统一表头、数字基线与亮黄色交互层级。 */
+.brand-mark {background:#ffdf24;color:#302900;box-shadow:0 4px 12px -6px #b99900;}
+.btn.primary {background:#ffdf24;border-color:#e8c818;color:#302900;font-weight:600;}
+.btn.primary:hover {background:#ffe95c;border-color:#d4b600;}
+.grid thead th {height:82px;padding:10px 10px 8px;vertical-align:top;}
+.th-top {height:34px;align-items:center;}
+.th-name {white-space:normal;line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.th-sort {flex-shrink:0;margin-left:auto;}
+.th-filter {margin-top:6px;}
+.numeric-heading .th-top {justify-content:flex-end;}
+.numeric-heading .th-name {text-align:right;}
+.numeric-heading .th-sort {margin-left:0;}
+.grid tbody td {height:58px;padding:6px 10px;font-variant-numeric:tabular-nums;}
+.grid.label-view tbody tr:hover td {background:#fffdef!important;}
+.grid.label-view tbody tr.is-active td {background:#fff7c2!important;}
+.grid.label-view .qty-input {text-align:right;background:#fffdf1!important;border-color:#e5dfbd!important;color:#423b20!important;-webkit-text-fill-color:#423b20!important;}
+.grid.label-view .qty-input:focus {outline:2px solid #ffed86;border-color:#b99900!important;}
+.grid.label-view .qty-input.dirty {background:#fff4a8!important;border-color:#c4a400!important;}
+.link-btn, .pop-foot button, .grid thead th.sorted .th-sort {color:var(--accent-2);}
+.sales-spark {height:54px;}
+.sales-spark:focus-visible {outline-color:#b99900;}
+.spark-heading {vertical-align:middle!important;}
+.spark-heading span {color:#8a8061;}
+
+
+/* 固定信息列与表头采用相同的对齐方式，避免短值偏向列边缘。 */
+.grid .identity-heading, .grid .identity-cell {text-align:center;}
+.grid .identity-heading .th-top {justify-content:center;position:relative;}
+.grid .identity-heading .th-name {text-align:center;}
+.grid .identity-heading .th-sort {position:absolute;right:0;margin:0;}
+.grid .identity-heading .th-filter {justify-content:center;position:relative;}
+.grid .identity-heading .th-filter .ic {position:absolute;right:4px;}
+.grid .identity-cell {border-right:1px solid #f1eee5;}
+.sku-identity {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px;font-weight:600;}
+.grid .clearance-action {height:24px;padding:0 8px;font-size:11px;line-height:22px;flex-shrink:0;background:#fff4a8;border:1px solid #d6b72e;color:#594600;box-shadow:none;}
+.grid .clearance-action:hover {background:#ffe35b;border-color:#ad8900;}
+.sku-statuses {gap:5px;margin-top:5px;min-height:22px;}
+.sku-status {font-size:11px;font-weight:600;line-height:20px;padding:0 7px;border:1px solid #c8d0cb;border-radius:5px;}
+.sku-status.danger {background:#ffe1de;color:#9d251c;border-color:#e99c94;}
+.sku-status.warn {background:#ffedbc;color:#805000;border-color:#e3bd5d;}
+.sku-status.order {background:#d9f0df;color:#23683d;border-color:#8fc6a0;}
+.sku-status.mute {background:#e8ecea;color:#46574d;border-color:#b7c3bb;}
+.sku-status.more {padding:0 6px;background:#e8ecea;color:#46574d;border-color:#b7c3bb;}
+.grid.label-view tbody td {height:68px;}
+
+
+/* 表头和 SKU 信息同步加强，标签完整展示。 */
+.grid thead th {height:88px;padding:10px 10px 9px;background:#f5f2e7;border-top:1px solid #e1dac3;border-bottom:2px solid #d8c982;color:#514a35;}
+.grid thead th.pin {background:#f5f2e7;}
+.grid .th-name {font-size:12px;font-weight:650;line-height:18px;-webkit-line-clamp:2;}
+.grid .th-top {height:38px;position:relative;padding-right:12px;}
+.grid .th-sort {position:absolute;right:0;margin:0;opacity:.4;}
+.grid .numeric-heading .th-name {flex:1;}
+.grid .identity-heading .th-top {padding:0 12px;}
+.grid .th-filter {height:23px;margin-top:5px;border-color:#e2decd;background:#fffdf6;color:#817963;opacity:1;}
+.grid .th-filter:hover {border-color:#bca956;background:#fff8d5;}
+.grid .spark-heading {font-size:12px;font-weight:650;}
+.grid .spark-heading span {font-weight:400;}
+.grid.label-view td.sku {padding:10px 12px;white-space:normal;overflow:visible;}
+.sku-code {font-size:13px;font-weight:700;color:#263c31;line-height:24px;overflow-wrap:anywhere;}
+.sku-identity {gap:10px;}
+.sku-statuses {flex-wrap:wrap;gap:5px;margin-top:7px;}
+.sku-status {font-size:12px;line-height:22px;padding:0 7px;}
+.grid.label-view tbody td {height:78px;}
+
+
+/* 表头由内容撑高，短字段完整显示，长字段自然换行。 */
+.grid thead th {height:auto;vertical-align:top;padding:12px 10px 10px;white-space:normal;}
+.grid .th-top {height:auto;min-height:38px;display:flex;align-items:center;padding-right:14px;}
+.grid .th-name {display:block;overflow:visible;text-overflow:clip;-webkit-line-clamp:unset;white-space:normal;word-break:normal;overflow-wrap:break-word;line-height:19px;}
+.grid .identity-heading .th-top {padding:0 10px;}
+.grid .identity-heading .th-name {white-space:nowrap;}
+.grid .th-filter {margin-top:8px;}
+.grid .sku-identity {justify-content:flex-start;}
+
+
+.grid.label-view .sku-code {font-weight:500;}
+.grid.label-view .sku-code.new-code {color:#111!important;font-weight:800;}
+.grid.label-view .sku-code.ocean-code, .grid.auxiliary-grid .sku-code.ocean-code {color:#1469d2!important;font-weight:700;}
+
+.grid .status-heading {cursor:default;}
+.status-hint {display:block;margin-top:8px;line-height:23px;font-size:11px;font-weight:400;color:#817963;}
+.grid.label-view td.status-cell {white-space:normal;padding:9px 10px;overflow:visible;}
+.status-cell .sku-statuses {margin:0;gap:5px;}
+.status-cell .sku-status.ink {background:#25221d;color:#fff;border-color:#25221d;}
+.status-cell .sku-status.blue {background:#e6f0fa;color:#1b5b98;border-color:#b4cfe8;}
+.status-cell .sku-status.orange {background:#fff0e3;color:#af530c;border-color:#efbe98;}
+.status-cell .sku-status.green {background:#e3f2e8;color:#226b43;border-color:#a9d1b7;}
+.status-cell .sku-status.line {background:#f1f0ec;color:#655e4d;border-color:#d1ccbd;font-style:italic;}
+
+/* 状态每行最多三项，后续标签自动换行。 */
+.status-cell .sku-statuses {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:5px;}
+.status-cell .sku-status {justify-content:center;white-space:normal;word-break:break-word;text-align:center;min-width:0;}
+
+/* 紧凑信息列；行高由走势与状态标签实际高度决定。 */
+.grid.label-view tbody td {height:58px;padding-top:6px;padding-bottom:6px;}
+.grid.label-view td.sku {padding:6px 10px;}
+.grid.label-view td.status-cell {padding:6px 10px;}
+.grid.label-view .sku-identity {min-height:24px;}
+.grid .th-top {min-height:38px;}
+.grid .identity-heading .th-top {padding-left:0;padding-right:10px;}
+
+/* 固定表头层级高于可滚动表头，列名完整单行显示。 */
+.grid thead th.pin {z-index:12;background:#f5f2e7;}
+.grid .th-top {display:flex;flex-wrap:nowrap;gap:5px;height:24px;min-height:24px;}
+.grid .th-name, .grid .identity-heading .th-name {white-space:nowrap;overflow:visible;overflow-wrap:normal;word-break:normal;flex:0 0 auto;}
+.grid .numeric-heading .th-name {flex:0 0 auto;}
+.grid .field-help {display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;min-width:15px;padding:0;border:1px solid #aaa18a;border-radius:50%;background:transparent;color:#82775e;font:600 10px/1 sans-serif;cursor:help;}
+.grid .field-help:hover,.grid .field-help:focus-visible {background:#ffed93;border-color:#a68a00;color:#4d410a;}
+.grid .spark-heading .th-top span {display:inline;margin:0;color:#514a35;font-size:12px;font-weight:650;}
+
+.topbar-title .replenishment-heading {display:flex;align-items:baseline;gap:10px;line-height:24px;}
+.amazon-wordmark {display:block;object-fit:contain;width:78px;height:28px;flex-shrink:0;align-self:center;transform:translateY(3px);}
+
+/* 筛选入口与列名同排，漏斗高亮表示该列已有筛选。 */
+.grid .th-top .th-filter {position:static;display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:24px;min-width:24px;margin:0 0 0 auto;padding:4px;border:1px solid transparent;border-radius:5px;background:transparent;color:#8b826d;opacity:1;}
+.grid .th-top .th-filter .ic {position:static;width:14px;height:14px;opacity:1;}
+.grid .th-top .th-filter:hover {background:#fff6c7;border-color:#d6bd52;color:#655000;}
+.grid .th-top .th-filter.active {background:#ffe66a;border-color:#c6a819;color:#574600;}
+.grid .identity-heading .th-top {justify-content:flex-start;padding-left:0;}
+.grid .th-top {gap:5px;}
+
+/* 总库存及后续数据列统一居中。 */
+.grid .centered-heading, .grid td.centered-data {text-align:center;}
+.grid .centered-heading .th-top {justify-content:center;}
+.grid .centered-heading .th-name {text-align:center;}
+.grid .centered-heading .th-top .th-filter {margin-left:0;}
+.grid.label-view td.centered-data .qty-input {text-align:center;}
+
+.pop.cols .cols-list {min-height:0;overflow-y:auto;overscroll-behavior:contain;flex:1;}
+.pop.cols .pop-head,.pop.cols .pop-foot {flex-shrink:0;}
+
+.grid td.site-cell {white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:20px;padding:8px 10px;}
+
+.ws-context {flex-wrap:wrap;gap:10px;}
+#tablePurchasePlan {height:32px;padding:0 12px;font-size:12px;white-space:nowrap;}
+.ws-head {flex-wrap:wrap;gap:10px;}
+
+.purchase-result {margin:10px 20px;padding:12px 14px;line-height:1.7;border:1px solid #e3d284;border-radius:8px;background:#fff9dc;color:#705800;}
+.purchase-result[data-tone="success"] {background:#e8f5ec;border-color:#9fceb0;color:#23633b;}
+.purchase-result[data-tone="error"] {background:#fff0ed;border-color:#edb1a5;color:#9b382b;}
+.purchase-result[hidden] {display:none;}
+
+.shipping-reference { margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--surface-2); }
+.shipping-reference-head { display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;font-size:12px; }
+.shipping-reference-head small { font-size:10px;color:var(--muted); }
+.shipping-country { padding:9px 0;border-top:1px solid var(--line);font-size:11px;line-height:1.7; }
+.shipping-country-header { display:flex;justify-content:space-between;gap:8px;align-items:center; }
+.shipping-country-header .ok { color:#28704c; } .shipping-country-header .warn { color:#9c6b0a; } .shipping-country-header .danger { color:#b3261e; }
+.shipping-country p { margin:3px 0;color:var(--ink-2); }
+.shipping-country details { color:var(--muted);font-size:10px; }
+.shipping-country summary { cursor:pointer; }
+.shipping-reference-note { margin:7px 0 0;font-size:10px;color:var(--muted);line-height:1.6; }
 </style>
 <style>
 #fileLabel{display:none}.param-form{display:grid;gap:12px;padding:8px 0 18px}.param-form label{display:grid;gap:6px;font-size:13px;color:var(--muted)}.param-form input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
@@ -1365,6 +1619,81 @@ td.dim { color: var(--muted); }
 .drawer-body .dsec:nth-child(7) .notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}.drawer-body .dsec:nth-child(7) .note{height:100%;box-sizing:border-box}
 @media (max-width:900px){.drawer-body{grid-template-columns:1fr;grid-template-areas:"verdict" "inventory" "trend" "projection" "calculation" "parameters" "marks"}.drawer-body .dsec:only-child{grid-column:auto}.drawer-body .tiles{grid-template-columns:1fr 1fr}.drawer-body .dsec:nth-child(7) .notes{grid-template-columns:1fr}}
 </style>
+<style>
+.drawer-body.fba-detail { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); grid-template-areas:"fba-metrics fba-metrics" "fba-routes fba-fields";align-items:start; }
+.drawer-body.fba-detail > .fba-metrics { grid-area:fba-metrics;background:var(--surface);border-color:var(--line-2); }
+.drawer-body.fba-detail > .fba-routes { grid-area:fba-routes; }
+.drawer-body.fba-detail > .fba-fields { grid-area:fba-fields; }
+.fba-metric-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px; }
+.fba-metric { padding:12px;border-radius:8px;background:var(--surface-2); }
+.fba-metric span { display:block;font-size:11px;color:var(--muted);margin-bottom:5px; }
+.fba-metric strong { font-size:21px;font-weight:650;font-variant-numeric:tabular-nums; }
+.fba-metric small { font-size:11px;color:var(--muted);margin-left:4px; }
+.fba-fields-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px; }
+.fba-field { padding:10px 0;border-bottom:1px solid var(--line-2);min-width:0; }
+.fba-field span { display:block;color:var(--muted);font-size:11px;margin-bottom:4px; }
+.fba-field strong { font-size:12px;font-weight:500;overflow-wrap:anywhere; }
+.fba-detail .shipping-reference { border:0;padding:0;margin:0;background:transparent; }
+.fba-detail .shipping-country { border:0;padding:0; }
+.shipping-decision { padding:12px;border-radius:8px;background:#f4f7f3;margin:10px 0 12px;border-left:3px solid #85a78a; }
+.shipping-decision p { font-size:12px;line-height:1.7; }
+.shipping-route-list { margin-top:12px;overflow:auto;max-height:420px;border:1px solid var(--line-2);border-radius:8px; }
+.shipping-route-list table { width:100%;border-collapse:collapse;font-size:11px; }
+.shipping-route-list th { position:sticky;top:0;background:var(--surface-2);padding:9px 10px;text-align:left;white-space:nowrap; }
+.shipping-route-list td { padding:8px 10px;border-top:1px solid var(--line-2);font-variant-numeric:tabular-nums; }
+.shipping-route-list th:nth-child(2),.shipping-route-list td:nth-child(2),.shipping-route-list th:nth-child(3),.shipping-route-list td:nth-child(3) { text-align:right;white-space:nowrap; }
+.shipping-route-list .sea-route { background:#f4f8f1; }
+.shipping-route-list .small-sample { color:var(--muted); }
+.route-kind { display:inline-block;border-radius:4px;background:var(--surface-2);padding:1px 5px;font-size:10px;white-space:nowrap; }
+.route-kind.sea { color:#34703f;background:#e4efe2; }.route-kind.fast { color:#946510;background:#fff2cb; }
+@media(max-width:1000px) { .drawer-body.fba-detail {grid-template-columns:1fr;grid-template-areas:"fba-metrics" "fba-routes" "fba-fields";} }
+@media(max-width:520px) { .fba-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.fba-fields-grid{grid-template-columns:1fr;} }
+</style>
+<style>
+.annotation-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px; }
+.annotation-card { border:1px solid var(--line-2);border-radius:11px;padding:18px;min-width:0;background:var(--surface); }
+.annotation-title { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:15px;font-size:13px;font-weight:600; }
+.annotation-title small { color:var(--muted);font-size:10px;font-weight:400; }
+.annotation-total { display:flex;align-items:baseline;gap:7px;margin:8px 0 15px; }
+.annotation-total b { font-size:32px;line-height:1.2;font-weight:650; }
+.annotation-total span,.annotation-subtle { color:var(--muted);font-size:11px; }
+.annotation-stock { display:grid;grid-template-columns:1fr 1fr;gap:16px; }
+.annotation-stock>div+div { border-left:1px solid var(--line);padding-left:18px; }
+.annotation-stock span,.annotation-sales span { display:block;color:var(--muted);font-size:11px;margin-bottom:7px; }
+.annotation-stock strong { font-size:21px;font-weight:600; }
+.annotation-pills { display:flex;gap:6px;flex-wrap:wrap;margin-top:15px; }
+.annotation-pills span { font-size:10px;border-radius:5px;background:var(--surface-2);padding:5px 8px;color:var(--ink-2); }
+.annotation-sales { display:grid;grid-template-columns:1fr 1fr;gap:10px; }
+.annotation-sales>div { background:var(--surface-2);border-radius:8px;padding:14px; }
+.annotation-sales strong { font-size:27px;font-weight:600; }
+.annotation-trend { color:var(--muted);font-size:11px;margin-top:15px;line-height:1.7; }
+.annotation-order { background:#fffdf2;border-color:#e9dda8; }
+.annotation-order p { font-size:11px;color:var(--ink-2);line-height:1.9;margin:8px 0; }
+.annotation-order-foot { border-top:1px solid #eee6c4;margin-top:14px;padding-top:12px;font-size:11px;color:var(--muted); }
+.annotation-history { overflow-x:auto; }
+.annotation-history table { width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap; }
+.annotation-history th { color:var(--muted);font-weight:400;text-align:right;padding:6px 6px 12px; }
+.annotation-history td { border-top:1px solid var(--line-2);text-align:right;padding:12px 6px; }
+.annotation-history th:first-child,.annotation-history td:first-child { text-align:left; }
+.annotation-history tbody tr:last-child { background:var(--surface-2); }
+.annotation-extras { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px;align-items:start; }
+.annotation-extras details { border:1px solid var(--line-2);border-radius:9px;padding:13px;min-width:0; }
+.annotation-extras summary { cursor:pointer;font-size:12px;font-weight:500; }
+.annotation-extras summary small { display:block;color:var(--muted);font-size:10px;line-height:1.7;font-weight:400;margin-top:5px; }
+.annotation-raw { font-size:11px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0;color:var(--ink-2);font-family:inherit; }
+.drawer-body .dsec:nth-child(7) .annotation-extras .notes { display:block; }
+.annotation-extras .note { height:auto!important;margin-top:8px; }
+@media(max-width:700px) { .annotation-grid,.annotation-extras {grid-template-columns:1fr;} }
+</style>
+<style>
+body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { display:none!important; }
+.grid.auxiliary-grid tbody td { height:38px;padding:7px 12px; }
+.grid.auxiliary-grid thead th { padding-top:11px;padding-bottom:11px; }
+.grid.auxiliary-grid .th-top {justify-content:center;}
+.grid.auxiliary-grid .th-top .th-filter {margin-left:0;}
+</style>
+<style>.tiktok-platform{font-size:14px;padding:3px 9px;background:#171717;color:white;border-radius:6px;margin-left:8px;letter-spacing:0}.mini-tk-trend{display:block;width:160px;height:44px}.mini-tk-trend path{stroke-dasharray:350;stroke-dashoffset:350;animation:tk-line 1.8s ease forwards}@keyframes tk-line{to{stroke-dashoffset:0}}</style>
+<style>.grid .th-sort{position:static!important;flex:0 0 10px;pointer-events:none;}.grid .th-top{overflow:visible;}.notice{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff8dd;border-bottom:1px solid var(--line);font-size:12px;}.notice[hidden]{display:none}.notice .ic{width:14px;height:14px;flex-shrink:0}.stat-sub{display:block;max-width:calc(100% - 90px);}.stat-sub b{display:inline;}</style>
 </head>
 <body>
 
@@ -1389,7 +1718,7 @@ td.dim { color: var(--muted); }
         <header class="topbar">
             <div class="topbar-title">
                 <p class="eyebrow"><span class="dot-live"></span>TikTok 生成按钮完整口径 · 最近 N 天销量</p>
-                <h1>智能补货中心-Tiktok</h1>
+                <h1 class="replenishment-heading"><span>智能补货中心</span><span class="tiktok-platform">TikTok</span></h1>
             </div>
             <div class="topbar-right">
                 <div class="head-actions">
@@ -1471,17 +1800,12 @@ td.dim { color: var(--muted); }
                         </button>
                         <button class="icon-btn" id="exportBtn" type="button" title="导出当前视图 CSV">
                             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="ws-bar">
-                    <div class="ws-bar-right">
-                        <span class="count" id="count">尚未载入</span>
+                        </button><span class="count" id="count">尚未载入</span>
                         <button class="link-btn" id="clearFilters" type="button" hidden>
                             <svg class="ic sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
                             清空筛选
                         </button>
+
                     </div>
                 </div>
 
@@ -1535,7 +1859,7 @@ td.dim { color: var(--muted); }
     <div class="dlg-head">
         <div>
             <h3 id="legendTitle">表格颜色与标记</h3>
-            <p>沿用原 Excel 语义，底色换成可长时间阅读的柔和色；需要时可切回 Excel 原色。</p>
+            <p>状态集中展示，海运 SKU 使用蓝字，新品使用黑色粗体；销量上涨为红线，下降或持平为绿线。</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
             <button class="chip" id="toneToggle" type="button" title="在柔和配色与 Excel 原色之间切换">柔和配色</button>
@@ -1547,12 +1871,12 @@ td.dim { color: var(--muted); }
     <div class="legend-list">
         <div class="legend-item"><span class="legend-swatch sw-danger">红底</span><div><strong>低库存风险</strong><span>可售天数低于安全线，相关天数列标红。</span></div></div>
         <div class="legend-item"><span class="legend-swatch sw-warn">黄底</span><div><strong>需关注</strong><span>半成品、逾期未到货、订单减量或低库存费。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-ink">黑底</span><div><strong>新品 / 新到本地</strong><span>近 90 天新到本地，或销量下滑需谨慎下单。</span></div></div>
+        <div class="legend-item"><span class="legend-swatch sw-ink">黑底</span><div><strong>新品 / 新到本地</strong><span>新品以黑色粗体展示，具体识别范围按当前 TikTok 参数计算。</span></div></div>
         <div class="legend-item"><span class="legend-swatch sw-mute">灰底</span><div><strong>清货</strong><span>SKU 已进入清货范围，整行降权显示。</span></div></div>
         <div class="legend-item"><span class="legend-swatch sw-blue">蓝底</span><div><strong>销量波动大</strong><span>K 值达到变异系数阈值。</span></div></div>
         <div class="legend-item"><span class="legend-swatch sw-orange">橙底</span><div><strong>近期起量</strong><span>近期销量达到起量条件。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-green">绿底</span><div><strong>近期销量</strong><span>单元格带销量明细，可悬停查看。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch"><b class="t-danger">红字</b></span><div><strong>运营提醒</strong><span>仅本地库存、催货、销量上涨等优先状态。</span></div></div>
+        <div class="legend-item"><span class="legend-swatch sw-green">绿底</span><div><strong>销量走势</strong><span>上涨红线、下降或持平绿线；悬停查看销量。</span></div></div>
+        <div class="legend-item"><span class="legend-swatch"><b class="t-danger">红字</b></span><div><strong>运营提醒</strong><span>仅本地库存、催货、等优先状态。</span></div></div>
         <div class="legend-item"><span class="legend-swatch"><b class="t-ocean">蓝字</b></span><div><strong>海运 SKU</strong><span>处于海运管理范围。</span></div></div>
         <div class="legend-item"><span class="legend-swatch"><i>斜体</i></span><div><strong>近期计划</strong><span>最近一天内有新的订货计划。</span></div></div>
     </div>
@@ -1593,6 +1917,7 @@ td.dim { color: var(--muted); }
 
 <script>
 const CONF = {
+    preferencesUrl: {{ url_for('daily_replenishment_tiktok.table_preferences')|tojson }},
     dataUrl: {{ url_for('daily_replenishment_tiktok.data')|tojson }},
     refreshUrl: {{ url_for('daily_replenishment_tiktok.refresh')|tojson }},
     statusUrl: {{ '/api/ai/daily-replenishment-tiktok/refresh/'|tojson }},
@@ -1606,7 +1931,7 @@ const CONF = {
     initialData: {{ initial_data|tojson }}
 };
 
-(function () {
+(async function () {
     "use strict";
 
     const $ = sel => document.querySelector(sel);
@@ -1627,6 +1952,7 @@ const CONF = {
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
     const ICONS = {
+        filter: '<path d="M4 4h16l-6 7v7l-4 2v-9z"/>',
         sort: '<path d="M12 5v14m0 0-4.5-4.5M12 19l4.5-4.5"/>',
         chevron: '<path d="m6 9 6 6 6-6"/>',
         filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
@@ -1683,6 +2009,7 @@ const CONF = {
         filters: {},
         sort: {},
         hidden: {},
+        columnOrder: {},
         quick: "all",
         search: "",
         limit: 160,
@@ -1856,7 +2183,7 @@ const CONF = {
         <article class="stat">
             <div class="stat-label">${icon("stack")}建议补货量</div>
             <div class="stat-main"><b>${fmtInt(m.orderSum)}</b><span class="unit">件</span></div>
-            <div class="stat-sub"><b>${fmtInt(m.orderCount)}</b> 个 SKU 已填写订货量 · 按库存覆盖天数</div>
+            <div class="stat-sub"><b>${fmtInt(m.orderCount)}</b> 个 SKU 已填写订货量</div>
             <div class="stat-viz">${barViz(m.byCat.map(x => x[1]), "#8fb3a2")}</div>
         </article>
         <article class="stat">
@@ -1955,21 +2282,106 @@ const CONF = {
 
     const isQuoteDate = v => typeof v === "string" && /到本地|到仓/.test(v);
 
+    const FIELD_HELP = {
+        "运营":"该商品所属店铺的运营负责人。", "店铺":"商品对应的店铺编号。", "分类":"商品在当前店铺中的分类。", "SKU":"商品唯一编码，蓝色表示海运商品，黑色粗体表示新品。",
+        "状态":"商品标记和运营提醒，每行最多展示三个标签。", "近期销量走势":"快照截止日前15天的逐日销量；红色表示上涨，绿色表示下降或持平。悬停可查看每日销量，各商品独立刻度。",
+        "总库存":"快照记录的商品总库存数量。", "FBA可售量":"平台仓当前可供销售的数量。", "待到货":"已安排但尚未到货的数量。", "日均销量":"销量统计区间内平均每天的销售数量。", "K值":"用于补货判断的销量变化指标，正值表示增长，负值表示下降。",
+        "可售量对应的可售天数":"FBA可售量按日均销量折算的可售天数。", "不含待到货量的可售天数":"不计待到货数量时，现有库存按日均销量折算的可售天数。", "含待到货量的可售天数":"计入待到货数量后，库存按日均销量折算的可售天数。",
+        "订货量":"本次计划订货数量，有写入权限时可修改；修改后需同步保存。", "订货后可售天数":"计入本次订货量后，按日均销量折算的库存覆盖天数。", "到FBA仓日期":"快照记录的到FBA仓日期；特殊到货说明按原记录展示。",
+        "工厂":"商品对应的工厂或供应商编号。", "备注":"商品已有备注和运营补充说明。", "类别":"商品所属的产品类别。", "AB品":"关联分组和款号，例如12-1表示第12组A品，12-2表示第12组B品。", "站点":"商品所属销售站点。"
+    };
+    const fieldHelp = (name, comment = "") => comment || FIELD_HELP[name] || (name.includes("销量") ? "当前表头标注的统计区间内销售数量。" : `当前工作表记录的${name}信息。`);
+    const helpButton = (name, comment = "") => `<button type="button" class="field-help" aria-label="${esc(name)}说明" title="${esc(fieldHelp(name, comment))}" data-tip="${esc(fieldHelp(name, comment))}">?</button>`;
+
+    function visibleTableColumns(columns, hidden) {
+        const visible = columns.map((_, i) => i);
+        if (state.active === MAIN_SHEET) {
+            const skuIndex = columns.indexOf("SKU");
+            const statusAt = visible.findIndex(i => i > skuIndex);
+            visible.splice(statusAt < 0 ? visible.length : statusAt, 0, -2);
+            visible.splice(visible.indexOf(-2) + 1, 0, -1);
+        }
+        const visibleBase = visible.slice();
+        const order = state.columnOrder[state.active] || [];
+        const key = i => columnKey(columns, i);
+        visible.sort((a, b) => {
+            const rank = i => { const n = order.indexOf(key(i)); return n < 0 ? order.length + visibleBase.indexOf(i) : n; };
+            return rank(a) - rank(b);
+        });
+        return visible.filter(i => !hidden.has(i));
+    }
+
+    function statusEntries(row, rowIndex) {
+        const marks = new Set(Object.values(stylesAt(rowIndex)).flat());
+        const labels = [];
+        const add = (key, text, tone) => { if (!labels.some(item => item.key === key)) labels.push({key, text, tone}); };
+        const daily = num(cellOf(row, "日均销量"));
+        const stock = availableStock(row);
+        const days = num(cellOf(row, "含待到货量的可售天数"));
+        if (stock === 0 && daily > 0) add("risk", "断货", "danger");
+        else if ((daily > 0 && days < 30) || marks.has("mark-low-stock")) add("risk", "低库存", "danger");
+        if (marks.has("mark-clearance")) add("clear", "清货", "mute");
+        else if (num(cellOf(row, "订货量")) > 0) add("order", "待下单", "order");
+        Object.entries(MARK_LABELS).forEach(([key, value]) => {
+            if (!marks.has(key) || ["mark-low-stock", "mark-clearance", "mark-sales-rise", "mark-falling"].includes(key)) return;
+            add(key, value[0], value[1]);
+        });
+        return labels;
+    }
+
+    function skuStatusLabels(row, rowIndex) {
+        const labels = statusEntries(row, rowIndex);
+        if (!labels.length) return "";
+        const all = labels.map(item => item.text).join("、");
+        return `<span class="sku-statuses" title="${esc(all)}">${labels.map(item => `<span class="sku-status ${item.tone}">${esc(item.text)}</span>`).join("")}</span>`;
+    }
+
+    let miniTkTrends = new Map();
+    function salesSparkline(row, rowIndex) {
+        const sku = String(cellOf(row, "SKU") || "");
+        const days = miniTkTrends.get(sku) || [];
+        if (!days.length) return '<span class="dim">暂无逐日销量</span>';
+        const marks = new Set(Object.values(stylesAt(rowIndex)).flat());
+        const rise = marks.has("mark-sales-rise") || (!marks.has("mark-falling") && days.at(-1).qty > days[0].qty);
+        const color = rise ? "#d63e35" : "#21835a";
+        const maximum = Math.max(1,...days.map(d=>d.qty));
+        const line = days.map((d,i) => `${i ? 'L' : 'M'}${(4+i/Math.max(1,days.length-1)*152).toFixed(1)},${(28-d.qty/maximum*24).toFixed(1)}`).join(' ');
+        return `<svg class="mini-tk-trend" viewBox="0 0 160 44" role="img" aria-label="${esc(sku)}逐日销量"><path d="${line}" fill="none" stroke="${color}" stroke-width="1.8"/><text x="4" y="42" font-size="9" fill="#929589">${esc(days[0].date.slice(5))}</text><text x="156" y="42" text-anchor="end" font-size="9" fill="#929589">${esc(days.at(-1).date.slice(5))}</text><title>${esc(days.map(d=>d.date+'：'+d.qty+'件').join('；'))}</title></svg>`;
+    }
+
     function renderHead() {
+        schedulePreferencesSave();
+        el.grid.classList.toggle("label-view", state.active === MAIN_SHEET);
+        el.grid.classList.toggle("auxiliary-grid", state.active !== MAIN_SHEET);
         const columns = sheet().columns || [];
         const hidden = hiddenOf();
         const sort = sortOf();
-        const visible = columns.map((c, i) => i).filter(i => !hidden.has(i));
+        const visible = visibleTableColumns(columns, hidden);
         let pin = 0;
         let totalPx = 0;
-        const cols = columns.map((c, i) => {
-            const w = hidden.has(i) ? 0 : pxOf(String(c));
+        const skuCol = columns.indexOf("SKU");
+        const measure = document.createElement("canvas").getContext("2d");
+        measure.font = "700 13px Inter, Microsoft YaHei, sans-serif";
+        const skuWidth = Math.max(86, Math.min(200, Math.ceil(Math.max(0, ...computeRows().slice(0, state.limit).map(({row}) => measure.measureText(String(row[skuCol] || "")).width))) + 24));
+        const cols = visible.map(i => {
+            const name = i === -2 ? "状态" : i === -1 ? "近期销量走势" : String(columns[i]);
+            measure.font = "650 12px Inter, Microsoft YaHei, sans-serif";
+            const headerWidth = Math.ceil(measure.measureText(name).width) + 108;
+            const baseWidth = i === -2 ? 310 : i === -1 ? 188
+                : state.active === MAIN_SHEET && String(columns[i]) === "SKU" ? skuWidth : pxOf(String(columns[i]));
+            const siteWidth = name === "站点" ? Math.min(300, Math.max(110, ...computeRows().slice(0, state.limit).map(({row}) => Math.ceil(measure.measureText(String(row[i] || "")).width) + 28))) : 0;
+            const w = Math.max(baseWidth, headerWidth, siteWidth);
             totalPx += w;
-            return `<col data-i="${i}" style="width:${w}px">`;
+            return `<col${i >= 0 ? ` data-i="${i}"` : ""} style="width:${w}px">`;
         }).join("");
         const ths = visible.map(i => {
+            if (i === -2) {
+                const selected = filtersOf()[columns.length] || [];
+                return `<th class="status-heading"><div class="th-top"><span class="th-name">状态</span>${helpButton("状态")}<button type="button" class="th-filter${selected.length ? " active" : ""}" data-filter="${columns.length}" aria-label="筛选状态" aria-pressed="${selected.length ? "true" : "false"}" title="筛选状态（多选任一匹配）">${icon("filter")}</button></div></th>`;
+            }
+            if (i === -1) return `<th class="spark-heading"><div class="th-top"><span class="th-name">近期销量走势</span>${helpButton("近期销量走势")}</div></th>`;
             const name = String(columns[i]);
-            const pinned = i < 4;
+            const pinned = i < 4 && visible.slice(0, visible.indexOf(i)).every(j => j >= 0 && j < 4);
             const pinIndex = pinned ? pin++ : -1;
             const sorted = sort.col === i && sort.dir !== 0;
             const f = filtersOf()[i];
@@ -1977,6 +2389,7 @@ const CONF = {
             const label = !selected.length ? "全部" : selected.length === 1 ? selected[0] : `已选 ${selected.length} 项`;
             const comment = String(((sheet().header_comments || {})[i]) || "").trim();
             const classes = [
+                i < 3 ? "identity-heading" : i >= 4 ? "centered-heading" : "",
                 pinned ? "pin" : "",
                 pinned && pinIndex === 3 ? "edge" : "",
                 sorted ? `sorted${sort.dir > 0 ? " asc" : ""}` : "",
@@ -1985,15 +2398,24 @@ const CONF = {
                     style="${pinned ? `left:var(--p${pinIndex});` : ""}">
                 <div class="th-top">
                     <span class="th-name"${comment ? ` data-tip="${esc(comment)}"` : ` title="${esc(name)}"`}>${esc(name)}</span>
+                    ${helpButton(name, comment)}
+                    <button class="th-filter${selected.length ? " active" : ""}" data-filter="${i}" type="button" aria-label="筛选${esc(name)}" aria-pressed="${selected.length ? "true" : "false"}" title="筛选${esc(name)}：${esc(label)}">${icon("filter")}</button>
                     ${icon("sort", "th-sort")}
                 </div>
-                <button class="th-filter${selected.length ? " active" : ""}" data-filter="${i}" type="button" title="多选筛选：${esc(name)}">
-                    <span class="v">${esc(label)}</span>${icon("chevron")}
-                </button>
             </th>`;
         }).join("");
         el.grid.innerHTML = `<colgroup>${cols}</colgroup><thead><tr>${ths}</tr></thead><tbody></tbody>`;
-        el.grid.style.minWidth = Math.max(860, totalPx) + "px";
+        el.grid.style.minWidth = totalPx + "px";
+        el.grid.style.width = state.active === MAIN_SHEET ? totalPx + "px" : "100%";
+        el.grid.querySelectorAll("thead th").forEach((th, index) => {
+            th.dataset.columnKey = columnKey(columns, visible[index]);
+            const handle = document.createElement("span");
+            handle.textContent = "⠿";
+            handle.title = "拖动调整列顺序";
+            handle.draggable = true;
+            handle.style.cssText = "cursor:grab;padding:0 5px;touch-action:none";
+            th.querySelector(".th-top").prepend(handle);
+        });
         syncPins();
     }
 
@@ -2012,7 +2434,8 @@ const CONF = {
         let align = "";
 
         if (SKU_COLS.has(colName)) {
-            html = esc(value) + (tokens.includes("mark-clearance") ? `<span class="tag-clear">清货</span>` : "");
+            const marks = new Set(Object.values(stylesAt(rowIndex)).flat());
+            html = `<span class="sku-code${marks.has("mark-ocean") ? " ocean-code" : ""}${marks.has("mark-new-product") ? " new-code" : ""}">${esc(value)}</span>` + (tokens.includes("mark-clearance") ? `<span class="tag-clear">清货</span>` : "");
             cls.push("sku");
         } else if (colName === "日均销量") {
             html = fmtDecimal(value);
@@ -2097,7 +2520,7 @@ const CONF = {
         }
         const columns = sheet().columns || [];
         const hidden = hiddenOf();
-        const visible = columns.map((c, i) => i).filter(i => !hidden.has(i));
+        const visible = visibleTableColumns(columns, hidden);
         const slice = state.rows.slice(0, state.limit);
 
         tbody.innerHTML = slice.map(({ row, index }) => {
@@ -2116,9 +2539,12 @@ const CONF = {
 
             let pin = 0;
             const tds = visible.map(i => {
+                if (i === -2) return `<td class="status-cell">${skuStatusLabels(row,index) || '<span class="dim">—</span>'}</td>`;
+                if (i === -1) return `<td class="spark-cell">${salesSparkline(row,index)}</td>`;
                 const name = String(columns[i]);
                 const c = cellRender(name, row[i], index, row);
-                const pinned = i < 4;
+                if (i >= 4) c.cls += " centered-data";
+                const pinned = i < 4 && visible.slice(0, visible.indexOf(i)).every(j => j >= 0 && j < 4);
                 const pinIndex = pinned ? pin++ : -1;
                 const style = pinned ? `left:var(--p${pinIndex});` : "";
                 const pinCls = pinned ? "pin" + (pinIndex === 3 ? " edge" : "") : "";
@@ -2153,10 +2579,16 @@ const CONF = {
             return true;
         };
 
-        const rows = base.filter(passesQuick).filter(x =>
+        const selectedStatus = selectedAt((s.columns || []).length);
+        const rows = base.filter(passesQuick).filter(x => {
+            if (!selectedStatus.length || state.active !== MAIN_SHEET) return true;
+            const labels = statusEntries(x.row,x.index).map(item => item.text);
+            return selectedStatus.some(value => value === "无状态" ? !labels.length : labels.includes(value));
+        }).filter(x =>
             !q || x.row.map(v => String(v ?? "")).join("\r\n").toLowerCase().includes(q) ||
             Object.values(comments[x.index] || {}).join("\r\n").toLowerCase().includes(q)
         ).filter(x => filters.every((_, i) => {
+            if (i >= s.columns.length) return true;
             const selected = selectedAt(i);
             return !selected.length || selected.includes(String(x.row[i]??''));
         }));
@@ -2218,6 +2650,7 @@ const CONF = {
     }
 
     function renderAll() {
+        document.body.classList.toggle("auxiliary-sheet",state.active !== MAIN_SHEET);
         renderTabs();
         renderChips();
         renderStats();
@@ -2262,21 +2695,23 @@ const CONF = {
         anchor.classList.add("on");
         const s = sheet();
         const rows = s.rows || [];
-        const values = [...new Set(rows.map(r => String(r[i] ?? "")).filter(v => v !== ""))];
-        values.sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true, sensitivity: "base" }));
+        const isStatus = state.active === MAIN_SHEET && i === s.columns.length;
+        const rowValues = (row, index) => {
+            if (!isStatus) return [String(row[i] ?? "")].filter(Boolean);
+            const labels = statusEntries(row, index).map(item => item.text);
+            return labels.length ? labels : ["无状态"];
+        };
         const counts = new Map();
-        rows.forEach(r => {
-            const v = String(r[i] ?? "");
-            if (v !== "") counts.set(v, (counts.get(v) || 0) + 1);
-        });
+        rows.forEach((row, index) => rowValues(row, index).forEach(value => counts.set(value, (counts.get(value) || 0) + 1)));
+        const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, "zh-CN", {numeric:true,sensitivity:"base"}));
         const f = filtersOf()[i];
         const selected = Array.isArray(f) ? f.slice() : (f ? [f] : []);
 
-        el.pop.className = "pop";
+        el.pop.className = "pop filter-pop";
         el.pop.hidden = false;
         el.pop.innerHTML = `
             <div class="pop-head">
-                <span class="t">筛选 · ${esc(String(s.columns[i]))}</span>
+                <span class="t">筛选 · ${esc(isStatus ? "状态（多选任一匹配）" : String(s.columns[i]))}</span>
                 <span class="spacer"></span>
                 <button class="icon-btn" data-close type="button" style="width:24px;height:24px">${icon("close", "sm")}</button>
             </div>
@@ -2297,18 +2732,22 @@ const CONF = {
             <div class="pop-foot">
                 <span class="hint" data-hint>${selected.length ? `已选 ${selected.length} 项` : "点击勾选多个取值"}</span>
                 <button data-select-all type="button">全选</button>
-                <button data-clear type="button">清空</button>
+                <button data-clear type="button">重置</button>
+                <button data-apply type="button">应用筛选</button>
             </div>`;
+        let draft = selected.slice();
         const refresh = () => {
-            const list = filtersOf();
-            list[i] = [...el.pop.querySelectorAll('.pop-list input[type="checkbox"]:not(.filter-all):checked')].map(x => x.value);
-            el.pop.querySelector(".filter-all").checked = !list[i].length;
-            el.pop.querySelector("[data-hint]").textContent = list[i].length ? `已选 ${list[i].length} 项` : "点击勾选多个取值";
-            state.limit = 160;
-            renderTable();
+            draft = [...el.pop.querySelectorAll('.filter-option[data-v] input:checked')].map(x => x.value);
+            el.pop.querySelector(".filter-all").checked = !draft.length;
+            el.pop.querySelector("[data-hint]").textContent = draft.length ? `已选 ${draft.length} 项，点击应用生效` : "不限取值，显示全部";
         };
         el.pop.querySelectorAll('.pop-list input[type="checkbox"]').forEach(input => {
-            input.addEventListener("change", refresh);
+            input.addEventListener("change", () => {
+                if (input.classList.contains("filter-all")) {
+                    el.pop.querySelectorAll('.filter-option[data-v] input').forEach(x => { x.checked = false; });
+                }
+                refresh();
+            });
         });
         el.pop.querySelector(".pop-search input").addEventListener("input", e => {
             const kw = e.target.value.trim().toLowerCase();
@@ -2323,13 +2762,22 @@ const CONF = {
             refresh();
         });
         el.pop.querySelector("[data-clear]").addEventListener("click", () => {
-            filtersOf()[i] = [];
+            el.pop.querySelectorAll('.filter-option[data-v] input').forEach(x => { x.checked = false; });
+            refresh();
+        });
+        const apply = () => {
+            filtersOf()[i] = draft.slice();
             state.limit = 160;
+            closePop();
             renderTable();
-            openFilter(i, anchor);
+        };
+        el.pop.querySelector("[data-apply]").addEventListener("click", apply);
+        el.pop.querySelector(".pop-search input").addEventListener("keydown", e => {
+            if (e.key === "Enter") { e.preventDefault(); apply(); }
         });
         el.pop.querySelector("[data-close]").addEventListener("click", closePop);
         placePop(anchor);
+        el.pop.querySelector(".pop-search input").focus();
     }
 
     function openCols(anchor) {
@@ -2346,12 +2794,9 @@ const CONF = {
                 <button class="icon-btn" data-close type="button" style="width:24px;height:24px">${icon("close", "sm")}</button>
             </div>
             <div class="cols-list">
-                ${columns.map((c, i) => {
-                    const locked = i < 4;
-                    return `<label class="${locked ? "locked" : ""}">
-                        <input type="checkbox" data-col="${i}" ${locked || !hidden.has(i) ? "checked" : ""} ${locked ? "disabled" : ""}>
-                        ${esc(String(c))}${locked ? `<span style="color:var(--muted-2);font-size:10px;margin-left:auto">固定</span>` : ""}
-                    </label>`;
+                ${visibleTableColumns(columns, new Set()).map(i => {
+                    const name = i === -2 ? "状态" : i === -1 ? "近期销量走势" : String(columns[i]);
+                    return `<label><input type="checkbox" data-col="${i}" ${!hidden.has(i) ? "checked" : ""}>${esc(name)}</label>`;
                 }).join("")}
             </div>
             <div class="pop-foot"><button data-all type="button">全部显示</button><button data-close type="button">完成</button></div>`;
@@ -2519,7 +2964,7 @@ const CONF = {
         const tokens = stylesAt(index);
         const tagSet = new Set();
         Object.values(tokens).forEach(list => list.forEach(t => tagSet.add(t)));
-        const tags = [...tagSet].map(t => {
+        const tags = [...tagSet].filter(t => !["mark-sales-rise", "mark-falling"].includes(t)).map(t => {
             const meta = MARK_LABELS[t];
             return meta ? `<span class="mtag ${meta[1]}"><i></i>${meta[0]}</span>` : "";
         }).join("");
@@ -2549,7 +2994,7 @@ const CONF = {
             </section>
 
             <section class="dsec">
-                <h3>近 15 天销量走势 <span data-trend-meta>读取中…</span></h3>
+                <h3>逐日销量走势 <span data-trend-meta>读取中…</span></h3>
                 <div class="trend" data-trend>
                     <div class="trend-loading">正在读取逐日销量…</div>
                 </div>
@@ -2611,6 +3056,7 @@ const CONF = {
 
     function trendChart(data) {
         const days = data.days || [];
+        const tone = (days.at(-1)?.qty || 0) > (days[0]?.qty || 0) ? "#d63e35" : "#21835a";
         if (!days.length) return `<div class="trend-empty">该区间没有逐日销量记录</div>`;
         const W = 416, H = 140, padL = 6, padR = 6, padT = 18, padB = 22;
         const max = Math.max(1, ...days.map(item => item.qty));
@@ -2630,13 +3076,13 @@ const CONF = {
         if (node) node.textContent = meta;
         return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="近 ${days.length} 天逐日销量走势">
             <defs><linearGradient id="${fillId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#2f6b53" stop-opacity=".16"/>
-                <stop offset="100%" stop-color="#2f6b53" stop-opacity="0"/>
+                <stop offset="0%" stop-color="${tone}" stop-opacity=".16"/>
+                <stop offset="100%" stop-color="${tone}" stop-opacity="0"/>
             </linearGradient></defs>
             ${[0.33, 0.66].map(f => `<line x1="${padL}" y1="${(padT + f * H2).toFixed(1)}" x2="${W - padR}" y2="${(padT + f * H2).toFixed(1)}" stroke="#f0ece2" stroke-width="1"/>`).join("")}
             <path d="${area}" fill="url(#${fillId})"/>
-            <path d="${line}" fill="none" stroke="#2f6b53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-            ${pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.9" fill="#fff" stroke="#2f6b53" stroke-width="1.3">
+            <path d="${line}" fill="none" stroke="${tone}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            ${pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.9" fill="#fff" stroke="${tone}" stroke-width="1.3">
                 <title>${p.item.date} · ${fmtInt(p.item.qty)} 件</title></circle>`).join("")}
             ${avg > 0 ? `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#b58b3c" stroke-width="1.1" stroke-dasharray="3 3"/>
                 <text x="${W - padR}" y="${Math.max(9, avgY - 4).toFixed(1)}" font-size="9" fill="#a07a2a" text-anchor="end">日均 ${fmtDecimal(avg)}</text>` : ""}
@@ -2750,6 +3196,18 @@ const CONF = {
 
     function apply(data, persist = true) {
         state.sheets = data.sheets || {};
+        miniTkTrends = new Map();
+        const dailySheet = state.sheets["SKU销量"] || {};
+        const dc = dailySheet.columns || [];
+        (dailySheet.rows || []).forEach(row => {
+            const sku = String(row[dc.indexOf("SKU")] || "");
+            const date = String(row[dc.indexOf("日期")] || "").slice(0,10);
+            if (sku && date) { if (!miniTkTrends.has(sku)) miniTkTrends.set(sku,[]); miniTkTrends.get(sku).push({date,qty:num(row[dc.indexOf("销量")])}); }
+        });
+        miniTkTrends.forEach((days,sku) => {
+            const map = new Map(); days.forEach(d=>map.set(d.date,(map.get(d.date)||0)+d.qty));
+            miniTkTrends.set(sku,[...map.entries()].sort(([a],[b])=>a.localeCompare(b)).slice(-15).map(([date,qty])=>({date,qty})));
+        });
         resetQuantityTracking(data);
         const g = data.generation || {};
         state.generation = g;
@@ -3183,6 +3641,7 @@ const CONF = {
 
     /* ------------------------------------------------------------- 事件绑定 */
     el.grid.addEventListener("click", e => {
+        if (e.target.closest(".field-help")) { e.stopPropagation(); return; }
         if (e.target.closest("[data-qty-row]")) {
             e.stopPropagation();
             return;
@@ -3318,7 +3777,7 @@ const CONF = {
         const s = sheet();
         const columns = s.columns || [];
         const hidden = hiddenOf();
-        const visible = columns.map((c, i) => i).filter(i => !hidden.has(i));
+        const visible = visibleTableColumns(columns, hidden);
         const lines = [visible.map(i => String(columns[i])).join(",")];
         state.rows.forEach(({ row }) => {
             lines.push(visible.map(i => {
@@ -3414,6 +3873,96 @@ const CONF = {
     $("#paramsClose").addEventListener("click", () => paramsDialog.close());
     $("#paramsSave").addEventListener("click", () => { paramsDialog.close(); toast("参数已保存，点击“生成 / 刷新”应用"); });
 
+    const columnKey = (columns, i) => i === -2 ? "@status" : i === -1 ? "@trend" : String(columns[i]).replace(/\d+[.\/-]\d+\s*-\s*\d+[.\/-]\d+/, "@period");
+    let preferencesSheets = {};
+    let preferencesReady = false, preferencesTimer, preferencesLast = "", preferencesSaving = false;
+    function capturePreferences() {
+        const sheets = {...preferencesSheets};
+        Object.entries(state.sheets).forEach(([name, data]) => {
+            const columns = data.columns || [];
+            sheets[name] = {
+                filters: Object.fromEntries(Array.from((state.filters[name] || []).entries()).map(([i, value]) => [i === columns.length ? "@status" : columnKey(columns, i), value]).filter(([,v]) => v && (!Array.isArray(v) || v.length))),
+                hidden: [...(state.hidden[name] || [])].map(i => columnKey(columns, i)),
+                order: state.columnOrder[name] || [],
+                sort: state.sort[name] ? {key: columnKey(columns, state.sort[name].col), dir: state.sort[name].dir} : null
+            };
+        });
+        return {version: 1, sheets, active: state.active, quick: state.quick, search: state.search};
+    }
+    function schedulePreferencesSave() {
+        if (!preferencesReady) return;
+        clearTimeout(preferencesTimer);
+        preferencesTimer = setTimeout(savePreferences, 350);
+    }
+    async function savePreferences() {
+        if (preferencesSaving) { schedulePreferencesSave(); return; }
+        const body = JSON.stringify(capturePreferences());
+        if (body === preferencesLast) return;
+        preferencesSaving = true;
+        try {
+            const response = await fetch(CONF.preferencesUrl, {method: "PUT", headers: {"Content-Type": "application/json"}, body, keepalive: true});
+            if (!response.ok) throw new Error();
+            preferencesLast = body;
+        } catch (_) { toast("表格设置保存失败，请检查网络后重试", "warn"); }
+        finally { preferencesSaving = false; }
+    }
+    let draggedColumn = null;
+    el.grid.addEventListener("dragstart", event => {
+        const handle = event.target.closest("[draggable]");
+        if (!handle) return;
+        draggedColumn = handle.closest("th").dataset.columnKey;
+        event.dataTransfer.setData("text/plain", draggedColumn);
+        event.dataTransfer.effectAllowed = "move";
+    });
+    el.grid.addEventListener("dragover", event => {
+        if (draggedColumn && event.target.closest("thead th")) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }
+    });
+    el.grid.addEventListener("drop", event => {
+        const target = event.target.closest("thead th");
+        if (!draggedColumn || !target) return;
+        event.preventDefault();
+        const columns = sheet().columns;
+        const order = visibleTableColumns(columns, new Set()).map(i => columnKey(columns, i));
+        const source = order.indexOf(draggedColumn), destination = order.indexOf(target.dataset.columnKey);
+        if (source >= 0 && destination >= 0 && source !== destination) {
+            order.splice(source, 1); order.splice(destination, 0, draggedColumn);
+            state.columnOrder[state.active] = order;
+            renderTable();
+        }
+        draggedColumn = null;
+    });
+    el.grid.addEventListener("dragend", () => { draggedColumn = null; });
+    document.addEventListener("visibilitychange", () => { if (document.hidden && preferencesReady) { clearTimeout(preferencesTimer); void savePreferences(); } });
+    async function restorePreferences() {
+        try {
+            const response = await fetch(CONF.preferencesUrl, {cache: "no-store"});
+            if (!response.ok) throw new Error();
+            const {preferences: saved} = await response.json();
+            if (saved && saved.version === 1) {
+                preferencesSheets = saved.sheets || {};
+                Object.entries(saved.sheets || {}).forEach(([name, settings]) => {
+                    const columns = state.sheets[name]?.columns;
+                    if (!columns) return;
+                    const index = key => key === "@status" ? -2 : key === "@trend" ? -1 : columns.findIndex((_, i) => columnKey(columns, i) === key);
+                    state.filters[name] = [];
+                    Object.entries(settings.filters || {}).forEach(([key, value]) => {
+                        const i = index(key); if (i >= 0 || key === "@status") state.filters[name][key === "@status" ? columns.length : i] = value;
+                    });
+                    state.hidden[name] = new Set((settings.hidden || []).filter(key => key === "@status" || key === "@trend" || index(key) >= 0).map(index));
+                    state.columnOrder[name] = settings.order || [];
+                    if (settings.sort && index(settings.sort.key) >= 0) state.sort[name] = {col: index(settings.sort.key), dir: settings.sort.dir};
+                });
+                if (state.sheets[saved.active]) state.active = saved.active;
+                state.quick = saved.quick || "all";
+                state.search = saved.search || "";
+                el.search.value = state.search;
+                renderAll();
+            }
+            preferencesLast = JSON.stringify(capturePreferences());
+            preferencesReady = true;
+        } catch (_) { toast("未能读取已保存的表格设置，请刷新重试", "warn"); }
+    }
+
     /* --------------------------------------------------------------- 启动 */
     const cached = readLocalCache();
     if (cached && cached.sheets) {
@@ -3422,8 +3971,9 @@ const CONF = {
     } else if (CONF.initialData && CONF.initialData.success) {
         apply(CONF.initialData);
     } else {
-        load();
+        await load();
     }
+    await restorePreferences();
 })();
 </script>
 </body>

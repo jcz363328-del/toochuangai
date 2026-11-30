@@ -173,6 +173,8 @@ def build_context(
     *,
     query_executor=base.sf_db,
     params: dict[str, Any] | None = None,
+    restrict_skus: bool = False,
+    strict_queries: bool = False,
 ) -> dict[str, Any]:
     """从数据库准备算法所需上下文；任何一项取数失败都降级为空，不影响主表生成。"""
     options = dict(DEFAULT_PARAMS)
@@ -200,6 +202,9 @@ def build_context(
     if not skus:
         return context
 
+    literals = ",".join("N'" + sku.replace("'", "''").replace("%", "%%") + "'" for sku in sorted(skus)) if restrict_skus else ""
+    sku_filter = f" AND SKU IN ({literals})" if literals else ""
+    sku_where = f" WHERE SKU IN ({literals})" if literals else ""
     start = settings["sales_start"].isoformat()
     end = settings["sales_end"].isoformat()
 
@@ -210,11 +215,13 @@ def build_context(
             "/* daily_replenishment:smart_sales_history */\n"
             f"SELECT SKU,RiQi,SUM(CAST(ISNULL({column},0) AS FLOAT)) Qty\n"
             f"  FROM {table}\n"
-            f" WHERE RiQi BETWEEN '{start}' AND '{end}' AND SKU IS NOT NULL\n"
+            f" WHERE RiQi BETWEEN '{start}' AND '{end}' AND SKU IS NOT NULL{sku_filter}\n"
             " GROUP BY SKU,RiQi\n"
             " ORDER BY SKU,RiQi"
         ) or []
     except Exception:
+        if strict_queries:
+            raise
         sales_rows = []
     for raw in sales_rows:
         if not isinstance(raw, (list, tuple)) or len(raw) < 3:
@@ -238,12 +245,12 @@ def build_context(
             " SELECT Cang,SKU,\n"
             "        CAST(ISNULL(KeShou,0)+ISNULL(DaiTiaoCang,0)+ISNULL(TiaoCangZhong,0) AS FLOAT) FbaStock,\n"
             "        CAST(ISNULL(ZaiTu,0)+ISNULL(RuCangZhong,0) AS FLOAT) FbaTransit\n"
-            "   FROM v_KuCun2 WHERE SKU<>'0'\n"
+            f"   FROM v_KuCun2 WHERE SKU<>'0'{sku_filter}\n"
             "), Sales AS (\n"
             f" SELECT Guo,SKU,SUM(CAST(ISNULL({column},0) AS FLOAT)) Qty\n"
-            f"   FROM {table} WHERE RiQi BETWEEN '{start}' AND '{end}' GROUP BY Guo,SKU\n"
+            f"   FROM {table} WHERE RiQi BETWEEN '{start}' AND '{end}'{sku_filter} GROUP BY Guo,SKU\n"
             "), LocalStock AS (\n"
-            " SELECT SKU,SUM(CAST(ISNULL(ShuLiang,0) AS FLOAT)) Qty FROM v_KuCun1 GROUP BY SKU\n"
+            f" SELECT SKU,SUM(CAST(ISNULL(ShuLiang,0) AS FLOAT)) Qty FROM v_KuCun1{sku_where} GROUP BY SKU\n"
             ")\n"
             "SELECT b.SKU,\n"
             "       CASE b.Cang WHEN '欧洲仓' THEN '英国' WHEN '英国仓' THEN '英国'\n"
@@ -262,6 +269,8 @@ def build_context(
             " ORDER BY b.SKU"
         ) or []
     except Exception:
+        if strict_queries:
+            raise
         site_rows = []
     for raw in site_rows:
         if not isinstance(raw, (list, tuple)) or len(raw) < 6:
@@ -290,10 +299,12 @@ def build_context(
             "SELECT SKU, SUM(MaoLiRun)/(SUM(MaoLiLvFenMu)+0.0001) Ratio\n"
             "  FROM v_MaoLiLv\n"
             f" WHERE RiQi>='{(settings['as_of_date'] - timedelta(days=margin_days)).isoformat()}'\n"
-            "   AND XiaoShouE<>0 AND SKU IS NOT NULL\n"
+            f"   AND XiaoShouE<>0 AND SKU IS NOT NULL{sku_filter}\n"
             " GROUP BY SKU"
         ) or []
     except Exception:
+        if strict_queries:
+            raise
         margin_rows = []
     for raw in margin_rows:
         if not isinstance(raw, (list, tuple)) or len(raw) < 2:
@@ -307,11 +318,13 @@ def build_context(
     try:
         status_rows = query_executor(
             "/* daily_replenishment:smart_status */\n"
-            "SELECT 'clearance' Kind,SKU FROM QingHuo\n"
+            f"SELECT 'clearance' Kind,SKU FROM QingHuo{sku_where}\n"
             "UNION ALL\n"
-            "SELECT 'ocean',SKU FROM HaiYunSKU WHERE ZhengChang='Y'"
+            f"SELECT 'ocean',SKU FROM HaiYunSKU WHERE ZhengChang='Y'{sku_filter}"
         ) or []
     except Exception:
+        if strict_queries:
+            raise
         status_rows = []
     for raw in status_rows:
         if not isinstance(raw, (list, tuple)) or len(raw) < 2:
@@ -685,9 +698,11 @@ def attach_suggestions(
     *,
     query_executor=base.sf_db,
     params: dict[str, Any] | None = None,
+    context: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """把建议下单量写进主表「订货量」，并重算「订货后可售天数」。"""
-    context = build_context(settings, rows, query_executor=query_executor, params=params)
+    if context is None:
+        context = build_context(settings, rows, query_executor=query_executor, params=params)
     results = suggest(rows, context, params=params)
 
     for row in rows:

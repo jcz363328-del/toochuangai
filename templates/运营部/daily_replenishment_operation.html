@@ -1315,7 +1315,7 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
 .purchase-table input[type="number"]:focus { outline: 2px solid var(--accent-line); border-color: var(--accent); }
 .purchase-table tr.unselected td { color: var(--muted-2); background: #faf9f5; }
 .purchase-table tr.unselected input[type="number"] { color: var(--muted); background: var(--surface-2); }
-.purchase-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 20px 17px; border-top: 1px solid var(--line); }
+.purchase-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 13px 20px 17px; border-top: 1px solid var(--line); }
 .purchase-empty { padding: 46px 20px; text-align: center; color: var(--muted); }
 .legend-list {
     display: grid;
@@ -1534,7 +1534,7 @@ td.dim { color: var(--muted); }
 
 .grid.label-view .sku-code {font-weight:500;}
 .grid.label-view .sku-code.new-code {color:#111!important;font-weight:800;}
-.grid.label-view .sku-code.ocean-code {color:#1469d2!important;font-weight:700;}
+.grid.label-view .sku-code.ocean-code, .grid.auxiliary-grid .sku-code.ocean-code {color:#1469d2!important;font-weight:700;}
 
 .grid .status-heading {cursor:default;}
 .status-hint {display:block;margin-top:8px;line-height:23px;font-size:11px;font-weight:400;color:#817963;}
@@ -1609,6 +1609,56 @@ td.dim { color: var(--muted); }
 .shipping-country details { color:var(--muted);font-size:10px; }
 .shipping-country summary { cursor:pointer; }
 .shipping-reference-note { margin:7px 0 0;font-size:10px;color:var(--muted);line-height:1.6; }
+
+/* Account-specific operation settings */
+#paramsDialog.operation-params { width: min(780px, calc(100vw - 32px)); max-width: 780px; max-height: calc(100dvh - 40px); padding: 0; border: 1px solid #e6e0d6; border-radius: 20px; color: #25241f; background: #fff; overflow-y: auto; box-shadow: 0 24px 80px #201e2338; }
+.op-params-head { display:flex; align-items:center; gap:16px; margin:0 28px; padding:24px 0; border-bottom:1px solid #e8e3da; }
+.op-params-icon { display:grid; place-items:center; width:48px; height:48px; flex-shrink:0; border-radius:13px; background:#ffe46a; font-size:29px; color:#765819; }
+.op-params-head h3 { margin:0; font-size:23px; font-weight:700; letter-spacing:-.4px; }
+.op-params-head p { margin:4px 0 0; color:#77746c; font-size:13px; }
+.op-params-head .icon-btn { margin-left:auto; font-size:24px; }
+.op-params-body { padding:24px 28px 12px; }
+.op-params-section { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-bottom:18px; }
+.op-params-section h4 { display:flex; align-items:center; gap:10px; margin:0; font-size:17px; font-weight:700; }
+.op-params-section h4::before { content:""; width:4px; height:19px; border-radius:3px; background:#ffdc23; }
+.op-params-section p { margin:0; font-size:12px; color:#77746c; }
+.op-target-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.op-target-card { display:block; min-width:0; padding:18px; border:1px solid #e4ddd1; border-radius:12px; background:#fbfaf7; }
+.op-target-card > span { display:flex; align-items:center; gap:10px; font-size:14px; font-weight:650; margin-bottom:14px; }
+.op-target-card b { display:grid; place-items:center; width:28px; height:28px; border-radius:7px; color:#775317; background:#f8eac8; font-size:17px; }
+#paramsDialog .op-number { display:flex; align-items:center; width:100%; min-width:0; height:44px; border:1px solid #d9d1c3; border-radius:8px; background:#fff; transition:box-shadow .15s; }
+#paramsDialog .op-number:focus-within { border-color:#c4a41a; box-shadow:0 0 0 3px #ffdf4033; }
+#paramsDialog .op-number input { width:100%; min-width:0; height:100%; border:0; outline:0; box-shadow:none; background:transparent; padding:0 12px; font-size:18px; font-weight:600; color:#25241f; }
+.op-number > span { padding-right:12px; color:#77746c; font-size:14px; }
+.op-analysis { border-top:1px solid #e8e3da; margin-top:24px; padding-top:23px; }
+.op-analysis-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px; }
+.op-analysis-grid > label { display:block; min-width:0; font-size:14px; font-weight:600; }
+.op-analysis-grid .op-number { margin-top:8px; }
+.op-analysis-grid small { display:block; margin-top:7px; color:#858075; font-size:12px; font-weight:400; }
+.op-analysis-grid .op-margin { grid-column:1/-1; }
+.op-params-notice { display:flex; align-items:center; gap:10px; margin:24px 0 0; padding:12px 14px; border-radius:9px; background:#fff6cd; color:#665622; font-size:12px; line-height:1.6; }
+.op-params-notice > span { font-size:18px; }
+.op-params-status { min-height:16px; margin:8px 0 0; font-size:12px; color:#b14232; }
+.op-params-foot { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 0 22px; margin:0 28px; border-top:1px solid #e8e3da; }
+.op-params-foot > span { color:#858075; font-size:12px; }
+.op-params-foot > div { display:flex; gap:12px; }
+.op-params-foot .btn { min-width:90px; justify-content:center; height:39px; border-radius:9px; }
+.op-params-foot .primary { min-width:124px; background:#ffde24; color:#24220d; border:1px solid #f0cb00; }
+@media(max-width:560px) {
+ #paramsDialog.operation-params { width:calc(100vw - 20px); max-height:calc(100dvh - 20px); border-radius:15px; }
+ .op-params-head { margin:0 18px; padding:18px 0; gap:12px; }
+ .op-params-head h3 { font-size:20px; }
+ .op-params-body { padding:20px 18px 10px; }
+ .op-target-grid { gap:8px; }
+ .op-target-card { padding:12px 8px; }
+ .op-target-card > span { gap:5px; font-size:12px; }
+ .op-target-card b { width:22px; height:24px; font-size:14px; }
+ #paramsDialog .op-number input { padding:0 8px; font-size:17px; }
+ .op-analysis-grid { grid-template-columns:1fr; gap:16px; }
+ .op-params-foot { margin:0 18px; flex-wrap:wrap; padding:16px 0; }
+ .op-params-foot > div { margin-left:auto; }
+}
+
 </style>
 <style>
 #fileLabel{display:none}.param-form{display:grid;gap:12px;padding:8px 0 18px}.param-form label{display:grid;gap:6px;font-size:13px;color:var(--muted)}.param-form input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
@@ -1690,6 +1740,26 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
 .grid.auxiliary-grid .th-top {justify-content:center;}
 .grid.auxiliary-grid .th-top .th-filter {margin-left:0;}
 </style>
+<style>
+/* Brand / workspace / platform hierarchy */
+.topbar { min-height:64px; height:auto; padding:9px 18px; }
+.sidebar-brand { min-height:64px; padding:0 14px; }
+.sidebar-brand .brand { gap:10px; }
+.sidebar-brand .brand-mark { width:32px; height:32px; border-radius:10px; background:#ffdf24; color:#4d410a; box-shadow:none; }
+.sidebar-brand .brand-text { gap:2px; }
+.sidebar-brand .brand-text b { font-size:13px; font-weight:650; letter-spacing:0; }
+.sidebar-brand .brand-text i { font-size:10px; letter-spacing:.04em; color:#938c7d; }
+.topbar-title .replenishment-heading { display:flex; align-items:center; gap:12px; margin:0; font-size:20px; line-height:27px; font-weight:650; letter-spacing:-.03em; }
+.platform-badge { display:inline-flex; align-items:center; justify-content:center; height:28px; padding:1px 8px; border:1px solid #eee8dd; border-radius:7px; background:#fbfaf6; flex-shrink:0; }
+.platform-badge .amazon-wordmark { width:62px; height:24px; align-self:auto; transform:none; }
+.topbar-title .eyebrow { display:flex; align-items:center; gap:7px; margin-top:3px; font-size:10px; line-height:15px; letter-spacing:0; color:#8b8476; }
+.topbar-title .eyebrow > span { color:#c2b9a6; }
+@media(max-width:600px) {
+ .topbar { padding:10px 12px; }
+ .topbar-title .replenishment-heading { font-size:18px; gap:10px; }
+ .topbar-title .eyebrow { margin-top:2px; }
+}
+</style>
 </head>
 <body>
 
@@ -1700,7 +1770,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
                 <span class="brand-mark">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4v10l-9 4-9-4z"/><path d="m3 7 9 4 9-4M12 21V11"/></svg>
                 </span>
-                <span class="brand-text"><b>图创AI系统</b><i>智能补货中心-亚马逊</i></span>
+                <span class="brand-text"><b>图创AI系统</b><i>运营工作台</i></span>
             </div>
         </div>
         <div class="sidebar-status" id="sidebarStatus" aria-label="状态筛选">
@@ -1716,8 +1786,8 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
     <div class="app-main">
         <header class="topbar">
             <div class="topbar-title">
-                <p class="eyebrow"><span class="dot-live"></span>运营版完整多表刷新 · 订货口径 45 天</p>
-                <h1 class="replenishment-heading"><span>智能补货中心</span><img class="amazon-wordmark" src="{{ url_for('static', filename='branding/amazon-wordmark.png') }}" alt="Amazon" width="78" height="28"></h1>
+                <h1 class="replenishment-heading"><span>智能补货中心</span><span class="platform-badge"><img class="amazon-wordmark" src="{{ url_for('static', filename='branding/amazon-wordmark.png') }}" alt="Amazon" width="62" height="24"></span></h1>
+                <p class="eyebrow">亚马逊运营<span aria-hidden="true">·</span>库存与补货管理</p>
             </div>
             <div class="topbar-right">
                 <div class="head-actions">
@@ -1726,7 +1796,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V9m0 0 4 4m-4-4L8 13M5 4h14"/></svg>
                         <span id="fileName">运营版参数表</span><i class="btn-sub">可选</i>
                     </label>
-                    <button class="btn" id="paramsBtn" type="button" onclick="document.getElementById('paramsDialog').showModal()">运营参数 <i class="btn-sub">点击修改</i></button>
+                    <button class="btn" id="paramsBtn" type="button" >运营参数 <i class="btn-sub">点击修改</i></button>
                     <input id="file" type="file" accept=".xlsx,.xlsm" hidden>
                     <button class="btn" id="saveQuantities" type="button" disabled title="保存表格中修改过的订货量">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z"/><path d="M8 5v5h8V5M8 19v-5h8v5"/></svg>
@@ -1741,10 +1811,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
                         生成 / 刷新
                     </button>
                     {% endif %}
-                    <a class="btn" id="download" href="{{ url_for('daily_replenishment_operation.download') }}"{% if not snapshot.available or snapshot.download_available is sameas false %} hidden{% endif %}>
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
-                        下载工作簿
-                    </a>
+
                     <button class="btn" id="legendTopButton" type="button" title="查看表格颜色与标记说明">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 1 9-9c0 2.2-1.8 3.4-3.6 3.4h-1.6a2 2 0 0 0-1.4 3.4A1.4 1.4 0 0 1 12 21z"/><circle cx="8" cy="10" r=".9"/><circle cx="12" cy="7.4" r=".9"/><circle cx="15.5" cy="10" r=".9"/></svg>
                         状态说明
@@ -1908,7 +1975,25 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
 <div class="toast" id="toast" hidden></div>
 <div class="tooltip" id="tip" hidden></div>
 
-<dialog class="dlg" id="paramsDialog"><div class="dlg-head"><h3>运营参数</h3><button class="icon-btn" id="paramsClose" type="button">×</button></div><div class="param-form"><label>上新观察天数<input id="listingDays" type="number" min="1" max="365" value="60"></label><label>近期销量天数<input id="recentDays" type="number" min="1" max="365" value="30"></label><label>低毛利率阈值<input id="marginThreshold" type="number" min="0" max="1" step="0.01" value="0.1"></label></div><div class="drawer-foot"><button class="btn primary" id="paramsSave" type="button">保存参数</button></div></dialog>
+<dialog class="dlg operation-params" id="paramsDialog" aria-labelledby="paramsTitle">
+    <header class="op-params-head"><span class="op-params-icon" aria-hidden="true">☷</span><div><h3 id="paramsTitle">运营参数</h3><p>设置补货目标与销量分析规则</p></div><button class="icon-btn" id="paramsClose" type="button" aria-label="关闭运营参数">×</button></header>
+    <div class="op-params-body">
+        <section><div class="op-params-section"><h4>补货目标</h4><p>按商品分类设置目标覆盖天数</p></div>
+        <div class="op-target-grid">
+            <label class="op-target-card"><span><b>A</b>A类商品</span><div class="op-number"><input aria-label="A类目标天数" id="targetDaysA" type="number" min="1" max="365" step="1" value="80" required><span>天</span></div></label>
+            <label class="op-target-card"><span><b>B</b>B类商品</span><div class="op-number"><input aria-label="B类目标天数" id="targetDaysB" type="number" min="1" max="365" step="1" value="65" required><span>天</span></div></label>
+            <label class="op-target-card"><span><b>C</b>C类商品</span><div class="op-number"><input aria-label="C类目标天数" id="targetDaysC" type="number" min="1" max="365" step="1" value="55" required><span>天</span></div></label>
+        </div></section>
+        <section class="op-analysis"><div class="op-params-section"><h4>分析规则</h4></div><div class="op-analysis-grid">
+            <label>上新观察天数<div class="op-number"><input aria-label="上新观察天数" id="listingDays" type="number" min="1" max="365" step="1" value="60" required><span>天</span></div><small>用于识别新品观察期</small></label>
+            <label>近期销量天数<div class="op-number"><input aria-label="近期销量天数" id="recentDays" type="number" min="1" max="365" step="1" value="30" required><span>天</span></div><small>用于近期销量分析</small></label>
+            <label class="op-margin">低毛利率阈值<div class="op-number"><input aria-label="低毛利率阈值百分比" id="marginThreshold" type="number" min="0" max="100" step="0.01" value="10" required><span>%</span></div><small>低于此毛利率的商品将进入低毛利筛选</small></label>
+        </div></section>
+        <p class="op-params-notice"><span aria-hidden="true">ⓘ</span> 参数仅对本人有效，保存后自动更新建议订货量</p>
+        <p id="paramsStatus" class="op-params-status" role="status" aria-live="polite"></p>
+    </div>
+    <footer class="op-params-foot"><span>目标天数范围：1–365 天</span><div><button class="btn" id="paramsCancel" type="button">取消</button><button class="btn primary" id="paramsSave" type="button" disabled>保存参数</button></div></footer>
+</dialog>
 
 <dialog class="dlg purchase-dialog" id="purchasePlanDialog" aria-labelledby="purchasePlanTitle">
     <div class="dlg-head">
@@ -1935,6 +2020,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
     <div id="purchasePlanStatus" class="purchase-result" role="status" aria-live="polite" hidden></div>
     <footer class="purchase-foot">
         <button class="btn" id="purchasePlanCancel" type="button">取消</button>
+        <button class="btn" id="purchasePlanTemplate" type="button" title="按当前勾选和最终采购数量生成赛狐导入文件">生成 Excel 导入模板</button>
         <button class="btn primary" id="purchasePlanExport" type="button">在赛狐创建采购计划</button>
     </footer>
 </dialog>
@@ -1942,12 +2028,13 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
 <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
 <script>
 const CONF = {
+    fbaQuantityUrl: {{ url_for('daily_replenishment_operation.update_fba_quantity')|tojson }},
     shippingReferenceUrl: {{ url_for('daily_replenishment_operation.shipping_reference')|tojson }},
+    parametersUrl: {{ url_for('daily_replenishment_operation.operation_parameters')|tojson }},
     preferencesUrl: {{ url_for('daily_replenishment_operation.table_preferences')|tojson }},
     dataUrl: {{ url_for('daily_replenishment_operation.data')|tojson }},
     refreshUrl: {{ url_for('daily_replenishment_operation.refresh')|tojson }},
     statusUrl: {{ '/api/ai/daily-replenishment-operation/refresh/'|tojson }},
-    downloadUrl: {{ url_for('daily_replenishment_operation.download')|tojson }},
     clearanceUrl: {{ url_for('daily_replenishment_operation.register_clearance')|tojson }},
     quantityUpdateUrl: {{ url_for('daily_replenishment_operation.update_order_quantities')|tojson }},
     seaShippingRecommendationsUrl: {{ url_for('daily_replenishment_operation.sea_shipping_recommendations')|tojson }},
@@ -2034,6 +2121,8 @@ const CONF = {
 
     const state = {
         sheets: {},
+        availableSheets: [],
+        snapshotVersion: "",
         generation: {},
         active: MAIN_SHEET,
         filters: {},
@@ -2045,6 +2134,7 @@ const CONF = {
         limit: 160,
         rows: [],
         selected: null,
+        oceanSkus: new Set(),
         savedQuantities: new Map(),
         dirtyQuantities: new Map(),
         seaRecommendations: [],
@@ -2088,7 +2178,6 @@ const CONF = {
         file: $("#file"),
         fileName: $("#fileName"),
         paramsBtn: $("#paramsBtn"),
-        download: $("#download"),
         metaStatus: $("#metaStatus"),
         metaSnapshot: $("#metaSnapshot"),
         metaSales: $("#metaSales"),
@@ -2224,15 +2313,15 @@ const CONF = {
 
     /* ------------------------------------------------------------------ tabs */
     function renderTabs() {
-        const names = SHEET_ORDER.filter(n => state.sheets[n]);
+        const names = SHEET_ORDER.filter(n => state.availableSheets.includes(n) || state.sheets[n]);
         if (!state.sheets[state.active]) state.active = names[0] || MAIN_SHEET;
         if (el.sheetCount) el.sheetCount.textContent = `${names.length} 张`;
         if (el.activeSheetName) el.activeSheetName.textContent = state.sheets[state.active] ? sheetLabel(state.active) : "暂无数据";
         el.tabs.innerHTML = names.map(n => {
-            const count = (state.sheets[n].rows || []).length;
+            const count = state.sheets[n] ? fmtInt((state.sheets[n].rows || []).length) : "…";
             return `<div class="tab-entry">
                 <button class="tab${!state.seaView && n === state.active ? " active" : ""}" role="tab" data-name="${esc(n)}">
-                    ${esc(sheetLabel(n))}<span class="cnt">${fmtInt(count)}</span></button>
+                    ${esc(sheetLabel(n))}<span class="cnt">${count}</span></button>
                 ${n === MAIN_SHEET ? '<div class="tab-status-slot"></div>' : ''}
             </div>`;
         }).join("");
@@ -2642,7 +2731,7 @@ const CONF = {
 
         if (SKU_COLS.has(colName)) {
             const skuMarks = new Set(Object.values(stylesAt(rowIndex)).flat());
-            const skuTone = (skuMarks.has("mark-new-product") ? " new-code" : "") + (skuMarks.has("mark-ocean") ? " ocean-code" : "");
+            const skuTone = (skuMarks.has("mark-new-product") ? " new-code" : "") + ((skuMarks.has("mark-ocean") || (state.active === "FBA发货" && state.oceanSkus.has(String(value || "").trim()))) ? " ocean-code" : "");
             html = `<span class="sku-code${skuTone}">${esc(value)}</span>` + (tokens.includes("mark-clearance") ? `<span class="tag-clear">清货</span>` : "");
 
             if (colName === "SKU" && state.active === MAIN_SHEET) {
@@ -2668,6 +2757,9 @@ const CONF = {
             const v = num(value);
             const c = v > 0.34 ? "t-danger" : v < -0.34 ? "t-ocean" : "";
             html = value === "" || value === null ? "—" : `<span class="${c}" style="font-variant-numeric:tabular-nums">${v.toFixed(2)}</span>`;
+            align = "n";
+        } else if (colName === "发货量" && state.active === "FBA发货" && CONF.canWrite) {
+            html = `<input class="qty-input" data-fba-qty="${rowIndex}" type="number" min="0" max="2147483647" step="1" value="${esc(Math.round(num(value)))}" aria-label="修改发货量" title="修改后离开输入框自动保存">`;
             align = "n";
         } else if (colName === "订货量") {
             const v = num(value);
@@ -3382,6 +3474,12 @@ const CONF = {
         if (!box || !sku) return;
         if (drawerSalesChart) drawerSalesChart.dispose();
         drawerSalesChart = null;
+        if (!trendCache.has(sku) && state.availableSheets.includes("近15天销量")) {
+            box.textContent = "正在读取销量走势…";
+            try { await ensureSheet("近15天销量"); }
+            catch (err) { if (box.isConnected) box.textContent = err.message; return; }
+            if (!box.isConnected) return;
+        }
         const data = trendCache.get(sku);
         if (!data) { box.innerHTML = '<div class="trend-empty">当前快照尚未包含逐日销量，请生成 / 刷新快照</div>'; return; }
         const meta = document.querySelector("[data-trend-meta]");
@@ -3459,21 +3557,56 @@ const CONF = {
         setQuantitySaveState();
     }
 
+    let snapshotEpoch = 0, sheetNavigation = 0;
+    const sheetRequests = new Map();
+    async function ensureSheet(name) {
+        if (state.sheets[name]) return;
+        if (!state.availableSheets.includes(name)) throw new Error("当前快照不包含此工作表");
+        if (sheetRequests.has(name)) return sheetRequests.get(name);
+        const epoch = snapshotEpoch;
+        const pending = (async () => {
+            const url = new URL(CONF.dataUrl, location.href);
+            url.searchParams.set("sheet", name);
+            if (state.snapshotVersion) url.searchParams.set("version", state.snapshotVersion);
+            const response = await fetch(url, {cache: "no-store"});
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.message || "工作表加载失败，请重试");
+            if (epoch !== snapshotEpoch) throw new Error("快照已更新，请重试");
+            state.sheets[name] = data.sheets[name];
+            restoreSheetPreferences(name, preferencesSheets[name]);
+            if (name === "近15天销量") seedTrendCache(data);
+        })();
+        sheetRequests.set(name, pending);
+        try { await pending; }
+        finally { if (sheetRequests.get(name) === pending) sheetRequests.delete(name); }
+    }
+
+    function seedTrendCache(data) {
+        const trendSheet = data.sheets?.["近15天销量"];
+        if (!trendSheet) return;
+        const dates = (trendSheet.columns || []).slice(1);
+        (trendSheet.rows || []).forEach(row => {
+            const days = dates.map((date, i) => ({date, qty: num(row[i + 1])}));
+            const sum = days.reduce((total, day) => total + day.qty, 0);
+            trendCache.set(String(row[0]), {days, sum, avg: sum / 15, start: dates[0], end: dates[14], source: state.generation.sales_source || "付款"});
+        });
+    }
+
     function apply(data, persist = true) {
+        snapshotEpoch++;
+        sheetNavigation++;
+        sheetRequests.clear();
         state.sheets = data.sheets || {};
+        state.availableSheets = data.available_sheets || Object.keys(state.sheets);
+        state.snapshotVersion = data.snapshot?.client_cache_key || "";
+        const oceanMain = state.sheets[MAIN_SHEET] || {};
+        const oceanSkuCol = (oceanMain.columns || []).indexOf("SKU");
+        state.oceanSkus = new Set((oceanMain.rows || []).filter((row,i) => Object.values((oceanMain.styles || {})[String(i)] || {}).some(tokens => tokens.includes("mark-ocean"))).map(row => String(row[oceanSkuCol] || "").trim()));
         trendCache.clear();
-        const trendSheet = state.sheets["近15天销量"];
-        if (trendSheet) {
-            const dates = (trendSheet.columns || []).slice(1);
-            (trendSheet.rows || []).forEach(row => {
-                const days = dates.map((date, i) => ({date, qty: num(row[i + 1])}));
-                const sum = days.reduce((total, day) => total + day.qty, 0);
-                trendCache.set(String(row[0]), {days, sum, avg: sum / 15, start: dates[0], end: dates[14], source: (data.generation || {}).sales_source || "付款"});
-            });
-        }
         resetQuantityTracking(data);
         const g = data.generation || {};
         state.generation = g;
+        seedTrendCache(data);
         const snap = data.snapshot || {};
         const stores = (data.stores && data.stores.length ? data.stores : CONF.stores) || [];
 
@@ -3484,12 +3617,20 @@ const CONF = {
         setStatus("数据已载入", "ok");
         if (data.message) toast(data.message);
 
-        if (snap.download_available !== false && snap.available !== false) el.download.hidden = false;
-        if (snap.download_available === false) el.download.hidden = true;
 
         renderAll();
         loadSeaShippingRecommendations();
         if (persist) saveLocalCache(data);
+        // Draw the main sheet before fetching optional chart data.
+        if (!state.sheets["近15天销量"] && state.availableSheets.includes("近15天销量")) {
+            const epoch = snapshotEpoch;
+            setTimeout(() => {
+                if (epoch !== snapshotEpoch) return;
+                void ensureSheet("近15天销量").then(() => {
+                    if (epoch === snapshotEpoch && state.active === MAIN_SHEET) renderBody();
+                }).catch(() => {});
+            }, 100);
+        }
     }
 
     function renderEmpty(title, hint, action) {
@@ -3523,7 +3664,9 @@ const CONF = {
     async function load(attempt = 0) {
         let r, d;
         try {
-            r = await fetch(CONF.dataUrl, { cache: "no-store" });
+            const url = new URL(CONF.dataUrl, location.href);
+            url.searchParams.set("view", "initial");
+            r = await fetch(url, { cache: "no-store" });
             d = await r.json();
         } catch (err) {
             if (attempt < 1) { await sleep(1000); return load(attempt + 1); }
@@ -3584,7 +3727,7 @@ const CONF = {
 
     async function refresh(event) {
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成或刷新", "warn"); return; }
-        if (!confirm("确定刷新“智能补货中心-亚马逊”的全部 7 个工作表吗？")) return;
+        if (!confirm("确定按已保存的个人参数生成工作表和建议订货量吗？本次只更新你的数据。")) return;
         if (state.dirtyQuantities.size && !(await syncOrderQuantities())) return;
         const btn = el.refresh;
         const html = btn.innerHTML;
@@ -3595,9 +3738,6 @@ const CONF = {
         try {
             const f = new FormData();
             if (el.file && el.file.files[0]) f.append("file", el.file.files[0]);
-            f.append("listingDays", $("#listingDays").value);
-            f.append("recentDays", $("#recentDays").value);
-            f.append("marginThreshold", $("#marginThreshold").value);
             const r = await fetch(CONF.refreshUrl, { method: "POST", body: f });
             const d = await r.json();
             if (!r.ok || !d.success) throw new Error(d.message || "刷新失败");
@@ -3846,8 +3986,7 @@ const CONF = {
         el.purchasePlanDialog.showModal();
     }
 
-    async function confirmPurchasePlan() {
-        const visible = filteredPurchaseItems();
+    function selectedPurchasePlanItems() {
         el.purchasePlanBody.querySelectorAll("tr[data-purchase-index]").forEach(row => {
             const item = state.purchaseItems.find(value => value.index === Number(row.dataset.purchaseIndex));
             if (!item) return;
@@ -3855,10 +3994,53 @@ const CONF = {
             item.quantity = Number(row.querySelector("[data-purchase-quantity]")?.value);
         });
         const selected = state.purchaseItems.filter(item => item.selected);
-        if (!selected.length) { toast("请至少选择一条采购明细", "warn"); return; }
+        if (!selected.length) { toast("请至少选择一条采购明细", "warn"); return null; }
         if (selected.some(item => !Number.isInteger(item.quantity) || item.quantity <= 0)) {
-            toast("最终采购数量必须是大于 0 的整数", "warn"); return;
+            toast("最终采购数量必须是大于 0 的整数", "warn"); return null;
         }
+        return selected.map(item => ({ index: item.index, quantity: item.quantity, sku: item.sku, store: item.store, operator: item.purchaser }));
+    }
+
+    async function downloadPurchasePlanTemplate() {
+        const items = selectedPurchasePlanItems();
+        if (!items) return;
+        const button = $("#purchasePlanTemplate");
+        button.disabled = true;
+        button.textContent = "正在生成…";
+        let objectUrl;
+        try {
+            const response = await fetch(CONF.purchasePlanUrl, {
+                method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({items}),
+            });
+            if (!response.ok) {
+                let message = "生成导入模板失败";
+                try { message = (await response.json()).message || message; } catch (_) {}
+                throw new Error(message);
+            }
+            const blob = await response.blob();
+            const disposition = response.headers.get("Content-Disposition") || "";
+            const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+            const plainName = disposition.match(/filename="([^"]+)"/i);
+            const filename = encodedName ? decodeURIComponent(encodedName[1]) : plainName ? plainName[1] : "采购计划下单导入.xlsx";
+            objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            toast(`已生成 ${items.length} 项采购明细的 Excel 导入模板`);
+        } catch (err) { toast(err.message || "生成导入模板失败，请重试", "warn"); }
+        finally {
+            if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+            button.disabled = false;
+            button.textContent = "生成 Excel 导入模板";
+        }
+    }
+
+    async function confirmPurchasePlan() {
+        const selected = selectedPurchasePlanItems();
+        if (!selected) return;
         const btn = el.purchasePlanExport;
         const html = btn.innerHTML;
         const statusBox = $("#purchasePlanStatus");
@@ -3879,7 +4061,7 @@ const CONF = {
                 method: "POST", signal: controller.signal,
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    items: selected.map(item => ({ index: item.index, quantity: item.quantity, sku: item.sku, store: item.store, operator: item.purchaser })),
+                    items: selected,
                 }),
             });
             if (!r.ok) {
@@ -3943,7 +4125,7 @@ const CONF = {
             registerClearance(clearanceButton);
             return;
         }
-        if (e.target.closest("[data-qty-row]")) {
+        if (e.target.closest("[data-qty-row], [data-fba-qty]")) {
             e.stopPropagation();
             return;
         }
@@ -3978,7 +4160,37 @@ const CONF = {
         if (tr) openRow(Number(tr.dataset.index));
     });
 
+    async function saveFbaQuantity(input) {
+        const currentSheet = state.sheets["FBA发货"];
+        const columns = currentSheet.columns;
+        const row = currentSheet.rows[Number(input.dataset.fbaQty)];
+        const col = columns.indexOf("发货量");
+        const previous = row[col];
+        const quantity = Number(input.value);
+        if (!input.value.trim() || !Number.isInteger(quantity) || quantity < 0 || quantity > 2147483647) {
+            input.value = String(previous || 0); toast("发货量必须为非负整数", "warn"); return;
+        }
+        if (quantity === Number(previous || 0)) return;
+        input.disabled = true;
+        const record = Object.fromEntries(["SKU","店","国","ASIN","MSKU"].map(k => [k, row[columns.indexOf(k)] ?? ""]));
+        try {
+            const response = await fetch(CONF.fbaQuantityUrl, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({record,quantity})});
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.message || "保存发货量失败");
+            row[col] = data.quantity;
+            if (data.after_days !== null && columns.includes("发货后FBA可售天数")) row[columns.indexOf("发货后FBA可售天数")] = data.after_days;
+            // A new snapshot version must be fetched after reload, rather than an old browser cache.
+            const key = CONF.snapshot?.client_cache_key;
+            if (key) { try { localStorage.removeItem(key); } catch (_) {} }
+            if (state.active === "FBA发货") renderTable();
+            toast("发货量已保存到当前快照");
+        } catch (error) { input.value = String(previous || 0); toast(error.message || "保存失败", "warn"); }
+        finally { input.disabled = false; }
+    }
+    el.grid.addEventListener("keydown", e => { if (e.target.matches("[data-fba-qty]") && e.key === "Enter") e.target.blur(); });
     el.grid.addEventListener("change", e => {
+        const shipment = e.target.closest("[data-fba-qty]");
+        if (shipment) { void saveFbaQuantity(shipment); return; }
         const input = e.target.closest("[data-qty-row]");
         if (input) updateQuantityFromInput(input);
     });
@@ -3995,11 +4207,18 @@ const CONF = {
     });
     el.grid.addEventListener("mouseleave", () => { el.tip.hidden = true; });
 
-    el.tabs.addEventListener("click", e => {
+    el.tabs.addEventListener("click", async e => {
         const btn = e.target.closest("[data-name]");
         if (!btn) return;
+        const navigation = ++sheetNavigation;
+        const name = btn.dataset.name;
+        btn.setAttribute("aria-busy", "true");
+        try { await ensureSheet(name); }
+        catch (err) { toast(err.message, "warn"); return; }
+        finally { btn.removeAttribute("aria-busy"); }
+        if (navigation !== sheetNavigation) return;
         state.seaView = false;
-        state.active = btn.dataset.name;
+        state.active = name;
         state.quick = "all";
         state.search = "";
         el.search.value = "";
@@ -4020,8 +4239,15 @@ const CONF = {
         renderTable();
     });
 
-    el.seaRecommendation.addEventListener("click", () => {
+    el.seaRecommendation.addEventListener("click", async () => {
+        const navigation = ++sheetNavigation;
+        if (state.availableSheets.includes("推荐海运")) {
+            try { await ensureSheet("推荐海运"); }
+            catch (err) { toast(err.message, "warn"); return; }
+        }
+        if (navigation !== sheetNavigation) return;
         state.seaView = true;
+        loadSeaShippingRecommendations();
         closePop();
         closeRow();
         renderAll();
@@ -4236,6 +4462,7 @@ const CONF = {
         state.purchaseFilters = { selection: [], sku: [], store: [], purchaser: [], originalQuantity: [], quantity: [] };
         renderPurchasePlanDialog();
     });
+    $("#purchasePlanTemplate").addEventListener("click", downloadPurchasePlanTemplate);
     el.purchasePlanExport.addEventListener("click", confirmPurchasePlan);
     $("#purchasePlanClose").addEventListener("click", () => el.purchasePlanDialog.close());
     $("#purchasePlanCancel").addEventListener("click", () => el.purchasePlanDialog.close());
@@ -4247,7 +4474,68 @@ const CONF = {
     const paramsDialog = $("#paramsDialog");
     if (el.paramsBtn) el.paramsBtn.addEventListener("click", () => paramsDialog.showModal());
     $("#paramsClose").addEventListener("click", () => paramsDialog.close());
-    $("#paramsSave").addEventListener("click", () => { paramsDialog.close(); toast("参数已保存，点击“生成 / 刷新”应用"); });
+    let savedOperationParameters = null;
+    const parameterFields = {target_a:"targetDaysA", target_b:"targetDaysB", target_c:"targetDaysC", low_margin_listing_days:"listingDays", low_margin_recent_days:"recentDays", low_margin_threshold:"marginThreshold"};
+    function displayOperationParameters(parameters) {
+        for (const [key, id] of Object.entries(parameterFields)) $("#" + id).value = key === "low_margin_threshold" ? Number((parameters[key] * 100).toFixed(8)) : parameters[key];
+    }
+    async function applyQuantityUpdates(result) {
+        const main = state.sheets[MAIN_SHEET];
+        const updates = result.quantity_updates || [];
+        if (!main || updates.some(update => {
+            const row = main.rows[update.index];
+            return !row || String(row[3] || "").trim() !== update.sku || String(row[1] || "").trim() !== String(update.store || "").trim();
+        })) { await load(); return; }
+        snapshotEpoch++;
+        sheetRequests.clear();
+        for (const update of updates) {
+            const row = main.rows[update.index];
+            row[13] = update.quantity;
+            row[14] = update.after_days;
+            main.comments ||= {};
+            (main.comments[String(update.index)] ||= {})["13"] = update.comment;
+        }
+        state.snapshotVersion = result.snapshot?.client_cache_key || state.snapshotVersion;
+        state.generation = result.generation || state.generation;
+        CONF.snapshot = result.snapshot || CONF.snapshot;
+        resetQuantityTracking({sheets:state.sheets});
+        renderAll();
+        saveLocalCache({success:true, sheets:state.sheets, available_sheets:state.availableSheets, generation:state.generation, snapshot:result.snapshot});
+    }
+    async function restoreOperationParameters() {
+        try {
+            const response = await fetch(CONF.parametersUrl, {cache:"no-store"});
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || "读取参数失败");
+            savedOperationParameters = result.parameters;
+            displayOperationParameters(savedOperationParameters);
+            $("#paramsSave").disabled = false;
+        } catch (err) {
+            $("#paramsStatus").textContent = "读取个人参数失败，请刷新重试";
+            toast("读取个人参数失败，请刷新重试", "warn");
+        }
+    }
+    $("#paramsCancel").addEventListener("click", () => paramsDialog.close());
+    paramsDialog.addEventListener("close", () => {
+        if (savedOperationParameters) displayOperationParameters(savedOperationParameters);
+        $("#paramsStatus").textContent = "";
+    });
+    $("#paramsSave").addEventListener("click", async () => {
+        if (![...paramsDialog.querySelectorAll("input")].every(input => input.reportValidity())) return;
+        const values = Object.fromEntries(Object.entries(parameterFields).map(([key, id]) => [key, key === "low_margin_threshold" ? Number($("#" + id).value) / 100 : Number($("#" + id).value)]));
+        $("#paramsSave").disabled = true;
+        $("#paramsSave").textContent = "正在重算…";
+        try {
+            const response = await fetch(CONF.parametersUrl, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(values)});
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || "保存失败");
+            savedOperationParameters = result.parameters;
+            if (result.recalculated) await applyQuantityUpdates(result);
+            paramsDialog.close();
+            toast(result.recalculated ? "个人参数已保存，订货量已自动更新" : "个人参数已保存，暂无表格可重算");
+        } catch (err) { $("#paramsStatus").textContent = err.message || "保存失败，请重试"; }
+        finally { $("#paramsSave").disabled = false; $("#paramsSave").textContent = "保存参数"; }
+    });
 
     const columnKey = (columns, i) => i === -2 ? "@status" : i === -1 ? "@trend" : String(columns[i]).replace(/\d+[.\/-]\d+\s*-\s*\d+[.\/-]\d+/, "@period");
     let preferencesSheets = {};
@@ -4309,6 +4597,20 @@ const CONF = {
     });
     el.grid.addEventListener("dragend", () => { draggedColumn = null; });
     document.addEventListener("visibilitychange", () => { if (document.hidden && preferencesReady) { clearTimeout(preferencesTimer); void savePreferences(); } });
+    function restoreSheetPreferences(name, settings) {
+        const columns = state.sheets[name]?.columns;
+        if (!settings || !columns) return;
+        const index = key => key === "@status" ? -2 : key === "@trend" ? -1 : columns.findIndex((_, i) => columnKey(columns, i) === key);
+        state.filters[name] = [];
+        Object.entries(settings.filters || {}).forEach(([key, value]) => {
+            const i = index(key);
+            if (i >= 0 || key === "@status") state.filters[name][key === "@status" ? columns.length : i] = value;
+        });
+        state.hidden[name] = new Set((settings.hidden || []).filter(key => key === "@status" || key === "@trend" || index(key) >= 0).map(index));
+        state.columnOrder[name] = settings.order || [];
+        if (settings.sort && index(settings.sort.key) >= 0) state.sort[name] = {col: index(settings.sort.key), dir: settings.sort.dir};
+    }
+
     async function restorePreferences() {
         try {
             const response = await fetch(CONF.preferencesUrl, {cache: "no-store"});
@@ -4316,20 +4618,9 @@ const CONF = {
             const {preferences: saved} = await response.json();
             if (saved && saved.version === 1) {
                 preferencesSheets = saved.sheets || {};
-                Object.entries(saved.sheets || {}).forEach(([name, settings]) => {
-                    const columns = state.sheets[name]?.columns;
-                    if (!columns) return;
-                    const index = key => key === "@status" ? -2 : key === "@trend" ? -1 : columns.findIndex((_, i) => columnKey(columns, i) === key);
-                    state.filters[name] = [];
-                    Object.entries(settings.filters || {}).forEach(([key, value]) => {
-                        const i = index(key); if (i >= 0 || key === "@status") state.filters[name][key === "@status" ? columns.length : i] = value;
-                    });
-                    state.hidden[name] = new Set((settings.hidden || []).filter(key => key === "@status" || key === "@trend" || index(key) >= 0).map(index));
-                    state.columnOrder[name] = settings.order || [];
-                    if (settings.sort && index(settings.sort.key) >= 0) state.sort[name] = {col: index(settings.sort.key), dir: settings.sort.dir};
-                });
-                if (state.sheets[saved.active]) state.active = saved.active;
-                state.quick = saved.quick || "all";
+                Object.entries(saved.sheets || {}).forEach(([name, settings]) => restoreSheetPreferences(name, settings));
+                // First paint always uses the main sheet; other tabs load on selection.
+                state.quick = "order";
                 state.search = saved.search || "";
                 el.search.value = state.search;
                 renderAll();
@@ -4340,6 +4631,7 @@ const CONF = {
     }
 
     /* --------------------------------------------------------------- 启动 */
+    await restoreOperationParameters();
     const cached = readLocalCache();
     if (cached && cached.sheets) {
         cached.message = "已从本机缓存直接加载";
