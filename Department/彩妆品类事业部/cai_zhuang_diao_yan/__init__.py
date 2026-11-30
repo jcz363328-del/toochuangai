@@ -238,7 +238,7 @@ def export_xlsx(answers):
 def register_survey(app, require_permission):
     blueprint = Blueprint('makeup_survey', __name__, url_prefix='/makeup-survey', template_folder='templates')
 
-    @blueprint.get('/')
+    @blueprint.get('/', strict_slashes=False)
     def survey():
         return render_template('makeup_survey.html', config=config(), response_id=str(uuid4()))
 
