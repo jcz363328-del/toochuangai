@@ -520,7 +520,8 @@ def check_feishu_user(
     _safe_debug_print(f"请求主机: {request.host}")
 
     # 跳过静态文件和特定路由
-    if (request.endpoint in ['static', 'feishu_auth', 'feishu_callback', 'dev_login'] or
+    if (request.endpoint in ['static', 'feishu_auth', 'feishu_callback', 'dev_login',
+                             'makeup_survey.survey', 'makeup_survey.submit'] or
             request.path.startswith('/static/')):
         _safe_debug_print(f"⏭️ 跳过中间件检查: {request.endpoint or request.path}")
         _debug_log_elapsed(

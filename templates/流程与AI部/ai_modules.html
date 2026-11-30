@@ -587,6 +587,18 @@
                 </ul>
                 <a href="{{ url_for('video_claw') }}" style="display:inline-block;background:linear-gradient(135deg,#0f766e,#2563eb);color:white;padding:12px 30px;border-radius:25px;text-decoration:none;font-weight:600"><i class="fas fa-play"></i> 打开 VideoClaw</a>
             </div>
+            <div class="module-card" data-permission="ai_dept" data-allowed="true">
+                <div class="module-icon"><i class="fas fa-palette"></i></div>
+                <h3>彩妆偏好调研</h3>
+                <p>搭配基础盘和跳色盘，提交色号、质地和使用部位偏好。</p>
+                <a href="{{ url_for('makeup_survey.survey') }}" style="display:inline-block;background:#8a423f;color:white;padding:10px 26px;border-radius:25px;text-decoration:none;font-weight:600">打开调研</a>
+            </div>
+            <div class="module-card" data-permission="admin_functions" data-allowed="{{ 'true' if can_ai_full else 'false' }}">
+                <div class="module-icon"><i class="fas fa-clipboard-list"></i></div>
+                <h3>彩妆调研答卷管理</h3>
+                <p>查看、修改和导出已提交的答卷。</p>
+                <a href="{{ url_for('makeup_survey.admin') }}" style="display:inline-block;background:#8a423f;color:white;padding:10px 26px;border-radius:25px;text-decoration:none;font-weight:600">打开答卷管理</a>
+            </div>
             <div class="permission-group" data-permission="admin_functions" data-allowed="{{ 'true' if can_ai_full else 'false' }}">
             <!-- 性能监控 -->
             <div class="module-card">

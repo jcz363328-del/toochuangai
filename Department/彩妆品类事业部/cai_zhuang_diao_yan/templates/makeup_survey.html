@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Build your makeup palette</title>
+<style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#faf5f0;color:#35231f;font:16px/1.5 system-ui,sans-serif}
+    main{max-width:1040px;margin:auto;padding:clamp(18px,5vw,56px)}
+    h1,h2{font-family:Georgia,serif;line-height:1.06;margin:0 0 .6em}
+    h1{font-size:clamp(2rem,5vw,3.45rem);letter-spacing:-.035em;text-wrap:balance}
+    h2{font-size:clamp(1.55rem,4vw,2.35rem)}
+    .step{background:#fffdf9;border:1px solid #eadad2;border-radius:20px;padding:clamp(16px,4vw,28px);margin-top:20px}
+    button,input,select{font:inherit;color:inherit}
+    button{border:1px solid #dfc9c1;background:#fffdf9;border-radius:10px;padding:.58rem .9rem;cursor:pointer}
+    button[aria-pressed=true],button.primary{border-color:#8a423f;background:#8a423f;color:white}
+    button:disabled{opacity:.6;cursor:wait}
+    .choices,.actions{display:flex;gap:.65rem;flex-wrap:wrap}
+    .intro{margin-bottom:18px}
+    .intro p{margin:0}
+    .intro:has(.intro-photo:not([hidden])){position:relative;isolation:isolate;display:grid;align-items:center;min-height:clamp(240px,29vw,350px);padding:24px 0}
+    .intro:has(.intro-photo:not([hidden]))>div{max-width:54%}
+    .intro-photo{
+        position:absolute;z-index:-1;inset:0 0 0 auto;width:75%;height:100%;object-fit:cover;
+        object-position:center;mix-blend-mode:multiply;
+        mask-image:linear-gradient(to right,transparent,#000 40%,#000 90%,transparent),
+                   linear-gradient(to bottom,transparent,#000 14%,#000 85%,transparent);
+        mask-composite:intersect;
+    }
+    .intro-photo[hidden]{display:none}
+    @media(prefers-reduced-motion:no-preference){
+        .intro:has(.intro-photo:not([hidden]))>div{animation:survey-rise .55s ease-out both}
+        .intro-photo:not([hidden]){
+            animation:survey-photo-in .75s ease-out both, survey-photo-drift 4.2s 1s ease-in-out 2 alternate;
+        }
+        .step-tabs,.step:not([hidden]){animation:survey-rise .34s ease-out both}
+        .step-tabs{animation-delay:.12s}
+        #profile:not([hidden]){animation-delay:.18s}
+    }
+    @keyframes survey-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+    @keyframes survey-photo-in{from{opacity:0}to{opacity:1}}
+    @keyframes survey-photo-drift{from{transform:none}to{transform:translateY(-5px) scale(1.025)}}
+    @media(max-width:620px){
+        .intro:has(.intro-photo:not([hidden])){min-height:0;padding:0;gap:0}
+        .intro:has(.intro-photo:not([hidden]))>div{max-width:none}
+        .intro-photo{
+            position:relative;inset:auto;width:100%;height:clamp(185px,53vw,265px);margin:6px 0 -4px;
+            mask-image:linear-gradient(to right,transparent,#000 11%,#000 89%,transparent),
+                       linear-gradient(to bottom,transparent,#000 14%,#000 83%,transparent);
+        }
+    }
+    .profile-note{margin:0 0 18px}
+    .profile-ethnicity{min-width:0;border:0;padding:0;margin:0 0 22px}
+    .profile-ethnicity legend{padding:0;margin-bottom:8px;font-weight:650}
+    #ethnicity button{border-radius:99px}
+    .foundation-title{font-size:1rem;margin:0 0 10px}
+    .seasons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .season{min-width:0;margin:0;padding:10px 12px 12px;border:1px solid #eadad2;border-radius:12px;background:#faf3ef}
+    .season legend{padding:0 5px;font-size:.9rem;font-weight:650}
+    .season-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .season-fields label{min-width:0;font-size:.85rem;font-weight:550}
+    .season-fields input{margin-top:4px}
+    .profile-actions{display:flex;justify-content:flex-end;margin-top:20px}
+    .screen-reader-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    @media(max-width:620px){.seasons{grid-template-columns:1fr}.profile-actions button{width:100%}}
+    input,select{display:block;width:100%;padding:.6rem;border:1px solid #dfc9c1;border-radius:8px;background:#fffdf9}
+    .subtle{color:#6d5550;font-size:.91rem}
+    .editor{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:20px;margin:18px 0}
+    .pans{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
+    .mini{padding:9px;min-width:0}
+    .board{position:relative;aspect-ratio:5/4;width:100%;background:#e4c9bc;border:1px solid #dfc0b2;border-radius:12px}
+    .board.accent{aspect-ratio:4/5;max-width:185px}
+    #reviewBoards .choices>div{width:min(120px,30vw)}
+    .slot{position:absolute;min-width:0;padding:0;border:1px solid #b99487;background:#fcf2eb;border-radius:5px;display:grid;place-items:center}
+    .slot[aria-pressed=true]{outline:3px solid #734041;color:inherit}
+    .mini .slot{pointer-events:none;border-radius:3px}
+    .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:5px;margin:12px 0}
+    .swatch{padding:5px;font-size:11px;line-height:1.2;min-height:64px;overflow-wrap:anywhere}
+    .swatch i{display:block;height:25px;border-radius:5px;border:1px solid #0002;margin-bottom:3px}
+    .chosen{font-size:.9rem;margin-top:10px}
+    .selection{display:flex;align-items:center;gap:9px;min-height:42px;padding:8px 10px;border-radius:10px;background:#f6e8e0;color:#563832;font-size:.87rem}
+    .selection-dot{width:20px;height:20px;border-radius:50%;border:1px solid #0002;flex:none}
+    .board.ready .slot{border:2px dashed #a4534b;cursor:copy}
+    .board.ready .slot:hover,.board.ready .slot:focus-visible,.slot.drop-target{outline:3px solid #883f39;outline-offset:2px}
+    .slot.filled-now{animation:fill-in .25s ease-out}
+    @keyframes fill-in{from{transform:scale(.88);opacity:.6}to{transform:scale(1);opacity:1}}
+    .swatch[aria-pressed=true]{outline:2px solid #8a423f;outline-offset:2px;z-index:1}
+    .pan-label{display:block;margin-top:5px}
+    .step-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:0;list-style:none;font-size:.88rem}
+    .step-tabs li{border-radius:99px;background:#f3e5dd;padding:5px 11px;color:#6d5550}
+    .step-tabs [aria-current=step]{background:#8a423f;color:#fff;font-weight:650}
+    .accent-progress{margin:8px 0;color:#6d5550;font-size:.88rem}
+    .palette-section{margin-top:20px;padding-top:18px;border-top:1px solid #eadad2}
+    .palette-section h3{margin:0 0 10px;font-size:1rem;letter-spacing:.01em}
+    .pans{grid-template-columns:repeat(7,minmax(0,1fr))}
+    .mini{background:#f9eee8;border-color:#ead6cc;color:#563832;font-size:.82rem;font-weight:650}
+    .mini[aria-pressed=true]{background:#f1ded5;color:#68312e;border-color:#a4514b;box-shadow:0 0 0 1px #a4514b}
+    .palette-rail{align-self:start;min-width:0;padding:12px;background:#faf1eb;border-radius:16px}
+    .palette-rail .chosen,.palette-rail .accent-progress{margin:8px 0 0;text-align:center}
+    .palette-rail .board{background:#e5c8ba;box-shadow:inset 0 0 0 3px #f1dcd0}
+    .palette-rail .slot{border-color:#c19e8f}
+    .palette-rail .board.ready .slot{border-color:#a4534b}
+    .color-library{min-width:0}
+    .color-library .selection{margin-top:9px}
+    .color-library .swatches{margin-bottom:0}
+    .swatch{padding:5px;border-color:#ecdfd7;border-radius:9px;min-height:62px}
+    .swatch i{height:30px}
+    .accent-card{padding:14px;margin-top:14px;border:1px solid #eadad2;border-radius:15px;background:#fffcf8}
+    .accent-card-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .accent-card-header h4{margin:0}
+    .accent-card-header button{font-size:.82rem;padding:.38rem .65rem}
+    #accentFamilies button{border-radius:99px}
+    #accentFamilies,#accentEditors{overflow-anchor:none}
+    #mix>.actions{justify-content:space-between;border-top:1px solid #eadad2;padding-top:14px}
+    main[data-step=mix]>.intro{display:none}
+    .mix-hero{
+        position:relative;isolation:isolate;overflow:hidden;display:grid;align-content:center;
+        min-height:156px;padding:22px 24px;border:1px solid #ead4c9;border-radius:16px;
+        background:#f3dfd5;
+    }
+    .mix-hero img{
+        position:absolute;z-index:-1;inset:0 0 0 auto;width:58%;height:100%;object-fit:cover;
+        object-position:center 46%;mask-image:linear-gradient(to right,transparent,#000 46%);
+    }
+    .mix-hero h2{max-width:62%;margin:0;color:#422521}
+    .mix-hero p{max-width:58%;margin:8px 0 0;color:#573c36;font-size:.88rem}
+    #mix>.palette-section:first-of-type{border-top:0;padding-top:0}
+    #mix .mini{background:#fbf6f1}
+    #mix .mini[aria-pressed=true]{background:#f7e3db}
+    .palette-rail{background:linear-gradient(150deg,#f6e5da,#f0d9cf);border:1px solid #ecd2c5}
+    .palette-rail .chosen,.palette-rail .accent-progress{color:#62423a;font-weight:650;font-size:.8rem}
+    .color-library .choices button{border-radius:99px}
+    .color-library .swatch{background:#fff;border-color:#eee0d7}
+    .color-library .swatch[aria-pressed=true]{background:#8a423f;border-color:#8a423f;color:#fff}
+    .color-library .swatch i{border-radius:7px}
+    .color-library .selection{background:#f8eee9;border:1px solid #eedbd0}
+    @media(max-width:620px){
+        .mix-hero{min-height:114px;padding:13px}
+        .mix-hero h2{font-size:clamp(1.35rem,5vw,1.75rem)}
+        .mix-hero p{font-size:.76rem}
+        .mix-hero img{width:53%;mask-image:linear-gradient(to right,transparent,#000 58%)}
+        .pans{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+        .mini{padding:5px;font-size:.72rem}
+        .editor.palette-editor{grid-template-columns:minmax(95px,34%) minmax(0,1fr);gap:8px;align-items:start}
+        .palette-editor .palette-rail{position:sticky;top:10px;padding:6px}
+        .palette-rail .board{border-radius:7px}
+        .palette-rail .slot{border-radius:3px;font-size:.72rem}
+        .color-library .choices{gap:4px}
+        .color-library .choices button{padding:.35rem .5rem;font-size:.75rem}
+        .color-library .selection{font-size:.76rem;padding:6px;gap:5px}
+        .color-library .swatches{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+        .accent-card{padding:9px}
+    }
+    @media(max-width:340px){.pans{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media(prefers-reduced-motion:reduce){.slot.filled-now{animation:none}}
+    .error{color:#9a2825;min-height:1.5rem}
+    dialog{padding:1rem;border:1px solid #dfc9c1;border-radius:12px;background:#fffdf9;color:inherit;max-width:min(420px,90vw)}
+    dialog label{display:block;margin:10px 0}
+    @media(max-width:620px){.editor{grid-template-columns:1fr}.board{max-width:280px;margin:auto}}
+</style>
+</head>
+<body>
+<main data-step="profile">
+    <header class="intro">
+        <div>
+            <h1>Build your makeup palette</h1>
+            <p class="subtle">Pick a palette and fill it with shades you’d wear.</p>
+        </div>
+        <img id="introPhoto" class="intro-photo" src="{{ url_for('static', filename='makeup-survey/palette-editorial.webp') }}"
+             width="1000" height="667" alt="Open makeup palettes with pink, brown and berry shades">
+    </header>
+    <p id="progress" class="screen-reader-only" aria-live="polite">Step 1 of 3</p>
+    <ol class="step-tabs" aria-label="Survey steps">
+        <li data-stage="profile" aria-current="step">About you</li>
+        <li data-stage="mix">Build palette</li>
+        <li data-stage="review">Review</li>
+    </ol>
+    <section id="profile" class="step">
+        <h2>About you</h2>
+        <p class="subtle profile-note">These optional answers help our product team understand makeup preferences.</p>
+        <fieldset class="profile-ethnicity">
+            <legend>How do you describe your ethnicity?</legend>
+            <div class="choices" id="ethnicity"></div>
+        </fieldset>
+        <h3 class="foundation-title">Foundation</h3>
+        <div class="seasons">
+            <fieldset class="season">
+                <legend>Summer</legend>
+                <div class="season-fields">
+                    <label>Brand<input id="summer-brand" maxlength="100"></label>
+                    <label>Shade<input id="summer-shade" maxlength="100"></label>
+                </div>
+            </fieldset>
+            <fieldset class="season">
+                <legend>Winter</legend>
+                <div class="season-fields">
+                    <label>Brand<input id="winter-brand" maxlength="100"></label>
+                    <label>Shade<input id="winter-shade" maxlength="100"></label>
+                </div>
+            </fieldset>
+        </div>
+        <div class="profile-actions"><button type="button" class="primary" data-step="mix">Build my palette <span aria-hidden="true">→</span></button></div>
+    </section>
+    <section id="mix" class="step" hidden>
+        <header class="mix-hero">
+            <img src="{{ url_for('static', filename='makeup-survey/palette-editorial.webp') }}" alt="" width="1000" height="667">
+            <h2>Mix your palette</h2>
+            <p>Pick a layout, then place the shades you’d wear.</p>
+        </header>
+        <div class="palette-section">
+        <h3>Base palette</h3>
+        <div class="pans" id="layouts"></div>
+        <div class="editor palette-editor">
+            <div class="palette-rail"><div id="baseBoard"></div><p class="chosen" id="baseCount"></p></div>
+            <div class="color-library">
+                <div class="choices" id="baseFamilies"></div>
+                <div class="selection" id="baseSelection" role="status">Choose a shade to start</div>
+                <div class="swatches" id="baseSwatches"></div>
+            </div>
+        </div>
+        </div>
+        <div class="palette-section">
+        <h3>Accent palettes</h3>
+        <p class="subtle">Choose up to three families. Fill at least one slot in one palette.</p>
+        <div class="choices" id="accentFamilies"></div>
+        <div id="accentEditors"></div>
+        </div>
+        <p class="error" id="mixError" role="alert"></p>
+        <div class="actions"><button type="button" data-step="profile">Back</button><button id="previewBtn" type="button" class="primary">Review palette</button></div>
+    </section>
+    <section id="review" class="step" hidden>
+        <h2>Your palette</h2>
+        <div id="reviewBoards"></div>
+        <p class="error" id="submitError" role="alert"></p>
+        <div class="actions"><button type="button" data-step="mix">Edit palette</button><button id="submitBtn" type="button" class="primary">Submit response</button></div>
+    </section>
+    <section id="done" class="step" hidden><h2>Thank you</h2><p>Your palette has been submitted.</p></section>
+</main>
+<dialog id="baseDialog">
+    <form method="dialog">
+        <h2>Customize this shade</h2>
+        <label>Texture<select id="texture" required></select></label>
+        <label>Where would you use it?<select id="area" required></select></label>
+        <div class="actions">
+            <button value="cancel" formnovalidate>Cancel</button>
+            <button value="remove" formnovalidate>Clear slot</button>
+            <button value="save" class="primary">Save shade</button>
+        </div>
+    </form>
+</dialog>
+<script id="surveyConfig" type="application/json">{{ config|tojson }}</script>
+<script>
+const cfg=JSON.parse(document.getElementById('surveyConfig').textContent);
+const submitUrl={{ url_for('makeup_survey.submit')|tojson }};
+const responseId={{ response_id|tojson }};
+const $=id=>document.getElementById(id);
+const palette=new Map([...Object.values(cfg.basic).flat(),...cfg.accents.flatMap(f=>f.colors)].map(c=>[c.id,c]));
+const accentSlots=[[5,5,54,24],[5,31,54,22],[5,55,54,20]].map((rect,index)=>({id:index+1,rect}));
+let layout=cfg.layouts[0], base=[], baseFamily='pink', basePick='', ethnicity='', baseEdit=null;
+const shadePreferences=new Map();
+const accents=new Map(), accentPicks=new Map();
+let lastFilled=null;
+
+function selection(target,color,message='Choose a shade to start') {
+    target.replaceChildren();
+    if (!color) { target.textContent=message;return; }
+    const dot=document.createElement('span');
+    dot.className='selection-dot'; dot.style.backgroundColor=color.hex;
+    target.append(dot,document.createTextNode(`${color.name} selected · tap a slot`));
+}
+
+function button(label, action, pressed) {
+    const el=document.createElement('button');
+    el.type='button';
+    el.textContent=label;
+    if (pressed!==undefined) el.setAttribute('aria-pressed',String(pressed));
+    el.addEventListener('click',action);
+    return el;
+}
+function show(step) {
+    for (const id of ['profile','mix','review','done']) $(id).hidden=id!==step;
+    document.querySelector('main').dataset.step=step;
+    $('introPhoto').hidden=step!=='profile';
+    $('progress').textContent=({profile:'Step 1 of 3',mix:'Step 2 of 3',review:'Step 3 of 3',done:''})[step];
+    document.querySelectorAll('[data-stage]').forEach(el=>{
+        if (el.dataset.stage===step) el.setAttribute('aria-current','step');
+        else el.removeAttribute('aria-current');
+    });
+    window.scrollTo(0,0);
+}
+document.querySelectorAll('[data-step]').forEach(el=>el.onclick=()=>show(el.dataset.step));
+function renderEthnicity() {
+    $('ethnicity').replaceChildren(...['White','Black','Latina','Asian','Prefer not to say'].map(value=>
+        button(value,()=>{ethnicity=ethnicity===value?'':value;renderEthnicity();},ethnicity===value)));
+}
+function board(slots, filled, width, action, picked, highlight) {
+    const el=document.createElement('div'); el.className='board'+(width===64?' accent':'');
+    el.classList.toggle('ready',Boolean(action&&picked));
+    for (const slot of slots) {
+        const color=palette.get(filled.find(item=>item.slot===slot.id)?.color);
+        const cell=action?button('',()=>action(slot.id)):document.createElement('span');
+        cell.className='slot';
+        const [x,y,w,h]=slot.rect;
+        Object.assign(cell.style,{left:x/width*100+'%',top:y/80*100+'%',width:w/width*100+'%',height:h/80*100+'%'});
+        if (color) cell.style.backgroundColor=color.hex;
+        if (color && highlight===slot.id) cell.classList.add('filled-now');
+        if (action) {
+            cell.setAttribute('aria-label',`Slot ${slot.id}${color?': '+color.name:''}`);
+            cell.addEventListener('dragover',event=>{event.preventDefault();cell.classList.add('drop-target');});
+            cell.addEventListener('dragleave',()=>cell.classList.remove('drop-target'));
+            cell.addEventListener('drop',event=>{
+                event.preventDefault();cell.classList.remove('drop-target');
+                const shade=event.dataTransfer.getData('text/plain');
+                if (shade) action(slot.id,shade);
+            });
+            if (!color) cell.textContent=slot.id;
+        }
+        el.append(cell);
+    }
+    return el;
+}
+function swatches(colors,picked,onPick) {
+    return colors.map(color=>{
+        const el=button(color.name,()=>onPick(color.id),picked===color.id);
+        const sample=document.createElement('i'); sample.style.backgroundColor=color.hex;
+        el.prepend(sample); el.className='swatch'; el.draggable=true;
+        el.addEventListener('dragstart',event=>event.dataTransfer.setData('text/plain',color.id));
+        return el;
+    });
+}
+function setSlot(items,slot,details) {
+    const remaining=items.filter(item=>item.slot!==slot);
+    return details?[...remaining,{slot,...details}]:remaining;
+}
+function editBase(slot,color) {
+    const previous=base.find(item=>item.slot===slot);
+    const selected=color||basePick;
+    const chosen=selected||previous?.color;
+    if (!Object.values(cfg.basic).some(group=>group.some(item=>item.id===chosen))) return;
+    if (selected && shadePreferences.has(chosen)) {
+        base=setSlot(base,slot,{color:chosen,...shadePreferences.get(chosen)});
+        lastFilled={kind:'base',slot};
+        basePick='';
+        renderBase();
+        return;
+    }
+    baseEdit={slot,color:chosen};
+    $('texture').value=previous?.color===chosen?previous.texture:'';
+    $('area').value=previous?.color===chosen?previous.area:'';
+    $('baseDialog').returnValue='';
+    $('baseDialog').showModal();
+}
+for (const [id,values] of [['texture',cfg.textures],['area',cfg.areas]]) {
+    $(id).add(new Option('Choose…',''));
+    for (const value of values) $(id).add(new Option(value,value));
+}
+$('baseDialog').addEventListener('close',()=>{
+    if (!baseEdit) return;
+    if ($('baseDialog').returnValue==='save') {
+        const preferences={texture:$('texture').value,area:$('area').value};
+        base=setSlot(base,baseEdit.slot,{color:baseEdit.color,...preferences});
+        shadePreferences.set(baseEdit.color,preferences);
+        lastFilled={kind:'base',slot:baseEdit.slot};
+    }
+    if ($('baseDialog').returnValue==='remove') base=setSlot(base,baseEdit.slot);
+    baseEdit=null; basePick=''; renderBase();
+});
+function renderBase() {
+    $('layouts').replaceChildren(...cfg.layouts.map(one=>{
+        const el=button(one.name,()=>{
+            if (layout.id!==one.id) {
+                const hadColors=base.length>0;
+                layout=one;base=[];basePick='';
+                if (hadColors) baseFamily='previous';
+                renderBase();
+            }
+        },layout.id===one.id);
+        const label=document.createElement('span');
+        label.className='pan-label';label.textContent=one.name;
+        el.className='mini';el.replaceChildren(board(one.slots,[],100),label);return el;
+    }));
+    $('baseBoard').replaceChildren(board(layout.slots,base,100,editBase,basePick,lastFilled?.kind==='base'?lastFilled.slot:null));
+    lastFilled=null;
+    $('baseCount').textContent=`${base.length} of ${layout.slots.length} slots filled`;
+    $('baseFamilies').replaceChildren(...[['pink','Pink'],['brown','Brown'],['previous','Previously used']].map(([id,label])=>
+        button(label,()=>{baseFamily=id;renderBase();},baseFamily===id)));
+    $('baseSwatches').replaceChildren(...swatches(baseFamily==='previous'?[...shadePreferences.keys()].map(id=>palette.get(id)):cfg.basic[baseFamily],basePick,
+        id=>{basePick=basePick===id?'':id;renderBase();}));
+    selection($('baseSelection'),palette.get(basePick),baseFamily==='previous'?'Reuse a shade with its saved texture and face area':'Pick a shade, then tap a slot');
+}
+function renderAccents() {
+    const scrollPosition=window.scrollY;
+    $('accentFamilies').replaceChildren(...cfg.accents.map(family=>button(family.name,()=>{
+        if (accents.has(family.id)) { accents.delete(family.id); accentPicks.delete(family.id); }
+        else if (accents.size<3) { accents.set(family.id,{family:family.id,skipped:false,slots:[]}); }
+        else { $('mixError').textContent='Choose up to three accent families.'; return; }
+        $('mixError').textContent=''; renderAccents();
+    },accents.has(family.id))));
+    $('accentEditors').replaceChildren(...[...accents.values()].map(answer=>{
+        const family=cfg.accents.find(item=>item.id===answer.family);
+        const group=document.createElement('section');group.className='accent-card';
+        const header=document.createElement('div');header.className='accent-card-header';
+        const heading=document.createElement('h4'); heading.textContent=family.name;
+        const toggle=button(answer.skipped?'Restore palette':'Skip this palette',()=>{
+            answer.skipped=!answer.skipped;
+            if (answer.skipped) answer.slots=[];
+            accentPicks.delete(family.id);renderAccents();
+        });
+        header.append(heading,toggle);group.append(header);
+        if (answer.skipped) return group;
+        const editor=document.createElement('div'); editor.className='editor palette-editor';
+        const rail=document.createElement('div');rail.className='palette-rail';
+        const side=document.createElement('div');side.className='color-library';
+        const hint=document.createElement('div');hint.className='selection';hint.setAttribute('role','status');
+        selection(hint,palette.get(accentPicks.get(family.id)));
+        const progress=document.createElement('p');progress.className='accent-progress';
+        progress.textContent=`${answer.slots.length} / 3 slots filled`;
+        const colors=document.createElement('div');colors.className='swatches';
+        colors.append(...swatches(family.colors,accentPicks.get(family.id),id=>{
+            if (accentPicks.get(family.id)===id) accentPicks.delete(family.id);
+            else accentPicks.set(family.id,id);
+            renderAccents();
+        }));
+        side.append(hint,colors);
+        rail.append(board(accentSlots,answer.slots,64,(slot,dropped)=>{
+            const color=dropped||accentPicks.get(family.id);
+            if (color&&!family.colors.some(item=>item.id===color)) return;
+            answer.slots=setSlot(answer.slots,slot,color?{color}:null);
+            if (color) lastFilled={kind:family.id,slot};
+            accentPicks.delete(family.id);renderAccents();
+        },accentPicks.get(family.id),lastFilled?.kind===family.id?lastFilled.slot:null),progress);
+        editor.append(rail,side);
+        group.append(editor);
+        return group;
+    }));
+    lastFilled=null;
+    if (scrollPosition>0) requestAnimationFrame(()=>window.scrollTo({top:scrollPosition,behavior:'instant'}));
+}
+function payload() {
+    const foundation={};
+    for (const season of ['summer','winter']) foundation[season]={brand:$(season+'-brand').value,shade:$(season+'-shade').value};
+    return {id:responseId,version:cfg.version,layout:layout.id,ethnicity,foundation,base,accents:[...accents.values()]};
+}
+$('previewBtn').onclick=()=>{
+    const choices=[...accents.values()];
+    if (!base.length||!choices.some(one=>one.slots.length)||choices.some(one=>!one.skipped&&!one.slots.length)) {
+        $('mixError').textContent='Fill at least one base slot and one accent palette. Fill or skip each remaining accent palette.';
+        return;
+    }
+    $('mixError').textContent='';
+    const group=document.createElement('div');group.className='editor';
+    group.append(board(layout.slots,base,100));
+    const extra=document.createElement('div');extra.className='choices';
+    for (const answer of choices) if (!answer.skipped) {
+        const box=document.createElement('div');
+        box.textContent=cfg.accents.find(one=>one.id===answer.family).name;
+        box.append(board(accentSlots,answer.slots,64));extra.append(box);
+    }
+    group.append(extra);$('reviewBoards').replaceChildren(group);show('review');
+};
+$('submitBtn').onclick=async()=>{
+    $('submitBtn').disabled=true;$('submitError').textContent='';
+    try {
+        const response=await fetch(submitUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload())});
+        const result=await response.json();
+        if (!response.ok) throw new Error(result.message||'Submission failed');
+        show('done');
+    } catch(error) {
+        $('submitError').textContent=error.message||'Please try again.';
+    } finally { $('submitBtn').disabled=false; }
+};
+renderEthnicity();renderBase();renderAccents();
+</script>
+</body>
+</html>

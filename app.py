@@ -5851,6 +5851,8 @@ register_hr_routes(app, require_permission)
 
 from Department.menu_routes import register_department_menu_routes
 register_department_menu_routes(app, require_permission)
+from Department.彩妆品类事业部.cai_zhuang_diao_yan import register_survey
+register_survey(app, require_permission)
 from Department.财务部.routes import register_finance_routes
 register_finance_routes(app, require_permission)
 

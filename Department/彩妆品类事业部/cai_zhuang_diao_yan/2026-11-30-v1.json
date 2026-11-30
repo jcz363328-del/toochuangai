@@ -1,0 +1,1167 @@
+{
+  "version": "2026-11-30-v1",
+  "layouts": [
+    {
+      "id": "1+3",
+      "name": "1+3",
+      "slots": [
+        {
+          "id": 1,
+          "size": "large",
+          "rect": [
+            5,
+            5,
+            34,
+            70
+          ]
+        },
+        {
+          "id": 2,
+          "size": "small",
+          "rect": [
+            41,
+            5,
+            54,
+            24
+          ]
+        },
+        {
+          "id": 3,
+          "size": "small",
+          "rect": [
+            41,
+            31,
+            54,
+            22
+          ]
+        },
+        {
+          "id": 4,
+          "size": "small",
+          "rect": [
+            41,
+            55,
+            54,
+            20
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1+4",
+      "name": "1+4",
+      "slots": [
+        {
+          "id": 1,
+          "size": "large",
+          "rect": [
+            5,
+            5,
+            32,
+            70
+          ]
+        },
+        {
+          "id": 2,
+          "size": "small",
+          "rect": [
+            39,
+            5,
+            27,
+            36
+          ]
+        },
+        {
+          "id": 3,
+          "size": "small",
+          "rect": [
+            68,
+            5,
+            27,
+            36
+          ]
+        },
+        {
+          "id": 4,
+          "size": "small",
+          "rect": [
+            39,
+            43,
+            27,
+            32
+          ]
+        },
+        {
+          "id": 5,
+          "size": "small",
+          "rect": [
+            68,
+            43,
+            27,
+            32
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1+5",
+      "name": "1+5",
+      "slots": [
+        {
+          "id": 1,
+          "size": "large",
+          "rect": [
+            5,
+            5,
+            28,
+            70
+          ]
+        },
+        {
+          "id": 2,
+          "size": "small",
+          "rect": [
+            35,
+            5,
+            60,
+            22
+          ]
+        },
+        {
+          "id": 3,
+          "size": "small",
+          "rect": [
+            35,
+            29,
+            29,
+            23
+          ]
+        },
+        {
+          "id": 4,
+          "size": "small",
+          "rect": [
+            66,
+            29,
+            29,
+            23
+          ]
+        },
+        {
+          "id": 5,
+          "size": "small",
+          "rect": [
+            35,
+            54,
+            29,
+            21
+          ]
+        },
+        {
+          "id": 6,
+          "size": "small",
+          "rect": [
+            66,
+            54,
+            29,
+            21
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2+2",
+      "name": "2+2",
+      "slots": [
+        {
+          "id": 1,
+          "size": "large",
+          "rect": [
+            5,
+            5,
+            52,
+            38
+          ]
+        },
+        {
+          "id": 2,
+          "size": "large",
+          "rect": [
+            5,
+            45,
+            52,
+            30
+          ]
+        },
+        {
+          "id": 3,
+          "size": "small",
+          "rect": [
+            59,
+            5,
+            36,
+            28
+          ]
+        },
+        {
+          "id": 4,
+          "size": "small",
+          "rect": [
+            59,
+            35,
+            36,
+            40
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2+3",
+      "name": "2+3",
+      "slots": [
+        {
+          "id": 1,
+          "size": "large",
+          "rect": [
+            5,
+            5,
+            62,
+            36
+          ]
+        },
+        {
+          "id": 2,
+          "size": "large",
+          "rect": [
+            5,
+            43,
+            62,
+            32
+          ]
+        },
+        {
+          "id": 3,
+          "size": "small",
+          "rect": [
+            69,
+            5,
+            26,
+            26
+          ]
+        },
+        {
+          "id": 4,
+          "size": "small",
+          "rect": [
+            69,
+            33,
+            26,
+            22
+          ]
+        },
+        {
+          "id": 5,
+          "size": "small",
+          "rect": [
+            69,
+            57,
+            26,
+            18
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2+4",
+      "name": "2+4",
+      "slots": [
+        {
+          "id": 1,
+          "size": "large",
+          "rect": [
+            5,
+            5,
+            38,
+            36
+          ]
+        },
+        {
+          "id": 2,
+          "size": "large",
+          "rect": [
+            5,
+            43,
+            38,
+            32
+          ]
+        },
+        {
+          "id": 3,
+          "size": "small",
+          "rect": [
+            45,
+            5,
+            50,
+            19
+          ]
+        },
+        {
+          "id": 4,
+          "size": "small",
+          "rect": [
+            45,
+            26,
+            50,
+            17
+          ]
+        },
+        {
+          "id": 5,
+          "size": "small",
+          "rect": [
+            45,
+            45,
+            50,
+            15
+          ]
+        },
+        {
+          "id": 6,
+          "size": "small",
+          "rect": [
+            45,
+            62,
+            50,
+            13
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4-equal",
+      "name": "Four equal pans",
+      "slots": [
+        {
+          "id": 1,
+          "size": "equal",
+          "rect": [
+            5,
+            5,
+            44,
+            34
+          ]
+        },
+        {
+          "id": 2,
+          "size": "equal",
+          "rect": [
+            51,
+            5,
+            44,
+            34
+          ]
+        },
+        {
+          "id": 3,
+          "size": "equal",
+          "rect": [
+            5,
+            41,
+            44,
+            34
+          ]
+        },
+        {
+          "id": 4,
+          "size": "equal",
+          "rect": [
+            51,
+            41,
+            44,
+            34
+          ]
+        }
+      ]
+    }
+  ],
+  "basic": {
+    "pink": [
+      {
+        "id": "BP-01",
+        "hex": "#F4D6D8",
+        "name": "Pale Pink"
+      },
+      {
+        "id": "BP-02",
+        "hex": "#EEB1C0",
+        "name": "Cherry Blossom"
+      },
+      {
+        "id": "BP-03",
+        "hex": "#EBB1BD",
+        "name": "Light Pink"
+      },
+      {
+        "id": "BP-04",
+        "hex": "#FBD9E9",
+        "name": "Bubblegum Pink"
+      },
+      {
+        "id": "BP-05",
+        "hex": "#E793B7",
+        "name": "Taffy"
+      },
+      {
+        "id": "BP-06",
+        "hex": "#E5A0BD",
+        "name": "Amaranth"
+      },
+      {
+        "id": "BP-07",
+        "hex": "#EEB8C5",
+        "name": "Classic Pink"
+      },
+      {
+        "id": "BP-08",
+        "hex": "#CDAA94",
+        "name": "Dusty Pink"
+      },
+      {
+        "id": "BP-09",
+        "hex": "#D276A9",
+        "name": "Rose Pink"
+      },
+      {
+        "id": "BP-10",
+        "hex": "#D277A3",
+        "name": "Thulian"
+      },
+      {
+        "id": "BP-11",
+        "hex": "#F0BCBE",
+        "name": "Soft Rose"
+      },
+      {
+        "id": "BP-12",
+        "hex": "#D39799",
+        "name": "Rose Beige"
+      },
+      {
+        "id": "BP-13",
+        "hex": "#C38588",
+        "name": "Mauve Rose"
+      },
+      {
+        "id": "BP-14",
+        "hex": "#BE7F7A",
+        "name": "Rosewood Pink"
+      },
+      {
+        "id": "BP-15",
+        "hex": "#F7D3B9",
+        "name": "Peach Pink"
+      },
+      {
+        "id": "BP-16",
+        "hex": "#E794A8",
+        "name": "Salmon Pink"
+      },
+      {
+        "id": "BP-17",
+        "hex": "#E59E9C",
+        "name": "Blush Pink"
+      },
+      {
+        "id": "BP-18",
+        "hex": "#E68982",
+        "name": "Coral Pink"
+      },
+      {
+        "id": "BP-19",
+        "hex": "#DF7685",
+        "name": "Watermelon Pink"
+      },
+      {
+        "id": "BP-20",
+        "hex": "#E591A8",
+        "name": "Flamingo Pink"
+      },
+      {
+        "id": "BP-21",
+        "hex": "#E06B85",
+        "name": "Brick Pink"
+      }
+    ],
+    "brown": [
+      {
+        "id": "BB-01",
+        "hex": "#FAE6CC",
+        "name": "Oat"
+      },
+      {
+        "id": "BB-02",
+        "hex": "#E8CA9F",
+        "name": "Almond"
+      },
+      {
+        "id": "BB-03",
+        "hex": "#EAD5C4",
+        "name": "Sable"
+      },
+      {
+        "id": "BB-04",
+        "hex": "#DDB573",
+        "name": "Light Beech"
+      },
+      {
+        "id": "BB-05",
+        "hex": "#D6AF8B",
+        "name": "Sand"
+      },
+      {
+        "id": "BB-06",
+        "hex": "#BA8B67",
+        "name": "Taupe"
+      },
+      {
+        "id": "BB-07",
+        "hex": "#B9B1A6",
+        "name": "Greige"
+      },
+      {
+        "id": "BB-08",
+        "hex": "#D29F5B",
+        "name": "Honey Brown"
+      },
+      {
+        "id": "BB-09",
+        "hex": "#BA7E43",
+        "name": "Camel"
+      },
+      {
+        "id": "BB-10",
+        "hex": "#C77A2B",
+        "name": "Ochre"
+      },
+      {
+        "id": "BB-11",
+        "hex": "#B86A2B",
+        "name": "Ginger"
+      },
+      {
+        "id": "BB-12",
+        "hex": "#A96A3A",
+        "name": "Caramel"
+      },
+      {
+        "id": "BB-13",
+        "hex": "#935A28",
+        "name": "Saddle"
+      },
+      {
+        "id": "BB-14",
+        "hex": "#8A542B",
+        "name": "Squirrel Brown"
+      },
+      {
+        "id": "BB-15",
+        "hex": "#936042",
+        "name": "Terracotta"
+      },
+      {
+        "id": "BB-16",
+        "hex": "#84553A",
+        "name": "Russet"
+      },
+      {
+        "id": "BB-17",
+        "hex": "#8B4C3C",
+        "name": "Rosewood"
+      },
+      {
+        "id": "BB-18",
+        "hex": "#7A3522",
+        "name": "Mahogany"
+      },
+      {
+        "id": "BB-19",
+        "hex": "#663F2A",
+        "name": "Mocha"
+      },
+      {
+        "id": "BB-20",
+        "hex": "#53311F",
+        "name": "Cacao"
+      },
+      {
+        "id": "BB-21",
+        "hex": "#5A2B1D",
+        "name": "Dark Truffle"
+      }
+    ]
+  },
+  "accents": [
+    {
+      "id": "red",
+      "name": "Red",
+      "colors": [
+        {
+          "id": "A01-01",
+          "hex": "#5D201B",
+          "name": "Cherrywood"
+        },
+        {
+          "id": "A01-02",
+          "hex": "#861916",
+          "name": "Chokecherry"
+        },
+        {
+          "id": "A01-03",
+          "hex": "#98373E",
+          "name": "Cherry #3"
+        },
+        {
+          "id": "A01-04",
+          "hex": "#9C232C",
+          "name": "Barbados Cherry"
+        },
+        {
+          "id": "A01-05",
+          "hex": "#9E251D",
+          "name": "Buchel Cherry"
+        },
+        {
+          "id": "A01-06",
+          "hex": "#AD4743",
+          "name": "Cherry #2"
+        },
+        {
+          "id": "A01-07",
+          "hex": "#BB687C",
+          "name": "Cherry Pink"
+        },
+        {
+          "id": "A01-08",
+          "hex": "#BB455D",
+          "name": "Cherry #4"
+        },
+        {
+          "id": "A01-09",
+          "hex": "#9F212F",
+          "name": "Deep Cherry"
+        },
+        {
+          "id": "A01-10",
+          "hex": "#BC2C47",
+          "name": "Cherry #6"
+        },
+        {
+          "id": "A01-11",
+          "hex": "#AD213E",
+          "name": "Cherry #5"
+        },
+        {
+          "id": "A01-12",
+          "hex": "#BB263A",
+          "name": "Ruby Red"
+        }
+      ]
+    },
+    {
+      "id": "orange",
+      "name": "Orange",
+      "colors": [
+        {
+          "id": "A02-01",
+          "hex": "#F4B183",
+          "name": "Apricot"
+        },
+        {
+          "id": "A02-02",
+          "hex": "#F5A623",
+          "name": "Marigold"
+        },
+        {
+          "id": "A02-03",
+          "hex": "#F57C00",
+          "name": "Tangerine"
+        },
+        {
+          "id": "A02-04",
+          "hex": "#F36C21",
+          "name": "Pumpkin"
+        },
+        {
+          "id": "A02-05",
+          "hex": "#E95420",
+          "name": "Deep Carrot"
+        },
+        {
+          "id": "A02-06",
+          "hex": "#C45A2A",
+          "name": "Sienna Orange"
+        },
+        {
+          "id": "A02-07",
+          "hex": "#B7410E",
+          "name": "Terracotta Orange"
+        },
+        {
+          "id": "A02-08",
+          "hex": "#A83A12",
+          "name": "Rust"
+        },
+        {
+          "id": "A02-09",
+          "hex": "#8F2D14",
+          "name": "Burnt Orange"
+        },
+        {
+          "id": "A02-10",
+          "hex": "#FF8A00",
+          "name": "Electric Orange"
+        },
+        {
+          "id": "A02-11",
+          "hex": "#FF6D00",
+          "name": "Tangerine Foil"
+        },
+        {
+          "id": "A02-12",
+          "hex": "#E64A19",
+          "name": "Copper Orange"
+        }
+      ]
+    },
+    {
+      "id": "yellow",
+      "name": "Yellow",
+      "colors": [
+        {
+          "id": "A03-01",
+          "hex": "#FFF2A6",
+          "name": "Pale Yellow"
+        },
+        {
+          "id": "A03-02",
+          "hex": "#FFF44F",
+          "name": "Lemon Yellow"
+        },
+        {
+          "id": "A03-03",
+          "hex": "#F8E71C",
+          "name": "Butter Yellow"
+        },
+        {
+          "id": "A03-04",
+          "hex": "#F4D03F",
+          "name": "Daffodil Yellow"
+        },
+        {
+          "id": "A03-05",
+          "hex": "#F2C94C",
+          "name": "Golden Yellow"
+        },
+        {
+          "id": "A03-06",
+          "hex": "#E4B429",
+          "name": "Citrine Yellow"
+        },
+        {
+          "id": "A03-07",
+          "hex": "#F6C945",
+          "name": "Sunlight Yellow"
+        },
+        {
+          "id": "A03-08",
+          "hex": "#E0A400",
+          "name": "Honey Yellow"
+        },
+        {
+          "id": "A03-09",
+          "hex": "#D4A017",
+          "name": "Mustard Yellow"
+        },
+        {
+          "id": "A03-10",
+          "hex": "#FFD54F",
+          "name": "Champagne Yellow"
+        },
+        {
+          "id": "A03-11",
+          "hex": "#FFC107",
+          "name": "Gold Yellow"
+        },
+        {
+          "id": "A03-12",
+          "hex": "#FBC02D",
+          "name": "Sun Gold"
+        }
+      ]
+    },
+    {
+      "id": "green",
+      "name": "Green",
+      "colors": [
+        {
+          "id": "A04-01",
+          "hex": "#A8D08D",
+          "name": "Light Green"
+        },
+        {
+          "id": "A04-02",
+          "hex": "#8DB600",
+          "name": "Apple Green"
+        },
+        {
+          "id": "A04-03",
+          "hex": "#7FFF00",
+          "name": "Chartreuse"
+        },
+        {
+          "id": "A04-04",
+          "hex": "#4CAF50",
+          "name": "Spring Green"
+        },
+        {
+          "id": "A04-05",
+          "hex": "#6B8E23",
+          "name": "Leaf Green"
+        },
+        {
+          "id": "A04-06",
+          "hex": "#00A86B",
+          "name": "Jade Green"
+        },
+        {
+          "id": "A04-07",
+          "hex": "#008F5A",
+          "name": "Emerald Green"
+        },
+        {
+          "id": "A04-08",
+          "hex": "#006A4E",
+          "name": "Bottle Green"
+        },
+        {
+          "id": "A04-09",
+          "hex": "#1B5E20",
+          "name": "Forest Green"
+        },
+        {
+          "id": "A04-10",
+          "hex": "#7CB342",
+          "name": "Green Gold"
+        }
+      ]
+    },
+    {
+      "id": "aqua",
+      "name": "Aqua",
+      "colors": [
+        {
+          "id": "A05-01",
+          "hex": "#B2EBDE",
+          "name": "Pastel Aqua"
+        },
+        {
+          "id": "A05-02",
+          "hex": "#9FE2BF",
+          "name": "Seafoam Green"
+        },
+        {
+          "id": "A05-03",
+          "hex": "#98FF98",
+          "name": "Mint Green"
+        },
+        {
+          "id": "A05-04",
+          "hex": "#40E0D0",
+          "name": "Turquoise"
+        },
+        {
+          "id": "A05-05",
+          "hex": "#00BCD4",
+          "name": "Aqua Blue"
+        },
+        {
+          "id": "A05-06",
+          "hex": "#008C95",
+          "name": "Teal Green"
+        },
+        {
+          "id": "A05-07",
+          "hex": "#006D77",
+          "name": "Deep Teal"
+        },
+        {
+          "id": "A05-08",
+          "hex": "#005F73",
+          "name": "Peacock Blue"
+        },
+        {
+          "id": "A05-09",
+          "hex": "#004D4D",
+          "name": "Petrol Blue"
+        },
+        {
+          "id": "A05-10",
+          "hex": "#00E5FF",
+          "name": "Aqua Flash"
+        },
+        {
+          "id": "A05-11",
+          "hex": "#1DE9B6",
+          "name": "Mint Teal Pearl"
+        }
+      ]
+    },
+    {
+      "id": "blue",
+      "name": "Blue",
+      "colors": [
+        {
+          "id": "A06-01",
+          "hex": "#B0E0E6",
+          "name": "Powder Blue"
+        },
+        {
+          "id": "A06-02",
+          "hex": "#89CFF0",
+          "name": "Baby Blue"
+        },
+        {
+          "id": "A06-03",
+          "hex": "#87CEEB",
+          "name": "Sky Blue"
+        },
+        {
+          "id": "A06-04",
+          "hex": "#0077CC",
+          "name": "True Blue"
+        },
+        {
+          "id": "A06-05",
+          "hex": "#4169E1",
+          "name": "Royal Blue"
+        },
+        {
+          "id": "A06-06",
+          "hex": "#0047AB",
+          "name": "Cobalt Blue"
+        },
+        {
+          "id": "A06-07",
+          "hex": "#3F00FF",
+          "name": "Ultramarine Blue"
+        },
+        {
+          "id": "A06-08",
+          "hex": "#000080",
+          "name": "Navy Blue"
+        },
+        {
+          "id": "A06-09",
+          "hex": "#003153",
+          "name": "Prussian Blue"
+        },
+        {
+          "id": "A06-10",
+          "hex": "#B3E5FC",
+          "name": "Ice Blue"
+        },
+        {
+          "id": "A06-11",
+          "hex": "#00BFFF",
+          "name": "Electric Blue"
+        },
+        {
+          "id": "A06-12",
+          "hex": "#2962FF",
+          "name": "Sapphire Metallic"
+        }
+      ]
+    },
+    {
+      "id": "purple",
+      "name": "Purple",
+      "colors": [
+        {
+          "id": "A07-01",
+          "hex": "#B39DDB",
+          "name": "Lavender"
+        },
+        {
+          "id": "A07-02",
+          "hex": "#B784A7",
+          "name": "Mauve"
+        },
+        {
+          "id": "A07-03",
+          "hex": "#C9A0DC",
+          "name": "Wisteria"
+        },
+        {
+          "id": "A07-04",
+          "hex": "#DA70D6",
+          "name": "Orchid"
+        },
+        {
+          "id": "A07-05",
+          "hex": "#8F00FF",
+          "name": "Violet"
+        },
+        {
+          "id": "A07-06",
+          "hex": "#6A0DAD",
+          "name": "Royal Purple"
+        },
+        {
+          "id": "A07-07",
+          "hex": "#8E4585",
+          "name": "Plum"
+        },
+        {
+          "id": "A07-08",
+          "hex": "#4B164C",
+          "name": "Aubergine"
+        },
+        {
+          "id": "A07-09",
+          "hex": "#301934",
+          "name": "Nightshade"
+        },
+        {
+          "id": "A07-10",
+          "hex": "#D500F9",
+          "name": "Electric Violet"
+        },
+        {
+          "id": "A07-11",
+          "hex": "#CE93D8",
+          "name": "Orchid Pearl"
+        },
+        {
+          "id": "A07-12",
+          "hex": "#AB47BC",
+          "name": "Amethyst Metallic"
+        }
+      ]
+    },
+    {
+      "id": "pink",
+      "name": "Pink",
+      "colors": [
+        {
+          "id": "A08-01",
+          "hex": "#F4D6D8",
+          "name": "Pale Pink"
+        },
+        {
+          "id": "A08-02",
+          "hex": "#EEB1C0",
+          "name": "Cherry Blossom"
+        },
+        {
+          "id": "A08-03",
+          "hex": "#E794A8",
+          "name": "Salmon Pink"
+        },
+        {
+          "id": "A08-04",
+          "hex": "#D276A9",
+          "name": "Rose Pink"
+        },
+        {
+          "id": "A08-05",
+          "hex": "#E68982",
+          "name": "Coral Pink"
+        },
+        {
+          "id": "A08-06",
+          "hex": "#DC4B96",
+          "name": "Deep Pink"
+        },
+        {
+          "id": "A08-07",
+          "hex": "#D53889",
+          "name": "Hot Pink"
+        },
+        {
+          "id": "A08-08",
+          "hex": "#D63869",
+          "name": "Raspberry Pink"
+        },
+        {
+          "id": "A08-09",
+          "hex": "#B1375C",
+          "name": "Cerise"
+        },
+        {
+          "id": "A08-10",
+          "hex": "#C08086",
+          "name": "Rose Gold"
+        },
+        {
+          "id": "A08-11",
+          "hex": "#C58C91",
+          "name": "Dusty Rose"
+        },
+        {
+          "id": "A08-12",
+          "hex": "#B494A4",
+          "name": "Mauve Pearl"
+        }
+      ]
+    },
+    {
+      "id": "silver",
+      "name": "Silver",
+      "colors": [
+        {
+          "id": "A09-01",
+          "hex": "#878788",
+          "name": "Medium Gray"
+        },
+        {
+          "id": "A09-02",
+          "hex": "#737374",
+          "name": "Deep Gray"
+        },
+        {
+          "id": "A09-03",
+          "hex": "#555556",
+          "name": "Charcoal Gray"
+        },
+        {
+          "id": "A09-04",
+          "hex": "#242426",
+          "name": "Near Black Gray"
+        },
+        {
+          "id": "A09-05",
+          "hex": "#C0C0C1",
+          "name": "Light Silver"
+        },
+        {
+          "id": "A09-06",
+          "hex": "#B6B6B6",
+          "name": "Silver Gray"
+        }
+      ]
+    }
+  ],
+  "textures": [
+    "powder",
+    "cream",
+    "shimmer"
+  ],
+  "areas": [
+    "Eyelids",
+    "Cheeks",
+    "Cheekbones",
+    "Nose",
+    "Brow bone",
+    "Other"
+  ]
+}

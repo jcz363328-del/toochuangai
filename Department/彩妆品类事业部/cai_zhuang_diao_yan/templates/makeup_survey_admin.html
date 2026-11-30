@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>彩妆调研答卷</title>
+<style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#faf5f0;color:#35231f;font:16px/1.5 system-ui,sans-serif}
+    main{max-width:980px;margin:auto;padding:24px}
+    header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+    details{padding:14px;background:#fffdf9;border:1px solid #eadad2;border-radius:12px;margin-bottom:10px}
+    summary{cursor:pointer;overflow-wrap:anywhere}
+    textarea{display:block;width:100%;min-height:280px;margin:12px 0;padding:12px;border:1px solid #dfc9c1;border-radius:8px;font:14px/1.5 monospace}
+    a,button{display:inline-block;background:#8a423f;color:#fff;border:0;border-radius:8px;padding:8px 12px;text-decoration:none;font:inherit;cursor:pointer}
+    output{margin-left:8px}
+</style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>彩妆调研答卷</h1>
+        <a href="{{ url_for('makeup_survey.export') }}">导出 Excel</a>
+    </header>
+    <p>已收集 {{ answers|length }} 份答卷，提交时间为 UTC。</p>
+    {% for answer in answers %}
+    <details>
+        <summary>{{ answer.submitted_at }} · {{ answer.layout }} · {{ answer.id }}</summary>
+        <form action="{{ url_for('makeup_survey.edit', response_id=answer.id) }}">
+            <label>答卷 JSON<textarea required spellcheck="false">{{ answer|tojson(indent=2) }}</textarea></label>
+            <button type="submit">保存修改</button><output role="status"></output>
+        </form>
+    </details>
+    {% else %}
+    <p>暂未收到答卷。</p>
+    {% endfor %}
+</main>
+<script>
+document.querySelectorAll('form').forEach(form => form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const output=form.querySelector('output');
+    const button=form.querySelector('button');
+    const editor=form.querySelector('textarea');
+    button.disabled=true;
+    output.textContent='正在保存…';
+    try {
+        const response=await fetch(form.action, {method:'PUT',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(JSON.parse(editor.value))});
+        const result=await response.json();
+        if (!response.ok) throw new Error(result.message||'保存失败');
+        editor.value=JSON.stringify(result.answer,null,2);
+        output.textContent='已保存';
+    } catch (error) {
+        output.textContent=error.message||'保存失败';
+    } finally {
+        button.disabled=false;
+    }
+}));
+</script>
+</body>
+</html>
