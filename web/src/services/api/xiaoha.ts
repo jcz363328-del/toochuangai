@@ -34,6 +34,24 @@ export const A_PLUS_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
 ];
 export const isAPlusFeature = (value: string) => A_PLUS_IMAGE_FEATURE_OPTIONS.some((item) => item.value === value);
 
+export function getAPlusImageInputRule(feature: CanvasXiaohaImageFeature) {
+    if (!isAPlusFeature(feature)) return undefined;
+    if (feature === "reference_compose") return { min: 0, max: 0, hint: "连接逆向文案节点，按已选文字组合生图，不上传图片。" };
+    if (feature === "reference_reverse" || feature === "a_plus_hero_style_reverse" || feature === "amazon_to_walmart_a_plus") {
+        return { min: 1, max: 1, hint: feature === "amazon_to_walmart_a_plus" ? "连接 1 张完整 A+，输出沃尔玛版本。" : "每个节点使用 1 张参考图；多图请分别创建反推节点。" };
+    }
+    if (feature === "a_plus_style_model_replace") return { min: 2, max: 2, hint: "第 1 张为首屏风格参考，第 2 张为目标模特。" };
+    if (feature === "a_plus_first_screen_selling_points") return { min: 2, max: 10, hint: "第 1 张为首屏底稿，第 2–10 张为卖点素材。" };
+    return { min: 1, max: feature === "a_plus_reference_lab" ? 8 : 10, hint: "第 1 张为核心商品，其余图片补充角度、细节或风格参考。" };
+}
+
+export function getAPlusImageInputError(feature: CanvasXiaohaImageFeature, count: number) {
+    const rule = getAPlusImageInputRule(feature);
+    if (!rule || (count >= rule.min && count <= rule.max)) return "";
+    const quantity = rule.min === rule.max ? `${rule.min}` : `${rule.min}–${rule.max}`;
+    return `${getXiaohaImageFeatureOption(feature).label}需要 ${quantity} 张图片，当前 ${count} 张。${rule.hint}`;
+}
+
 export const DEFAULT_XIAOHA_IMAGE_FEATURE: CanvasXiaohaImageFeature = isAPlusWorkspace ? "main_image_a_plus" : "modelHd";
 export const XIAOHA_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
     ...A_PLUS_IMAGE_FEATURE_OPTIONS,
@@ -140,6 +158,8 @@ export async function requestXiaohaImageFeature(
 }
 
 export async function requestXiaohaAPlusFeature(references: ReferenceImage[], feature: CanvasXiaohaImageFeature, prompt: string, signal?: AbortSignal) {
+    const inputError = getAPlusImageInputError(feature, references.length);
+    if (inputError) throw new Error(inputError);
     const images = await Promise.all(references.map((reference) => imageToDataUrl({ dataUrl: reference.dataUrl, storageKey: reference.storageKey })));
     if (!images.length || images.some((image) => !image)) throw new Error("请连接可读取的A+素材图片");
     const response = await fetch(xiaohaApiUrl("image-feature"), {

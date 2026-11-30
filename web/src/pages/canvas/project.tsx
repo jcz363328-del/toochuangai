@@ -1,4 +1,4 @@
-import { canvasWorkspaceTitle } from "@/lib/canvas/workspace";
+import { canvasWorkspaceTitle, isAPlusWorkspace } from "@/lib/canvas/workspace";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent as ReactChangeEvent, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -9,6 +9,7 @@ import { requestEdit, requestGeneration, requestImageQuestion } from "@/services
 import {
     DEFAULT_MODEL_HD_METHOD,
     isAPlusFeature,
+    getAPlusImageInputRule,
     requestXiaohaAPlusFeature,
     requestXiaohaReferenceNode,
     DEFAULT_XIAOHA_IMAGE_FEATURE,
@@ -276,6 +277,7 @@ function InfiniteCanvasPage() {
     const containerRef = useRef<HTMLDivElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const uploadTargetRef = useRef<{ nodeId?: string; position?: Position } | null>(null);
+    const importingAPlusImagesRef = useRef(false);
     const clipboardPastePositionRef = useRef<Position | null>(null);
     const clipboardRef = useRef<CanvasClipboard | null>(null);
     const historyRef = useRef<{ past: CanvasHistoryEntry[]; future: CanvasHistoryEntry[] }>({ past: [], future: [] });
@@ -1430,6 +1432,45 @@ function InfiniteCanvasPage() {
         setDialogNodeId(id);
     }, []);
 
+    const importAPlusImages = useCallback(async (files: File[], position: Position, targetNodeId?: string) => {
+        if (importingAPlusImagesRef.current) { message.info("图片正在导入，请稍候再添加"); return; }
+        const target = nodesRef.current.find((node) => node.id === targetNodeId && node.type === CanvasNodeType.Image);
+        const feature = target?.metadata?.imageFunction && target.metadata.imageFunction !== "generate" ? target.metadata.imageFunction : DEFAULT_XIAOHA_IMAGE_FEATURE;
+        const existingCount = target ? buildNodeGenerationInputs(target.id, nodesRef.current, connectionsRef.current).filter((input) => input.image).length + Number(Boolean(target.metadata?.content)) : 0;
+        const rule = target ? getAPlusImageInputRule(feature) : undefined;
+        if (rule && existingCount + files.length > rule.max) {
+            throw new Error(`${getXiaohaImageFeatureOption(feature).label}最多接入 ${rule.max} 张图片，当前已有 ${existingCount} 张。${rule.hint}`);
+        }
+        importingAPlusImagesRef.current = true;
+        try {
+            const imported: CanvasNodeData[] = [];
+            const failures: string[] = [];
+            for (const [index, file] of files.entries()) {
+                try {
+                    const image = await uploadImage(file);
+                    const spec = fitNodeSize(image.width, image.height, 260, 240);
+                    const order = existingCount + index;
+                    imported.push({
+                        id: nanoid(), type: CanvasNodeType.Image, title: file.name,
+                        position: target
+                            ? { x: target.position.x - 650 + (order % 2) * 300, y: target.position.y + Math.floor(order / 2) * 280 }
+                            : { x: position.x - spec.width / 2 + (index % 3) * 300, y: position.y - spec.height / 2 + Math.floor(index / 3) * 280 },
+                        width: spec.width, height: spec.height, metadata: imageMetadata(image),
+                    });
+                } catch { failures.push(file.name); }
+            }
+            if (!imported.length) throw new Error("图片导入失败，请重新选择文件");
+            const connectTarget = target && nodesRef.current.some((node) => node.id === target.id) ? target : undefined;
+            setNodes((prev) => [...prev, ...imported]);
+            if (connectTarget) setConnections((prev) => [...prev, ...imported.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: connectTarget.id }))]);
+            setSelectedNodeIds(new Set(connectTarget ? [connectTarget.id] : imported.map((node) => node.id)));
+            setSelectedConnectionId(null);
+            setDialogNodeId(connectTarget?.id || (imported.length === 1 ? imported[0].id : null));
+            if (failures.length) message.warning(`已导入 ${imported.length} 张，失败 ${failures.length} 张：${failures.join("、")}`);
+            else message.success(connectTarget ? `已按顺序接入 ${imported.length} 张素材，已有图片保留` : `已导入 ${imported.length} 张图片，可多选后添加 A+ 功能节点`);
+        } finally { importingAPlusImagesRef.current = false; }
+    }, [message]);
+
     const pasteImageFile = useCallback(async (file: File, position: Position) => {
         const selectedIds = selectedNodeIdsRef.current;
         const target = selectedIds.size === 1
@@ -1524,12 +1565,19 @@ function InfiniteCanvasPage() {
             const target = event.target instanceof Element ? event.target : null;
             if (target?.closest("input, textarea, select, [contenteditable='true'], [data-canvas-no-zoom]")) return;
 
-            const imageFile = Array.from(event.clipboardData?.files || []).find((file) => file.type.startsWith("image/"));
+            const imageFiles = Array.from(event.clipboardData?.files || []).filter((file) => file.type.startsWith("image/"));
+            const imageFile = imageFiles[0];
             const text = event.clipboardData?.getData("text/plain") || "";
             if (!imageFile && !text.trim()) return;
 
             event.preventDefault();
             const position = clipboardPastePositionRef.current || getCanvasCenter();
+            if (imageFiles.length && isAPlusWorkspace) {
+                const selected = selectedNodeIdsRef.current;
+                const target = selected.size === 1 ? nodesRef.current.find((node) => selected.has(node.id) && node.type === CanvasNodeType.Image && (imageFiles.length > 1 || !node.metadata?.content || isAPlusFeature(node.metadata?.imageFunction || ""))) : undefined;
+                void importAPlusImages(imageFiles, position, target?.id).catch((error) => message.error(error instanceof Error ? error.message : "图片导入失败"));
+                return;
+            }
             if (imageFile) {
                 void pasteImageFile(imageFile, position)
                     .then(() => message.success("剪切板图片已粘贴到点击位置"))
@@ -1614,7 +1662,7 @@ function InfiniteCanvasPage() {
             window.removeEventListener("paste", handlePaste);
             window.removeEventListener("keydown", handleKeyDown);
         };
-    }, [copySelectedNodes, createTextNodeFromClipboard, deleteConnection, deleteNodes, getCanvasCenter, message, pasteCopiedNodes, pasteImageFile, redoCanvas, selectedConnectionId, setConnecting, undoCanvas]);
+    }, [copySelectedNodes, createTextNodeFromClipboard, deleteConnection, deleteNodes, getCanvasCenter, importAPlusImages, message, pasteCopiedNodes, pasteImageFile, redoCanvas, selectedConnectionId, setConnecting, undoCanvas]);
 
     const handleConnectStart = useCallback(
         (event: ReactMouseEvent, nodeId: string, handleType: "source" | "target") => {
@@ -2057,13 +2105,33 @@ function InfiniteCanvasPage() {
 
     const handleUploadRequest = useCallback((nodeId?: string, position?: Position) => {
         uploadTargetRef.current = { nodeId, position };
-        imageInputRef.current?.click();
+        if (imageInputRef.current) {
+            imageInputRef.current.multiple = isAPlusWorkspace && (!nodeId || nodesRef.current.find((node) => node.id === nodeId)?.type === CanvasNodeType.Image);
+            imageInputRef.current.click();
+        }
     }, []);
 
     const handleImageInputChange = useCallback(
         async (event: ReactChangeEvent<HTMLInputElement>) => {
-            const file = event.target.files?.[0];
+            const files = Array.from(event.target.files || []);
+            const file = files[0];
             const target = uploadTargetRef.current;
+            if (isAPlusWorkspace && files.length) {
+                const targetNode = nodesRef.current.find((node) => node.id === target?.nodeId);
+                const isImageTarget = targetNode?.type === CanvasNodeType.Image;
+                const images = files.filter((item) => item.type.startsWith("image/"));
+                if (files.length > 1 && (images.length !== files.length || (target?.nodeId && !isImageTarget))) {
+                    message.warning("图片支持批量上传；音频和视频请单个上传");
+                    uploadTargetRef.current = null; event.target.value = ""; return;
+                }
+                if (images.length && (!target?.nodeId || (isImageTarget && (files.length > 1 || !targetNode.metadata?.content || isAPlusFeature(targetNode.metadata?.imageFunction || ""))))) {
+                    const position = target?.position || getCanvasCenter();
+                    uploadTargetRef.current = null; event.target.value = "";
+                    try { await importAPlusImages(images, position, isImageTarget ? targetNode.id : undefined); }
+                    catch (error) { message.error(error instanceof Error ? error.message : "图片导入失败"); }
+                    return;
+                }
+            }
             if (!file || (!file.type.startsWith("image/") && !file.type.startsWith("video/") && !isAudioFile(file))) return;
 
             if (target?.nodeId) {
@@ -2132,19 +2200,29 @@ function InfiniteCanvasPage() {
             uploadTargetRef.current = null;
             event.target.value = "";
         },
-        [createAudioFileNode, createImageFileNode, createVideoFileNode, screenToCanvas, size.height, size.width],
+        [createAudioFileNode, createImageFileNode, createVideoFileNode, getCanvasCenter, importAPlusImages, message, screenToCanvas, size.height, size.width],
     );
 
     const handleDrop = useCallback(
         (event: ReactDragEvent<HTMLDivElement>) => {
             event.preventDefault();
+            if (isAPlusWorkspace) {
+                const images = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith("image/"));
+                if (images.length) {
+                    const element = (event.target as Element).closest("[data-node-id]");
+                    const targetId = element?.getAttribute("data-node-id");
+                    const target = nodesRef.current.find((node) => node.id === targetId && node.type === CanvasNodeType.Image);
+                    void importAPlusImages(images, screenToCanvas(event.clientX, event.clientY), target?.id).catch((error) => message.error(error instanceof Error ? error.message : "图片导入失败"));
+                    return;
+                }
+            }
             const file = Array.from(event.dataTransfer.files).find((item) => item.type.startsWith("image/") || item.type.startsWith("video/") || isAudioFile(item));
             if (!file) return;
 
             const pos = screenToCanvas(event.clientX, event.clientY);
             void (isAudioFile(file) ? createAudioFileNode(file, pos) : file.type.startsWith("video/") ? createVideoFileNode(file, pos) : createImageFileNode(file, pos));
         },
-        [createAudioFileNode, createImageFileNode, createVideoFileNode, screenToCanvas],
+        [createAudioFileNode, createImageFileNode, createVideoFileNode, importAPlusImages, message, screenToCanvas],
     );
 
     const startTitleEditing = useCallback(() => {
@@ -3175,7 +3253,7 @@ function InfiniteCanvasPage() {
                     />
                 ) : null}
 
-                <input ref={imageInputRef} type="file" accept="image/*,video/*,audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" className="hidden" onChange={handleImageInputChange} />
+                <input ref={imageInputRef} type="file" accept="image/*,video/*,audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" multiple={isAPlusWorkspace} className="hidden" onChange={handleImageInputChange} />
 
                 <CanvasNodeInfoModal node={infoNode} open={Boolean(infoNode)} onClose={() => setInfoNodeId(null)} />
 

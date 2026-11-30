@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Brush, Camera, Copy, FileText, Grid2x2, Lock, LockOpen, Maximize2, ScanFace, Scissors, Sparkles, Upload, ZoomIn } from "lucide-react";
 
 import type { CanvasNodeData } from "@/types/canvas";
+import { isAPlusWorkspace } from "@/lib/canvas/workspace";
+import { isAPlusFeature } from "@/services/api/xiaoha";
 
 export type ImageNodeActionToolId = "copyPrompt" | "reversePrompt" | "publicFigure" | "replace" | "resize" | "maskEdit" | "crop" | "split" | "upscale" | "superResolve" | "angle" | "view";
 export type ImageQuickToolId = "info" | "delete" | "saveAsset" | "download" | "edit" | ImageNodeActionToolId;
@@ -72,9 +74,9 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     {
         id: "replace",
         defaultVisible: true,
-        panelLabel: "替换图片",
-        label: "替换图片",
-        title: "替换图片",
+        panelLabel: isAPlusWorkspace ? "图片素材" : "替换图片",
+        label: (node) => isAPlusWorkspace ? isAPlusFeature(node.metadata?.imageFunction || "") ? "添加素材" : "替换 / 加参考" : "替换图片",
+        title: (node) => isAPlusWorkspace ? isAPlusFeature(node.metadata?.imageFunction || "") ? "批量上传并按顺序连入当前功能，保留已有图片" : "单图替换当前图片，多图作为参考素材连入" : "替换图片",
         icon: () => <Upload className="size-4" />,
         run: (node, handlers) => handlers.onUpload(node),
     },

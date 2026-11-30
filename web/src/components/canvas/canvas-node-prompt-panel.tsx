@@ -13,6 +13,8 @@ import {
     MODEL_HD_METHOD_OPTIONS,
     workspaceImageFeatureOptions,
     isAPlusFeature,
+    getAPlusImageInputRule,
+    getAPlusImageInputError,
 } from "@/services/api/xiaoha";
 import { defaultConfig, modelAvailableForCapability, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -54,11 +56,14 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const isModelHd = imageFeature === "modelHd";
     const modelHdMethod = node.metadata?.modelHdMethod || DEFAULT_MODEL_HD_METHOD;
     const connectedImageCount = mentionReferences.filter((reference) => reference.kind === "image" && reference.nodeId !== node.id).length;
+    const inputImageCount = connectedImageCount + Number(hasImageContent);
+    const aPlusRule = getAPlusImageInputRule(imageFeature);
+    const aPlusInputError = getAPlusImageInputError(imageFeature, inputImageCount);
     const isReferenceCompose = imageFeature === "reference_compose";
     const isReferenceReverse = imageFeature === "reference_reverse";
     const hasTextInputs = mentionReferences.some((reference) => reference.kind === "text" && reference.nodeId !== node.id);
     const hasInputImage = isReferenceCompose ? hasTextInputs : isReferenceReverse ? connectedImageCount + Number(hasImageContent) === 1 : hasImageContent || (isAPlusFeature(imageFeature) && connectedImageCount > 0);
-    const hasRequiredReference = !imageFeatureOption.requiresReference || connectedImageCount >= (hasImageContent ? 1 : 2);
+    const hasRequiredReference = !aPlusInputError && (!imageFeatureOption.requiresReference || connectedImageCount >= (hasImageContent ? 1 : 2));
     const outpaintTotal =
         Number(node.metadata?.outpaintTop ?? 100) +
         Number(node.metadata?.outpaintBottom ?? 100) +
@@ -149,8 +154,13 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 if (url) saveAs(await (await fetch(url)).blob(), `${node.title || "A-plus"}.psd`);
             }}>下载分层PSD</Button> : null}
             {isXiaohaImage && isAPlusFeature(imageFeature) ? <p className="mb-2 text-xs" style={{ color: theme.node.text }}>
-                {isReferenceReverse ? "上传一张图片或连接一个图片节点，输出可编辑的逆向文案；多张图请分别添加反推节点。" : isReferenceCompose ? "把多份逆向文案连入此节点，自由选择各自的背景、主体、装饰等内容后组合生图。不发送参考图。" : "按连接顺序读取图片；第1张为主体/底稿，后续为参考或卖点。沃尔玛转换只连接1张完整A+。"}
+                {aPlusRule?.hint} {aPlusRule && aPlusRule.max > 0 ? `已接入 ${inputImageCount} 张；可批量上传，素材会按选择顺序连入此节点。` : ""}
+                {aPlusInputError ? <span className="mt-1 block">{aPlusInputError}</span> : null}
             </p> : null}
+            {isXiaohaImage && aPlusRule && aPlusRule.max > 0 && inputImageCount > 0 ? <div className="mb-2 flex max-h-32 flex-col gap-1 overflow-y-auto text-xs">
+                {hasImageContent ? <span>1. 当前节点图片</span> : null}
+                {mentionReferences.filter((reference) => reference.kind === "image" && reference.nodeId !== node.id).map((reference, index) => <span key={reference.nodeId} className="truncate" title={reference.title}>{index + 1 + Number(hasImageContent)}. {reference.title}</span>)}
+            </div> : null}
             <CanvasResourceMentionTextarea
                 value={prompt}
                 references={mentionReferences}
