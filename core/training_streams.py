@@ -10,6 +10,7 @@ import tempfile
 import time
 
 from secret_settings import relocate_storage_path
+from core.training_library import course_root, cache_source_path
 
 FOLDERS = {
     'enterprise-ai': '企业级AI运营体系的构建和落地',
@@ -21,9 +22,7 @@ EXTENSIONS = {'.mp4', '.mov', '.m4v', '.webm', '.avi', '.mkv'}
 
 
 def resolve_source(course, relpath):
-    if course not in FOLDERS:
-        raise FileNotFoundError('课程不存在')
-    root = Path(relocate_storage_path('D:/tuchuangai/' + FOLDERS[course])).resolve()
+    root = course_root(course, relocate_storage_path).resolve()
     relative = str(relpath).replace('\\', '/')
     source = (root / relative).resolve()
     if not source.is_relative_to(root) or source.suffix.lower() not in EXTENSIONS or not source.is_file():
@@ -37,7 +36,8 @@ def cache_root():
 
 def identity(source):
     stat = source.stat()
-    return hashlib.sha256(f'1080p-v1\n{source}\n{stat.st_size}\n{stat.st_mtime_ns}'.encode()).hexdigest()
+    canonical = cache_source_path(source, relocate_storage_path)
+    return hashlib.sha256(f'1080p-v1\n{canonical}\n{stat.st_size}\n{stat.st_mtime_ns}'.encode()).hexdigest()
 
 
 def atomic_json(path, data):

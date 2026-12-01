@@ -51,6 +51,7 @@ def _collect_annual_moment_files(
                 "relpath": relpath,
                 "folder_name": rel_dir if rel_dir else "根目录",
                 "size": stat_info.st_size,
+                "version": f'{stat_info.st_mtime_ns}-{stat_info.st_size}',
                 "size_label": _annual_moments_file_size_label(stat_info.st_size),
                 "modified_at": datetime.fromtimestamp(stat_info.st_mtime).strftime("%Y-%m-%d %H:%M"),
             })
@@ -118,6 +119,12 @@ def annual_moments(
         _IMAGE_EXTENSIONS,
         'annual_moment_image_file'
     )
+    for image in images:
+        # A versioned URL also invalidates the browser cache when an original changes.
+        image['thumbnail_url'] = url_for(
+            'annual_moment_image_thumbnail', relpath=image['relpath'],
+            v=image['version'],
+        )
     videos = _collect_annual_moment_files(
         _ANNUAL_MOMENTS_VIDEO_DIR,
         _VIDEO_EXTENSIONS,
@@ -164,7 +171,12 @@ def training_videos(
     user_id = session.get('feishu_user_id')
     if not user_id:
         return redirect(url_for('feishu_auth'))
-    return render_template('培训与活动/training_videos.html')
+    from core.training_library import discover_modules, LEGACY_ENDPOINTS
+    modules = discover_modules()
+    for module in modules:
+        course = module['course']
+        module['url'] = url_for(LEGACY_ENDPOINTS[course]) if course in LEGACY_ENDPOINTS else url_for('training_module', course=course)
+    return render_template('培训与活动/training_videos.html', modules=modules)
 
 
 def _prepare_course_videos(videos, course, url_for):
@@ -218,6 +230,22 @@ def chuanshi_training(
         'chuanshi_training_video_file'
     )
     _prepare_course_videos(videos, 'chuanshi', url_for)
+    module_folder = os.path.dirname(_CHUANSHI_TRAINING_VIDEO_DIR)
+    module_course = 'module:' + os.path.basename(module_folder)
+    for current, dirs, files in os.walk(module_folder):
+        dirs[:] = sorted(name for name in dirs if not os.path.islink(os.path.join(current, name)))
+        if os.path.abspath(current) == os.path.abspath(module_folder):
+            dirs[:] = [name for name in dirs if os.path.abspath(os.path.join(current, name)) not in
+                       {os.path.abspath(_CHUANSHI_TRAINING_VIDEO_DIR), os.path.abspath(_CHUANSHI_TRAINING_IMAGE_DIR)}]
+        for name in sorted(files):
+            path = os.path.join(current, name)
+            if os.path.islink(path) or os.path.splitext(name)[1].lower() not in _VIDEO_EXTENSIONS:
+                continue
+            relative = os.path.relpath(path, module_folder).replace('\\', '/')
+            videos.append({'name': name, 'folder_name': os.path.dirname(relative) or '根目录',
+                           'url': url_for('training_module_file', course=module_course, relpath=relative),
+                           'status_url': url_for('training_playback_status', course=module_course, relpath=relative),
+                           'size_label': _annual_moments_file_size_label(os.path.getsize(path))})
     groups = {}
     for video in videos:
         groups.setdefault(video['folder_name'], []).append(video)

@@ -144,41 +144,22 @@
 
     <div class="panel">
         <div class="panel-hd">
-            <h2 class="panel-title"><i class="fa-regular fa-star"></i>常用培训</h2>
-            <span class="panel-sub">快速进入课程</span>
+            <h2 class="panel-title"><i class="fa-regular fa-star"></i>教学模块</h2>
+            <span class="panel-sub">新增课程文件夹后，刷新页面即可同步</span>
         </div>
         <div class="grid">
-            <div class="feature-card" data-href="{{ url_for('enterprise_ai_training_videos') }}">
-                <div class="feature-icon"><i class="fas fa-brain"></i></div>
-                <h3 class="feature-name">企业级AI运营体系的构建和落地</h3>
-                <p class="feature-desc">企业级AI运营体系建设与落地培训</p>
-            </div>
-            <div class="feature-card" data-href="{{ url_for('strategy_training_videos') }}">
+            {% for module in modules %}
+            <a class="feature-card" href="{{ module.url }}" style="text-decoration:none;color:inherit">
                 <div class="feature-icon"><i class="fas fa-chalkboard-teacher"></i></div>
-                <h3 class="feature-name">战略分解培训视频</h3>
-                <p class="feature-desc">战略拆解与实操课程</p>
-            </div>
-            <div class="feature-card" data-href="{{ url_for('rococo_training_videos') }}">
-                <div class="feature-icon"><i class="fas fa-layer-group"></i></div>
-                <h3 class="feature-name">洛可可培训</h3>
-                <p class="feature-desc">洛可可流程与规范课程</p>
-            </div>
-            <div class="feature-card" data-href="{{ url_for('chuanshi_training') }}">
-                <div class="feature-icon"><i class="fa-solid fa-photo-film"></i></div>
-                <h3 class="feature-name">传世培训</h3>
-                <p class="feature-desc">启动仪式图片与视频资料</p>
-            </div>
+                <h3 class="feature-name">{{ module.name }}</h3>
+                <p class="feature-desc">进入课程，查看视频目录</p>
+            </a>
+            {% else %}
+            <p class="feature-desc">暂无教学模块。</p>
+            {% endfor %}
         </div>
     </div>
     <footer class="footer">© 2025 图创AI系统</footer>
 </div>
-<script>
-    document.querySelectorAll('.feature-card[data-href]').forEach(card => {
-        card.addEventListener('click', function () {
-            const href = card.getAttribute('data-href');
-            if (href) window.location.href = href;
-        });
-    });
-</script>
 </body>
 </html>

@@ -225,10 +225,15 @@ _feishu_http.trust_env = False
 _TAVILY_API_KEY = env("TAVILY_API_KEY")
 _GOOGLE_CSE_API_KEY = env("GOOGLE_CSE_API_KEY")
 _GOOGLE_CSE_CX = env("GOOGLE_CSE_CX")
-_STRATEGY_TRAINING_VIDEO_DIR = relocate_storage_path(r"D:\tuchuangai\3.17-战略分解培训")
-_ENTERPRISE_AI_TRAINING_VIDEO_DIR = relocate_storage_path(r"D:\tuchuangai\企业级AI运营体系的构建和落地")
-_ROCOCO_TRAINING_VIDEO_DIR = relocate_storage_path(r"D:\tuchuangai\洛可可培训")
-_CHUANSHI_TRAINING_ROOT_DIR = relocate_storage_path(r"D:\tuchuangai\2026-7-9传世启动仪式")
+def _training_directory(name):
+    unified = relocate_storage_path('D:/tuchuangai/培训视频/' + name)
+    return unified if os.path.isdir(unified) else relocate_storage_path('D:/tuchuangai/' + name)
+
+
+_STRATEGY_TRAINING_VIDEO_DIR = _training_directory('3.17-战略分解培训')
+_ENTERPRISE_AI_TRAINING_VIDEO_DIR = _training_directory('企业级AI运营体系的构建和落地')
+_ROCOCO_TRAINING_VIDEO_DIR = _training_directory('洛可可培训')
+_CHUANSHI_TRAINING_ROOT_DIR = _training_directory('2026-7-9传世启动仪式')
 _CHUANSHI_TRAINING_IMAGE_DIR = os.path.join(_CHUANSHI_TRAINING_ROOT_DIR, "图片")
 _CHUANSHI_TRAINING_VIDEO_DIR = os.path.join(_CHUANSHI_TRAINING_ROOT_DIR, "视频")
 _ANNUAL_MOMENTS_IMAGE_DIR = relocate_storage_path(r"D:\tuchuangai\2026-06-18年会图片")
@@ -4073,6 +4078,16 @@ def annual_moment_image_file(relpath):
     )
 
 
+@app.route('/annual_moments/thumbnails/<path:relpath>')
+def annual_moment_image_thumbnail(relpath):
+    from core.annual_moment_thumbnails import serve_thumbnail
+    return serve_thumbnail(
+        _ANNUAL_MOMENTS_IMAGE_DIR, relpath, _IMAGE_EXTENSIONS,
+        app.config.get('ANNUAL_MOMENTS_THUMBNAIL_CACHE_DIR')
+        or relocate_storage_path('D:/tuchuangai/_annual_moment_thumbnails'),
+    )
+
+
 @app.route('/annual_moments/videos/<path:relpath>')
 def annual_moment_video_file(relpath):
     return _training_media.annual_moment_video_file(
@@ -4091,6 +4106,51 @@ def training_videos():
         session=session,
         url_for=url_for,
     )
+
+
+@app.route('/training_videos/modules/<course>')
+def training_module(course):
+    if not session.get('feishu_user_id'):
+        return redirect(url_for('feishu_auth'))
+    from core.training_library import LEGACY_ENDPOINTS, course_root
+    if course in LEGACY_ENDPOINTS:
+        return redirect(url_for(LEGACY_ENDPOINTS[course]))
+    try:
+        folder = course_root(course)
+    except FileNotFoundError:
+        return '课程不存在', 404
+    from pathlib import Path
+    groups = {}
+    for current, dirs, files in os.walk(folder):
+        dirs[:] = sorted(name for name in dirs if not (Path(current) / name).is_symlink())
+        for name in sorted(files):
+            path = Path(current) / name
+            if path.is_symlink() or path.suffix.lower() not in _VIDEO_EXTENSIONS or not path.is_file():
+                continue
+            relative = path.relative_to(folder).as_posix()
+            group = path.parent.relative_to(folder).as_posix()
+            groups.setdefault('根目录' if group == '.' else group, []).append({
+                'name': name, 'relpath': relative,
+                'url': url_for('training_module_file', course=course, relpath=relative),
+                'status_url': url_for('training_playback_status', course=course, relpath=relative),
+                'size_label': _training_media._annual_moments_file_size_label(path.stat().st_size),
+            })
+    return render_template('培训与活动/course_training_videos.html', page_title=folder.name,
+                           grouped_videos=[{'folder_name': name, 'videos': videos} for name, videos in groups.items()])
+
+
+@app.route('/training_videos/modules/<course>/files/<path:relpath>')
+def training_module_file(course, relpath):
+    if not session.get('feishu_user_id'):
+        return redirect(url_for('feishu_auth'))
+    from core.training_streams import resolve_source
+    try:
+        source = resolve_source(course, relpath)
+    except FileNotFoundError:
+        return '视频不存在', 404
+    response = send_file(source, conditional=True, max_age=3600)
+    response.headers['Cache-Control'] = 'private, max-age=3600'
+    return response
 
 
 @app.route('/training_videos/chuanshi')
