@@ -11,7 +11,7 @@ import uuid
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from threading import Lock
+from threading import Lock, RLock
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
@@ -32,7 +32,7 @@ daily_replenishment_operation_bp = Blueprint("daily_replenishment_operation", __
 
 PERMISSION_NAME = "daily_replenishment_operation"
 SHEET_ORDER = ("库存明细", "在途", "日常补货", "FBA发货", "每日库存", "海运即将到货", "低毛利率")
-_refresh_lock = Lock()
+_refresh_lock = RLock()
 _snapshot_cache_lock = Lock()
 _snapshot_cache: dict[str, tuple[int, dict[str, Any]]] = {}
 _refresh_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="daily-replenishment-refresh")
@@ -43,6 +43,7 @@ SEA_SHIPPING_RECOMMENDATION_MIN_AVG = 20.0
 SEA_RECOMMENDATION_SHEET = "推荐海运"
 SALES_TREND_SHEET = "近15天销量"
 SNAPSHOT_SHEET_ORDER = (*SHEET_ORDER, SEA_RECOMMENDATION_SHEET, SALES_TREND_SHEET)
+_SNAPSHOT_INPUTS = ("calculation_context", "low_margin_basis")
 
 
 def _normalized_store(value: Any) -> str:
@@ -239,8 +240,9 @@ def save_json_snapshot(path: Path, payload: dict[str, Any]) -> None:
                                          suffix=".json", delete=False) as stream:
             temporary = Path(stream.name)
             json.dump({"sheets": payload.get("sheets") or {},
-                       "generation": payload.get("generation") or {}},
-                      stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+                       "generation": payload.get("generation") or {},
+                       **{key: payload[key] for key in _SNAPSHOT_INPUTS if key in payload}},
+                      stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=base._json_value)
         os.replace(temporary, path)
     finally:
         if temporary is not None:
@@ -272,7 +274,8 @@ def get_shared_snapshot_path() -> Path:
 
 def _scope_snapshot_payload(payload: dict[str, Any], access: dict[str, Any], *, sheet_names: set[str] | None = None) -> dict[str, Any]:
     """Filter a shared snapshot to the current user's DianQuanXian store scope."""
-    scoped = {key: copy.deepcopy(value) for key, value in payload.items() if key != "sheets"}
+    scoped = {key: copy.deepcopy(value) for key, value in payload.items()
+              if key != "sheets" and key not in _SNAPSHOT_INPUTS}
     scoped["sheets"] = {}
     stores = {_normalized_store(value) for value in access.get("read_stores") or set()}
     visible_skus = {str(value or "").lstrip("@").strip() for value in access.get("visible_skus") or set()}
@@ -426,8 +429,32 @@ def _save_snapshot_quantity_changes(
     return snapshot, len(resolved)
 
 
-def _resolve_snapshot_for_user(user_name: str) -> tuple[Path | None, bool]:
+def _resolve_snapshot_for_user(user_name: str, *, access=None) -> tuple[Path | None, bool]:
     shared = get_shared_today_snapshot()
+    owner = _parameter_owner() if has_request_context() else ""
+    if shared is not None and owner:
+        source = load_snapshot_cached(shared, copy_payload=False)
+        revision = source.get("generation", {}).get("shared_revision")
+        if revision:
+            if access is None:
+                _, access = scoped_query_executor(user_name)
+            parameters, _ = _operation_parameters(owner=owner)
+            personal = _parameter_snapshot_path(owner)
+            if _personal_snapshot_matches(personal, revision, owner, parameters, access):
+                return personal, False
+            # Keep current snapshots readable while a full refresh is running.
+            # Recheck after acquiring the lock: another request may have rebuilt it.
+            with _refresh_lock:
+                shared = get_shared_today_snapshot()
+                source = load_snapshot_cached(shared, copy_payload=False)
+                revision = source["generation"]["shared_revision"]
+                parameters, _ = _operation_parameters(owner=owner)
+                if not _personal_snapshot_matches(personal, revision, owner, parameters, access):
+                    payload = _recalculate_personal_quantities(user_name, owner, parameters, access, source_payload=source)
+                    payload.pop("_quantity_updates", None)
+                    save_json_snapshot(personal, payload)
+                return personal, False
+    # Old snapshots remain readable until the first shared refresh after upgrade.
     if has_request_context() and _parameter_owner():
         personal = _existing_snapshot(_parameter_snapshot_path(_parameter_owner()))
         if personal is not None:
@@ -443,6 +470,17 @@ def _resolve_snapshot_for_user(user_name: str) -> tuple[Path | None, bool]:
     if own is not None and own.stat().st_mtime_ns > shared.stat().st_mtime_ns:
         return own, False
     return shared, True
+
+
+def _personal_snapshot_matches(path, revision, owner, parameters, access):
+    existing = _existing_snapshot(path)
+    if existing is None:
+        return False
+    generation = load_snapshot_cached(existing, copy_payload=False).get("generation") or {}
+    return (generation.get("shared_revision") == revision
+            and generation.get("operation_owner") == owner
+            and generation.get("operation_parameters") == parameters
+            and generation.get("operation_scope") == _access_scope_key(access))
 
 
 
@@ -498,6 +536,13 @@ def _quantity_calculation_context(owner, settings, rows, generation):
     import sqlite3
     from contextlib import closing
     import smart_replenishment
+    shared = get_shared_today_snapshot()
+    if generation.get("shared_revision") and shared is not None:
+        source = load_snapshot_cached(shared, copy_payload=False)
+        if source.get("generation", {}).get("shared_revision") == generation["shared_revision"]:
+            context = source.get("calculation_context")
+            if context is not None:
+                return _decode_calculation_context(context)
     basis = {
         "version": 1,
         "generated_at": generation.get("generated_at"),
@@ -522,13 +567,24 @@ def _quantity_calculation_context(owner, settings, rows, generation):
     return context
 
 
-def _recalculate_personal_quantities(user_name, owner, values, access):
+def _decode_calculation_context(encoded):
+    context = copy.deepcopy(encoded)
+    for sku, history in context.get("history", {}).items():
+        context["history"][sku] = [(base._coerce_date(day), qty) for day, qty in history]
+    for key in ("ocean", "clearance"):
+        context[key] = set(context.get(key) or [])
+    return context
+
+
+def _recalculate_personal_quantities(user_name, owner, values, access, *, source_payload=None):
     """Recalculate quantities from the existing stock/sales snapshot only."""
     import smart_replenishment
-    snapshot, _ = _resolve_snapshot_for_user(user_name)
-    if snapshot is None:
-        return None
-    payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
+    if source_payload is None:
+        snapshot, _ = _resolve_snapshot_for_user(user_name, access=access)
+        if snapshot is None:
+            return None
+        source_payload = load_snapshot_cached(snapshot, copy_payload=False)
+    payload = _scope_snapshot_payload(source_payload, access)
     main = payload.get("sheets", {}).get(base.SHEET_NAME)
     if main is None:
         return None
@@ -544,7 +600,9 @@ def _recalculate_personal_quantities(user_name, owner, values, access):
     rows = [{"values": row} for row in main.get("rows", [])]
     previous_cells = [(row["values"][13], row["values"][14], main.get("comments", {}).get(str(index), {}).get("13", "")) for index, row in enumerate(rows)]
     params = {key: settings[key] for key in ("target_a", "target_b", "target_c", "sea_target_a", "sea_target_b", "sea_target_c")}
-    context = _quantity_calculation_context(owner, settings, rows, generation)
+    encoded_context = source_payload.get("calculation_context")
+    context = (_decode_calculation_context(encoded_context) if encoded_context is not None
+               else _quantity_calculation_context(owner, settings, rows, generation))
     suggestions = smart_replenishment.attach_suggestions(settings, rows, query_executor=base.sf_db, params=params, context=context)
     comments = main.setdefault("comments", {})
     for index, row in enumerate(rows):
@@ -558,7 +616,16 @@ def _recalculate_personal_quantities(user_name, owner, values, access):
                                       "quantity": row[13], "after_days": row[14], "comment": comments.get(str(index), {}).get("13", "")}
                                      for index, row in enumerate(main.get("rows") or [])
                                      if previous_cells[index] != (row[13], row[14], comments.get(str(index), {}).get("13", ""))]
-    payload.setdefault("generation", {}).update(operation_owner=owner, operation_parameters=values)
+    payload.setdefault("generation", {}).update(operation_owner=owner, operation_parameters=values,
+                                                operation_scope=_access_scope_key(access))
+    basis = source_payload.get("low_margin_basis")
+    if basis is None and generation.get("shared_revision"):
+        shared = get_shared_today_snapshot()
+        source = load_snapshot_cached(shared, copy_payload=False) if shared else {}
+        if source.get("generation", {}).get("shared_revision") == generation["shared_revision"]:
+            basis = source.get("low_margin_basis")
+    if basis is not None and "低毛利率" in payload["sheets"]:
+        payload["sheets"]["低毛利率"]["rows"] = _personal_low_margin_rows(basis, settings, access)
     return payload
 
 
@@ -604,7 +671,8 @@ def operation_parameters():
         parameters, saved = _operation_parameters(owner=owner)
     response = jsonify(success=True, parameters=parameters, saved=saved, recalculated=updated is not None,
                        quantity_updates=updates, snapshot=updated.get("snapshot") if updated else None,
-                       generation=updated.get("generation") if updated else None)
+                       generation=updated.get("generation") if updated else None,
+                       low_margin_sheet=updated.get("sheets", {}).get("低毛利率") if updated else None)
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -699,6 +767,50 @@ def generate_operation_dataset(source: Path | None = None, *, query_executor=bas
         "sheets": related,
         "generation": dict(main.get("generation") or {}),
     }
+
+
+def _shared_calculation_inputs(payload, settings, *, query_executor):
+    """Freeze algorithm inputs once so all accounts use the same data version."""
+    import smart_replenishment
+    rows = [{"values": row} for row in payload["sheets"][base.SHEET_NAME]["rows"]]
+    context = smart_replenishment.build_context(settings, rows, query_executor=query_executor, strict_queries=True)
+    encoded = dict(context, ocean=sorted(context.get("ocean") or []), clearance=sorted(context.get("clearance") or []))
+    payload["calculation_context"] = json.loads(json.dumps(encoded, ensure_ascii=False, default=str))
+    cutoff = (settings["as_of_date"] - timedelta(days=365)).isoformat()
+    basis = query_executor(f"""/* daily_replenishment_operation:low_margin_basis */
+SELECT m.SKU,CONVERT(date,m.RiQi),SUM(m.XiaoShouE),SUM(m.MaoLiRun),SUM(m.MaoLiLvFenMu),s.FirstSale
+  FROM v_MaoLiLv m
+  JOIN (SELECT SKU,MIN(RiQi) AS FirstSale FROM GuangGao WHERE ShuLiang>0 GROUP BY SKU) s ON s.SKU=m.SKU
+ WHERE m.RiQi>='{cutoff}' AND m.XiaoShouE<>0
+ GROUP BY m.SKU,CONVERT(date,m.RiQi),s.FirstSale
+ ORDER BY m.SKU,CONVERT(date,m.RiQi)""") or []
+    payload["low_margin_basis"] = [[base._json_value(value) for value in row] for row in basis]
+
+
+def _personal_low_margin_rows(basis, settings, access):
+    today = settings["as_of_date"]
+    listing_days = settings["low_margin_listing_days"]
+    recent_days = settings["low_margin_recent_days"]
+    threshold = settings["low_margin_threshold"]
+    visible_skus = {str(sku).strip() for sku in access.get("visible_skus") or []}
+    totals = {}
+    for sku, day, revenue, margin, denominator, first_sale in basis:
+        sku = str(sku or "").strip()
+        day, first_sale = base._coerce_date(day), base._coerce_date(first_sale)
+        if (sku not in visible_skus or day is None or first_sale is None
+                or day < today - timedelta(days=recent_days)
+                or first_sale > today - timedelta(days=listing_days)):
+            continue
+        current = totals.setdefault(sku, [0.0, 0.0, 0.0])
+        for index, value in enumerate((revenue, margin, denominator)):
+            current[index] += base._as_number(value) or 0.0
+    result = []
+    for sku, (revenue, margin, denominator) in sorted(totals.items()):
+        ratio = margin / (denominator + 0.0001)
+        if ratio <= threshold:
+            result.append([sku, revenue, margin, ratio,
+                           f"上架>{listing_days}天，近{recent_days}天毛利率<={threshold}"])
+    return result
 
 
 def save_operation_workbook(dataset: dict[str, Any], destination: Path) -> Path:
@@ -847,6 +959,7 @@ def cache_snapshot_payload(path: Path, payload: dict[str, Any]) -> None:
     cache_value = {
         "sheets": copy.deepcopy(payload.get("sheets") or {}),
         "generation": copy.deepcopy(payload.get("generation") or {}),
+        **{key: copy.deepcopy(payload[key]) for key in _SNAPSHOT_INPUTS if key in payload},
     }
     with _snapshot_cache_lock:
         _snapshot_cache[cache_key] = (modified, cache_value)
@@ -866,19 +979,26 @@ def _snapshot_payload(path: Path | None = None, *, user_name: str = "") -> dict[
     }
 
 
+def _access_scope_key(access: dict[str, Any]) -> str:
+    stores = "\x1f".join(sorted(_normalized_store(value) for value in access.get("read_stores") or set()))
+    skus = "\x1f".join(sorted(str(value or "").strip() for value in access.get("visible_skus") or set()))
+    return hashlib.sha256(f"{stores}|{skus}".encode("utf-8")).hexdigest()[:16]
+
+
 def _attach_client_cache_meta(
     meta: dict[str, Any],
     path: Path | None,
     user_name: str,
     access: dict[str, Any],
+    *,
+    owner: str | None = None,
 ) -> dict[str, Any]:
     """Bind browser cache data to the user, permission scope, and snapshot version."""
     if path is None or not path.is_file():
         return meta
-    stores = "\x1f".join(sorted(_normalized_store(value) for value in access.get("read_stores") or set()))
-    skus = "\x1f".join(sorted(str(value or "").strip() for value in access.get("visible_skus") or set()))
-    scope_hash = hashlib.sha256(f"{stores}|{skus}".encode("utf-8")).hexdigest()[:16]
-    prefix = f"daily-replenishment-operation:v3:{_snapshot_owner_key(user_name)}:"
+    scope_hash = _access_scope_key(access)
+    owner = owner or (_parameter_owner() if has_request_context() else user_name)
+    prefix = f"daily-replenishment-operation:v4:{_snapshot_owner_key(owner)}:"
     meta["client_cache_prefix"] = prefix
     meta["client_cache_key"] = f"{prefix}{path.stat().st_mtime_ns}:{scope_hash}"
     return meta
@@ -890,7 +1010,7 @@ def page():
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     stores = set(access["read_stores"])
-    snapshot_path, is_shared = _resolve_snapshot_for_user(user_name)
+    snapshot_path, is_shared = _resolve_snapshot_for_user(user_name, access=access)
     snapshot_meta = _snapshot_payload(snapshot_path, user_name=user_name)
     snapshot_meta["download_available"] = snapshot_path is not None
     _attach_client_cache_meta(snapshot_meta, snapshot_path, user_name, access)
@@ -960,15 +1080,19 @@ def refresh():
                     with _refresh_jobs_lock:
                         _refresh_jobs[job_id]["status"] = "running"
                     with _refresh_lock:
-                        dataset = generate_operation_dataset(source, query_executor=base.sf_db, overrides=overrides)
+                        dataset = generate_operation_dataset(source, query_executor=base.sf_db, overrides=dict(OPERATION_PARAMETER_DEFAULTS))
+                        shared_payload = _sheet_payload(dataset)
+                        shared_payload.setdefault("generation", {})["shared_revision"] = job_id
+                        _shared_calculation_inputs(shared_payload, _settings(source, OPERATION_PARAMETER_DEFAULTS), query_executor=base.sf_db)
+                        payload = _recalculate_personal_quantities(user_name, owner, overrides, access, source_payload=shared_payload)
+                        payload.pop("_quantity_updates", None)
+                        save_json_snapshot(get_shared_snapshot_path(), shared_payload)
                         snapshot = personal_snapshot
-                        payload = _scope_snapshot_payload(_sheet_payload(dataset), access)
-                        payload.setdefault("generation", {}).update(operation_owner=owner, operation_parameters=overrides)
                         save_json_snapshot(snapshot, payload)
                     snapshot_meta = _snapshot_payload(snapshot, user_name=user_name)
                     payload = _scope_snapshot_payload(payload, access)
                     snapshot_meta['download_available'] = True
-                    _attach_client_cache_meta(snapshot_meta, snapshot, user_name, access)
+                    _attach_client_cache_meta(snapshot_meta, snapshot, user_name, access, owner=owner)
                     payload.update(success=True, stores=sorted(stores), snapshot=snapshot_meta)
                 with _refresh_jobs_lock:
                     _refresh_jobs[job_id].update(status="completed", payload=payload)
@@ -1008,7 +1132,7 @@ def data():
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     stores = set(access["read_stores"])
-    snapshot, is_shared = _resolve_snapshot_for_user(user_name)
+    snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
     if snapshot is None:
         return jsonify({"success": False, "message": "今日的智能补货中心-亚马逊快照尚未生成"}), 404
     snapshot_meta = _snapshot_payload(snapshot, user_name=user_name)
@@ -1186,7 +1310,7 @@ def sea_shipping_recommendations():
     }
     if request.method == "GET":
         try:
-            snapshot, _ = _resolve_snapshot_for_user(user_name)
+            snapshot, _ = _resolve_snapshot_for_user(user_name, access=access)
             payload = load_snapshot_cached(snapshot) if snapshot is not None else {}
             sheet = (payload.get("sheets") or {}).get(SEA_RECOMMENDATION_SHEET)
             recommendations = [
@@ -1352,7 +1476,7 @@ def register_clearance():
         return jsonify(success=False, message="当前用户没有登记清货的权限"), 403
     try:
         with _refresh_lock:
-            snapshot, is_shared = _resolve_snapshot_for_user(user_name)
+            snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
             if snapshot is None:
                 return jsonify(success=False, message="请先生成今日快照"), 404
             payload = load_snapshot(snapshot)
@@ -1436,7 +1560,7 @@ def add_note():
         return jsonify(success=False, message="请选择 SKU 并输入 1–1000 字的备注"), 400
     try:
         with _refresh_lock:
-            snapshot, is_shared = _resolve_snapshot_for_user(user_name)
+            snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
             if snapshot is None:
                 return jsonify(success=False, message="请先生成今日快照"), 404
             payload = load_snapshot(snapshot)
@@ -1490,7 +1614,7 @@ def set_ab_product():
         return jsonify(success=False, message="分组号必须为正整数，款号须为 A 品（1）或 B 品（2）"), 400
     try:
         with _refresh_lock:
-            snapshot, is_shared = _resolve_snapshot_for_user(user_name)
+            snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
             if snapshot is None:
                 return jsonify(success=False, message="请先生成今日快照"), 404
             payload = load_snapshot(snapshot)
@@ -1547,7 +1671,7 @@ def update_order_quantities():
         changes = body.get("changes") if isinstance(body, dict) else None
         if not isinstance(changes, list):
             return jsonify({"success": False, "message": "订货量修改明细格式不正确"}), 400
-        snapshot, is_shared = _resolve_snapshot_for_user(user_name)
+        snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
         if snapshot is None:
             return jsonify({"success": False, "message": "今日快照尚未生成，请先生成 / 刷新"}), 404
         with _refresh_lock:
@@ -1574,7 +1698,7 @@ def update_order_quantities():
 def download():
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
-    snapshot, _ = _resolve_snapshot_for_user(user_name)
+    snapshot, _ = _resolve_snapshot_for_user(user_name, access=access)
     if snapshot is None:
         return jsonify({"success": False, "message": "今日快照尚未生成"}), 404
     from io import BytesIO
@@ -1886,7 +2010,7 @@ def create_sellfox_purchase_plan():
         return jsonify(success=False, message="请先选择采购明细"), 400
     try:
         with _refresh_lock:
-            snapshot, is_shared = _resolve_snapshot_for_user(user_name)
+            snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
             if snapshot is None:
                 return jsonify(success=False, message="请先生成今日快照"), 404
             payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
@@ -1935,7 +2059,7 @@ def purchase_plan():
     try:
         user_name = _current_user_name()
         _, access = scoped_query_executor(user_name)
-        snapshot, is_shared = _resolve_snapshot_for_user(user_name)
+        snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
         if snapshot is None:
             return jsonify({"success": False, "message": "今日的智能补货中心-亚马逊快照尚未生成，请先点“生成 / 刷新”"}), 404
         payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
@@ -2078,7 +2202,7 @@ def update_fba_quantity():
     if not identity['SKU'] or _normalized_store(identity['店']) not in access.get('write_stores', set()):
         return jsonify(success=False, message="该记录不在当前可写店铺范围内"), 403
     with _refresh_lock:
-        snapshot, shared = _resolve_snapshot_for_user(user)
+        snapshot, shared = _resolve_snapshot_for_user(user, access=access)
         if snapshot is None:
             return jsonify(success=False, message="请先生成今日快照"), 404
         payload = load_snapshot_cached(snapshot)

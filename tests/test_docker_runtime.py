@@ -104,7 +104,7 @@ class DockerRuntimeTests(unittest.TestCase):
         config = configparser.ConfigParser()
         config.read(ROOT / "docker/supervisord.conf", encoding="utf-8")
         programs = [name for name in config.sections() if name.startswith("program:")]
-        self.assertEqual(9, len(programs))
+        self.assertEqual(11, len(programs))
         for program in programs:
             self.assertTrue(config.getboolean(program, "autorestart"))
             self.assertTrue(config.getboolean(program, "stopasgroup"))

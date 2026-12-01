@@ -268,6 +268,8 @@ def _fetch_raw_rows(fiscal_year, force=False):
             return [dict(row) for row in rows]
 
     rows = _query_raw_rows(fiscal_year)
+    if force and not rows:
+        raise ValueError(f"Fiscal overview query returned no rows for {fiscal_year}")
     _write_disk_cache(fiscal_year, current_month, rows)
     with _cache_lock:
         _raw_cache[fiscal_year] = (current_month, rows)

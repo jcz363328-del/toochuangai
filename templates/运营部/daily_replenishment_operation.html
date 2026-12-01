@@ -1639,6 +1639,7 @@ td.dim { color: var(--muted); }
 .op-params-notice { display:flex; align-items:center; gap:10px; margin:24px 0 0; padding:12px 14px; border-radius:9px; background:#fff6cd; color:#665622; font-size:12px; line-height:1.6; }
 .op-params-notice > span { font-size:18px; }
 .op-params-status { min-height:16px; margin:8px 0 0; font-size:12px; color:#b14232; }
+.refresh-error { margin:0; padding:10px 14px; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-size:12px; overflow-wrap:anywhere; }
 .op-params-foot { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 0 22px; margin:0 28px; border-top:1px solid #e8e3da; }
 .op-params-foot > span { color:#858075; font-size:12px; }
 .op-params-foot > div { display:flex; gap:12px; }
@@ -1848,6 +1849,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
         </div>
     </section>
 
+    <p class="refresh-error" id="refreshError" role="alert" hidden></p>
     <section class="stats" id="stats"></section>
 
     <section class="ws sea-details" id="seaRecommendationView" hidden aria-label="推荐海运明细">
@@ -2173,6 +2175,7 @@ const CONF = {
         toast: $("#toast"),
         tip: $("#tip"),
         refresh: $("#refresh"),
+        refreshError: $("#refreshError"),
         saveQuantities: $("#saveQuantities"),
         shippingPlan: $("#shippingPlan"),
         file: $("#file"),
@@ -3696,8 +3699,11 @@ const CONF = {
     }
 
     function refreshFailed(err, btn, html) {
+        const message = err instanceof TypeError ? "服务连接中断，请稍后重试" : (err?.message || "请稍后重试");
         setStatus("刷新失败", "error");
-        toast(err instanceof TypeError ? "服务连接中断，请稍后重试" : (err?.message || "刷新失败"), "warn");
+        el.refreshError.textContent = `刷新失败：${message}`;
+        el.refreshError.hidden = false;
+        toast(message, "warn");
         restoreRefresh(btn, html);
     }
 
@@ -3727,8 +3733,9 @@ const CONF = {
 
     async function refresh(event) {
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成或刷新", "warn"); return; }
-        if (!confirm("确定按已保存的个人参数生成工作表和建议订货量吗？本次只更新你的数据。")) return;
+        if (!confirm("确定刷新公共基础数据吗？所有账号将共用最新数据，订货量按各自保存的个人参数自动计算。其他人重新打开或加载页面即可查看，无需重复生成。")) return;
         if (state.dirtyQuantities.size && !(await syncOrderQuantities())) return;
+        el.refreshError.hidden = true;
         const btn = el.refresh;
         const html = btn.innerHTML;
         btn.disabled = true;
@@ -4482,7 +4489,7 @@ const CONF = {
     async function applyQuantityUpdates(result) {
         const main = state.sheets[MAIN_SHEET];
         const updates = result.quantity_updates || [];
-        if (!main || updates.some(update => {
+        if (!main || result.generation?.shared_revision !== state.generation.shared_revision || updates.some(update => {
             const row = main.rows[update.index];
             return !row || String(row[3] || "").trim() !== update.sku || String(row[1] || "").trim() !== String(update.store || "").trim();
         })) { await load(); return; }
@@ -4494,6 +4501,10 @@ const CONF = {
             row[14] = update.after_days;
             main.comments ||= {};
             (main.comments[String(update.index)] ||= {})["13"] = update.comment;
+        }
+        if (result.low_margin_sheet) {
+            state.sheets["低毛利率"] = result.low_margin_sheet;
+            restoreSheetPreferences("低毛利率", preferencesSheets["低毛利率"]);
         }
         state.snapshotVersion = result.snapshot?.client_cache_key || state.snapshotVersion;
         state.generation = result.generation || state.generation;

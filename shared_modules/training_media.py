@@ -114,30 +114,58 @@ def annual_moments(
     if not user_id:
         return redirect(url_for('feishu_auth'))
 
-    images = _collect_annual_moment_files(
-        _ANNUAL_MOMENTS_IMAGE_DIR,
-        _IMAGE_EXTENSIONS,
-        'annual_moment_image_file'
+    from flask import current_app, request
+    from core.annual_moment_catalog import get_catalog
+    from secret_settings import relocate_storage_path
+
+    cache_folder = current_app.config.get('ANNUAL_MOMENTS_CATALOG_CACHE_DIR') or relocate_storage_path(
+        'D:/tuchuangai/_annual_moment_catalog'
     )
+    image_catalog = get_catalog(_ANNUAL_MOMENTS_IMAGE_DIR, _IMAGE_EXTENSIONS, cache_folder)
+    video_catalog = get_catalog(_ANNUAL_MOMENTS_VIDEO_DIR, _VIDEO_EXTENSIONS, cache_folder)
+    kind = request.args.get('kind', 'all')
+    if kind not in {'all', 'image', 'video'}:
+        kind = 'all'
+    query = request.args.get('q', '').strip()
+    keyword = query.casefold()
+    matches = []
+    for media_kind, catalog in [('image', image_catalog), ('video', video_catalog)]:
+        if kind not in {'all', media_kind}:
+            continue
+        matches.extend((media_kind, item) for item in catalog['files']
+                       if not keyword or keyword in (item['name'] + ' ' + item['folder_name']).casefold())
+    page_size = 60
+    total_pages = max(1, (len(matches) + page_size - 1) // page_size)
+    page = min(total_pages, max(1, request.args.get('page', 1, type=int) or 1))
+    selected = matches[(page - 1) * page_size:page * page_size]
+    images, videos = [], []
+    for media_kind, record in selected:
+        item = dict(record)
+        endpoint = 'annual_moment_image_file' if media_kind == 'image' else 'annual_moment_video_file'
+        item['url'] = url_for(endpoint, relpath=item['relpath'])
+        item['size_label'] = _annual_moments_file_size_label(item['size'])
+        (images if media_kind == 'image' else videos).append(item)
     for image in images:
         # A versioned URL also invalidates the browser cache when an original changes.
         image['thumbnail_url'] = url_for(
             'annual_moment_image_thumbnail', relpath=image['relpath'],
             v=image['version'],
         )
-    videos = _collect_annual_moment_files(
-        _ANNUAL_MOMENTS_VIDEO_DIR,
-        _VIDEO_EXTENSIONS,
-        'annual_moment_video_file'
-    )
     return render_template(
         '培训与活动/annual_moments.html',
         images=images,
         videos=videos,
         image_folder=_ANNUAL_MOMENTS_IMAGE_DIR,
         video_folder=_ANNUAL_MOMENTS_VIDEO_DIR,
-        image_folder_exists=os.path.isdir(_ANNUAL_MOMENTS_IMAGE_DIR),
-        video_folder_exists=os.path.isdir(_ANNUAL_MOMENTS_VIDEO_DIR),
+        image_folder_exists=image_catalog['exists'],
+        video_folder_exists=video_catalog['exists'],
+        image_count=len(image_catalog['files']), video_count=len(video_catalog['files']),
+        show_images=kind != 'video' and (bool(images) or not videos),
+        show_videos=kind != 'image' and (bool(videos) or not images),
+        active_filter=kind, search_query=query, page=page, total_pages=total_pages,
+        result_count=len(matches),
+        previous_url=url_for('annual_moments', page=page - 1, kind=kind, q=query) if page > 1 else None,
+        next_url=url_for('annual_moments', page=page + 1, kind=kind, q=query) if page < total_pages else None,
     )
 
 

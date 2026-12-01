@@ -144,28 +144,16 @@ def _default_sender(recipient: str, message: str) -> bool:
 
 
 def _ensure_notification_columns(cursor) -> None:
-    columns = (
-        ("FaSongDuiXiang", "nvarchar(50)"),
-        ("FaSongShiJian", "datetime2"),
-        ("FaSongZhuangTai", "nvarchar(20)"),
-        ("XiaoXiBiaoShi", "nvarchar(100)"),
-        ("FaSongBeiZhu", "nvarchar(500)"),
-    )
-    for name, data_type in columns:
-        cursor.execute(
-            f"IF COL_LENGTH('dbo.DianPuJinJi', '{name}') IS NULL "
-            f"ALTER TABLE dbo.DianPuJinJi ADD {name} {data_type} NULL"
-        )
-    cursor.execute(
-        """IF NOT EXISTS (
-                 SELECT 1 FROM sys.indexes
-                  WHERE object_id = OBJECT_ID('dbo.DianPuJinJi')
-                    AND name = 'UX_DianPuJinJi_XiaoXiBiaoShi'
-             )
-             CREATE UNIQUE INDEX UX_DianPuJinJi_XiaoXiBiaoShi
-                 ON dbo.DianPuJinJi(XiaoXiBiaoShi)
-                 WHERE XiaoXiBiaoShi IS NOT NULL"""
-    )
+    cursor.execute("""SELECT COL_LENGTH('dbo.DianPuJinJi', 'FaSongDuiXiang'),
+        COL_LENGTH('dbo.DianPuJinJi', 'FaSongShiJian'),
+        COL_LENGTH('dbo.DianPuJinJi', 'FaSongZhuangTai'),
+        COL_LENGTH('dbo.DianPuJinJi', 'XiaoXiBiaoShi'),
+        COL_LENGTH('dbo.DianPuJinJi', 'FaSongBeiZhu'),
+        (SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.DianPuJinJi')
+         AND name = 'UX_DianPuJinJi_XiaoXiBiaoShi' AND is_unique = 1)""")
+    row = cursor.fetchone()
+    if not row or any(value is None for value in row[:5]) or not row[5]:
+        raise RuntimeError("Promotion notification database columns or unique index are missing")
 
 
 def _tier_label_for_rank(rows: Iterable[tuple], rank: int | None) -> str:
@@ -225,6 +213,9 @@ def notify_store_tier_promotions(
             existing = cursor.fetchone()
             if existing:
                 existing_status = str(existing[1] or "").strip()
+                if existing_status in ("发送失败", "部分失败", "发送中") and not retry_failed:
+                    failed.append({"eventId": message_key, "error": f"Existing notification status requires review: {existing_status}"})
+                    continue
                 if not retry_failed or existing_status != "发送失败":
                     skipped.append(message_key)
                     continue

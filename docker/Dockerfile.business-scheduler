@@ -1,0 +1,9 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY docker/scheduled_jobs.py /app/docker/scheduled_jobs.py
+COPY docker/business_scheduler.py /app/docker/business_scheduler.py
+COPY docker/supervisord.conf /etc/supervisor/supervisord.conf
+COPY Department/总经办/business_analysis_snapshot_refresh.py /app/Department/总经办/business_analysis_snapshot_refresh.py
+COPY Department/总经办/business_analysis_store_tier_refresh.py /app/Department/总经办/business_analysis_store_tier_refresh.py
+COPY Department/总经办/business_analysis_store_tier_promotion.py /app/Department/总经办/business_analysis_store_tier_promotion.py
+COPY Department/总经办/business_analysis_fiscal_overview.py /app/Department/总经办/business_analysis_fiscal_overview.py

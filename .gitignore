@@ -106,6 +106,10 @@ Thumbs.db
 /无限画布/
 
 # One-off local browser QA entry points
+/tmp_*.py
+/tmp_*.js
+/tmp_*.mjs
+/tmp_*.cjs
 /qa-heading-alignment.mjs
 /qa-site.mjs
 /qa-sku-fit.mjs

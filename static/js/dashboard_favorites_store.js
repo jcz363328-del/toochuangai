@@ -3,6 +3,7 @@
     const buckets = ['dashboard_favorites', 'dashboard_favorite_items', 'dashboard_hidden_default_favorites'];
     const loads = new Map();
     const flushes = new Map();
+    const touched = new Map();
     const itemKey = item => typeof item === 'string' ? item : `${item.menu}::${item.href}`;
     const read = key => {
         try {
@@ -52,7 +53,16 @@
             if (!Object.hasOwn(state, bucket) && localStorage.getItem(key) !== null) {
                 state = await request(user, {bucket, bootstrap: read(key).filter(valid)});
             }
-            if (Object.hasOwn(state, bucket)) localStorage.setItem(key, JSON.stringify(state[bucket]));
+            if (Object.hasOwn(state, bucket)) {
+                // A slow GET must not undo edits made while hydration was in flight.
+                const merged = new Map(state[bucket].filter(valid).map(item => [itemKey(item), item]));
+                const local = new Map(read(key).filter(valid).map(item => [itemKey(item), item]));
+                for (const id of touched.get(key) || []) {
+                    if (local.has(id)) merged.set(id, local.get(id));
+                    else merged.delete(id);
+                }
+                localStorage.setItem(key, JSON.stringify([...merged.values()]));
+            }
         }
     }
 
@@ -72,6 +82,8 @@
             const add = [...newItems].filter(([id]) => !oldItems.has(id)).map(([, item]) => item);
             const remove = [...oldItems.keys()].filter(id => !newItems.has(id));
             if (!add.length && !remove.length) return;
+            if (!touched.has(key)) touched.set(key, new Set());
+            for (const id of [...add.map(itemKey), ...remove]) touched.get(key).add(id);
             const pending = pendingKey(user);
             localStorage.setItem(pending, JSON.stringify([...read(pending), {bucket, add, remove}]));
             flush(user).catch(() => {});

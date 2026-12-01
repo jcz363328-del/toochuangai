@@ -42,6 +42,8 @@ def _clear_feishu_user_access_token(
     if token_ref:
         with _feishu_user_token_cache_lock:
             _feishu_user_token_cache.pop(token_ref, None)
+        from integrations.feishu.token_store import persist_token
+        persist_token('delete', token_ref)
 
 
 def _set_feishu_user_access_token(
@@ -84,6 +86,8 @@ def _set_feishu_user_access_token(
             'expires_at': expires_at,
         }
     session['feishu_user_token_ref'] = token_ref
+    from integrations.feishu.token_store import persist_token
+    persist_token('put', token_ref, token=clean_token, expires_at=expires_at)
     return clean_token
 
 
@@ -109,6 +113,12 @@ def _get_feishu_user_access_token(
         if not item or float(item.get('expires_at') or 0) <= time.time():
             _feishu_user_token_cache.pop(token_ref, None)
             item = None
+    if not item:
+        from integrations.feishu.token_store import persist_token
+        item = persist_token('get', token_ref)
+        if item:
+            with _feishu_user_token_cache_lock:
+                _feishu_user_token_cache[token_ref] = item
     if not item:
         session.pop('feishu_user_token_ref', None)
         return ''
@@ -172,6 +182,7 @@ def _bind_feishu_session(
     session['feishu_user_email'] = info.get('email', '') or info.get('enterprise_email', '')
     session['feishu_email'] = info.get('email', '') or info.get('enterprise_email', '')
     session['feishu_avatar'] = info.get('avatar_url', '') or info.get('avatar', '')
+    permission_manager.remember_authenticated_user(info)
 
     # Preserve a department hint returned by the identity provider.  It lets
     # permission checks survive a short contact API/token outage while the

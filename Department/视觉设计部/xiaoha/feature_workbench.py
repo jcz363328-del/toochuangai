@@ -624,7 +624,7 @@ def render_openrouter_feature(
                 label_visibility="collapsed",
             )
         elif supports_a_plus_first_screen_selling_points:
-            st.caption("底稿已有元素不变、不遮挡；只在空白区域加入完整卖点，放不下的素材会省略，不强行填满。")
+            st.caption("将底稿和卖点素材一起交给 AI，在无元素区域自然融合卖点，并要求保留已有内容、延续底稿风格。")
             hero_upload_key = f"a_plus_first_screen_hero_uploader_{feature['key']}"
             selling_points_upload_key = f"a_plus_first_screen_selling_only_uploader_{feature['key']}"
             legacy_upload_key = f"a_plus_first_screen_selling_points_uploader_{feature['key']}"
@@ -644,24 +644,16 @@ def render_openrouter_feature(
             amazon_source_files = list(hero_source_files) + list(selling_point_files)
             with st.container(key="fusion_settings", border=True):
                 st.markdown('<div class="result-block-title">生成设置</div>', unsafe_allow_html=True)
-                count_col, height_col = st.columns([1, 1.4], gap="small")
-                with count_col:
-                    selected_output_count = int(st.number_input(
-                        "生成数量", min_value=FEATURE_OUTPUT_COUNT_MIN, max_value=FEATURE_OUTPUT_COUNT_MAX,
-                        value=default_output_count, step=1, disabled=bool(fixed_output_count),
-                        key=f"output_count_{feature['key']}",
-                    ))
-                with height_col:
-                    st.number_input(
-                        "填充起始高度（px，0 为自动识别）", min_value=0, max_value=30000,
-                        value=0, step=1, key=f"first_screen_keep_height_{feature['key']}",
-                        help="仅允许在此高度以下的安全空白区域加入素材；原图任何已有元素仍保持不变，不会因设置高度而被覆盖。",
-                    )
+                selected_output_count = int(st.number_input(
+                    "生成数量", min_value=FEATURE_OUTPUT_COUNT_MIN, max_value=FEATURE_OUTPUT_COUNT_MAX,
+                    value=default_output_count, step=1, disabled=bool(fixed_output_count),
+                    key=f"output_count_{feature['key']}",
+                ))
                 if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
                     primary_action_slot = st.empty()
                 a_plus_first_screen_selling_points_prompt = st.text_area(
                     "补充要求（可选）", key=f"a_plus_first_screen_selling_points_prompt_{feature['key']}",
-                    placeholder="请输入本次生成的补充要求…", height=220,
+                    placeholder="例如：把卖点融入底稿中间的米色空白区域，保留上方模特和四周边框，配色与底稿协调。", height=220,
                 )
         elif supports_a_plus_reference_lab:
             main_image_a_plus_mode = MAIN_IMAGE_A_PLUS_MODE_FREE
@@ -2467,10 +2459,6 @@ def render_openrouter_feature(
                     ),
                     "a_plus_first_screen_requirements": (
                         custom_prompt if supports_a_plus_first_screen_selling_points else ""
-                    ),
-                    "a_plus_first_screen_keep_height": (
-                        int(st.session_state.get(f"first_screen_keep_height_{feature['key']}") or 0)
-                        if supports_a_plus_first_screen_selling_points else 0
                     ),
                     "main_image_a_plus_template": (
                         prepare_uploaded_input(main_image_a_plus_template_file)

@@ -166,7 +166,7 @@ def _missing_tier_dates(existing_dates: set[date], target_end: date) -> list[dat
     return pending
 
 
-def refresh_store_tiers(today: date | None = None, dry_run: bool = False) -> dict:
+def refresh_store_tiers(today: date | None = None, dry_run: bool = False, before_commit=None) -> dict:
     """Backfill through today-2; replace each date only after all rows are calculated."""
     rules, stores = list(TIER_RULES), set(ELIGIBLE_STORES)
     rule_metadata = {
@@ -202,6 +202,8 @@ def refresh_store_tiers(today: date | None = None, dry_run: bool = False) -> dic
         if dry_run:
             connection.rollback()
         else:
+            if before_commit:
+                before_commit(pending[0][0], pending[-1][0])
             for target, rows in pending:
                 cursor.execute("DELETE FROM CengJi WHERE RiQi=%s", (target,))
                 cursor.executemany(

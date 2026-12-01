@@ -103,6 +103,36 @@ class FirstScreenPixelLockTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             site.build_first_screen_fill_mask(source)
 
+    def test_textured_paper_edges_and_disconnected_specks_leave_inner_blank_usable(self):
+        source = self.decorated_source()
+        for top, bottom in ((80, 140), (280, 300)):
+            for y in range(top, bottom):
+                for x in range(10, 150):
+                    offset = 4 if (x + y) % 2 else -4
+                    source.putpixel((x, y), (251 + offset, 232 + offset, 236 + offset))
+        # This isolated flat patch used to distort the global eligible bounds.
+        source.paste((255, 232, 236), (60, 90, 100, 100))
+        mask = site.build_first_screen_fill_mask(source)
+        bounds = site.find_first_screen_safe_region(mask)
+        self.assertEqual(mask.crop(bounds).getextrema(), (255, 255))
+        self.assertGreater((bounds[2]-bounds[0]) * (bounds[3]-bounds[1]), 10000)
+        for point in ((70, 95), (80, 120), (80, 290), (4, 200), (80, 310), (115, 165)):
+            with self.subTest(point=point):
+                self.assertEqual(mask.getpixel(point), 0)
+    def test_short_wide_fragment_does_not_hide_a_large_inner_background(self):
+        source = Image.new('RGB', (160, 320), (255, 232, 236))
+        source.paste((30, 40, 50), (0, 0, 160, 80))
+        # Two broad eligible components, separated by a textured row band.
+        for y in range(95, 110):
+            for x in range(160):
+                offset = 4 if (x + y) % 2 else -4
+                source.putpixel((x, y), (251 + offset, 232 + offset, 236 + offset))
+        source.paste((70, 20, 50), (0, 110, 10, 320))
+        source.paste((70, 20, 50), (150, 110, 160, 320))
+        mask = site.build_first_screen_fill_mask(source)
+        self.assertEqual(mask.getpixel((80, 86)), 0)
+        self.assertEqual(mask.getpixel((80, 200)), 255)
+
     def test_safe_region_is_largest_available_rectangle(self):
         mask = Image.new('L', (140, 220), 0)
         mask.paste(255, (20, 80, 120, 200))
@@ -119,71 +149,6 @@ class FirstScreenPixelLockTests(unittest.TestCase):
         self.assertEqual(mask.crop(bounds).getextrema(), (255, 255))
         self.assertGreater((bounds[2] - bounds[0]) * (bounds[3] - bounds[1]), 5000)
         self.assertNotEqual(bounds, mask.getbbox())
-
-    def test_insufficient_contiguous_blank_is_rejected_before_model_call(self):
-        source = self.decorated_source()
-        sparse_mask = Image.new('L', source.size, 0)
-        for x in range(0, source.width, 8):
-            for y in range(90, source.height, 8):
-                sparse_mask.paste(255, (x, y, x + 2, y + 2))
-        with patch.object(site, 'build_first_screen_fill_mask', return_value=sparse_mask), \
-                patch.object(site, 'call_openrouter_images_api') as call:
-            with self.assertRaises(RuntimeError):
-                site.run_first_screen_selling_points_job({
-                    'uploaded_files': [self.upload(source), self.upload(source, 'selling.png')],
-                    'model': site.NANO_BANANA_MODEL,
-                })
-        call.assert_not_called()
-
-    def test_content_without_blank_fails_even_when_manual_height_is_set(self):
-        source = Image.new('RGB', (160, 320))
-        for x in range(source.width):
-            for y in range(source.height):
-                source.putpixel((x, y), (255, 255, 255) if (x + y) % 2 else (0, 0, 0))
-        for manual_start in (0, 100):
-            with self.subTest(manual_start=manual_start), \
-                    patch.object(site, 'call_openrouter_images_api') as call:
-                with self.assertRaises(RuntimeError):
-                    site.run_first_screen_selling_points_job({
-                        'uploaded_files': [self.upload(source), self.upload(source, 'selling.png')],
-                        'model': site.NANO_BANANA_MODEL,
-                        'a_plus_first_screen_keep_height': manual_start,
-                    })
-                call.assert_not_called()
-
-    def test_generation_changes_only_safe_rectangle_and_preserves_all_original_content(self):
-        source = self.decorated_source()
-        hero = self.upload(source, 'hero.png')
-        reference = self.upload(Image.new('RGB', (80, 100), 'blue'), 'selling.png')
-        mask = site.build_first_screen_fill_mask(source)
-        bounds = site.find_first_screen_safe_region(mask)
-        expected_size = (bounds[2] - bounds[0], bounds[3] - bounds[1])
-        generated = self.image_url(Image.new('RGB', (70, 130), (5, 100, 200)))
-        with patch.object(site, 'call_openrouter_images_api', return_value={'images': [generated]}) as call:
-            result = site.run_first_screen_selling_points_job({
-                'uploaded_files': [hero, reference], 'model': site.NANO_BANANA_MODEL,
-                'a_plus_first_screen_requirements': '自由组合卖点',
-            })
-        call.assert_called_once()
-        inputs = call.call_args.kwargs['uploaded_files']
-        self.assertEqual(inputs[0], hero)
-        self.assertEqual(inputs[2:], [reference])
-        self.assertEqual(inputs[1]['name'], 'fill-area-guide.png')
-        with Image.open(io.BytesIO(inputs[1]['data'])) as guide:
-            self.assertEqual(guide.size, expected_size)
-        prompt = call.call_args.kwargs['prompt']
-        self.assertIn(f'{source.width}×{source.height}', prompt)
-        self.assertIn(f'{expected_size[0]}×{expected_size[1]}', prompt)
-        self.assertIn('自由组合卖点', prompt)
-        image = self.decode(result['images'][0])
-        self.assertEqual(image.size, source.size)
-        difference = ImageChops.difference(image, source)
-        self.assertIsNotNone(difference.getbbox())
-        difference.paste((0, 0, 0), bounds)
-        self.assertIsNone(difference.getbbox())
-        for region in ((0, 0, 160, 80), (0, 80, 10, 320), (150, 80, 160, 320),
-                       (0, 300, 160, 320), (20, 105, 80, 132), (100, 150, 132, 182)):
-            self.assertEqual(image.crop(region).tobytes(), source.crop(region).tobytes())
 
     def test_size_fit_preserves_all_four_corner_markers_for_wide_and_tall_material(self):
         markers = ((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0))

@@ -45,6 +45,7 @@ site.render_openrouter_feature(feature, site.DEFAULT_MODEL, site.DEFAULT_ASPECT_
         app = self.app()
         self.assert_ok(app)
         self.assertTrue(app.button(key=f"process_{self.feature_key}").disabled)
+        self.assertFalse(any('填充起始高度' in item.label for item in app.number_input))
         app.text_area[0].input("保留品牌色").run()
         app.run()
         self.assert_ok(app)
@@ -93,6 +94,7 @@ site.render_openrouter_feature(feature, site.DEFAULT_MODEL, site.DEFAULT_ASPECT_
             self.assertEqual([item["name"] for item in context["uploaded_files"]], ["hero.png", "material.png"])
             self.assertEqual(context["max_output_images"], 2)
             self.assertEqual(context["a_plus_first_screen_requirements"], "保留品牌色")
+            self.assertNotIn("a_plus_first_screen_keep_height", context)
 
     def test_result_switch_and_zoom_render_without_changing_results(self):
         app = self.app()

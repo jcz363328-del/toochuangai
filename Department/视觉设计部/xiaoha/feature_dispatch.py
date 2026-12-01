@@ -201,7 +201,6 @@ def _run_feature_job_once(
     math,
     normalize_main_image_a_plus_mode,
     prepare_uploaded_input,
-    preserve_first_screen_pixels,
     process_batch_group,
     resize_image_to_exact_size,
     resize_uploaded_image_locally,
@@ -544,11 +543,6 @@ def _run_feature_job_once(
                 if job_id:
                     set_task_progress(job_id, 80, "正在识别绿幕元素并生成分层 PSD")
                 result = build_amazon_a_plus_layered_result(result, target_size)
-            if (feature_key == A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY
-                    and job_context.get("a_plus_first_screen_workflow_stage") != "hero"):
-                original = list(job_context.get("uploaded_files") or [])[0]
-                result["images"] = [preserve_first_screen_pixels(url, original)
-                                    for url in result.get("images") or []]
         max_output_images = int(job_context.get("max_output_images") or 0)
         if max_output_images > 0:
             result["images"] = (result.get("images") or [])[:max_output_images]

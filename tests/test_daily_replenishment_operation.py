@@ -2,6 +2,7 @@ import tempfile
 import time
 import unittest
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -95,6 +96,24 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
             self.assertEqual(payload["sheets"], restored["sheets"])
             self.assertNotIn("stores", restored)
             self.assertFalse(path.with_suffix(".xlsx").exists())
+
+    def test_database_decimal_values_roundtrip_as_json_numbers(self):
+        main = build_sample_dataset()
+        main["rows"][0]["values"][4] = Decimal("123.50")
+        dataset = {"main": main, "sheets": {"低毛利率": {
+            "columns": ["SKU", "近期销售额", "近期毛利", "毛利率"],
+            "rows": [["SKU-A", Decimal("1234.56"), Decimal("78.90"), Decimal("0.0639")]],
+        }}}
+        path = Path(self.temp_dir.name) / "decimal-snapshot.json"
+        payload = operation._sheet_payload(dataset)
+        # Also cover nested values written directly by snapshot update routes.
+        payload["generation"]["decimal_total"] = Decimal("9007199254740993")
+        operation.save_json_snapshot(path, payload)
+        restored = operation.load_snapshot(path)
+        self.assertEqual(123.5, restored["sheets"][base.SHEET_NAME]["rows"][0][4])
+        self.assertEqual(["SKU-A", 1234.56, 78.9, 0.0639], restored["sheets"]["低毛利率"]["rows"][0])
+        self.assertEqual(9007199254740993, restored["generation"]["decimal_total"])
+        self.assertIsInstance(restored["generation"]["decimal_total"], int)
 
     def test_json_snapshot_failed_write_preserves_previous_version(self):
         path = Path(self.temp_dir.name) / "snapshot.json"

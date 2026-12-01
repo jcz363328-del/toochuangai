@@ -60,7 +60,7 @@ class OperationParametersTests(unittest.TestCase):
         self.assertEqual(400, self.client.put(URL, json=dict(initial, owner="dev_PARAM_B")).status_code)
         self.assertEqual(initial, self.client.get(URL).get_json()["parameters"])
 
-    def test_personal_refresh_uses_saved_days_without_touching_shared_snapshot(self):
+    def test_refresh_publishes_shared_basis_and_uses_saved_personal_targets(self):
         values = dict(operation.OPERATION_PARAMETER_DEFAULTS, target_a=120, target_b=100, target_c=90)
         self.client.put(URL, json=values)
         access = {"read_stores":{"12"}, "write_stores":{"12"}, "can_write":True, "visible_skus":{"SKU-A"}}
@@ -68,16 +68,16 @@ class OperationParametersTests(unittest.TestCase):
         with app_module.app.app_context():
             shared = operation.get_shared_snapshot_path()
             operation.save_json_snapshot(shared, operation._sheet_payload(dataset))
-            shared_bytes = shared.read_bytes()
         class InlineExecutor:
             def submit(self, fn): fn()
-        with patch.object(operation, "scoped_query_executor", return_value=(lambda sql: [], access)), patch.object(base, "resolve_source_path", return_value=None), patch.object(operation, "generate_operation_dataset", return_value=dataset) as generate, patch.object(operation, "_refresh_executor", InlineExecutor()):
+        with patch.object(operation, "scoped_query_executor", return_value=(lambda sql: [], access)), patch.object(base, "sf_db", return_value=[]), patch.object(base, "resolve_source_path", return_value=None), patch.object(operation, "generate_operation_dataset", return_value=dataset) as generate, patch.object(operation, "_refresh_executor", InlineExecutor()):
             response = self.client.post("/api/ai/daily-replenishment-operation/refresh")
             self.assertEqual(202, response.status_code, response.get_json())
-            self.assertEqual(values, generate.call_args.kwargs["overrides"])
+            self.assertEqual(operation.OPERATION_PARAMETER_DEFAULTS, generate.call_args.kwargs["overrides"])
             job = operation._refresh_jobs[response.get_json()["jobId"]]
             self.assertEqual("completed", job["status"], job)
-        self.assertEqual(shared_bytes, shared.read_bytes())
+        self.assertIn("shared_revision", operation.load_snapshot(shared)["generation"])
+        self.assertNotIn("operation_owner", operation.load_snapshot(shared)["generation"])
         with app_module.app.app_context():
             personal = operation._parameter_snapshot_path("dev_PARAM_A")
             self.assertTrue(personal.is_file())
@@ -86,9 +86,12 @@ class OperationParametersTests(unittest.TestCase):
         with app_module.app.test_request_context():
             from flask import session
             session["feishu_user_id"] = "dev_PARAM_A"
-            self.assertEqual(personal, operation._resolve_snapshot_for_user("相同显示名")[0])
+            self.assertEqual(personal, operation._resolve_snapshot_for_user("相同显示名", access=access)[0])
             session["feishu_user_id"] = "dev_PARAM_B"
-            self.assertEqual(shared, operation._resolve_snapshot_for_user("相同显示名")[0])
+            other, is_shared = operation._resolve_snapshot_for_user("相同显示名", access=access)
+            self.assertFalse(is_shared)
+            self.assertEqual(operation._parameter_snapshot_path("dev_PARAM_B"), other)
+            self.assertEqual(operation.OPERATION_PARAMETER_DEFAULTS, operation.load_snapshot(other)["generation"]["operation_parameters"])
 
     def test_each_category_changes_the_actual_suggested_quantity(self):
         for category, original, available in [("A",80,60),("B",65,45),("C",55,35)]:

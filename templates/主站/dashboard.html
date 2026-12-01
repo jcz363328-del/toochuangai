@@ -321,28 +321,6 @@
                 <i class="fa-regular fa-file-lines"></i>
                 <h3>报告智能体</h3>
             </div>
-            {% if can_value_evaluation %}
-            <div class="quick-card available" data-menu="360价值评价" data-href="{{ url_for('value_evaluation.page') }}" data-search="360价值评价 价值表现 评分 反馈">
-                <i class="fa-solid fa-people-arrows"></i>
-                <h3>360价值评价</h3>
-            </div>
-            {% endif %}
-            <div class="quick-card available" data-menu="Seedance 视频生成" data-href="{{ url_for('seedance_web.seedance_web_index') }}" data-search="Seedance 视频生成 AI视频 视频生成">
-                <i class="fa-solid fa-film"></i>
-                <h3>Seedance 视频生成</h3>
-            </div>
-            <div class="quick-card available" data-menu="Listing 生成智能体" data-href="{{ url_for('listing_agent.index') }}" data-search="Listing 生成智能体 Amazon 亚马逊 文案 关键词">
-                <i class="fa-solid fa-list-check"></i>
-                <h3>Listing 生成智能体</h3>
-            </div>
-            <div class="quick-card available" data-menu="ABA 排名看板" data-href="{{ url_for('listing_agent.aba_ranking_dashboard') }}" data-search="ABA 排名看板 Amazon 关键词 排名 点击 转化">
-                <i class="fa-solid fa-chart-column"></i>
-                <h3>ABA 排名看板</h3>
-            </div>
-            <div class="quick-card available" data-menu="年会精彩瞬间" data-href="{{ url_for('annual_moments') }}" data-search="年会精彩瞬间 年会 图片 视频 相册">
-                <i class="fa-solid fa-images"></i>
-                <h3>年会精彩瞬间</h3>
-            </div>
             <div class="quick-card available" data-menu="培训视频" data-href="{{ url_for('training_videos') }}" data-search="培训视频 在线预览">
                 <i class="fa-solid fa-video"></i>
                 <h3>培训视频</h3>
@@ -375,7 +353,7 @@
                     {% endfor %}
                 {% endfor %}
                 {% if can_value_evaluation %}
-                <div class="nav-item available" data-menu="360价值评价" data-href="{{ url_for('value_evaluation.page') }}" data-search="360价值评价 价值表现 评分 反馈">
+                <div class="nav-item available" data-overview-visible="true" data-menu="360价值评价" data-href="{{ url_for('value_evaluation.page') }}" data-search="360价值评价 价值表现 评分 反馈">
                     <div class="nav-left"><i class="fa-solid fa-people-arrows"></i><span class="nav-name">360价值评价</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                 </div>
@@ -420,15 +398,15 @@
                         {% endif %}
                     {% endfor %}
                 {% endfor %}
-                <div class="nav-item available" data-menu="Seedance 视频生成" data-href="{{ url_for('seedance_web.seedance_web_index') }}" data-search="Seedance 视频生成 AI视频 视频生成">
+                <div class="nav-item available" data-overview-visible="true" data-menu="Seedance 视频生成" data-href="{{ url_for('seedance_web.seedance_web_index') }}" data-search="Seedance 视频生成 AI视频 视频生成">
                     <div class="nav-left"><i class="fa-solid fa-film"></i><span class="nav-name">Seedance 视频生成</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                 </div>
-                <div class="nav-item available" data-menu="Listing 生成智能体" data-href="{{ url_for('listing_agent.index') }}" data-search="Listing 生成智能体 Amazon 亚马逊 文案 关键词">
+                <div class="nav-item available" data-overview-visible="true" data-menu="Listing 生成智能体" data-href="{{ url_for('listing_agent.index') }}" data-search="Listing 生成智能体 Amazon 亚马逊 文案 关键词">
                     <div class="nav-left"><i class="fa-solid fa-list-check"></i><span class="nav-name">Listing 生成智能体</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                 </div>
-                <div class="nav-item available" data-menu="ABA 排名看板" data-href="{{ url_for('listing_agent.aba_ranking_dashboard') }}" data-search="ABA 排名看板 Amazon 关键词 排名 点击 转化">
+                <div class="nav-item available" data-overview-visible="true" data-menu="ABA 排名看板" data-href="{{ url_for('listing_agent.aba_ranking_dashboard') }}" data-search="ABA 排名看板 Amazon 关键词 排名 点击 转化">
                     <div class="nav-left"><i class="fa-solid fa-chart-column"></i><span class="nav-name">ABA 排名看板</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                 </div>
@@ -436,7 +414,7 @@
                     <div class="nav-left"><i class="fa-solid fa-clapperboard"></i><span class="nav-name">VideoClaw AI视频创作</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                 </div>
-                <div class="nav-item available" data-menu="年会精彩瞬间" data-href="{{ url_for('annual_moments') }}" data-search="年会精彩瞬间 年会 图片 视频 相册">
+                <div class="nav-item available" data-overview-visible="true" data-menu="年会精彩瞬间" data-href="{{ url_for('annual_moments') }}" data-search="年会精彩瞬间 年会 图片 视频 相册">
                     <div class="nav-left"><i class="fa-solid fa-images"></i><span class="nav-name">年会精彩瞬间</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                 </div>
@@ -523,7 +501,7 @@
     </div>
     <button onclick="document.getElementById('dev-panel').style.display='none'" style="position: absolute; top: 5px; right: 8px; background: none; border: none; font-size: 16px; cursor: pointer;">×</button>
 </div>
-<script src="{{ url_for('static', filename='js/dashboard_favorites_store.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard_favorites_store.js') }}?v=20261201-first-paint"></script>
 <script>
     function _logMenuClick(menu, href) {
         const payload = JSON.stringify({menu: menu || '', href: href || ''});
@@ -635,7 +613,6 @@
         const storageKey = `dashboard_favorites:${userKey}`;
         const secondaryStorageKey = `dashboard_favorite_items:${userKey}`;
         const hiddenDefaultsStorageKey = `dashboard_hidden_default_favorites:${userKey}`;
-        await window.dashboardFavorites?.hydrate(userKey);
         const defaultMenus = new Set(
             Array.from(grid.querySelectorAll('.quick-card[data-menu]'))
                 .map(card => (card.dataset.menu || '').trim())
@@ -823,6 +800,12 @@
             right.insertBefore(button, right.firstChild);
         });
         render();
+        await window.dashboardFavorites?.hydrate(userKey);
+        saved = loadSaved();
+        secondaryItems = loadSecondaryItems();
+        hiddenDefaults = loadHiddenDefaults();
+        render();
+        window.dispatchEvent(new CustomEvent('dashboard-favorites-updated', {detail: {userKey}}));
     }
 
     function bindIdentitySwitcher() {
@@ -1014,6 +997,6 @@
 </script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261110-audit">
 <script id="workspaceCatalog" type="application/json">{{ (workspace_catalog or {})|tojson }}</script>
-<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261130-favorites"></script>
+<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261201-default-favorites"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ page_title|default('年会精彩瞬间') }} - 图创AI系统</title>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}" rel="stylesheet">
     <style>
         * { box-sizing: border-box; }
         body {
@@ -102,6 +102,7 @@
             background: #fff;
         }
         .tab-btn {
+            text-decoration: none;
             border: 0;
             border-radius: 6px;
             background: transparent;
@@ -140,6 +141,24 @@
             background: transparent;
             font-size: 14px;
             color: #111827;
+        }
+        .search-submit {
+            flex: 0 0 auto;
+            border: 0;
+            background: transparent;
+            color: #2563eb;
+            cursor: pointer;
+            padding: 6px 0 6px 8px;
+        }
+        .pagination {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin: 20px 0;
+            color: #64748b;
+            font-size: 13px;
         }
         .media-section {
             margin-top: 18px;
@@ -195,6 +214,7 @@
         .photo-thumb {
             display: block;
             width: 100%;
+            height: auto;
             aspect-ratio: 4 / 3;
             object-fit: cover;
             background: #e5e7eb;
@@ -315,7 +335,7 @@
     <header class="page-head">
         <div class="title-wrap">
             <h1 class="title"><i class="{{ page_icon|default('fa-solid fa-camera-retro') }}"></i>{{ page_title|default('年会精彩瞬间') }}</h1>
-            <div class="sub">图片：{{ image_folder }}　视频：{{ video_folder }}</div>
+            <div class="sub">浏览精彩瞬间，点击图片查看原图</div>
         </div>
         <a class="back-btn" href="{{ back_url|default(url_for('dashboard')) }}">
             <i class="fas fa-home"></i>
@@ -326,11 +346,11 @@
     <div class="summary-strip">
         <div class="summary-item">
             <div class="summary-label">图片</div>
-            <div class="summary-value">{{ images|length }}</div>
+            <div class="summary-value">{{ image_count }}</div>
         </div>
         <div class="summary-item">
             <div class="summary-label">视频</div>
-            <div class="summary-value">{{ videos|length }}</div>
+            <div class="summary-value">{{ video_count }}</div>
         </div>
         <div class="summary-item">
             <div class="summary-label">活动日期</div>
@@ -340,26 +360,29 @@
 
     <div class="toolbar">
         <div class="tabs" aria-label="媒体筛选">
-            <button class="tab-btn active" type="button" data-filter="all"><i class="fa-solid fa-border-all"></i>全部</button>
-            <button class="tab-btn" type="button" data-filter="image"><i class="fa-regular fa-image"></i>图片</button>
-            <button class="tab-btn" type="button" data-filter="video"><i class="fa-solid fa-video"></i>视频</button>
+            <a class="tab-btn {{ 'active' if active_filter == 'all' else '' }}" href="{{ url_for('annual_moments', kind='all', q=search_query) }}"><i class="fa-solid fa-border-all"></i>全部</a>
+            <a class="tab-btn {{ 'active' if active_filter == 'image' else '' }}" href="{{ url_for('annual_moments', kind='image', q=search_query) }}"><i class="fa-regular fa-image"></i>图片</a>
+            <a class="tab-btn {{ 'active' if active_filter == 'video' else '' }}" href="{{ url_for('annual_moments', kind='video', q=search_query) }}"><i class="fa-solid fa-video"></i>视频</a>
         </div>
-        <label class="search-wrap">
+        <form class="search-wrap" method="get" action="{{ url_for('annual_moments') }}" role="search">
+            <input type="hidden" name="kind" value="{{ active_filter }}">
             <i class="fas fa-search"></i>
-            <input id="mediaSearch" type="text" placeholder="搜索文件名">
-        </label>
+            <input id="mediaSearch" name="q" type="search" placeholder="搜索文件名" value="{{ search_query }}" aria-label="搜索全部文件">
+            <button class="search-submit" type="submit">搜索</button>
+        </form>
     </div>
 
+    {% if show_images %}
     <section class="media-section" data-kind="image">
         <div class="section-head">
             <h2 class="section-title"><i class="fa-regular fa-images"></i>图片</h2>
-            <div class="section-count">{{ images|length }} 张</div>
+            <div class="section-count">本页 {{ images|length }} 张</div>
         </div>
         {% if image_folder_exists and images %}
         <div class="photo-grid">
             {% for item in images %}
             <button class="media-tile" type="button" data-kind="image" data-search="{{ (item.name ~ ' ' ~ item.folder_name)|lower }}" data-full="{{ item.url }}" data-name="{{ item.name }}">
-                <img class="photo-thumb" src="{{ item.url }}" alt="{{ item.name }}" loading="lazy">
+                <img class="photo-thumb" src="{{ item.thumbnail_url }}" alt="{{ item.name }}" loading="lazy" decoding="async" width="640" height="480">
                 <div class="tile-meta">
                     <div class="tile-name">{{ item.name }}</div>
                     <div class="tile-sub">
@@ -371,16 +394,18 @@
             {% endfor %}
         </div>
         {% elif image_folder_exists %}
-        <div class="empty-state">图片目录暂无可预览文件</div>
+        <div class="empty-state">{{ '未找到匹配的图片' if search_query else '图片目录暂无可预览文件' }}</div>
         {% else %}
         <div class="empty-state">图片目录暂时无法读取：{{ image_folder }}</div>
         {% endif %}
     </section>
+    {% endif %}
 
+    {% if show_videos %}
     <section class="media-section" data-kind="video">
         <div class="section-head">
             <h2 class="section-title"><i class="fa-solid fa-film"></i>视频</h2>
-            <div class="section-count">{{ videos|length }} 个</div>
+            <div class="section-count">本页 {{ videos|length }} 个</div>
         </div>
         {% if video_folder_exists and videos %}
         <div class="video-grid">
@@ -398,11 +423,17 @@
             {% endfor %}
         </div>
         {% elif video_folder_exists %}
-        <div class="empty-state">视频目录暂无可播放文件</div>
+        <div class="empty-state">{{ '未找到匹配的视频' if search_query else '视频目录暂无可播放文件' }}</div>
         {% else %}
         <div class="empty-state">视频目录暂时无法读取：{{ video_folder }}</div>
         {% endif %}
     </section>
+    {% endif %}
+    <nav class="pagination" aria-label="相册分页">
+        {% if previous_url %}<a class="back-btn" href="{{ previous_url }}">上一页</a>{% endif %}
+        <span>共 {{ result_count }} 项 · 第 {{ page }} / {{ total_pages }} 页</span>
+        {% if next_url %}<a class="back-btn" href="{{ next_url }}">下一页</a>{% endif %}
+    </nav>
 </div>
 
 <div class="lightbox" id="imageLightbox" aria-hidden="true">
@@ -411,45 +442,11 @@
             <div class="lightbox-name" id="lightboxName"></div>
             <button class="close-btn" type="button" id="closeLightbox" aria-label="关闭"><i class="fas fa-times"></i></button>
         </div>
-        <img class="lightbox-img" id="lightboxImage" src="" alt="">
+        <img class="lightbox-img" id="lightboxImage" alt="">
     </div>
 </div>
 
 <script>
-    const tabButtons = document.querySelectorAll('.tab-btn');
-    const sections = document.querySelectorAll('.media-section');
-    const tiles = document.querySelectorAll('.media-tile[data-kind]');
-    const searchInput = document.getElementById('mediaSearch');
-    let activeFilter = 'all';
-
-    function applyFilters() {
-        const keyword = String(searchInput?.value || '').trim().toLowerCase();
-        sections.forEach(section => {
-            const kind = section.getAttribute('data-kind');
-            section.classList.toggle('hidden', activeFilter !== 'all' && activeFilter !== kind);
-        });
-        tiles.forEach(tile => {
-            const kind = tile.getAttribute('data-kind');
-            const text = String(tile.getAttribute('data-search') || '').toLowerCase();
-            const matchesKind = activeFilter === 'all' || activeFilter === kind;
-            const matchesSearch = !keyword || text.includes(keyword);
-            tile.classList.toggle('hidden', !(matchesKind && matchesSearch));
-        });
-    }
-
-    tabButtons.forEach(button => {
-        button.addEventListener('click', () => {
-            activeFilter = button.getAttribute('data-filter') || 'all';
-            tabButtons.forEach(item => item.classList.remove('active'));
-            button.classList.add('active');
-            applyFilters();
-        });
-    });
-
-    if (searchInput) {
-        searchInput.addEventListener('input', applyFilters);
-    }
-
     const lightbox = document.getElementById('imageLightbox');
     const lightboxImage = document.getElementById('lightboxImage');
     const lightboxName = document.getElementById('lightboxName');
@@ -472,7 +469,7 @@
         if (!lightbox || !lightboxImage) return;
         lightbox.classList.remove('open');
         lightbox.setAttribute('aria-hidden', 'true');
-        lightboxImage.src = '';
+        lightboxImage.removeAttribute('src');
     }
 
     if (closeLightbox) {

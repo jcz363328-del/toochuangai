@@ -1211,7 +1211,7 @@ FEATURES = [
     {
         "key": A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY,
         "name": "A+首屏卖点融合",
-        "summary": "底稿元素原样保留，只在空白区自然加入完整卖点",
+        "summary": "AI 识别底稿留白，自然融合卖点并延续整体风格",
         "mode": "openrouter",
         "output_mode": "image",
         "min_images": 2,
@@ -1219,14 +1219,14 @@ FEATURES = [
         "max_output_images": 1,
         "target_size": (1464, 2400),
         "target_size_text": "",
-        "description": "第一张底稿的所有已有元素保持不变且不受遮挡；只在安全空白区域加入完整、合适的卖点素材，放不下则省略，不裁切、不强行填满。尺寸和比例跟随底稿。",
+        "description": "将完整底稿和卖点素材交给 AI，识别无元素区域并自然融合卖点，要求保留已有内容、延续底稿风格；素材可取舍，不强行填满。",
         "default_prompt": (
             "第1张图是不可修改的完整A+底稿，所有人物、商品、文字、Logo、背景装饰、侧边和页脚均原样保留，不得重绘、移动、调色、删改、裁切、重排或遮挡任何已有元素。"
             "只在第1张图真实空白且能完整容纳元素的区域，选择性加入后续卖点素材，不要求用完全部素材。"
             "被采用的元素和必要信息必须完整，不裁切、不截断、不遮挡、不拉伸；只能合理等比缩小，若太大、比例不适合或缩小后难以辨认，则整体省略。"
             "新增元素与底稿统一色彩、光影、字体气质及视觉层级，保持适当间距和自然留白，不强行填满、不做机械拼贴、不与原有设计冲突。"
             "只使用真实可见的卖点和文案，不编造信息、不重复已有内容。补充要求仅适用于新增素材，不能改变底稿保护规则。"
-            "最终画布沿用第1张图的原始像素尺寸和宽高比例，不扩图、不裁图，输出一张自然协调的完整A+。"
+            "最终沿用第1张图的完整构图和宽高比例，输出一张自然协调的完整A+。"
         ),
     },
     {
@@ -4186,17 +4186,14 @@ def request_selling_points_layout(model, prompt, inputs, size, background):
 def run_first_screen_selling_points_job(job_context: dict[str, Any]) -> dict[str, Any]:
     return _first_screen_selling_points.run_first_screen_selling_points_job(
         job_context,
+        AMAZON_A_PLUS_NATIVE_IMAGE_SIZE=AMAZON_A_PLUS_NATIVE_IMAGE_SIZE,
         Image=Image,
         ImageOps=ImageOps,
         build_a_plus_first_screen_user_override=build_a_plus_first_screen_user_override,
-        build_first_screen_fill_mask=build_first_screen_fill_mask,
-        find_first_screen_safe_region=find_first_screen_safe_region,
-        fit_selling_points_region=fit_selling_points_region,
+        call_openrouter_images_api=call_openrouter_images_api,
         get_uploaded_file_bytes=get_uploaded_file_bytes,
-        image_bytes_to_data_url=image_bytes_to_data_url,
         io=io,
-        load_image_bytes_from_url=load_image_bytes_from_url,
-        request_selling_points_layout=request_selling_points_layout,
+        select_closest_aspect_ratio=select_closest_aspect_ratio,
     )
 
 
@@ -4320,7 +4317,6 @@ def _run_feature_job_once(job_context: dict[str, Any]) -> dict[str, Any]:
         math=math,
         normalize_main_image_a_plus_mode=normalize_main_image_a_plus_mode,
         prepare_uploaded_input=prepare_uploaded_input,
-        preserve_first_screen_pixels=preserve_first_screen_pixels,
         process_batch_group=process_batch_group,
         resize_image_to_exact_size=resize_image_to_exact_size,
         resize_uploaded_image_locally=resize_uploaded_image_locally,

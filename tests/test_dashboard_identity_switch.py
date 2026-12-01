@@ -131,11 +131,6 @@ class DashboardIdentitySwitchTests(unittest.TestCase):
         default_menus = (
             "创新提案管理",
             "报告智能体",
-            "360价值评价",
-            "Seedance 视频生成",
-            "Listing 生成智能体",
-            "ABA 排名看板",
-            "年会精彩瞬间",
             "培训视频",
         )
         for menu in default_menus:
@@ -143,6 +138,19 @@ class DashboardIdentitySwitchTests(unittest.TestCase):
                 html.count(f'data-menu="{menu}"'),
                 2,
                 f"{menu} 取消收藏后在全功能区找不到恢复入口",
+            )
+        optional_menus = (
+            "360价值评价",
+            "Seedance 视频生成",
+            "Listing 生成智能体",
+            "ABA 排名看板",
+            "年会精彩瞬间",
+        )
+        for menu in optional_menus:
+            self.assertEqual(
+                html.count(f'data-menu="{menu}"'),
+                1,
+                f"{menu} 应仅在全功能区显示，不应默认收藏",
             )
 
     def test_member_search_is_forbidden_for_other_users(self):

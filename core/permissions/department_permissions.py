@@ -358,6 +358,7 @@ class FeishuPermissionManager:
         self._user_departments_cache = {}  # 用户部门信息缓存，key=用户ID，value=部门信息
         self._department_info_cache = {}   # 部门详情缓存，key=部门ID，value=部门信息
         self._user_info_cache = {}         # 用户基本信息缓存，key=用户ID，value=用户信息
+        self._authenticated_identity_cache = {}
         self._cache_expire_time = 300      # 缓存过期时间，单位秒（这里设置为5分钟）
         self._permission_rows_cache = None
         self._permission_rows_cached_at = 0.0
@@ -384,17 +385,21 @@ class FeishuPermissionManager:
         # 都要让下一次校验重新读取 dbo.quanxian。
         self._permission_rows_cache = None
         self._permission_rows_cached_at = 0.0
+        if has_request_context():
+            getattr(g, '_permission_contexts', {}).clear()
         if user_id:
             # 如果传入 user_id，则只清理该用户的缓存
             if user_id in self._user_departments_cache:
                 del self._user_departments_cache[user_id]  # 删除该用户的部门缓存
                 _safe_print(f"🧹 已清理用户 {user_id} 的部门缓存")
             self._user_permission_overrides_cache.pop(str(user_id), None)
+            self._authenticated_identity_cache.pop(str(user_id), None)
         else:
             # 如果没有传入 user_id，则清理所有缓存（全局清空）
             self._user_departments_cache.clear()
             self._department_info_cache.clear()
             self._user_info_cache.clear()
+            self._authenticated_identity_cache.clear()
             self._user_permission_overrides_cache.clear()
             self.access_token = None  # 同时清空 access_token
             self.token_expires_at = None  # 清空 token 过期时间
@@ -1657,7 +1662,9 @@ class FeishuPermissionManager:
                 )
         if len([value for value in identities if value]) <= 1 and user_id and not str(user_id).startswith("dev_"):
             try:
-                info = self.get_user_info_by_user_id(user_id) or {}
+                verified, cached_at = self._authenticated_identity_cache.get(user_id, ({}, 0))
+                info = verified if time.time() - cached_at < self._cache_expire_time else {}
+                info = info or self.get_user_info_by_user_id(user_id) or {}
             except Exception:
                 info = {}
             identities.update(
@@ -1684,7 +1691,28 @@ class FeishuPermissionManager:
             return True
         return False
 
+    def remember_authenticated_user(self, info):
+        """Reuse verified OAuth identity fields without caching access credentials here."""
+        open_id = str(info.get('open_id') or info.get('user_id') or '').strip()
+        if open_id:
+            self._authenticated_identity_cache[open_id] = (
+                {'name': info.get('name', ''), 'email': info.get('email') or info.get('enterprise_email', '')},
+                time.time(),
+            )
+
     def _permission_context(self, user_id):
+        if not has_request_context():
+            return self._load_permission_context(user_id)
+        contexts = getattr(g, '_permission_contexts', None)
+        if contexts is None:
+            contexts = g._permission_contexts = {}
+        key = (id(self), str(user_id), *(str(session.get(field) or '') for field in
+               ('feishu_user_id', 'feishu_user_name', 'feishu_user_email', 'user_department')))
+        if key not in contexts:
+            contexts[key] = self._load_permission_context(user_id)
+        return contexts[key]
+
+    def _load_permission_context(self, user_id):
         try:
             user_departments = self.get_user_departments(user_id) or []
         except Exception:

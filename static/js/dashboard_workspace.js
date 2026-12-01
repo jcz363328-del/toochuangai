@@ -77,7 +77,7 @@
         if (!menu || !href || href === '#' || item.dataset.allowed === 'false' || item.closest('[data-allowed="false"]')) return null;
         const url = new URL(href, location.href);
         if (!['http:', 'https:'].includes(url.protocol) || url.origin !== location.origin) return null;
-        return {menu, href: url.pathname + url.search, iconClass: (item.querySelector('i') || {}).className || 'fa-solid fa-circle-dot', permission: item.dataset.permission || '', id: `${menu}::${url.pathname + url.search}`};
+        return {menu, href: url.pathname + url.search, iconClass: (item.querySelector('i') || {}).className || 'fa-solid fa-circle-dot', permission: item.dataset.permission || '', overviewVisible: item.dataset.overviewVisible === 'true', id: `${menu}::${url.pathname + url.search}`};
     }
     function applyWorkspaceSearch(value) {
         const query = value.trim().toLocaleLowerCase();
@@ -150,6 +150,7 @@
             }
             if (currentRevision !== revision) return;
             if (key === 'overview') items = items.filter(item => {
+                if (item.overviewVisible) return true;
                 const url = new URL(item.href, location.href);
                 url.searchParams.delete('source');
                 return !aiFeatureTargets.has(url.pathname + url.search + url.hash);
@@ -176,6 +177,7 @@
                 const icon = document.createElement('i'); icon.className = item.iconClass;
                 const title = document.createElement('strong'); title.textContent = item.menu;
                 const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = 'favorite-toggle';
+                favorite.dataset.favoriteId = item.id;
                 const refresh = () => { const active = saved().some(value => value.id === item.id); favorite.classList.toggle('active', active); favorite.innerHTML = active ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>'; favorite.setAttribute('aria-label', active ? '取消收藏' : '收藏功能'); };
                 favorite.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); const values = saved(); const exists = values.some(value => value.id === item.id); window.dashboardFavorites.save(storageKey, exists ? values.filter(value => value.id !== item.id) : values.concat(item)); refresh(); if (selected === 'favorites') render('favorites'); });
                 refresh(); card.append(icon, title);
@@ -202,6 +204,18 @@
         }
     });
     document.getElementById('featureSearch')?.addEventListener('input', event => applyWorkspaceSearch(event.target.value));
-    await window.dashboardFavoritesReady;
     render('favorites');
+    window.addEventListener('dashboard-favorites-updated', event => {
+        if (event.detail?.userKey !== userKey) return;
+        if (selected === 'favorites') render('favorites');
+        else {
+            const favorites = new Set(saved().map(item => item.id));
+            workspace.querySelectorAll('[data-favorite-id]').forEach(button => {
+                const active = favorites.has(button.dataset.favoriteId);
+                button.classList.toggle('active', active);
+                button.innerHTML = active ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>';
+                button.setAttribute('aria-label', active ? '取消收藏' : '收藏功能');
+            });
+        }
+    });
 })();

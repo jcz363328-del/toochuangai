@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from PIL import Image
 from typing import Any
 
@@ -67,37 +69,33 @@ def build_first_screen_fill_mask(
     detail = ImageChops.lighter(ImageChops.lighter(ranges[0], ranges[1]), ranges[2])
     eligible = ImageChops.multiply(eligible, detail.point(lambda value: 255 if value <= 1 else 0))
     draw = ImageDraw.Draw(eligible)
-    draw.rectangle((0, 0, source.width-1, max(0, int(source.height*.08)-1)), fill=0)
+    draw.rectangle((0, 0, source.width-1, start-1), fill=0)
     if end < source.height:
         draw.rectangle((0, end, source.width-1, source.height-1), fill=0)
-    # An enclosed, flat foreground can resemble the background. Seed from the
-    # outer perimeter, never from its center, and require the component to span
-    # the candidate background bounds. Ambiguous disconnected patches stay locked.
-    candidate_bounds = eligible.getbbox()
-    if candidate_bounds is None:
+    if eligible.getbbox() is None:
         raise RuntimeError("未检测到可以安全添加卖点的空白区域，请使用留白更充足的底稿。")
-    x0, y0, x1, y1 = candidate_bounds
-    # Tie the background to the original detection band, not to the surviving
-    # eligible pixels: a flat object on a textured/gradient background is not blank.
-    if (x0 > margin or x1 < source.width-margin
-            or y0 > start+3 or y1 < end-3):
-        raise RuntimeError("无法确认足够连续的安全空白区域，请使用留白更充足的底稿；已有元素不会被覆盖。")
+    # The detection band can include paper texture and fading edges. Keep the
+    # strict pixel eligibility above, but allow the usable background to sit
+    # inside that band rather than requiring it to reach every boundary.
+    # Seed only at the edge of a continuous run spanning the central 80% of the
+    # original image. A flat foreground patch inside detailed art is insufficient.
+    broad_run = re.compile(b'\xff{%d,}' % (source.width-2*margin))
+    rows = eligible.tobytes()
+    seeds = []
+    for y in range(start, end):
+        run = broad_run.search(rows[y*source.width:(y+1)*source.width])
+        if run and run.start() <= margin and run.end() >= source.width-margin:
+            seeds.append((run.end()-run.start(), run.start(), y))
     pixels = eligible.load()
-    perimeter = [(x, y0) for x in range(x0, x1)]
-    perimeter += [(x, y1-1) for x in range(x0, x1)]
-    perimeter += [(x0, y) for y in range(y0+1, y1-1)]
-    perimeter += [(x1-1, y) for y in range(y0+1, y1-1)]
     mask = None
-    components_checked = 0
-    for seed in perimeter:
+    for _, x, y in sorted(seeds, reverse=True):
+        seed = (x, y)
         if pixels[seed] != 255:
             continue
-        components_checked += 1
-        if components_checked > 16:
-            break
         ImageDraw.floodfill(eligible, seed, 128, thresh=0)
         component = eligible.point(lambda value: 255 if value == 128 else 0)
-        if component.getbbox() == candidate_bounds:
+        bounds = component.getbbox()
+        if bounds and bounds[3]-bounds[1] >= max(16, round(source.height*.1)):
             mask = component
             break
         # Visited components cannot be considered a second time.
@@ -152,66 +150,36 @@ def find_first_screen_safe_region(mask) -> tuple[int, int, int, int]:
 def run_first_screen_selling_points_job(
     job_context,
     *,
+    AMAZON_A_PLUS_NATIVE_IMAGE_SIZE,
     Image,
     ImageOps,
     build_a_plus_first_screen_user_override,
-    build_first_screen_fill_mask,
-    find_first_screen_safe_region,
-    fit_selling_points_region,
+    call_openrouter_images_api,
     get_uploaded_file_bytes,
-    image_bytes_to_data_url,
     io,
-    load_image_bytes_from_url,
-    request_selling_points_layout,
+    select_closest_aspect_ratio,
 ) -> dict[str, Any]:
-    """Add a complete design inside confirmed blank space; leave the base intact."""
+    """Let the image model identify empty space and fuse the supplied selling points."""
     files = list(job_context.get('uploaded_files') or [])
     if len(files) < 2:
         raise RuntimeError("请上传首屏底稿和至少一张卖点素材图。")
     with Image.open(io.BytesIO(get_uploaded_file_bytes(files[0]))) as image:
-        source = ImageOps.exif_transpose(image).convert('RGBA')
-    manual_start = int(job_context.get('a_plus_first_screen_keep_height') or 0)
-    fill_mask = build_first_screen_fill_mask(source, manual_start)
-    bounds = find_first_screen_safe_region(fill_mask)
-    left, top, right, bottom = bounds
-    region_size = (right-left, bottom-top)
-    background = source.crop(bounds)
-    guide_bytes = io.BytesIO()
-    background.save(guide_bytes, format='PNG')
-    guide_input = {'data': guide_bytes.getvalue(), 'name': 'fill-area-guide.png', 'type': 'image/png'}
-    margin = max(4, round(min(region_size)*.04))
+        source_size = ImageOps.exif_transpose(image).size
     prompt = (
-        f"任务：在一张 {source.width}×{source.height} 的 A+ 底稿空白区域中自然加入合适的卖点元素。"
-        f"本次只输出 {region_size[0]}×{region_size[1]} 的局部卖点画布，对应底稿 x={left}..{right}、y={top}..{bottom} 的空白位置，不输出或重画整张底稿。"
-        "第1张是不可修改的完整底稿，仅用于理解现有内容与品牌风格。其任何人物、商品、包装、文字、Logo、边框、装饰、侧边和页脚都必须原样保留；禁止修改、移动、重绘或遮挡任何原有元素。"
-        "第2张是允许添加内容的空白区域原始背景，须延续其背景颜色、渐变和纹理，四边与原底稿自然衔接；不得画边框、拼接线、卡片底板或突兀色块。"
-        "第3张起是可选卖点素材库。先判断完整元素的比例、信息价值和可用空间，只选适合此区域且不与原图冲突的元素；不要求用完所有素材。"
-        "被选中的商品、人物、眼部对比、文字、Logo、图标及完整信息组合必须完整保留，不裁切、不截断、不遮挡、不拉伸、不变形。"
-        "允许将完整元素等比缩小并调整新增元素之间的位置，但必须保持细节和文字可读；太大、比例不合适、缩小后不清楚或无法完整放下的元素，整项省略，不要截取局部，不要挤塞。"
-        f"关键安全区：所有新增元素与四边至少保留 {margin} 像素呼吸空间，元素之间互不重叠遮挡，禁止出血、贴边和跨出区域。"
-        "新增内容的色彩、字体气质、光影和视觉层级与第1张协调，主体优先，布局克制、自然，保留合理留白；可以少放，不必填满，不追求素材数量和覆盖率。"
-        "只使用素材中真实可见的信息，不编造卖点、参数、认证、功效或文案；相同商品视角、元素、文案和卖点在整张图中只能出现一次，底稿已有的信息不再重复。"
-        "可去掉素材原海报的纯背景以独立使用完整元素，但不能切掉元素本体、文字或其必要信息；无法完整分离的组合应整体保留或整体不采用。"
-        "输出前检查完整性和留白：宁可减少元素，也不能为了填空间损坏素材，最终是一张无冲突、自然融合的 A+。\n"
+        "第1张图是完整的 A+ 底稿，第2张起是卖点素材。"
+        "请识别第1张底稿中没有人物、商品、文字或装饰的空白区域，将后续素材中的真实卖点自然融合进去。"
+        "保留底稿原有的人物、商品、文字、Logo、边框和装饰，不修改、不移动、不遮挡已有元素。"
+        "新增卖点的配色、字体、光影和排版应延续底稿风格，与原有背景和纹理自然衔接，避免直接拼贴整张素材海报。"
+        "可按信息价值选择素材、等比调整大小并重新组织新增内容；被采用的商品及必要文字须完整、清晰，不裁切、不拉伸，不编造或重复卖点。"
+        "合理安排层级、间距和留白，放不下或无法完整呈现的素材可以省略，不必用完所有素材，不强行填满。"
+        f"沿用第1张底稿的完整构图和宽高比例（原图 {source_size[0]}×{source_size[1]}），输出一张融合完成的完整 A+ 图片。\n"
         + build_a_plus_first_screen_user_override(str(job_context.get('a_plus_first_screen_requirements') or ''))
     )
-    result = request_selling_points_layout(
-        str(job_context['model']), prompt, [files[0], guide_input, *files[1:]], region_size, background,
+    result = call_openrouter_images_api(
+        model=str(job_context['model']), prompt=prompt, uploaded_files=files,
+        aspect_ratio=select_closest_aspect_ratio(source_size),
+        resolution=AMAZON_A_PLUS_NATIVE_IMAGE_SIZE,
     )
-    outputs = []
-    for url in result.get('images') or []:
-        data, _ = load_image_bytes_from_url(url)
-        with Image.open(io.BytesIO(data)) as image:
-            designed = fit_selling_points_region(image, region_size, background)
-        canvas = source.copy()
-        # The whole rectangle is blank. No irregular mask can cut through a new element.
-        canvas.paste(designed, (left, top))
-        buffer = io.BytesIO()
-        canvas.save(buffer, format='PNG')
-        outputs.append(image_bytes_to_data_url(buffer.getvalue(), 'image/png'))
-    if not outputs:
-        raise RuntimeError("卖点区域未返回图片。")
-    result['images'] = outputs
-    result['target_size'] = list(source.size)
-    result['first_screen_fill_bounds'] = list(bounds)
+    if not result.get('images'):
+        raise RuntimeError("卖点融合未返回图片。")
     return result

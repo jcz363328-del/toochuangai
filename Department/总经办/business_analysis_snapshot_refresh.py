@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -15,14 +16,30 @@ from business_analysis_store_tier_history_snapshot import refresh_store_tier_his
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    store_tier_result = refresh_store_tiers()
+    pending_path = root / "business_analysis" / "data" / ".promotion-pending.json"
+
+    def remember_pending(start, end):
+        if pending_path.exists():
+            prior = json.loads(pending_path.read_text(encoding="utf-8"))
+            start = min(start, date.fromisoformat(prior["fromDate"]))
+            end = max(end, date.fromisoformat(prior["throughDate"]))
+        pending_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = pending_path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"fromDate": start.isoformat(), "throughDate": end.isoformat()}), encoding="utf-8")
+        os.replace(temporary, pending_path)
+
+    store_tier_result = refresh_store_tiers(before_commit=remember_pending)
     store_tier_history_result = refresh_store_tier_history_snapshot()
     promotion_result = None
-    if store_tier_result.get("fromDate") and store_tier_result.get("throughDate"):
+    if pending_path.exists():
+        pending = json.loads(pending_path.read_text(encoding="utf-8"))
         promotion_result = notify_store_tier_promotions(
-            date.fromisoformat(store_tier_result["fromDate"]),
-            date.fromisoformat(store_tier_result["throughDate"]),
+            date.fromisoformat(pending["fromDate"]),
+            date.fromisoformat(pending["throughDate"]),
         )
+        if promotion_result.get("failed"):
+            raise RuntimeError(f"Promotion notification failed: {promotion_result['failed']}")
+        pending_path.unlink()
     dashboard = subprocess.run(
         ["node", "scripts/refresh-dashboard-snapshot.mjs"],
         cwd=root / "Department" / "总经办" / "business_analysis",

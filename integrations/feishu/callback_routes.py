@@ -1,5 +1,8 @@
 """Feishu authentication and event callback handlers."""
 
+import json
+import time
+
 
 def feishu_auth(
     get_feishu_auth_url,
@@ -140,8 +143,10 @@ def feishu_callback(
 
     try:
         _safe_debug_print(f"🔄 使用授权码获取用户信息...")
+        login_started = time.perf_counter()
         # 通过授权码获取用户信息
         user_info = permission_manager.get_user_info_by_code(code)
+        identity_elapsed = time.perf_counter() - login_started
 
         if not user_info:
             _safe_debug_print(f"❌ 获取用户信息失败")
@@ -167,31 +172,17 @@ def feishu_callback(
         _safe_debug_print(f"📝 用户信息已保存到Session")
         session.pop('force_feishu_reauth', None)
 
-        # 后台预加载用户部门信息和权限数据
-        user_id = user_info.get('open_id') or user_info.get('user_id')
-        _safe_debug_print(f"🚀 开始后台预加载用户数据: {user_id}")
-        try:
-            # 预加载部门信息（这会触发缓存）
-            departments = permission_manager.get_user_departments(user_id)
-            _safe_debug_print(f"✅ 预加载部门信息完成，部门数量: {len(departments)}")
-
-            # 预加载权限信息（这会触发缓存）
-            accessible_functions = permission_manager.get_user_accessible_functions(user_id)
-            _safe_debug_print(f"✅ 预加载权限信息完成，可访问功能数量: {len(accessible_functions)}")
-
-            # 将预加载的数据存储到session中，进一步提升响应速度
-            session.pop('preloaded_departments', None)
-            session.pop('preloaded_functions', None)
-            session.pop('preload_time', None)
-
-            _safe_debug_print(f"🎯 后台预加载完成，Dashboard访问将实现秒开")
-        except Exception as e:
-            _safe_debug_print(f"⚠️ 后台预加载失败: {e}，但不影响正常登录")
+        # The destination page loads its permissions once. Do not block the
+        # OAuth redirect with a second, synchronous navigation-data preload.
 
         to_path = str(session.pop('post_auth_redirect', '') or '').strip()
         if not to_path.startswith('/'):
             to_path = url_for('dashboard')
         _safe_debug_print(f"🔄 重定向到: {to_path}")
+        _safe_debug_print('[perf] feishu_callback_ready: ' + json.dumps({
+            'elapsed_ms': round((time.perf_counter() - login_started) * 1000, 1),
+            'identity_ms': round(identity_elapsed * 1000, 1),
+        }))
         _safe_debug_print("========================\n")
         return redirect(to_path)
 
