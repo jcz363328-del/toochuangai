@@ -163,7 +163,13 @@ def list_answers():
         cursor = conn.cursor()
         cursor.execute(f'SELECT id,json_lujing FROM {TABLE} ORDER BY tijiao_shijian DESC')
         rows = cursor.fetchall()
-    return [read_answer(response_id, stored) for response_id, stored in rows]
+    answers = []
+    for response_id, stored in rows:
+        try:
+            answers.append(read_answer(response_id, stored))
+        except (OSError, ValueError, UnicodeError):
+            answers.append({'id': str(response_id), '_load_error': '答卷文件缺失或无法读取，请联系管理员核对持久化存储。'})
+    return answers
 
 
 def update_answer(response_id, body):
@@ -272,6 +278,9 @@ def register_survey(app, require_permission):
     @blueprint.get('/admin/export')
     @require_permission('admin_functions')
     def export():
-        return send_file(export_xlsx(list_answers()), as_attachment=True, download_name='彩妆调研答卷.xlsx')
+        answers = list_answers()
+        if any(answer.get('_load_error') for answer in answers):
+            return jsonify(success=False, message='存在无法读取的答卷，请先修复管理页标记的异常记录，再导出完整答卷。'), 409
+        return send_file(export_xlsx(answers), as_attachment=True, download_name='彩妆调研答卷.xlsx')
 
     app.register_blueprint(blueprint)

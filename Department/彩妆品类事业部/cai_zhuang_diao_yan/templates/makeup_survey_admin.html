@@ -22,14 +22,21 @@
         <h1>彩妆调研答卷</h1>
         <a href="{{ url_for('makeup_survey.export') }}">导出 Excel</a>
     </header>
-    <p>已收集 {{ answers|length }} 份答卷，提交时间为 UTC。</p>
+    {% set unavailable = answers|selectattr('_load_error', 'defined')|list %}
+    <p>共 {{ answers|length }} 条答卷记录，其中 {{ answers|length - unavailable|length }} 份可读取，提交时间为 UTC。</p>
+    {% if unavailable %}<p role="alert">有 {{ unavailable|length }} 条答卷无法读取，已保留数据库索引。请核对存储后再导出，避免遗漏答卷。</p>{% endif %}
     {% for answer in answers %}
     <details>
+        {% if answer._load_error is defined %}
+        <summary>无法读取 · {{ answer.id }}</summary>
+        <p role="alert">{{ answer._load_error }}</p>
+        {% else %}
         <summary>{{ answer.submitted_at }} · {{ answer.layout }} · {{ answer.id }}</summary>
         <form action="{{ url_for('makeup_survey.edit', response_id=answer.id) }}">
             <label>答卷 JSON<textarea required spellcheck="false">{{ answer|tojson(indent=2) }}</textarea></label>
             <button type="submit">保存修改</button><output role="status"></output>
         </form>
+        {% endif %}
     </details>
     {% else %}
     <p>暂未收到答卷。</p>
