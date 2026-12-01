@@ -103,6 +103,7 @@ def dashboard_xiaotu_report_history(
     _xiaotu_get_history_analysis_visible_user_names,
     _xiaotu_get_report_history_debug_options,
     _xiaotu_get_report_history_scope,
+    is_local_superadmin,
     redirect,
     render_template,
     request,
@@ -113,8 +114,8 @@ def dashboard_xiaotu_report_history(
     if not user_id:
         session['post_auth_redirect'] = request.full_path.rstrip('?')
         return redirect(url_for('feishu_auth'))
-    user_access_token = _get_feishu_user_access_token()
-    if not user_access_token:
+    local_admin_preview = user_id == 'dev_admin_user_001' and is_local_superadmin()
+    if not local_admin_preview and not _get_feishu_user_access_token():
         session['post_auth_redirect'] = request.full_path.rstrip('?')
         return redirect(url_for('feishu_auth'))
     user_name = str(session.get('feishu_user_name') or '用户').strip()

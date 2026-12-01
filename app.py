@@ -3420,6 +3420,7 @@ def dashboard_xiaotu_report_history():
         _xiaotu_get_history_analysis_visible_user_names=_xiaotu_get_history_analysis_visible_user_names,
         _xiaotu_get_report_history_debug_options=_xiaotu_get_report_history_debug_options,
         _xiaotu_get_report_history_scope=_xiaotu_get_report_history_scope,
+        is_local_superadmin=is_local_superadmin,
         redirect=redirect,
         render_template=render_template,
         request=request,
