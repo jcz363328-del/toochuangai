@@ -240,6 +240,7 @@ def dashboard_workspace_catalog(
         ('经营分析', 'business_analysis', 'business_analysis', 'fas fa-chart-pie'),
         ('我开发的产品销售', 'developer_product_sales.page', 'ai_dept', 'fas fa-box-open'),
         ('智能补货中心-亚马逊', 'daily_replenishment_operation.page', 'daily_replenishment_operation', 'fas fa-warehouse'),
+        ('智能补货中心-沃尔玛', 'walmart_replenishment.page', 'walmart_replenishment', 'fas fa-warehouse'),
     ]:
         href = url_for(endpoint)
         operations['items'].append({'menu': menu, 'href': href,

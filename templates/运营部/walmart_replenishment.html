@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>智能补货中心-沃尔玛</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css') }}">
+  <style>
+    .walmart-controls { display:flex; flex-wrap:wrap; align-items:end; gap:12px; padding:14px; }
+    .walmart-controls label { display:grid; gap:3px; }
+    .walmart-controls input { width:105px; }
+    .walmart-controls input, .walmart-sales { padding:5px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+    .walmart-sales { width:96px; }
+    .walmart-note { min-width:230px; white-space:pre-line; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+  <aside class="sheet-sidebar app-sidebar" aria-label="工作表导航">
+    <div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">▦</span><span class="brand-text"><b>图创AI系统</b><i>运营工作台</i></span></div></div>
+    <div class="tabs"><button class="tab active" type="button" aria-current="page">智能补货</button></div>
+    <div class="sidebar-status" aria-label="状态筛选">
+      <div class="sheet-sidebar-head"><span>状态</span></div>
+      <div class="chips" id="filters">
+        <button class="chip active" type="button" data-filter="orders" aria-pressed="true">有订货量 <span class="n" id="order-count">0</span></button>
+        <button class="chip" type="button" data-filter="all" aria-pressed="false">全部 <span class="n" id="all-count">0</span></button>
+      </div>
+    </div>
+  </aside>
+  <div class="app-main">
+  <header class="topbar">
+    <div class="topbar-title"><h1 class="replenishment-heading">智能补货中心 <span class="platform-badge">沃尔玛</span></h1><p class="eyebrow">沃尔玛运营<span aria-hidden="true">·</span>库存与补货管理</p></div>
+    <div class="topbar-right"><div class="head-actions">
+      <button class="btn" type="button" id="export" disabled>导出采购建议</button>
+      <button class="btn primary" type="submit" form="controls" id="refresh">生成 / 刷新</button>
+    </div>
+    <a class="back" href="{{ url_for('dashboard') }}">返回首页</a>
+    </div>
+  </header>
+  <main class="page">
+    <section class="pagehead"><div class="head-meta"><span class="meta-chip" id="status" role="status" aria-live="polite"></span></div></section>
+    <section class="ws">
+      <div class="ws-head"><div class="ws-context"><span class="eyebrow">当前工作表</span><strong>智能补货</strong></div><span class="count" id="visible-count"></span></div>
+      <form class="walmart-controls" id="controls">
+        <label>销量窗口<select name="sales_window_days"><option>3</option><option selected>7</option><option>15</option></select></label>
+        <label>D 类目标覆盖天数<input name="target_d" type="number" min="0" value="45" required></label>
+        <label>D 类起补天数<input name="trigger_d" type="number" min="0" value="38" required></label>
+        <label>最小采购缺口<input name="min_order_gap" type="number" min="0" value="70" required></label>
+        <label>最低日均销量<input name="d_min_daily_sales" type="number" min="0" step="any" value="3" required></label>
+      </form>
+      <div class="tablewrap">
+        <table class="grid">
+          <thead><tr><th>SKU</th><th>分类</th><th>总库存</th><th>采购在途</th><th>补货计算日均销量</th><th>日均销量备选</th><th>逐日销量（从旧到新）</th><th>建议订货量</th><th>订货后可售天数</th><th>计算依据</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  </div>
+  </div>
+  <script>
+    const form = document.querySelector('#controls');
+    const tbody = document.querySelector('#rows');
+    const filters = document.querySelector('#filters');
+    const status = document.querySelector('#status');
+    const exportButton = document.querySelector('#export');
+    const sales = new Map();
+    const history = new Map();
+    let rows = [], snapshotDate, dirty = false, filter = 'orders';
+
+    function render() {
+      const recommendations = rows.filter(row => row.quantity > 0);
+      const missing = rows.filter(row => row.quantity === null).length;
+      status.textContent = `库存日期 ${snapshotDate || '—'} · ${rows.length} 个 SKU · ${recommendations.length} 条建议${missing ? ` · ${missing} 个 SKU 待补录销量` : ''}`;
+      exportButton.disabled = dirty || !recommendations.length;
+      const visible = filter === 'orders' ? recommendations : rows;
+      document.querySelector('#all-count').textContent = rows.length;
+      document.querySelector('#order-count').textContent = recommendations.length;
+      document.querySelector('#visible-count').textContent = `${visible.length} / ${rows.length} 行`;
+      tbody.replaceChildren();
+      if (!visible.length) {
+        const message = tbody.insertRow().insertCell();
+        message.colSpan = 10;
+        message.textContent = missing ? '选择「全部」查看 SKU。当前未匹配到销量的商品可补录后重新生成。' : '当前没有符合筛选条件的 SKU。';
+        return;
+      }
+      for (const row of visible) {
+        const tr = tbody.insertRow();
+        for (const value of [row.sku, row.category, row.stock, row.transit]) tr.insertCell().textContent = value;
+        tr.insertCell().textContent = row.effective_daily ?? '暂无销量';
+        const input = document.createElement('input');
+        input.className = 'walmart-sales';
+        input.type = 'number';
+        input.min = '0';
+        input.step = 'any';
+        input.value = sales.get(row.sku) ?? '';
+        input.setAttribute('aria-label', `${row.sku} 沃尔玛日均销量`);
+        input.addEventListener('input', () => {
+          if (input.value === '' || !input.validity.valid) sales.delete(row.sku);
+          else sales.set(row.sku, input.valueAsNumber);
+          dirty = true;
+          exportButton.disabled = true;
+        });
+        tr.insertCell().append(input);
+        const dailyHistory = document.createElement('input');
+        dailyHistory.className = 'walmart-sales';
+        dailyHistory.value = history.get(row.sku) ?? '';
+        dailyHistory.placeholder = row.history_days ? `已读取 ${row.history_days} 天` : '如 3,5,8';
+        dailyHistory.setAttribute('aria-label', `${row.sku} 沃尔玛逐日销量`);
+        dailyHistory.addEventListener('input', () => {
+          if (dailyHistory.value.trim()) history.set(row.sku, dailyHistory.value);
+          else history.delete(row.sku);
+          dirty = true;
+          exportButton.disabled = true;
+        });
+        tr.insertCell().append(dailyHistory);
+        tr.insertCell().textContent = row.quantity ?? '—';
+        tr.insertCell().textContent = row.days ?? '—';
+        const note = tr.insertCell();
+        note.className = 'walmart-note';
+        note.textContent = row.note;
+      }
+    }
+
+    async function refresh() {
+      const submit = document.querySelector('#refresh');
+      submit.disabled = true;
+      exportButton.disabled = true;
+      status.textContent = '正在读取库存并计算…';
+      try {
+        const response = await fetch({{ url_for('walmart_replenishment.preview')|tojson }}, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({...Object.fromEntries(new FormData(form)), sales: Object.fromEntries(sales),
+            history: Object.fromEntries([...history].map(([sku, values]) => [sku, values.trim().split(/[,，\s]+/)]))})
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || '读取失败');
+        rows = data.rows;
+        snapshotDate = data.date;
+        dirty = false;
+        render();
+      } catch (error) {
+        status.textContent = error.message || '读取失败，请重试。';
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', event => { event.preventDefault(); void refresh(); });
+    form.addEventListener('input', () => { dirty = true; exportButton.disabled = true; });
+    filters.addEventListener('click', event => {
+      const selected = event.target.closest('[data-filter]');
+      if (!selected) return;
+      filter = selected.dataset.filter;
+      for (const button of filters.querySelectorAll('[data-filter]')) {
+        button.classList.toggle('active', button === selected);
+        button.setAttribute('aria-pressed', String(button === selected));
+      }
+      render();
+    });
+    exportButton.addEventListener('click', () => {
+      const field = value => {
+        const text = typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? "'" + value : String(value);
+        return '"' + text.replaceAll('"', '""') + '"';
+      };
+      const values = [['SKU', '库存量', '在途量', '补货计算日均销量', '建议订货量', '订货后可售天数']];
+      for (const row of rows.filter(row => row.quantity > 0)) values.push([row.sku, row.stock, row.transit, row.effective_daily, row.quantity, row.days]);
+      const url = URL.createObjectURL(new Blob(['\ufeff' + values.map(row => row.map(field).join(',')).join('\r\n')], {type:'text/csv;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = '沃尔玛采购建议.csv';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    void refresh();
+  </script>
+</body>
+</html>

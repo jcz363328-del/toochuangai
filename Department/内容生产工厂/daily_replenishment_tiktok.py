@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import os
+import re
 import shutil
 import uuid
 from collections import defaultdict
@@ -25,6 +26,7 @@ from daily_replenishment_operation import (
 )
 from department_permissions import require_permission
 from tools import escape_sql_literal
+from .tiktok_purchase_recommendation import normalize_params, recommend_purchase
 
 
 daily_replenishment_tiktok_bp = Blueprint("daily_replenishment_tiktok", __name__)
@@ -345,14 +347,13 @@ SELECT SKU,FaHuoCang,SUM(XiaoLiang),ROUND(SUM(DanJia*XiaoLiang)/NULLIF(SUM(XiaoL
  GROUP BY SKU,FaHuoCang
  ORDER BY SKU,SUM(XiaoLiang) DESC""",
     )
-    daily_sales_rows = _optional(
-        query_executor,
+    daily_sales_rows = query_executor(
         f"""/* daily_replenishment_tiktok:sales_detail */
 SELECT SKU,DingGouRiQi,SUM(ISNULL(XiaoLiang,0))
   FROM TK_DingDan
- WHERE DingGouRiQi BETWEEN '{settings['sales_start'].isoformat()}' AND '{settings['sales_end'].isoformat()}'
+ WHERE DingGouRiQi BETWEEN '{min(settings["sales_start"], settings["as_of_date"] - timedelta(days=15)).isoformat()}' AND '{settings['sales_end'].isoformat()}'
  GROUP BY SKU,DingGouRiQi ORDER BY SKU,DingGouRiQi""",
-    )
+    ) or []
     video_rows = _optional(
         query_executor,
         f"""/* daily_replenishment_tiktok:video */
@@ -437,12 +438,16 @@ SELECT zhuSKU,平均到货天数,单数
             if sku:
                 yesterday_orders[sku].append(f"{row[1] or '未知仓'}：销量{_compact(row[2])}，均价{_compact(row[3])}，订单数{_compact(row[4])}")
     daily_sales: dict[tuple[str, date], int | float] = {}
+    period_sales = defaultdict(float)
     for row in daily_sales_rows:
         if isinstance(row, (list, tuple)) and len(row) >= 3:
             sku = str(row[0] or "").strip()
             day = _date(row[1])
             if sku and day:
-                daily_sales[(sku, day)] = _compact(row[2])
+                quantity = _compact(row[2])
+                daily_sales[(sku, day)] = quantity
+                if settings["sales_start"] <= day <= settings["sales_end"]:
+                    period_sales[sku] += quantity
     videos = {str(row[0] or "").strip(): (_compact(row[1]), _compact(row[2])) for row in video_rows if isinstance(row, (list, tuple)) and len(row) >= 3}
     first_sales = {str(row[0] or "").strip(): _date(row[1]) for row in first_sale_rows if isinstance(row, (list, tuple)) and len(row) >= 2}
     notes: dict[str, list[str]] = defaultdict(list)
@@ -489,16 +494,13 @@ SELECT zhuSKU,平均到货天数,单数
         if not sku_text:
             continue
         local, east, west, fbt_us, fbt_uk = (_compact(value) for value in raw[4:9])
-        transit, sales, k_value = (_compact(value) for value in raw[9:12])
-        launch_sale_override = (
+        transit, k_value = _compact(raw[9]), _compact(raw[11])
+        sales = _compact(period_sales[sku_text])
+        recently_launched = (
             first_sales.get(sku_text)
             and first_sales[sku_text] >= settings["as_of_date"] - timedelta(days=settings["recent_launch_days"])
             and sku_text in new_sales
         )
-        if launch_sale_override:
-            sales = new_sales[sku_text]
-        if sku_text in aux_consumption:
-            sales = aux_consumption[sku_text]
         total = _compact(local + east + west + fbt_us + fbt_uk)
         daily = round(_number(sales) / settings["recent_days"], 1)
         no_pending_days = _days(total, daily) if total else 0
@@ -510,7 +512,7 @@ SELECT zhuSKU,平均到货天数,单数
             remark_parts.append(f"首次销售日期：{first_sales[sku_text].isoformat()}")
         if surge.get(sku_text):
             remark_parts.append("可能起量：" + "\n".join(surge[sku_text]))
-        if launch_sale_override:
+        if recently_launched:
             remark_parts.append(f"最近开售销量：{new_sales[sku_text]}")
         if purchase_plans.get(sku_text):
             remark_parts.append("最近采购计划：" + "\n".join(purchase_plans[sku_text]))
@@ -580,6 +582,29 @@ SELECT zhuSKU,平均到货天数,单数
             if pending_date and pending_date <= settings["as_of_date"] - timedelta(days=int(settings.get("overdue_days", 10))) and _number(quantity_text) > 10:
                 style_map.setdefault("10", []).append("mark-overdue")
 
+    purchase_params = normalize_params(settings["parameters"])
+    history_by_sku = defaultdict(list)
+    for (sku, day), quantity in sorted(daily_sales.items()):
+        history_by_sku[sku].append((day, quantity))
+    # The supplied engine produces a single purchase recommendation per SKU.
+    last_row_by_sku = {row["values"][3]: row for row in rows}
+    for row in rows:
+        values = row["values"]
+        sku = values[3]
+        if row is not last_row_by_sku[sku]:
+            addendum = "同一 SKU 仅生成一条建议采购量，请查看该 SKU 的另一行。"
+            previous_note = row["comments"].get(16)
+            row["comments"][16] = f"{addendum}\n\n{previous_note}" if previous_note else addendum
+            continue
+        fields = dict(zip(columns, values))
+        fields["清货灰色标记"] = sku in clearance
+        fields["近期给达人发样品数"] = samples.get(sku, 0)
+        quantity, post_days, note = recommend_purchase(fields, history_by_sku[sku], purchase_params)
+        previous_note = row["comments"].get(16)
+        row["comments"][16] = f"{note}\n\n{previous_note}" if previous_note else note
+        values[16] = quantity
+        values[17] = post_days
+
     main = {
         "columns": columns,
         "header_comments": {},
@@ -596,8 +621,8 @@ SELECT zhuSKU,平均到货天数,单数
         "rows": rows,
     }
     daily_rows = [
-        [row["values"][3], day, daily_sales.get((str(row["values"][3]), day), 0)]
-        for row in rows
+        [sku, day, daily_sales.get((sku, day), 0)]
+        for sku in last_row_by_sku
         for day in (settings["sales_start"] + timedelta(days=index) for index in range(settings["recent_days"]))
     ]
     return {
@@ -865,7 +890,17 @@ def _save_quantity_changes(snapshot: Path, access: dict[str, Any], changes: list
     try:
         sheet = workbook[MAIN_SHEET]
         for index, quantity in resolved.items():
-            sheet.cell(row=index + 2, column=indexes["订货量"] + 1).value = quantity
+            cell = sheet.cell(row=index + 2, column=indexes["订货量"] + 1)
+            cell.value = quantity
+            required = ("总库存", "采购在途", "日均销量", "订货后可售天数")
+            if all(name in columns for name in required):
+                stock, transit, daily, after = (columns.index(name) for name in required)
+                note = cell.comment.text if cell.comment else ""
+                match = re.search(r"^补货计算日均销量：([0-9.]+)$", note, re.MULTILINE)
+                sales = float(match.group(1)) if match else _number(rows[index][daily])
+                supply = _number(rows[index][stock]) + _number(rows[index][transit])
+                days = round((supply + quantity) / sales, 1) if sales > 0 else (999 if supply > 0 else 0)
+                sheet.cell(row=index + 2, column=after + 1).value = days
         workbook.save(temp_path)
         os.replace(temp_path, snapshot)
     finally:

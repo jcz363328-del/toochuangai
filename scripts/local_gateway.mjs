@@ -1,4 +1,5 @@
 import http from "node:http";
+import { upstreamHeaders } from "./local_gateway_headers.mjs";
 
 const host = "127.0.0.1";
 const port = 8000;
@@ -18,12 +19,7 @@ function upstream(request) {
     port: target,
     path: request.url,
     method: request.method,
-    headers: {
-      ...request.headers,
-      "x-forwarded-host": request.headers.host || "localhost:8000",
-      "x-forwarded-proto": "http",
-      "x-forwarded-for": request.socket.remoteAddress,
-    },
+    headers: upstreamHeaders(request, target),
   });
 }
 

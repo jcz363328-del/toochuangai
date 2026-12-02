@@ -170,6 +170,7 @@ from Department.流程与AI部.listing_agent_v2 import listing_agent_v2_bp
 from Department.流程与AI部.daily_replenishment import daily_replenishment_bp
 from Department.运营部.daily_replenishment_operation import daily_replenishment_operation_bp
 from Department.内容生产工厂.daily_replenishment_tiktok import daily_replenishment_tiktok_bp
+from Department.运营部.walmart_replenishment import bp as walmart_replenishment_bp
 from Department.流程与AI部.ai_group_performance import ai_group_performance_bp
 from Department.运营部.historical_sales import historical_sales_bp
 from Department.流程与AI部.developer_product_sales import developer_product_sales_bp
@@ -1657,6 +1658,7 @@ app.register_blueprint(listing_agent_v2_bp)
 app.register_blueprint(daily_replenishment_bp)
 app.register_blueprint(daily_replenishment_operation_bp)
 app.register_blueprint(daily_replenishment_tiktok_bp)
+app.register_blueprint(walmart_replenishment_bp)
 app.register_blueprint(ai_group_performance_bp)
 app.register_blueprint(historical_sales_bp)
 app.register_blueprint(developer_product_sales_bp)

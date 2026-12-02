@@ -4,1696 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-Tiktok - 图创AI系统</title>
-
-
-<style>/* ==========================================================================
-   智能补货中心-亚马逊 · 运营工作台
-   设计语言：暖纸底 + 细线卡片 + 单一强调色（亮黄），数据用色只做弱底强调
-   ========================================================================== */
-
-:root {
-    --paper: #f7f7f2;
-    --paper-2: #efece3;
-    --surface: #ffffff;
-    --surface-2: #fbfaf6;
-    --surface-3: #f5f3ec;
-
-    --line: #e4dfd3;
-    --line-2: #efebe1;
-
-    --ink: #1a1815;
-    --ink-2: #3d3931;
-    --muted: #857f72;
-    --muted-2: #a9a294;
-
-    --accent: #ffdf24;
-    --accent-2: #756000;
-    --accent-soft: #fff9cf;
-    --accent-line: #efdb78;
-
-    --danger: #ad2b1f;
-    --danger-soft: #fbeae7;
-    --warn: #91620e;
-    --warn-soft: #fbf1d9;
-    --blue: #2b5a83;
-    --blue-soft: #e8f0f7;
-    --green: #216641;
-    --green-soft: #e6f1e9;
-
-    --radius: 16px;
-    --radius-sm: 10px;
-    --radius-xs: 8px;
-
-    --shadow-sm: 0 1px 2px rgba(26, 24, 21, .05);
-    --shadow: 0 1px 2px rgba(26, 24, 21, .04), 0 18px 36px -28px rgba(26, 24, 21, .45);
-
-    --mono: "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
-}
-
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-
-body {
-    margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
-    font-size: 13px;
-    line-height: 1.55;
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
-}
-
-a { color: inherit; text-decoration: none; }
-button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-h1, h2, h3, h4, p { margin: 0; }
-::selection { background: #d7e7dc; }
-
-.ic { width: 16px; height: 16px; flex: none; display: block; }
-.ic.sm { width: 13px; height: 13px; }
-.mono { font-family: var(--mono); }
-.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
-
-::-webkit-scrollbar { width: 11px; height: 11px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb {
-    background: #d6cfc0;
-    border: 3px solid transparent;
-    border-radius: 9px;
-    background-clip: content-box;
-}
-::-webkit-scrollbar-thumb:hover { background: #c0b8a6; background-clip: content-box; border: 3px solid transparent; }
-
-/* ---------------------------------------------------------------- topbar */
-.app-shell {
-    display: grid;
-    grid-template-columns: 188px minmax(0, 1fr);
-    min-height: 100vh;
-}
-.app-main {
-    min-width: 0;
-    min-height: 100vh;
-}
-.topbar {
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    height: 54px;
-    padding: 0 14px;
-    background: rgba(255, 255, 255, .82);
-    backdrop-filter: saturate(180%) blur(14px);
-    border-bottom: 1px solid var(--line);
-}
-
-.topbar-title {
-    min-width: 0;
-    padding: 0;
-}
-.topbar-title .eyebrow {
-    font-size: 9.5px;
-    letter-spacing: .05em;
-    white-space: nowrap;
-}
-.topbar-title h1 {
-    margin: 2px 0 0;
-    font-size: 18px;
-    line-height: 1.1;
-    font-weight: 620;
-    letter-spacing: -.01em;
-    white-space: nowrap;
-}
-
-.brand { display: flex; align-items: center; gap: 11px; }
-.brand-mark {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-    color: #fff;
-    background: linear-gradient(140deg, #4f46e5, #7c3aed);
-    box-shadow: 0 4px 10px -4px rgba(79, 70, 229, .6);
-}
-.brand-mark svg { width: 17px; height: 17px; }
-.brand-text { display: flex; align-items: baseline; gap: 9px; }
-.brand-text b { font-size: 13px; font-weight: 620; letter-spacing: .01em; }
-.brand-text i {
-    font-style: normal;
-    font-size: 11.5px;
-    color: var(--muted);
-    padding-left: 9px;
-    border-left: 1px solid var(--line);
-}
-
-.sidebar-brand {
-    display: flex;
-    align-items: center;
-    min-height: 54px;
-    margin: -15px -10px 7px;
-    padding: 0 12px;
-    background: rgba(255, 255, 255, .82);
-    border-bottom: 1px solid var(--line);
-}
-.sidebar-brand .brand-text {
-    flex: 0 0 auto;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-}
-.sidebar-brand .brand { width: 100%; min-width: 0; }
-.sidebar-brand .brand-text b,
-.sidebar-brand .brand-text i { white-space: nowrap; }
-.sidebar-brand .brand-text i {
-    padding-left: 0;
-    border-left: 0;
-    font-size: 10px;
-}
-
-.topbar-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.topbar .head-actions { padding-bottom: 0; }
-.who {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 11.5px;
-    color: var(--muted);
-}
-.avatar {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: var(--surface-3);
-    border: 1px solid var(--line);
-    color: var(--ink-2);
-    font-size: 10px;
-    font-style: normal;
-}
-.back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 12px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--ink-2);
-    font-size: 12px;
-    transition: .15s ease;
-}
-.back:hover { border-color: #cfc8b8; background: var(--surface-2); }
-
-/* ------------------------------------------------------------------ page */
-.page {
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    padding: 8px 14px 0;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    height: calc(100vh - 54px);
-    min-height: 0;
-    overflow: hidden;
-}
-
-.pagehead {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 2px 2px 2px;
-}
-
-.eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 11px;
-    letter-spacing: .07em;
-    text-transform: uppercase;
-    color: var(--muted);
-}
-.dot-live {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 3px rgba(47, 107, 83, .14);
-}
-
-.pagehead h1 {
-    margin: 7px 0 4px;
-    font-size: 27px;
-    line-height: 1.2;
-    font-weight: 620;
-    letter-spacing: -.015em;
-}
-.lede { font-size: 12.5px; color: var(--muted); }
-
-.head-meta { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
-.meta-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 25px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, .7);
-    color: var(--ink-2);
-    font-size: 11.5px;
-    font-variant-numeric: tabular-nums;
-}
-.meta-chip.accent {
-    border-color: var(--accent-line);
-    background: var(--accent-soft);
-    color: var(--accent-2);
-}
-.meta-chip.accent::before {
-    content: "";
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--accent);
-}
-
-.head-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 2px; }
-
-.btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 36px;
-    padding: 0 14px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-xs);
-    background: var(--surface);
-    color: var(--ink-2);
-    font-size: 12.5px;
-    font-weight: 520;
-    white-space: nowrap;
-    cursor: pointer;
-    box-shadow: var(--shadow-sm);
-    transition: .15s ease;
-}
-.btn:hover { border-color: #cfc8b8; background: var(--surface-2); }
-.btn:active { transform: translateY(.5px); }
-.btn:disabled { opacity: .55; cursor: progress; }
-.btn-sub { font-style: normal; color: var(--muted-2); font-size: 11px; }
-.btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-    box-shadow: 0 6px 14px -8px rgba(47, 107, 83, .9);
-}
-.btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); }
-.btn.spinning .ic { animation: spin .9s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.icon-btn {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-xs);
-    color: var(--muted);
-    transition: .15s ease;
-}
-.icon-btn:hover { background: var(--surface-3); color: var(--ink-2); border-color: var(--line-2); }
-.icon-btn.on { background: var(--accent-soft); color: var(--accent-2); border-color: var(--accent-line); }
-
-/* ----------------------------------------------------------------- stats */
-.stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-}
-
-.stat {
-    position: relative;
-    overflow: hidden;
-    padding: 15px 16px 13px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-sm);
-}
-.stat-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11.5px;
-    color: var(--muted);
-}
-.stat-label .ic { width: 14px; height: 14px; color: var(--muted-2); }
-.stat-main { display: flex; align-items: baseline; gap: 5px; margin-top: 9px; }
-.stat-main b {
-    font-size: 29px;
-    line-height: 1.05;
-    font-weight: 600;
-    letter-spacing: -.02em;
-    font-variant-numeric: tabular-nums;
-}
-.stat-main .unit { font-size: 11.5px; color: var(--muted); }
-.stat-sub {
-    margin-top: 7px;
-    padding-right: 104px;
-    font-size: 11.5px;
-    color: var(--muted);
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    flex-wrap: wrap;
-    min-height: 18px;
-}
-.stat-sub b { font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.stat-sub .t-danger { color: var(--danger); font-weight: 600; }
-.stat-sub .t-warn { color: var(--warn); font-weight: 600; }
-.t-danger { color: var(--danger); }
-.t-warn { color: var(--warn); }
-.t-ocean { color: #1663a8; }
-.stack {
-    display: flex;
-    gap: 1.5px;
-    width: 88px;
-    height: 6px;
-    border-radius: 3px;
-    overflow: hidden;
-}
-.stack i { display: block; height: 100%; }
-.stat-viz {
-    position: absolute;
-    right: 14px;
-    bottom: 12px;
-    opacity: .95;
-}
-
-/* ------------------------------------------------------------- workspace */
-.ws {
-    flex: 1 1 auto;
-    min-height: 0;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-    overflow: hidden;
-}
-
-.ws-layout {
-    min-width: 0;
-    height: 100%;
-}
-
-.sheet-sidebar {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-    padding: 15px 10px;
-    background: var(--surface-2);
-    border-right: 1px solid var(--line);
-}
-
-.app-sidebar {
-    position: sticky;
-    top: 0;
-    align-self: start;
-    height: 100vh;
-    box-sizing: border-box;
-    overflow-y: auto;
-}
-
-.sheet-sidebar-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 7px 5px;
-    color: var(--muted);
-    font-size: 10.5px;
-    font-weight: 620;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-}
-
-.sheet-sidebar-head span:last-child {
-    color: var(--muted-2);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0;
-}
-
-.sidebar-status {
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--line);
-}
-.sidebar-status[hidden] { display: none; }
-.sidebar-status .chips {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 3px;
-}
-.sidebar-status .chip {
-    width: 100%;
-    justify-content: flex-start;
-    min-height: 32px;
-    height: auto;
-    padding: 0 9px;
-    border-radius: var(--radius-xs);
-    text-align: left;
-}
-.sidebar-status .chip .n { margin-left: auto; }
-.sea-recommendation {
-    margin-top: 8px;
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
-}
-.sea-recommendation-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 7px 4px;
-    color: var(--muted);
-    font-size: 10.5px;
-    font-weight: 620;
-}
-.sea-recommendation-head .count {
-    margin-left: auto;
-    color: var(--muted-2);
-    font-size: 10px;
-    font-weight: 500;
-}
-.sea-recommendation-list {
-    display: grid;
-    gap: 3px;
-    max-height: 190px;
-    overflow-y: auto;
-    padding: 0 2px 2px;
-}
-.sea-recommendation-row {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 27px;
-    padding: 0 6px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-xs);
-    color: var(--ink-2);
-    font-size: 10.5px;
-}
-.sea-recommendation-row:hover { background: var(--surface); border-color: var(--line-2); }
-.sea-recommendation-row input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); }
-.sea-recommendation-row .sku {
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: var(--mono);
-}
-.sea-recommendation-row .avg { color: var(--accent-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sea-recommendation-empty { padding: 6px 7px; color: var(--muted-2); font-size: 10.5px; }
-.sea-recommendation-actions { display: flex; gap: 4px; margin-top: 5px; }
-.sea-recommendation-actions .link-btn { flex: 0 0 auto; padding: 4px 5px; font-size: 10.5px; }
-.sea-recommendation-actions .btn { flex: 1; min-width: 0; height: 27px; padding: 0 7px; font-size: 10.5px; justify-content: center; }
-
-.ws-main {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-width: 0;
-    min-height: 0;
-}
-
-.ws-head {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 16px;
-    min-height: 58px;
-    padding: 0 14px;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
-}
-
-.ws-context {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-    margin-right: auto;
-}
-.ws-context .eyebrow { margin: 0; font-size: 10px; letter-spacing: .06em; }
-.ws-context strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--ink-2);
-    font-size: 13px;
-    font-weight: 620;
-}
-
-.tabs {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-}
-.tabs::-webkit-scrollbar { width: 6px; }
-.tab-entry { min-width: 0; }
-.tabs > .tab-entry > .sidebar-status {
-    margin: -1px 0 4px 8px;
-    padding: 3px 0 7px 8px;
-    border-bottom: 0;
-    border-left: 1px solid var(--line);
-}
-.tabs > .tab-entry > .sidebar-status .sheet-sidebar-head {
-    padding: 0 7px 4px;
-}
-.tabs > .tab-entry > .sidebar-status .chip {
-    min-height: 29px;
-    padding: 0 8px;
-}
-.tab {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    width: 100%;
-    min-height: 38px;
-    padding: 8px 9px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-xs);
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 520;
-    text-align: left;
-    white-space: nowrap;
-    transition: color .15s ease, background .15s ease, border-color .15s ease;
-}
-.tab:hover { color: var(--ink-2); background: var(--surface); border-color: var(--line-2); }
-.tab .cnt {
-    min-width: 18px;
-    margin-left: auto;
-    padding: 0 5px;
-    border-radius: 6px;
-    background: var(--surface-3);
-    color: var(--muted-2);
-    font-size: 10.5px;
-    line-height: 16px;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-}
-.tab.active {
-    color: var(--accent-2);
-    font-weight: 620;
-    background: var(--accent-soft);
-    border-color: var(--accent-line);
-}
-.tab.active .cnt { background: rgba(255, 255, 255, .7); color: var(--accent-2); }
-.tab.active::before {
-    content: "";
-    position: absolute;
-    left: -1px;
-    top: 8px;
-    bottom: 8px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--accent);
-}
-
-.ws-tools { display: flex; align-items: center; gap: 4px; }
-.ws-tools .count { margin-left: 8px; }
-.search {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 32px;
-    padding: 0 8px 0 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-xs);
-    background: var(--surface-2);
-    color: var(--muted-2);
-    transition: .15s ease;
-}
-.search:focus-within { border-color: var(--accent-line); background: #fff; box-shadow: 0 0 0 3px rgba(47, 107, 83, .08); }
-.search input {
-    width: 208px;
-    border: 0;
-    outline: 0;
-    background: none;
-    color: var(--ink);
-    font: inherit;
-    font-size: 12px;
-}
-.search input::placeholder { color: var(--muted-2); }
-.search kbd {
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--muted-2);
-    border: 1px solid var(--line);
-    border-bottom-width: 2px;
-    border-radius: 4px;
-    padding: 0 4px;
-    background: #fff;
-}
-
-.ws-bar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 12px;
-    padding: 9px 14px;
-    border-bottom: 1px solid var(--line-2);
-    background: var(--surface);
-}
-.chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 27px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--ink-2);
-    font-size: 11.5px;
-    transition: .15s ease;
-}
-.chip:hover { border-color: #cfc8b8; background: var(--surface-2); }
-.chip .n { color: var(--muted-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.chip.active {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: #fff;
-}
-.chip.active .n { color: rgba(255, 255, 255, .6); }
-.chip .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55; }
-.chip .dot.danger { background: var(--danger); opacity: 1; }
-.chip .dot.warn { background: #c08a18; opacity: 1; }
-
-.ws-bar-right { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
-.count { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.count b { color: var(--ink-2); font-weight: 600; }
-.link-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 11.5px;
-    color: var(--accent);
-    padding: 4px 6px;
-    border-radius: 6px;
-}
-.link-btn:hover { background: var(--accent-soft); }
-.link-btn[hidden] { display: none; }
-
-/* ----------------------------------------------------------------- table */
-.tablewrap {
-    flex: 1 1 auto;
-    overflow: auto;
-    max-height: none;
-    min-height: 0;
-    background: var(--surface);
-    overscroll-behavior: contain;
-}
-
-.grid {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0;
-    table-layout: fixed;
-    font-size: 12px;
-    color: var(--ink-2);
-}
-
-.grid thead th {
-    position: sticky;
-    top: 0;
-    z-index: 6;
-    padding: 7px 8px 6px;
-    background: var(--surface-2);
-    border-bottom: 1px solid var(--line);
-    text-align: left;
-    vertical-align: top;
-    font-weight: 500;
-    color: var(--muted);
-    white-space: nowrap;
-    cursor: pointer;
-    user-select: none;
-}
-.grid thead th:hover { background: #f7f5ee; }
-.th-top { display: flex; align-items: center; gap: 4px; height: 16px; }
-.th-name { font-size: 11px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; }
-.th-sort { width: 10px; height: 10px; opacity: 0; color: var(--muted-2); }
-.grid thead th:hover .th-sort { opacity: .7; }
-.grid thead th.sorted .th-sort { opacity: 1; color: var(--accent); }
-.grid thead th.sorted .th-name { color: var(--ink-2); }
-.grid thead th.sorted.asc .th-sort { transform: rotate(180deg); }
-
-.th-filter {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
-    width: 100%;
-    height: 20px;
-    margin-top: 3px;
-    padding: 0 5px;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--muted-2);
-    font-size: 10px;
-    text-align: left;
-    opacity: .55;
-    transition: .14s ease;
-}
-.grid thead th:hover .th-filter { opacity: 1; border-color: var(--line-2); background: var(--surface); color: var(--muted); }
-.th-filter .v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.th-filter .ic { width: 9px; height: 9px; opacity: .6; }
-.th-filter.active {
-    opacity: 1;
-    border-color: var(--accent-line);
-    background: var(--accent-soft);
-    color: var(--accent-2);
-    font-weight: 520;
-    font-size: 10.5px;
-}
-
-.grid tbody td {
-    height: 35px;
-    padding: 0 8px;
-    border-bottom: 1px solid var(--line-2);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    vertical-align: middle;
-}
-.grid tbody tr { cursor: pointer; }
-.grid tbody tr:hover td { background: #faf8f2; }
-.grid tbody tr.is-active td { background: #f6f3e9; }
-.grid tbody tr.is-dim td { color: var(--muted); }
-
-td.n, th.n { text-align: right; }
-td.n { font-variant-numeric: tabular-nums; }
-.qty-input {
-    width: 68px;
-    padding: 5px 6px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-.qty-input:hover { border-color: var(--line); background: var(--surface); }
-.qty-input:focus { outline: 2px solid var(--accent-line); border-color: var(--accent); background: var(--surface); color: var(--ink); -webkit-text-fill-color: var(--ink); }
-.qty-input.dirty { border-color: #d6b65e; background: #fff9df; color: var(--ink); }
-td.zero { color: var(--muted-2); }
-td.sku { font-family: var(--mono); font-size: 11.5px; color: var(--ink); letter-spacing: -.01em; }
-td.dim { color: var(--muted-2); }
-
-tr.risk td:first-child { box-shadow: inset 2px 0 0 var(--danger); }
-tr.warn td:first-child { box-shadow: inset 2px 0 0 #c08a18; }
-
-/* 冻结列 */
-th.pin, td.pin { position: sticky; z-index: 4; background: var(--surface); }
-th.pin { z-index: 8; background: var(--surface-2); }
-th.pin:hover { background: #f7f5ee; }
-td.pin { background: var(--surface); }
-tr:hover td.pin { background: #faf8f2; }
-tr.is-active td.pin { background: #f6f3e9; }
-td.pin.edge, th.pin.edge { box-shadow: 10px 0 14px -12px rgba(26, 24, 21, .5); }
-
-/* 单元格语义色（柔和版） */
-td.mark-low-stock { background: var(--danger-soft) !important; color: #97271c !important; font-weight: 600; }
-td.mark-half-finished, td.mark-overdue, td.mark-reduced-order, td.mark-low-inventory-fee {
-    background: var(--warn-soft) !important; color: #7d5407 !important;
-}
-td.mark-variation { background: var(--blue-soft) !important; color: var(--blue) !important; }
-td.mark-surge { background: #fff1e6 !important; color: #b45309 !important; }
-td.mark-recent-sales { background: var(--green-soft) !important; color: #1e5c3b !important; }
-td.mark-clearance { background: #e8e3d6 !important; color: #5f5a4d !important; }
-.tag-clear {
-    margin-left: 6px; padding: 1px 4px 1px 5px; border-radius: 4px;
-    background: #d7d0bd; color: #4f4a3e; font-size: 10px; font-weight: 600;
-    letter-spacing: .02em; vertical-align: 1px; white-space: nowrap;
-    font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
-}
-#grid tbody tr.is-dim td:first-child { box-shadow: inset 3px 0 0 #b5ad99; }
-td.mark-new-product, td.mark-new-local, td.mark-falling { background: #201d19 !important; color: #fff !important; }
-td.mark-new-product .tag, td.mark-new-local .tag { color: #fff; }
-td.mark-falling b { color: inherit; }
-td.mark-falling .dim { color: rgba(255, 255, 255, .78); }
-td.mark-only-local, td.mark-expedite { color: #b3261e !important; font-weight: 700; }
-td.mark-shipping-transit { background: var(--warn-soft) !important; color: #b3261e !important; font-weight: 600; }
-td.mark-ocean { color: #1663a8 !important; font-weight: 700; }
-td.mark-sales-rise { color: #b3261e !important; font-weight: 700; }
-td.mark-recent-plan { font-style: italic; }
-
-/* 原始 Excel 配色（一键切回） */
-body.raw td.mark-low-stock { background: #ff0000 !important; color: #fff !important; }
-body.raw td.mark-half-finished, body.raw td.mark-overdue,
-body.raw td.mark-reduced-order, body.raw td.mark-low-inventory-fee,
-body.raw td.mark-shipping-transit { background: #ffff00 !important; color: #000 !important; }
-body.raw td.mark-variation { background: #00b0f0 !important; color: #000 !important; }
-body.raw td.mark-surge { background: #d9eaf7 !important; color: #000 !important; }
-body.raw td.mark-recent-sales { background: #00b050 !important; color: #000 !important; }
-body.raw td.mark-clearance { background: #a6a6a6 !important; color: #000 !important; }
-body.raw td.mark-new-product, body.raw td.mark-new-local, body.raw td.mark-falling { background: #000 !important; color: #fff !important; }
-
-/* 主表用标签承载状态，数字保留统一的阅读层级。 */
-.grid.label-view tbody td {background:#fff!important;color:#3d4742!important;font-weight:400!important;font-style:normal!important;}
-.grid.label-view tbody tr:hover td {background:#f7faf8!important;}
-.grid.label-view tbody tr.is-active td {background:#eff5f1!important;}
-.grid.label-view tbody tr td:first-child {box-shadow:none!important;}
-.grid.label-view td :is(.t-danger,.t-warn,.t-ocean,.dim,.inf) {color:inherit!important;}
-.grid.label-view .qty-input {width:100%;min-width:48px;box-sizing:border-box;background:#f5f7f6!important;border:1px solid #e0e6e2!important;color:#34443b!important;-webkit-text-fill-color:#34443b!important;}
-.grid.label-view .qty-input.dirty {background:#edf7f0!important;border-color:#69a284!important;}
-.grid.label-view .qty-input:focus {outline:2px solid #d6e9dd;border-color:#478263!important;}
-.sku-identity {display:block;line-height:17px;}
-.sku-statuses {display:flex;gap:4px;align-items:center;margin-top:3px;min-height:16px;font-family:system-ui,sans-serif;letter-spacing:0;}
-.sku-status {display:inline-flex;align-items:center;white-space:nowrap;font-size:10px;line-height:16px;padding:0 6px;border-radius:4px;background:#f0f2f1;color:#66716a;}
-.sku-status.danger {background:#fceceb;color:#aa4740;}
-.sku-status.warn {background:#fff2dd;color:#926821;}
-.sku-status.order {background:#eaf4ed;color:#3d7755;}
-.sku-status.mute {background:#edf0ee;color:#748078;}
-.sku-status.more {padding:0 4px;background:#f4f5f4;color:#879189;cursor:help;}
-.grid.label-view .tag-clear {display:none;}
-/* 可售天数：纯数字显示 */
-td .inf { color: var(--muted-2); }
-
-.ws-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 9px 14px;
-    border-top: 1px solid var(--line);
-    background: var(--surface-2);
-    color: var(--muted);
-    font-size: 11.5px;
-    font-variant-numeric: tabular-nums;
-}
-.ws-foot b { color: var(--ink-2); font-weight: 600; }
-
-.empty {
-    padding: 64px 20px;
-    text-align: center;
-    color: var(--muted);
-}
-.empty .ic { width: 26px; height: 26px; margin: 0 auto 10px; color: var(--muted-2); }
-
-/* ---------------------------------------------------------------- drawer */
-.scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    background: rgba(26, 24, 21, .16);
-    backdrop-filter: blur(1.5px);
-    animation: fade .18s ease;
-}
-.scrim[hidden] { display: none; }
-@keyframes fade { from { opacity: 0; } }
-
-.drawer {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    z-index: 60;
-    display: flex;
-    flex-direction: column;
-    width: min(1280px, calc(100vw - 24px));
-    height: calc(100vh - 24px);
-    max-width: none;
-    transform: translate(-50%, -50%);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    box-shadow: 0 28px 80px -24px rgba(26, 24, 21, .55);
-    overflow: hidden;
-    animation: modal-in .22s cubic-bezier(.22, .8, .3, 1);
-}
-.drawer[hidden] { display: none; }
-@keyframes modal-in { from { transform: translate(-50%, -48%) scale(.985); opacity: .35; } }
-
-.drawer-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 18px 18px 14px;
-    border-bottom: 1px solid var(--line);
-}
-.drawer-head h2 { margin: 5px 0 0; font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
-.drawer-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
-.pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 22px;
-    padding: 0 8px;
-    border-radius: 6px;
-    background: var(--surface-3);
-    color: var(--ink-2);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-}
-.pill.danger { background: var(--danger-soft); color: #93271c; }
-.pill.warn { background: var(--warn-soft); color: #7d5407; }
-.pill.ok { background: var(--green-soft); color: var(--green); }
-.pill.ink { background: #201d19; color: #fff; }
-.pill.line { background: transparent; border: 1px solid var(--line); color: var(--muted); }
-
-.drawer-body { flex: 1; overflow: auto; padding: 4px 18px 18px; }
-
-.dsec { padding: 15px 0; border-bottom: 1px solid var(--line-2); }
-.dsec:last-child { border-bottom: 0; }
-.dsec h3 {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 10px;
-    font-size: 11px;
-    font-weight: 560;
-    letter-spacing: .09em;
-    text-transform: uppercase;
-    color: var(--muted);
-}
-.dsec h3 span { letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--muted-2); }
-
-.verdict {
-    padding: 12px 13px;
-    border: 1px solid #f0dcd6;
-    border-radius: var(--radius-sm);
-    background: linear-gradient(180deg, #fdf2ef, #fdf8f6);
-}
-.verdict.ok { border-color: var(--accent-line); background: linear-gradient(180deg, #f0f6f2, #fafcfb); }
-.verdict p { margin-top: 8px; font-size: 12.5px; line-height: 1.65; color: var(--ink-2); }
-.verdict b { font-weight: 620; color: var(--ink); font-variant-numeric: tabular-nums; }
-
-.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tile {
-    padding: 10px 11px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-xs);
-    background: var(--surface-2);
-}
-.tile span { display: block; font-size: 10.5px; color: var(--muted); }
-.tile b {
-    display: block;
-    margin-top: 3px;
-    font-size: 18px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -.01em;
-}
-.tile b small { font-size: 10.5px; font-weight: 400; color: var(--muted); margin-left: 2px; }
-
-table.calc { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-table.calc th {
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--line);
-    text-align: left;
-    font-weight: 500;
-    color: var(--muted);
-    font-size: 10.5px;
-}
-table.calc td { padding: 7px 8px; border-bottom: 1px solid var(--line-2); color: var(--ink-2); }
-table.calc td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
-table.calc tr:last-child td { border-bottom: 0; background: var(--surface-2); }
-table.calc td.formula { color: var(--muted); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
-table.calc tr.strong td { background: var(--accent-soft); color: var(--accent-2); }
-table.calc tr.strong td:last-child { color: var(--accent-2); }
-
-.proj { margin-top: 2px; }
-.proj svg { display: block; width: 100%; height: auto; }
-.proj-legend { display: flex; align-items: center; gap: 14px; margin-top: 6px; font-size: 10.5px; color: var(--muted); }
-.proj-legend i { display: inline-block; width: 14px; height: 2px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
-.proj-legend .l1 i { background: var(--accent); }
-.proj-legend .l2 i { background: #d0604f; }
-.proj-hint { margin-top: 7px; font-size: 11px; color: var(--muted); line-height: 1.6; }
-
-.kv { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-.kv td { padding: 6px 0; border-bottom: 1px dashed var(--line-2); }
-.kv tr:last-child td { border-bottom: 0; }
-.kv td:first-child { color: var(--muted); width: 42%; }
-.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
-
-.taglist { display: flex; flex-wrap: wrap; gap: 6px; }
-.mtag {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 23px;
-    padding: 0 8px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    font-size: 10.5px;
-    color: var(--ink-2);
-}
-.mtag i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
-.mtag.danger i { background: #e0a79f; }
-.mtag.warn i { background: #e6c681; }
-.mtag.ink i { background: #3a352d; }
-.mtag.mute i { background: #d3cfc2; }
-.mtag.blue i { background: #a8c6e2; }
-.mtag.orange i { background: #e6a36b; }
-.mtag.green i { background: #a9cdb7; }
-
-.notes { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
-.note {
-    padding: 9px 10px;
-    border-left: 2px solid var(--line);
-    border-radius: 0 6px 6px 0;
-    background: var(--surface-2);
-    font-size: 11.5px;
-    line-height: 1.6;
-    color: var(--ink-2);
-    white-space: pre-wrap;
-}
-.note b { display: block; margin-bottom: 3px; font-size: 10.5px; color: var(--muted); font-weight: 500; }
-
-.drawer-foot {
-    display: flex;
-    gap: 8px;
-    padding: 12px 18px;
-    border-top: 1px solid var(--line);
-    background: var(--surface-2);
-}
-.drawer-foot .btn { flex: 1; justify-content: center; }
-
-/* -------------------------------------------------------------- popovers */
-.pop {
-    position: fixed;
-    z-index: 70;
-    width: 258px;
-    max-height: 380px;
-    display: flex;
-    flex-direction: column;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    box-shadow: 0 24px 48px -24px rgba(26, 24, 21, .5), 0 2px 6px rgba(26, 24, 21, .06);
-    overflow: hidden;
-    animation: pop .14s ease;
-}
-.pop[hidden] { display: none; }
-@keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
-
-.pop-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 10px;
-    border-bottom: 1px solid var(--line-2);
-}
-.pop-head .t { font-size: 11.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pop-head .spacer { flex: 1; }
-.pop-search {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 8px 10px 4px;
-    padding: 0 8px;
-    height: 28px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    color: var(--muted-2);
-}
-.pop-search input { flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-size: 11.5px; background: none; }
-.pop-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 8px; }
-.filter-option {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 7px;
-    border-radius: 6px;
-    font-size: 11.5px;
-    color: var(--ink-2);
-    cursor: pointer;
-}
-.filter-option:hover { background: var(--surface-2); }
-.filter-option input {
-    margin: 0;
-    width: 13px;
-    height: 13px;
-    accent-color: var(--accent);
-    flex: none;
-}
-.filter-option .txt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.filter-option .cnt { color: var(--muted-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.filter-option.muted { color: var(--muted); font-size: 11px; }
-.pop-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 10px;
-    border-top: 1px solid var(--line-2);
-    background: var(--surface-2);
-}
-.pop-foot .hint { font-size: 10.5px; color: var(--muted); }
-.pop-foot button { font-size: 11px; color: var(--accent); font-weight: 520; }
-
-/* Keep popover controls visible; only the option list scrolls. */
-.pop-head, .pop-search, .pop-foot {flex-shrink:0;}
-.pop.filter-pop {width:320px;max-height:min(480px,calc(100dvh - 24px));}
-.filter-pop .filter-option {min-height:38px;padding:8px 10px;font-size:13px;gap:10px;}
-.filter-pop .filter-option input {width:16px;height:16px;}
-.filter-pop .pop-search {height:36px;}
-.filter-pop .pop-search input {font-size:13px;}
-.filter-pop .pop-foot {flex-wrap:wrap;justify-content:flex-end;}
-.filter-pop .pop-foot .hint {flex:1 0 100%;}
-.filter-pop .pop-foot button {min-height:32px;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);}
-.filter-pop .pop-foot [data-apply] {background:var(--accent);color:white;border-color:var(--accent);}
-.sea-recommendation-head {cursor:pointer;list-style:none;min-height:34px;}
-.sea-recommendation-head::-webkit-details-marker {display:none;}
-.sea-chevron {margin-left:4px;transition:transform .15s;}
-.sea-recommendation[open] .sea-chevron {transform:rotate(180deg);}
-.sea-recommendation:not([open]) {border-left:0;}
-
-#seaRecommendationView[hidden], #replenishmentView[hidden], #stats[hidden] {display:none!important;}
-.sea-directory {margin-top:8px;width:100%;}
-.sea-details .sea-recommendation-list {max-height:calc(100dvh - 260px);min-height:220px;padding:8px 14px;}
-.sea-detail-columns, .sea-details .sea-recommendation-row {display:grid;grid-template-columns:24px minmax(0,1fr) 140px;gap:12px;align-items:center;}
-.sea-detail-columns {padding:12px 22px;background:var(--surface-2);border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);}
-.sea-details .sea-recommendation-row {min-height:46px;padding:9px 8px;border-bottom:1px solid var(--line-2);}
-.sea-details .sea-recommendation-row .sku,.sea-details .sea-recommendation-row .avg {font-size:13px;}
-.sea-details .sea-recommendation-row input {width:16px;height:16px;}
-.sea-detail-hint {margin:6px 0 0;color:var(--muted);font-size:12px;}
-.sea-details .sea-recommendation-actions .btn {height:34px;font-size:12px;flex:none;padding:0 14px;}
-
-.pop.cols { max-height: 420px; }
-.cols-list { display: grid; grid-template-columns: 1fr; gap: 1px; padding: 4px 6px 8px; }
-.cols-list label {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 5px 7px;
-    border-radius: 6px;
-    font-size: 11.5px;
-    cursor: pointer;
-}
-.cols-list label:hover { background: var(--surface-2); }
-.cols-list input { margin: 0; width: 13px; height: 13px; accent-color: var(--accent); }
-.cols-list label.locked { color: var(--muted-2); cursor: not-allowed; }
-
-/* ------------------------------------------------------------------ dialog */
-.dlg {
-    width: min(760px, calc(100vw - 32px));
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    background: var(--surface);
-    box-shadow: 0 40px 80px -40px rgba(26, 24, 21, .65);
-}
-.dlg::backdrop { background: rgba(26, 24, 21, .28); backdrop-filter: blur(2px); }
-.dlg-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 18px 20px 14px;
-    border-bottom: 1px solid var(--line);
-}
-.dlg-head h3 { font-size: 16px; font-weight: 600; }
-.dlg-head p { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
-.purchase-dialog { position: relative; width: min(980px, calc(100vw - 24px)); overflow: visible; }
-.purchase-summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px 20px;
-    border-bottom: 1px solid var(--line-2);
-    background: var(--surface-2);
-    color: var(--muted);
-    font-size: 11.5px;
-}
-.purchase-summary b { color: var(--ink-2); }
-.purchase-table-wrap { max-height: min(58vh, 560px); overflow: auto; }
-.purchase-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.purchase-table th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: 9px 12px;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface-2);
-    color: var(--muted);
-    font-size: 10.5px;
-    font-weight: 600;
-    text-align: left;
-}
-.purchase-table th .purchase-filter {
-    display: block;
-    width: 100%;
-    min-width: 72px;
-    margin-top: 5px;
-    padding: 4px 6px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--ink-2);
-    font: inherit;
-    font-size: 10.5px;
-    font-weight: 400;
-}
-.purchase-table th .purchase-filter:focus { outline: 2px solid var(--accent-line); border-color: var(--accent); }
-.purchase-table th .purchase-filter.select-filter { min-width: 76px; }
-.purchase-filter-button {
-    display: block;
-    width: 100%;
-    min-width: 72px;
-    margin-top: 5px;
-    padding: 4px 6px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--muted);
-    font: inherit;
-    font-size: 10.5px;
-    font-weight: 400;
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.purchase-filter-button:hover, .purchase-filter-button.on { border-color: var(--accent); color: var(--accent-2); background: var(--accent-soft); }
-.purchase-filter-button.active { color: var(--accent-2); font-weight: 600; }
-.purchase-filter-pop { position: absolute; max-height: 310px; }
-.purchase-table td { padding: 8px 12px; border-bottom: 1px solid var(--line-2); color: var(--ink-2); }
-.purchase-table tr:last-child td { border-bottom: 0; }
-.purchase-table td.n, .purchase-table th.n { text-align: right; }
-.purchase-table td.sku { font-family: var(--mono); font-size: 11px; }
-.purchase-table .check-cell { width: 44px; text-align: center; }
-.purchase-table input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent); }
-.purchase-table input[type="number"] {
-    width: 104px;
-    padding: 6px 8px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--surface);
-    color: var(--ink);
-    font: inherit;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-.purchase-table input[type="number"]:focus { outline: 2px solid var(--accent-line); border-color: var(--accent); }
-.purchase-table tr.unselected td { color: var(--muted-2); background: #faf9f5; }
-.purchase-table tr.unselected input[type="number"] { color: var(--muted); background: var(--surface-2); }
-.purchase-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 20px 17px; border-top: 1px solid var(--line); }
-.purchase-empty { padding: 46px 20px; text-align: center; color: var(--muted); }
-.legend-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    padding: 16px 20px 22px;
-    max-height: 60vh;
-    overflow: auto;
-}
-.legend-item {
-    display: grid;
-    grid-template-columns: 52px 1fr;
-    gap: 11px;
-    align-items: center;
-    padding: 10px;
-    border: 1px solid var(--line-2);
-    border-radius: 10px;
-    background: var(--surface-2);
-}
-.legend-swatch {
-    display: grid;
-    place-items: center;
-    height: 30px;
-    border-radius: 6px;
-    font-size: 10.5px;
-    font-weight: 600;
-    color: var(--ink-2);
-    background: var(--surface-3);
-}
-.sw-danger { background: var(--danger-soft); color: #93271c; }
-.sw-warn { background: var(--warn-soft); color: #7d5407; }
-.sw-ink { background: #201d19; color: #fff; }
-.sw-mute { background: #f0eee7; color: #6d685c; }
-.sw-blue { background: var(--blue-soft); color: var(--blue); }
-.sw-orange { background: #fff1e6; color: #b45309; }
-.sw-green { background: var(--green-soft); color: var(--green); }
-.legend-item strong { display: block; font-size: 11.5px; font-weight: 600; }
-.legend-item div span { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); line-height: 1.5; }
-.t-danger { color: #b3261e; }
-.t-ocean { color: #1663a8; }
-
-/* ------------------------------------------------------------------ toast */
-.toast {
-    position: fixed;
-    left: 50%;
-    bottom: 26px;
-    z-index: 90;
-    transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 16px;
-    border-radius: 999px;
-    background: #201d19;
-    color: #fdfcf8;
-    font-size: 12px;
-    box-shadow: 0 18px 40px -20px rgba(0, 0, 0, .7);
-    animation: toastIn .18s ease;
-}
-.toast[hidden] { display: none; }
-.toast .ic { color: #8fd0a9; }
-@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 8px); } }
-
-.tooltip {
-    position: fixed;
-    z-index: 95;
-    max-width: 300px;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: #201d19;
-    color: #f7f5ef;
-    font-size: 11px;
-    line-height: 1.55;
-    white-space: pre-wrap;
-    pointer-events: none;
-    box-shadow: 0 14px 30px -16px rgba(0, 0, 0, .8);
-}
-.tooltip[hidden] { display: none; }
-
-/* ------------------------------------------------------------- responsive */
-@media (max-width: 1280px) {
-    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .search input { width: 150px; }
-}
-
-@media (max-width: 900px) {
-    .app-shell { display: block; }
-    .app-sidebar { position: static; height: auto; min-height: 0; overflow: visible; }
-    .sidebar-brand { margin: -10px -10px 7px; }
-    .topbar { height: auto; min-height: 54px; padding: 9px 12px; align-items: stretch; flex-direction: column; }
-    .topbar-title { padding: 0 0 5px; }
-    .topbar-right { width: 100%; flex-wrap: wrap; gap: 6px; }
-    .topbar .head-actions { width: 100%; padding-bottom: 0; }
-    .page { padding: 16px 12px 26px; height: auto; min-height: auto; overflow: visible; }
-    .pagehead { flex-direction: column; align-items: flex-start; }
-    .head-actions { width: 100%; flex-wrap: wrap; }
-    .head-actions .btn { flex: 1; justify-content: center; }
-    .who { display: none; }
-    .ws-layout { display: block; }
-    .sheet-sidebar { gap: 6px; padding: 10px; border-right: 0; border-bottom: 1px solid var(--line); }
-    .sheet-sidebar-head { padding: 0 3px 2px; }
-    .tabs { flex-direction: row; gap: 4px; overflow-x: auto; overflow-y: hidden; }
-    .tab { width: auto; flex: 0 0 auto; min-height: 34px; padding: 7px 9px; }
-    .tab.active::before { left: 5px; top: 6px; bottom: 6px; }
-    .ws-head { flex-wrap: wrap; padding: 0 10px 6px; }
-    .ws-tools { width: 100%; }
-    .search { flex: 1; }
-    .search input { width: 100%; }
-    .legend-list { grid-template-columns: 1fr; }
-    .drawer { width: calc(100vw - 16px); height: calc(100vh - 16px); border-radius: 10px; }
-    .ws-foot { flex-direction: column; align-items: flex-start; }
-}
-
-/* ------------------------------------------------------------------ 生产页补充 */
-.meta-chip .sdot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .75; }
-.meta-chip.warn { border-color: #ecd9ad; background: var(--warn-soft); color: var(--warn); }
-.meta-chip.warn::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #c08a18; flex: 0 0 auto; }
-.meta-chip.danger { border-color: #f0d3cd; background: var(--danger-soft); color: var(--danger); }
-.meta-chip.danger::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--danger); flex: 0 0 auto; }
-.meta-chip.plain::before { display: none; }
-.btn[hidden], .pill[hidden], .drawer-foot [hidden] { display: none !important; }
-td.zero { color: var(--muted-2); }
-td.dim { color: var(--muted); }
-
-.sales-spark {display:block;width:100%;min-width:120px;height:42px;cursor:crosshair;}
-.trend-large {width:100%;height:190px;}
-.sales-echarts-tooltip {pointer-events:none!important;z-index:150!important;}
-.sales-spark:focus-visible {outline:2px solid #b4d2c0;outline-offset:-2px;border-radius:4px;}
-.spark-cell {padding:1px 6px!important;}
-.spark-heading span {display:block;margin-top:5px;font-size:10px;color:var(--muted);font-weight:400;}
-.spark-missing {font-size:11px;color:var(--muted);}
-/* --------------------------------------------------- 逐日销量走势（明细抽屉） */
-.trend { margin-top: 2px; }
-.trend svg { display: block; width: 100%; height: auto; margin-top: 2px; }
-.trend-loading,
-.trend-empty { font-size: 11.5px; color: var(--muted-2); padding: 14px 0 6px; line-height: 1.6; }
-.trend-sum { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; font-size: 11px; color: var(--muted); }
-.trend-sum b { color: var(--ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
-
-
-/* 运营表：统一表头、数字基线与亮黄色交互层级。 */
-.brand-mark {background:#ffdf24;color:#302900;box-shadow:0 4px 12px -6px #b99900;}
-.btn.primary {background:#ffdf24;border-color:#e8c818;color:#302900;font-weight:600;}
-.btn.primary:hover {background:#ffe95c;border-color:#d4b600;}
-.grid thead th {height:82px;padding:10px 10px 8px;vertical-align:top;}
-.th-top {height:34px;align-items:center;}
-.th-name {white-space:normal;line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
-.th-sort {flex-shrink:0;margin-left:auto;}
-.th-filter {margin-top:6px;}
-.numeric-heading .th-top {justify-content:flex-end;}
-.numeric-heading .th-name {text-align:right;}
-.numeric-heading .th-sort {margin-left:0;}
-.grid tbody td {height:58px;padding:6px 10px;font-variant-numeric:tabular-nums;}
-.grid.label-view tbody tr:hover td {background:#fffdef!important;}
-.grid.label-view tbody tr.is-active td {background:#fff7c2!important;}
-.grid.label-view .qty-input {text-align:right;background:#fffdf1!important;border-color:#e5dfbd!important;color:#423b20!important;-webkit-text-fill-color:#423b20!important;}
-.grid.label-view .qty-input:focus {outline:2px solid #ffed86;border-color:#b99900!important;}
-.grid.label-view .qty-input.dirty {background:#fff4a8!important;border-color:#c4a400!important;}
-.link-btn, .pop-foot button, .grid thead th.sorted .th-sort {color:var(--accent-2);}
-.sales-spark {height:54px;}
-.sales-spark:focus-visible {outline-color:#b99900;}
-.spark-heading {vertical-align:middle!important;}
-.spark-heading span {color:#8a8061;}
-
-
-/* 固定信息列与表头采用相同的对齐方式，避免短值偏向列边缘。 */
-.grid .identity-heading, .grid .identity-cell {text-align:center;}
-.grid .identity-heading .th-top {justify-content:center;position:relative;}
-.grid .identity-heading .th-name {text-align:center;}
-.grid .identity-heading .th-sort {position:absolute;right:0;margin:0;}
-.grid .identity-heading .th-filter {justify-content:center;position:relative;}
-.grid .identity-heading .th-filter .ic {position:absolute;right:4px;}
-.grid .identity-cell {border-right:1px solid #f1eee5;}
-.sku-identity {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px;font-weight:600;}
-.grid .clearance-action {height:24px;padding:0 8px;font-size:11px;line-height:22px;flex-shrink:0;background:#fff4a8;border:1px solid #d6b72e;color:#594600;box-shadow:none;}
-.grid .clearance-action:hover {background:#ffe35b;border-color:#ad8900;}
-.sku-statuses {gap:5px;margin-top:5px;min-height:22px;}
-.sku-status {font-size:11px;font-weight:600;line-height:20px;padding:0 7px;border:1px solid #c8d0cb;border-radius:5px;}
-.sku-status.danger {background:#ffe1de;color:#9d251c;border-color:#e99c94;}
-.sku-status.warn {background:#ffedbc;color:#805000;border-color:#e3bd5d;}
-.sku-status.order {background:#d9f0df;color:#23683d;border-color:#8fc6a0;}
-.sku-status.mute {background:#e8ecea;color:#46574d;border-color:#b7c3bb;}
-.sku-status.more {padding:0 6px;background:#e8ecea;color:#46574d;border-color:#b7c3bb;}
-.grid.label-view tbody td {height:68px;}
-
-
-/* 表头和 SKU 信息同步加强，标签完整展示。 */
-.grid thead th {height:88px;padding:10px 10px 9px;background:#f5f2e7;border-top:1px solid #e1dac3;border-bottom:2px solid #d8c982;color:#514a35;}
-.grid thead th.pin {background:#f5f2e7;}
-.grid .th-name {font-size:12px;font-weight:650;line-height:18px;-webkit-line-clamp:2;}
-.grid .th-top {height:38px;position:relative;padding-right:12px;}
-.grid .th-sort {position:absolute;right:0;margin:0;opacity:.4;}
-.grid .numeric-heading .th-name {flex:1;}
-.grid .identity-heading .th-top {padding:0 12px;}
-.grid .th-filter {height:23px;margin-top:5px;border-color:#e2decd;background:#fffdf6;color:#817963;opacity:1;}
-.grid .th-filter:hover {border-color:#bca956;background:#fff8d5;}
-.grid .spark-heading {font-size:12px;font-weight:650;}
-.grid .spark-heading span {font-weight:400;}
-.grid.label-view td.sku {padding:10px 12px;white-space:normal;overflow:visible;}
-.sku-code {font-size:13px;font-weight:700;color:#263c31;line-height:24px;overflow-wrap:anywhere;}
-.sku-identity {gap:10px;}
-.sku-statuses {flex-wrap:wrap;gap:5px;margin-top:7px;}
-.sku-status {font-size:12px;line-height:22px;padding:0 7px;}
-.grid.label-view tbody td {height:78px;}
-
-
-/* 表头由内容撑高，短字段完整显示，长字段自然换行。 */
-.grid thead th {height:auto;vertical-align:top;padding:12px 10px 10px;white-space:normal;}
-.grid .th-top {height:auto;min-height:38px;display:flex;align-items:center;padding-right:14px;}
-.grid .th-name {display:block;overflow:visible;text-overflow:clip;-webkit-line-clamp:unset;white-space:normal;word-break:normal;overflow-wrap:break-word;line-height:19px;}
-.grid .identity-heading .th-top {padding:0 10px;}
-.grid .identity-heading .th-name {white-space:nowrap;}
-.grid .th-filter {margin-top:8px;}
-.grid .sku-identity {justify-content:flex-start;}
-
-
-.grid.label-view .sku-code {font-weight:500;}
-.grid.label-view .sku-code.new-code {color:#111!important;font-weight:800;}
-.grid.label-view .sku-code.ocean-code, .grid.auxiliary-grid .sku-code.ocean-code {color:#1469d2!important;font-weight:700;}
-
-.grid .status-heading {cursor:default;}
-.status-hint {display:block;margin-top:8px;line-height:23px;font-size:11px;font-weight:400;color:#817963;}
-.grid.label-view td.status-cell {white-space:normal;padding:9px 10px;overflow:visible;}
-.status-cell .sku-statuses {margin:0;gap:5px;}
-.status-cell .sku-status.ink {background:#25221d;color:#fff;border-color:#25221d;}
-.status-cell .sku-status.blue {background:#e6f0fa;color:#1b5b98;border-color:#b4cfe8;}
-.status-cell .sku-status.orange {background:#fff0e3;color:#af530c;border-color:#efbe98;}
-.status-cell .sku-status.green {background:#e3f2e8;color:#226b43;border-color:#a9d1b7;}
-.status-cell .sku-status.line {background:#f1f0ec;color:#655e4d;border-color:#d1ccbd;font-style:italic;}
-
-/* 状态每行最多三项，后续标签自动换行。 */
-.status-cell .sku-statuses {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:5px;}
-.status-cell .sku-status {justify-content:center;white-space:normal;word-break:break-word;text-align:center;min-width:0;}
-
-/* 紧凑信息列；行高由走势与状态标签实际高度决定。 */
-.grid.label-view tbody td {height:58px;padding-top:6px;padding-bottom:6px;}
-.grid.label-view td.sku {padding:6px 10px;}
-.grid.label-view td.status-cell {padding:6px 10px;}
-.grid.label-view .sku-identity {min-height:24px;}
-.grid .th-top {min-height:38px;}
-.grid .identity-heading .th-top {padding-left:0;padding-right:10px;}
-
-/* 固定表头层级高于可滚动表头，列名完整单行显示。 */
-.grid thead th.pin {z-index:12;background:#f5f2e7;}
-.grid .th-top {display:flex;flex-wrap:nowrap;gap:5px;height:24px;min-height:24px;}
-.grid .th-name, .grid .identity-heading .th-name {white-space:nowrap;overflow:visible;overflow-wrap:normal;word-break:normal;flex:0 0 auto;}
-.grid .numeric-heading .th-name {flex:0 0 auto;}
-.grid .field-help {display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;min-width:15px;padding:0;border:1px solid #aaa18a;border-radius:50%;background:transparent;color:#82775e;font:600 10px/1 sans-serif;cursor:help;}
-.grid .field-help:hover,.grid .field-help:focus-visible {background:#ffed93;border-color:#a68a00;color:#4d410a;}
-.grid .spark-heading .th-top span {display:inline;margin:0;color:#514a35;font-size:12px;font-weight:650;}
-
-.topbar-title .replenishment-heading {display:flex;align-items:baseline;gap:10px;line-height:24px;}
-.amazon-wordmark {display:block;object-fit:contain;width:78px;height:28px;flex-shrink:0;align-self:center;transform:translateY(3px);}
-
-/* 筛选入口与列名同排，漏斗高亮表示该列已有筛选。 */
-.grid .th-top .th-filter {position:static;display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:24px;min-width:24px;margin:0 0 0 auto;padding:4px;border:1px solid transparent;border-radius:5px;background:transparent;color:#8b826d;opacity:1;}
-.grid .th-top .th-filter .ic {position:static;width:14px;height:14px;opacity:1;}
-.grid .th-top .th-filter:hover {background:#fff6c7;border-color:#d6bd52;color:#655000;}
-.grid .th-top .th-filter.active {background:#ffe66a;border-color:#c6a819;color:#574600;}
-.grid .identity-heading .th-top {justify-content:flex-start;padding-left:0;}
-.grid .th-top {gap:5px;}
-
-/* 总库存及后续数据列统一居中。 */
-.grid .centered-heading, .grid td.centered-data {text-align:center;}
-.grid .centered-heading .th-top {justify-content:center;}
-.grid .centered-heading .th-name {text-align:center;}
-.grid .centered-heading .th-top .th-filter {margin-left:0;}
-.grid.label-view td.centered-data .qty-input {text-align:center;}
-
-.pop.cols .cols-list {min-height:0;overflow-y:auto;overscroll-behavior:contain;flex:1;}
-.pop.cols .pop-head,.pop.cols .pop-foot {flex-shrink:0;}
-
-.grid td.site-cell {white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:20px;padding:8px 10px;}
-
-.ws-context {flex-wrap:wrap;gap:10px;}
-#tablePurchasePlan {height:32px;padding:0 12px;font-size:12px;white-space:nowrap;}
-.ws-head {flex-wrap:wrap;gap:10px;}
-
-.purchase-result {margin:10px 20px;padding:12px 14px;line-height:1.7;border:1px solid #e3d284;border-radius:8px;background:#fff9dc;color:#705800;}
-.purchase-result[data-tone="success"] {background:#e8f5ec;border-color:#9fceb0;color:#23633b;}
-.purchase-result[data-tone="error"] {background:#fff0ed;border-color:#edb1a5;color:#9b382b;}
-.purchase-result[hidden] {display:none;}
-
-.shipping-reference { margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--surface-2); }
-.shipping-reference-head { display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;font-size:12px; }
-.shipping-reference-head small { font-size:10px;color:var(--muted); }
-.shipping-country { padding:9px 0;border-top:1px solid var(--line);font-size:11px;line-height:1.7; }
-.shipping-country-header { display:flex;justify-content:space-between;gap:8px;align-items:center; }
-.shipping-country-header .ok { color:#28704c; } .shipping-country-header .warn { color:#9c6b0a; } .shipping-country-header .danger { color:#b3261e; }
-.shipping-country p { margin:3px 0;color:var(--ink-2); }
-.shipping-country details { color:var(--muted);font-size:10px; }
-.shipping-country summary { cursor:pointer; }
-.shipping-reference-note { margin:7px 0 0;font-size:10px;color:var(--muted);line-height:1.6; }
-</style>
-<style>
-#fileLabel{display:none}.param-form{display:grid;gap:12px;padding:8px 0 18px}.param-form label{display:grid;gap:6px;font-size:13px;color:var(--muted)}.param-form input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
-.drawer-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"verdict verdict" "inventory inventory" "trend projection" "calculation parameters" "marks marks";gap:12px;padding:12px 18px 18px;align-content:start}.drawer-body .dsec{padding:13px 14px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);min-width:0}.drawer-body .dsec:nth-child(1){grid-area:verdict}.drawer-body .dsec:nth-child(2){grid-area:inventory}.drawer-body .dsec:nth-child(3){grid-area:trend}.drawer-body .dsec:nth-child(4){grid-area:calculation}.drawer-body .dsec:nth-child(5){grid-area:projection}.drawer-body .dsec:nth-child(6){grid-area:parameters}.drawer-body .dsec:nth-child(7){grid-area:marks}.drawer-body .dsec:only-child{grid-area:auto;grid-column:1/-1}.drawer-body .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.drawer-body .trend svg,.drawer-body .proj svg{max-height:170px}.drawer-body table.calc{table-layout:fixed}.drawer-body table.calc th:first-child,.drawer-body table.calc td:first-child{width:36%}.drawer-body table.calc th:last-child,.drawer-body table.calc td:last-child{width:18%}.drawer-body .dsec:last-child{border-bottom:1px solid var(--line-2)}
-.drawer-head{align-items:center;padding:11px 18px}.drawer-head>div:first-child{display:flex;align-items:center;gap:12px;min-width:0}.drawer-head .eyebrow{margin:0;white-space:nowrap}.drawer-head h2{margin:0;font-size:19px}.drawer-head .drawer-chips{margin:0}.drawer-body .dsec:nth-child(1){display:flex;flex-direction:column;background:var(--green-soft);border-color:var(--accent-line)}.drawer-body .dsec:nth-child(1) .verdict{flex:1;display:flex;flex-direction:column;justify-content:center;border:0;background:transparent;padding:8px}.drawer-body .dsec:nth-child(1) .verdict p{font-size:14px;line-height:1.7}.drawer-body .dsec:nth-child(1) .dsec{background:transparent}
-.drawer-body .dsec:nth-child(7) .notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}.drawer-body .dsec:nth-child(7) .note{height:100%;box-sizing:border-box}
-@media (max-width:900px){.drawer-body{grid-template-columns:1fr;grid-template-areas:"verdict" "inventory" "trend" "projection" "calculation" "parameters" "marks"}.drawer-body .dsec:only-child{grid-column:auto}.drawer-body .tiles{grid-template-columns:1fr 1fr}.drawer-body .dsec:nth-child(7) .notes{grid-template-columns:1fr}}
-</style>
-<style>
-.drawer-body.fba-detail { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); grid-template-areas:"fba-metrics fba-metrics" "fba-routes fba-fields";align-items:start; }
-.drawer-body.fba-detail > .fba-metrics { grid-area:fba-metrics;background:var(--surface);border-color:var(--line-2); }
-.drawer-body.fba-detail > .fba-routes { grid-area:fba-routes; }
-.drawer-body.fba-detail > .fba-fields { grid-area:fba-fields; }
-.fba-metric-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px; }
-.fba-metric { padding:12px;border-radius:8px;background:var(--surface-2); }
-.fba-metric span { display:block;font-size:11px;color:var(--muted);margin-bottom:5px; }
-.fba-metric strong { font-size:21px;font-weight:650;font-variant-numeric:tabular-nums; }
-.fba-metric small { font-size:11px;color:var(--muted);margin-left:4px; }
-.fba-fields-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px; }
-.fba-field { padding:10px 0;border-bottom:1px solid var(--line-2);min-width:0; }
-.fba-field span { display:block;color:var(--muted);font-size:11px;margin-bottom:4px; }
-.fba-field strong { font-size:12px;font-weight:500;overflow-wrap:anywhere; }
-.fba-detail .shipping-reference { border:0;padding:0;margin:0;background:transparent; }
-.fba-detail .shipping-country { border:0;padding:0; }
-.shipping-decision { padding:12px;border-radius:8px;background:#f4f7f3;margin:10px 0 12px;border-left:3px solid #85a78a; }
-.shipping-decision p { font-size:12px;line-height:1.7; }
-.shipping-route-list { margin-top:12px;overflow:auto;max-height:420px;border:1px solid var(--line-2);border-radius:8px; }
-.shipping-route-list table { width:100%;border-collapse:collapse;font-size:11px; }
-.shipping-route-list th { position:sticky;top:0;background:var(--surface-2);padding:9px 10px;text-align:left;white-space:nowrap; }
-.shipping-route-list td { padding:8px 10px;border-top:1px solid var(--line-2);font-variant-numeric:tabular-nums; }
-.shipping-route-list th:nth-child(2),.shipping-route-list td:nth-child(2),.shipping-route-list th:nth-child(3),.shipping-route-list td:nth-child(3) { text-align:right;white-space:nowrap; }
-.shipping-route-list .sea-route { background:#f4f8f1; }
-.shipping-route-list .small-sample { color:var(--muted); }
-.route-kind { display:inline-block;border-radius:4px;background:var(--surface-2);padding:1px 5px;font-size:10px;white-space:nowrap; }
-.route-kind.sea { color:#34703f;background:#e4efe2; }.route-kind.fast { color:#946510;background:#fff2cb; }
-@media(max-width:1000px) { .drawer-body.fba-detail {grid-template-columns:1fr;grid-template-areas:"fba-metrics" "fba-routes" "fba-fields";} }
-@media(max-width:520px) { .fba-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.fba-fields-grid{grid-template-columns:1fr;} }
-</style>
-<style>
-.annotation-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px; }
-.annotation-card { border:1px solid var(--line-2);border-radius:11px;padding:18px;min-width:0;background:var(--surface); }
-.annotation-title { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:15px;font-size:13px;font-weight:600; }
-.annotation-title small { color:var(--muted);font-size:10px;font-weight:400; }
-.annotation-total { display:flex;align-items:baseline;gap:7px;margin:8px 0 15px; }
-.annotation-total b { font-size:32px;line-height:1.2;font-weight:650; }
-.annotation-total span,.annotation-subtle { color:var(--muted);font-size:11px; }
-.annotation-stock { display:grid;grid-template-columns:1fr 1fr;gap:16px; }
-.annotation-stock>div+div { border-left:1px solid var(--line);padding-left:18px; }
-.annotation-stock span,.annotation-sales span { display:block;color:var(--muted);font-size:11px;margin-bottom:7px; }
-.annotation-stock strong { font-size:21px;font-weight:600; }
-.annotation-pills { display:flex;gap:6px;flex-wrap:wrap;margin-top:15px; }
-.annotation-pills span { font-size:10px;border-radius:5px;background:var(--surface-2);padding:5px 8px;color:var(--ink-2); }
-.annotation-sales { display:grid;grid-template-columns:1fr 1fr;gap:10px; }
-.annotation-sales>div { background:var(--surface-2);border-radius:8px;padding:14px; }
-.annotation-sales strong { font-size:27px;font-weight:600; }
-.annotation-trend { color:var(--muted);font-size:11px;margin-top:15px;line-height:1.7; }
-.annotation-order { background:#fffdf2;border-color:#e9dda8; }
-.annotation-order p { font-size:11px;color:var(--ink-2);line-height:1.9;margin:8px 0; }
-.annotation-order-foot { border-top:1px solid #eee6c4;margin-top:14px;padding-top:12px;font-size:11px;color:var(--muted); }
-.annotation-history { overflow-x:auto; }
-.annotation-history table { width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap; }
-.annotation-history th { color:var(--muted);font-weight:400;text-align:right;padding:6px 6px 12px; }
-.annotation-history td { border-top:1px solid var(--line-2);text-align:right;padding:12px 6px; }
-.annotation-history th:first-child,.annotation-history td:first-child { text-align:left; }
-.annotation-history tbody tr:last-child { background:var(--surface-2); }
-.annotation-extras { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px;align-items:start; }
-.annotation-extras details { border:1px solid var(--line-2);border-radius:9px;padding:13px;min-width:0; }
-.annotation-extras summary { cursor:pointer;font-size:12px;font-weight:500; }
-.annotation-extras summary small { display:block;color:var(--muted);font-size:10px;line-height:1.7;font-weight:400;margin-top:5px; }
-.annotation-raw { font-size:11px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0;color:var(--ink-2);font-family:inherit; }
-.drawer-body .dsec:nth-child(7) .annotation-extras .notes { display:block; }
-.annotation-extras .note { height:auto!important;margin-top:8px; }
-@media(max-width:700px) { .annotation-grid,.annotation-extras {grid-template-columns:1fr;} }
-</style>
-<style>
-body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { display:none!important; }
-.grid.auxiliary-grid tbody td { height:38px;padding:7px 12px; }
-.grid.auxiliary-grid thead th { padding-top:11px;padding-bottom:11px; }
-.grid.auxiliary-grid .th-top {justify-content:center;}
-.grid.auxiliary-grid .th-top .th-filter {margin-left:0;}
-</style>
-<style>.tiktok-platform{font-size:14px;padding:3px 9px;background:#171717;color:white;border-radius:6px;margin-left:8px;letter-spacing:0}.mini-tk-trend{display:block;width:160px;height:44px}.mini-tk-trend path{stroke-dasharray:350;stroke-dashoffset:350;animation:tk-line 1.8s ease forwards}@keyframes tk-line{to{stroke-dashoffset:0}}</style>
-<style>.grid .th-sort{position:static!important;flex:0 0 10px;pointer-events:none;}.grid .th-top{overflow:visible;}.notice{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff8dd;border-bottom:1px solid var(--line);font-size:12px;}.notice[hidden]{display:none}.notice .ic{width:14px;height:14px;flex-shrink:0}.stat-sub{display:block;max-width:calc(100% - 90px);}.stat-sub b{display:inline;}</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css') }}">
 </head>
 <body>
 
@@ -1704,7 +15,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
                 <span class="brand-mark">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4v10l-9 4-9-4z"/><path d="m3 7 9 4 9-4M12 21V11"/></svg>
                 </span>
-                <span class="brand-text"><b>图创AI系统</b><i>智能补货中心-Tiktok</i></span>
+                <span class="brand-text"><b>图创AI系统</b><i>运营工作台</i></span>
             </div>
         </div>
         <div class="sidebar-status" id="sidebarStatus" aria-label="状态筛选">
@@ -1717,8 +28,8 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
     <div class="app-main">
         <header class="topbar">
             <div class="topbar-title">
-                <p class="eyebrow"><span class="dot-live"></span>TikTok 生成按钮完整口径 · 最近 N 天销量</p>
-                <h1 class="replenishment-heading"><span>智能补货中心</span><span class="tiktok-platform">TikTok</span></h1>
+                <h1 class="replenishment-heading"><span>智能补货中心</span><span class="platform-badge"><span class="tiktok-wordmark">TikTok</span></span></h1>
+                <p class="eyebrow">TikTok 运营<span aria-hidden="true">·</span>库存与补货管理</p>
             </div>
             <div class="topbar-right">
                 <div class="head-actions">
@@ -1727,7 +38,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V9m0 0 4 4m-4-4L8 13M5 4h14"/></svg>
                         <span id="fileName">TK 参数表</span><i class="btn-sub">可选</i>
                     </label>
-                    <button class="btn" id="paramsBtn" type="button" onclick="document.getElementById('paramsDialog').showModal()">TikTok 参数 <i class="btn-sub">点击修改</i></button>
+                    <button class="btn" id="paramsBtn" type="button">TikTok 参数 <i class="btn-sub">点击修改</i></button>
                     <input id="file" type="file" accept=".xlsx,.xlsm" hidden>
                     <button class="btn" id="saveQuantities" type="button" disabled title="保存表格中修改过的订货量">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z"/><path d="M8 5v5h8V5M8 19v-5h8v5"/></svg>
@@ -1742,13 +53,10 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
                         生成 / 刷新
                     </button>
                     {% endif %}
-                    <a class="btn" id="download" href="{{ url_for('daily_replenishment_tiktok.download') }}"{% if not snapshot.available or snapshot.download_available is sameas false %} hidden{% endif %}>
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
-                        下载工作簿
-                    </a>
-                    <button class="btn" id="legendTopButton" type="button" title="查看表格颜色与标记说明">
+
+                    <button class="btn" id="legendTopButton" type="button" title="查看状态与标记说明">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 1 9-9c0 2.2-1.8 3.4-3.6 3.4h-1.6a2 2 0 0 0-1.4 3.4A1.4 1.4 0 0 1 12 21z"/><circle cx="8" cy="10" r=".9"/><circle cx="12" cy="7.4" r=".9"/><circle cx="15.5" cy="10" r=".9"/></svg>
-                        颜色说明
+                        状态说明
                     </button>
                 </div>
                 {% if not can_write %}<span class="meta-chip plain" style="height:24px"><i class="sdot"></i>只读权限</span>{% endif %}
@@ -1782,6 +90,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
         </div>
     </section>
 
+    <p class="refresh-error" id="refreshError" role="alert" hidden></p>
     <section class="stats" id="stats"></section>
 
     <section class="ws">
@@ -1809,7 +118,6 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
                     </div>
                 </div>
 
-                <div class="notice" id="notice" hidden></div>
 
                 <div class="tablewrap" id="wrap">
                     <table class="grid" id="grid"></table>
@@ -1817,7 +125,10 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
 
                 <div class="ws-foot">
                     <span id="footLeft">—</span>
-                    <span class="purpose" id="purpose"></span>
+                    <a class="link-btn" id="download" href="{{ url_for('daily_replenishment_tiktok.download') }}"{% if not snapshot.available or snapshot.download_available is sameas false %} hidden{% endif %}>
+                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
+                        下载工作簿
+                    </a>
                 </div>
             </div>
         </div>
@@ -1858,7 +169,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
 <dialog class="dlg" id="legendDialog" aria-labelledby="legendTitle">
     <div class="dlg-head">
         <div>
-            <h3 id="legendTitle">表格颜色与标记</h3>
+            <h3 id="legendTitle">状态与标记说明</h3>
             <p>状态集中展示，海运 SKU 使用蓝字，新品使用黑色粗体；销量上涨为红线，下降或持平为绿线。</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
@@ -1885,7 +196,25 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
 <div class="toast" id="toast" hidden></div>
 <div class="tooltip" id="tip" hidden></div>
 
-<dialog class="dlg" id="paramsDialog"><div class="dlg-head"><h3>TikTok 参数</h3><button class="icon-btn" id="paramsClose" type="button">×</button></div><div class="param-form"><label>新品标黄色天数<input id="listingDays" type="number" min="1" max="365" value="30"></label><label>近期销量天数<input id="recentDays" type="number" min="1" max="365" value="7"></label><label>近期样品与视频天数<input id="sampleDays" type="number" min="1" max="365" value="30"></label></div><div class="drawer-foot"><button class="btn primary" id="paramsSave" type="button">保存参数</button></div></dialog>
+<dialog class="dlg operation-params" id="paramsDialog" aria-labelledby="paramsTitle">
+    <header class="op-params-head">
+        <span class="op-params-icon" aria-hidden="true">⚙</span>
+        <div><h3 id="paramsTitle">TikTok 参数</h3><p>设置新品识别与销量统计范围</p></div>
+        <button class="icon-btn" id="paramsClose" type="button" aria-label="关闭">×</button>
+    </header>
+    <form id="tiktokParamsForm">
+        <div class="op-params-body">
+            <div class="op-params-section"><h4>统计天数</h4><p>用于下次生成补货数据</p></div>
+            <div class="op-target-grid">
+                <label class="op-target-card"><span>新品标黄色天数</span><span class="op-number"><input id="listingDays" type="number" min="1" max="365" step="1" required value="30"><span>天</span></span></label>
+                <label class="op-target-card"><span>近期销量天数</span><span class="op-number"><input id="recentDays" type="number" min="1" max="365" step="1" required value="7"><span>天</span></span></label>
+                <label class="op-target-card"><span>样品与视频天数</span><span class="op-number"><input id="sampleDays" type="number" min="1" max="365" step="1" required value="30"><span>天</span></span></label>
+            </div>
+            <p class="op-params-notice">保存后点击“生成 / 刷新”，按新参数更新补货数据。</p>
+        </div>
+        <footer class="op-params-foot"><span>适用于 TikTok 补货工作表</span><div><button class="btn" id="paramsCancel" type="button">取消</button><button class="btn primary" id="paramsSave" type="submit">保存参数</button></div></footer>
+    </form>
+</dialog>
 
 <dialog class="dlg purchase-dialog" id="purchasePlanDialog" aria-labelledby="purchasePlanTitle">
     <div class="dlg-head">
@@ -1915,6 +244,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
     </footer>
 </dialog>
 
+<script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
 <script>
 const CONF = {
     preferencesUrl: {{ url_for('daily_replenishment_tiktok.table_preferences')|tojson }},
@@ -2010,7 +340,7 @@ const CONF = {
         sort: {},
         hidden: {},
         columnOrder: {},
-        quick: "all",
+        quick: "order",
         search: "",
         limit: 160,
         rows: [],
@@ -2030,12 +360,11 @@ const CONF = {
         chips: $("#chips"),
         count: $("#count"),
         footLeft: $("#footLeft"),
-        purpose: $("#purpose"),
         wrap: $("#wrap"),
         grid: $("#grid"),
         search: $("#search"),
         clearFilters: $("#clearFilters"),
-        notice: $("#notice"),
+        refreshError: $("#refreshError"),
         pop: $("#pop"),
         drawer: $("#drawer"),
         scrim: $("#scrim"),
@@ -2254,11 +583,11 @@ const CONF = {
 
     /* ------------------------------------------------------------- 列与渲染 */
     const PX = {
-        "运营": 58, "店铺": 44, "分类": 44, "SKU": 104,
-        "总库存": 62, "FBA可售量": 74, "待到货": 64,
+        "运营": 88, "店铺": 60, "分类": 60, "SKU": 144,
+        "总库存": 76, "FBA可售量": 88, "待到货": 76,
         "10.13-10.27销量": 96, "销量": 74, "日均销量": 74, "K值": 54,
-        "可售量对应的可售天数": 88, "不含待到货量的可售天数": 98, "含待到货量的可售天数": 98,
-            "订货量": 66, "订货后可售天数": 90, "到平台仓日期": 94,
+        "可售量对应的可售天数": 108, "不含待到货量的可售天数": 116, "含待到货量的可售天数": 116,
+        "订货量": 88, "订货后可售天数": 106, "到平台仓日期": 118,
         "工厂": 52, "备注": 132, "类别": 52, "AB品": 52, "站点": 58,
     };
     const pxOf = name => {
@@ -2284,7 +613,7 @@ const CONF = {
 
     const FIELD_HELP = {
         "运营":"该商品所属店铺的运营负责人。", "店铺":"商品对应的店铺编号。", "分类":"商品在当前店铺中的分类。", "SKU":"商品唯一编码，蓝色表示海运商品，黑色粗体表示新品。",
-        "状态":"商品标记和运营提醒，每行最多展示三个标签。", "近期销量走势":"快照截止日前15天的逐日销量；红色表示上涨，绿色表示下降或持平。悬停可查看每日销量，各商品独立刻度。",
+        "状态":"商品标记和运营提醒，每行最多展示三个标签。", "近期销量走势":"当前 TikTok 参数统计区间内的逐日销量；红色表示上涨，绿色表示下降或持平。悬停可查看每日销量，各商品独立刻度。",
         "总库存":"快照记录的商品总库存数量。", "FBA可售量":"平台仓当前可供销售的数量。", "待到货":"已安排但尚未到货的数量。", "日均销量":"销量统计区间内平均每天的销售数量。", "K值":"用于补货判断的销量变化指标，正值表示增长，负值表示下降。",
         "可售量对应的可售天数":"FBA可售量按日均销量折算的可售天数。", "不含待到货量的可售天数":"不计待到货数量时，现有库存按日均销量折算的可售天数。", "含待到货量的可售天数":"计入待到货数量后，库存按日均销量折算的可售天数。",
         "订货量":"本次计划订货数量，有写入权限时可修改；修改后需同步保存。", "订货后可售天数":"计入本次订货量后，按日均销量折算的库存覆盖天数。", "到FBA仓日期":"快照记录的到FBA仓日期；特殊到货说明按原记录展示。",
@@ -2336,21 +665,109 @@ const CONF = {
         return `<span class="sku-statuses" title="${esc(all)}">${labels.map(item => `<span class="sku-status ${item.tone}">${esc(item.text)}</span>`).join("")}</span>`;
     }
 
-    let miniTkTrends = new Map();
+    const salesChartInstances = new Map();
+    let salesChartObserver = null;
+    let drawerSalesChart = null;
+
+    function disposeSalesCharts() {
+        if (salesChartObserver) salesChartObserver.disconnect();
+        salesChartObserver = null;
+        salesChartInstances.forEach((chart, node) => { node.onkeydown = null; node.onblur = null; chart.dispose(); });
+        salesChartInstances.clear();
+    }
+
+    function trendTone(rowIndex) {
+        const marks = new Set(Object.values(stylesAt(rowIndex)).flat());
+        return marks.has("mark-sales-rise") ? "rise" : marks.has("mark-falling") ? "fall" : "normal";
+    }
+
+    function createSalesChart(node, data, mini = true) {
+        if (!window.echarts) { node.textContent = "图表加载失败，请刷新"; return null; }
+        const chart = echarts.init(node, null, {renderer: "canvas"});
+        const days = data.days || [];
+        const dates = days.map(day => day.date);
+        const tone = node.dataset.tone === "normal" || !node.dataset.tone
+            ? ((days.at(-1)?.qty || 0) > (days[0]?.qty || 0) ? "rise" : "fall")
+            : node.dataset.tone;
+        const palette = tone === "rise"
+            ? ["#d63e35", "rgba(214,62,53,.22)", "rgba(214,62,53,.02)"]
+            : ["#238657", "rgba(35,134,87,.22)", "rgba(35,134,87,.02)"];
+        chart.setOption({
+            animationDuration: 1800,
+            animationEasing: "cubicOut",
+            animationDurationUpdate: 900,
+            color: [palette[0]],
+            grid: mini ? {left: 20, right: 20, top: 8, bottom: 18} : {left: 34, right: 18, top: 18, bottom: 28},
+            tooltip: {
+                trigger: "axis", renderMode: "html", appendTo: document.body,
+                className: "sales-echarts-tooltip", transitionDuration: .08,
+                backgroundColor: "rgba(255,255,255,.98)", borderColor: "#d9e5dd", padding: [10, 14],
+                textStyle: {color: "#253a30", fontSize: 12},
+                extraCssText: "box-shadow:0 8px 24px rgba(24,48,36,.14);border-radius:10px;",
+                axisPointer: {type: "line", snap: true, lineStyle: {color: palette[0], width: 1, type: "dashed"}},
+                formatter: params => {
+                    const item = params[0];
+                    return `<div style="font-size:11px;color:#7c877f;margin-bottom:6px">${esc(node.dataset.sku || "")} · ${esc(item.axisValue)}</div><div>${item.marker}销量 <strong style="font-size:17px;margin-left:12px">${fmtInt(item.value)}</strong> 件</div>`;
+                }
+            },
+            xAxis: {type: "category", data: dates, boundaryGap: false,
+                axisLine: {show: true, lineStyle: {color: "#e8e5dc"}}, axisTick: {show: false},
+                axisLabel: {show: true, color: "#8c918b", fontSize: 9, hideOverlap: true, showMinLabel: true, showMaxLabel: true, interval: mini ? Math.max(1, dates.length - 2) : "auto", formatter: (value, index) => mini && index !== 0 && index !== dates.length - 1 ? "" : value.slice(5)},
+                axisPointer: {label: {show: !mini, formatter: params => params.value}}},
+            yAxis: {type: "value", min: 0, minInterval: 1, splitNumber: mini ? 2 : 4, show: true,
+                axisLabel: {show: !mini, color: "#8c918b", fontSize: 10}, splitLine: {lineStyle: {color: "#f0eee8"}}},
+            series: [{name: "销量", type: "line", data: days.map(day => day.qty),
+                smooth: false, showSymbol: false, symbol: "circle", symbolSize: mini ? 5 : 7,
+                lineStyle: {width: mini ? 1.8 : 2.3, color: palette[0]},
+                itemStyle: {color: palette[0], borderWidth: 2, borderColor: "#fff"},
+                areaStyle: {color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    {offset: 0, color: palette[1]}, {offset: 1, color: palette[2]}
+                ])}, emphasis: {scale: true},
+                markLine: mini ? undefined : {silent: true, symbol: "none", lineStyle: {color: "#b29461", type: "dashed"}, label: {formatter: "日均 {c}", fontSize: 10}, data: [{type: "average", name: "日均"}]}
+            }]
+        });
+        node.onkeydown = event => {
+            if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+            event.preventDefault();
+            const previous = Number(node.dataset.point ?? Math.max(0, days.length - 1));
+            const index = Math.max(0, Math.min(days.length - 1, previous + (event.key === "ArrowRight" ? 1 : -1)));
+            node.dataset.point = String(index);
+            chart.dispatchAction({type: "showTip", seriesIndex: 0, dataIndex: index});
+        };
+        node.onblur = () => chart.dispatchAction({type: "hideTip"});
+        return chart;
+    }
+
+    function mountSalesCharts() {
+        salesChartObserver = new IntersectionObserver(entries => {
+            entries.forEach(entry => {
+                const node = entry.target;
+                if (entry.isIntersecting && !salesChartInstances.has(node)) {
+                    const data = trendCache.get(node.dataset.sku);
+                    if (!data) return;
+                    const chart = createSalesChart(node, data);
+                    if (chart) salesChartInstances.set(node, chart);
+                } else if (!entry.isIntersecting && salesChartInstances.has(node)) {
+                    node.onkeydown = null;
+                    node.onblur = null;
+                    salesChartInstances.get(node).dispose();
+                    salesChartInstances.delete(node);
+                }
+            });
+        }, {root: el.wrap, rootMargin: "60px 0px"});
+        el.grid.querySelectorAll(".sales-spark").forEach(node => salesChartObserver.observe(node));
+    }
+
     function salesSparkline(row, rowIndex) {
         const sku = String(cellOf(row, "SKU") || "");
-        const days = miniTkTrends.get(sku) || [];
-        if (!days.length) return '<span class="dim">暂无逐日销量</span>';
-        const marks = new Set(Object.values(stylesAt(rowIndex)).flat());
-        const rise = marks.has("mark-sales-rise") || (!marks.has("mark-falling") && days.at(-1).qty > days[0].qty);
-        const color = rise ? "#d63e35" : "#21835a";
-        const maximum = Math.max(1,...days.map(d=>d.qty));
-        const line = days.map((d,i) => `${i ? 'L' : 'M'}${(4+i/Math.max(1,days.length-1)*152).toFixed(1)},${(28-d.qty/maximum*24).toFixed(1)}`).join(' ');
-        return `<svg class="mini-tk-trend" viewBox="0 0 160 44" role="img" aria-label="${esc(sku)}逐日销量"><path d="${line}" fill="none" stroke="${color}" stroke-width="1.8"/><text x="4" y="42" font-size="9" fill="#929589">${esc(days[0].date.slice(5))}</text><text x="156" y="42" text-anchor="end" font-size="9" fill="#929589">${esc(days.at(-1).date.slice(5))}</text><title>${esc(days.map(d=>d.date+'：'+d.qty+'件').join('；'))}</title></svg>`;
+        const data = trendCache.get(sku);
+        if (!data) return '<span class="spark-missing">暂无逐日销量</span>';
+        return `<div class="sales-spark" data-tone="${trendTone(rowIndex)}" data-sku="${esc(sku)}" tabindex="0" role="img" aria-label="${esc(sku)} 近期销量走势，最新 ${fmtInt((data.days.at(-1)?.qty || 0))} 件。悬停或用方向键查看逐日销量"></div>`;
     }
 
     function renderHead() {
         schedulePreferencesSave();
+        disposeSalesCharts();
         el.grid.classList.toggle("label-view", state.active === MAIN_SHEET);
         el.grid.classList.toggle("auxiliary-grid", state.active !== MAIN_SHEET);
         const columns = sheet().columns || [];
@@ -2366,7 +783,7 @@ const CONF = {
         const cols = visible.map(i => {
             const name = i === -2 ? "状态" : i === -1 ? "近期销量走势" : String(columns[i]);
             measure.font = "650 12px Inter, Microsoft YaHei, sans-serif";
-            const headerWidth = Math.ceil(measure.measureText(name).width) + 108;
+            const headerWidth = Math.ceil(measure.measureText(name).width) + 84;
             const baseWidth = i === -2 ? 310 : i === -1 ? 188
                 : state.active === MAIN_SHEET && String(columns[i]) === "SKU" ? skuWidth : pxOf(String(columns[i]));
             const siteWidth = name === "站点" ? Math.min(300, Math.max(110, ...computeRows().slice(0, state.limit).map(({row}) => Math.ceil(measure.measureText(String(row[i] || "")).width) + 28))) : 0;
@@ -2437,6 +854,8 @@ const CONF = {
             const marks = new Set(Object.values(stylesAt(rowIndex)).flat());
             html = `<span class="sku-code${marks.has("mark-ocean") ? " ocean-code" : ""}${marks.has("mark-new-product") ? " new-code" : ""}">${esc(value)}</span>` + (tokens.includes("mark-clearance") ? `<span class="tag-clear">清货</span>` : "");
             cls.push("sku");
+
+            if (colName === "SKU" && state.active === MAIN_SHEET) html = `<span class="sku-identity">${html}</span>`;
         } else if (colName === "日均销量") {
             html = fmtDecimal(value);
             align = "n";
@@ -2509,6 +928,7 @@ const CONF = {
     }
 
     function renderBody() {
+        disposeSalesCharts();
         const tbody = el.grid.querySelector("tbody");
         if (!tbody) return;
         if (!state.rows.length) {
@@ -2539,21 +959,23 @@ const CONF = {
 
             let pin = 0;
             const tds = visible.map(i => {
-                if (i === -2) return `<td class="status-cell">${skuStatusLabels(row,index) || '<span class="dim">—</span>'}</td>`;
-                if (i === -1) return `<td class="spark-cell">${salesSparkline(row,index)}</td>`;
+                if (i === -2) return `<td class="status-cell">${skuStatusLabels(row, index) || '<span class="dim">—</span>'}</td>`;
+                if (i === -1) return `<td class="spark-cell">${salesSparkline(row, index)}</td>`;
                 const name = String(columns[i]);
                 const c = cellRender(name, row[i], index, row);
+                if (name === "站点") c.cls += " site-cell";
                 if (i >= 4) c.cls += " centered-data";
                 const pinned = i < 4 && visible.slice(0, visible.indexOf(i)).every(j => j >= 0 && j < 4);
                 const pinIndex = pinned ? pin++ : -1;
                 const style = pinned ? `left:var(--p${pinIndex});` : "";
-                const pinCls = pinned ? "pin" + (pinIndex === 3 ? " edge" : "") : "";
+                const pinCls = (pinned ? "pin" + (pinIndex === 3 ? " edge" : "") : "") + (i < 3 ? " identity-cell" : "");
                 const tip = ((sheet().comments || {})[String(index)] || {})[String(i)];
                 return `<td data-col="${i}" class="${c.cls} ${c.align} ${pinCls}" style="${style}"
                         ${tip ? `data-tip="${esc(tip)}"` : ""}>${c.html}</td>`;
             }).join("");
             return `<tr class="${trCls.trim()}" data-index="${index}">${tds}</tr>`;
         }).join("");
+        mountSalesCharts();
     }
 
     function computeRows() {
@@ -2579,17 +1001,15 @@ const CONF = {
             return true;
         };
 
-        const selectedStatus = selectedAt((s.columns || []).length);
-        const rows = base.filter(passesQuick).filter(x => {
-            if (!selectedStatus.length || state.active !== MAIN_SHEET) return true;
-            const labels = statusEntries(x.row,x.index).map(item => item.text);
-            return selectedStatus.some(value => value === "无状态" ? !labels.length : labels.includes(value));
-        }).filter(x =>
+        const rows = base.filter(passesQuick).filter(x =>
             !q || x.row.map(v => String(v ?? "")).join("\r\n").toLowerCase().includes(q) ||
             Object.values(comments[x.index] || {}).join("\r\n").toLowerCase().includes(q)
         ).filter(x => filters.every((_, i) => {
-            if (i >= s.columns.length) return true;
             const selected = selectedAt(i);
+            if (state.active === MAIN_SHEET && i === s.columns.length) {
+                const tags = statusEntries(x.row, x.index).map(item => item.text);
+                return !selected.length || selected.some(value => value === "无状态" ? !tags.length : tags.includes(value));
+            }
             return !selected.length || selected.includes(String(x.row[i]??''));
         }));
 
@@ -2630,23 +1050,6 @@ const CONF = {
         el.footLeft.innerHTML = state.active === MAIN_SHEET
             ? `已显示 <b>${fmtInt(Math.min(state.limit, shown))}</b> / ${fmtInt(shown)} 行 · 断货 <b>${fmtInt(stockout)}</b> · 订货合计 <b>${fmtInt(orderSum)}</b> 件`
             : `已显示 <b>${fmtInt(Math.min(state.limit, shown))}</b> / ${fmtInt(shown)} 行`;
-        el.purpose.textContent = s.purpose || "";
-
-        const m = mainMetrics();
-        if (m && state.active === MAIN_SHEET) {
-            const risk = m.stockout + m.low;
-            if (risk) {
-                el.notice.hidden = false;
-                el.notice.innerHTML = `${icon("alert")}
-                    <span><b>${fmtInt(m.stockout)}</b> 个 SKU 已断货，<b>${fmtInt(m.low)}</b> 个低于 30 天安全线，建议优先处理。</span>
-                    <span class="spacer"></span>
-                    <button class="link-btn" data-quick-jump="stockout">只看断货 ${icon("chevron", "sm")}</button>`;
-            } else {
-                el.notice.hidden = true;
-            }
-        } else {
-            el.notice.hidden = true;
-        }
     }
 
     function renderAll() {
@@ -2677,15 +1080,16 @@ const CONF = {
 
     function placePop(anchor, width) {
         const r = anchor.getBoundingClientRect();
-        const w = width || 258;
-        const left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
+        const w = Math.min(width || 320, window.innerWidth - 24);
+        const below = window.innerHeight - r.bottom - 18;
+        const above = r.top - 18;
+        const useBelow = below >= Math.min(480, above);
+        const available = Math.max(140, useBelow ? below : above);
         el.pop.style.width = w + "px";
-        el.pop.style.left = left + "px";
-        el.pop.style.top = (r.bottom + 6) + "px";
-        const h = el.pop.getBoundingClientRect().height;
-        if (r.bottom + 6 + h > window.innerHeight - 8) {
-            el.pop.style.top = Math.max(8, r.top - h - 6) + "px";
-        }
+        el.pop.style.maxHeight = Math.min(480, available, window.innerHeight - 24) + "px";
+        el.pop.style.left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12)) + "px";
+        const height = el.pop.getBoundingClientRect().height;
+        el.pop.style.top = Math.max(12, Math.min(useBelow ? r.bottom + 6 : r.top - height - 6, window.innerHeight - height - 12)) + "px";
     }
 
     function openFilter(i, anchor) {
@@ -2864,52 +1268,63 @@ const CONF = {
         return { tone: "ok", label: "库存健康", pill: "ok", need: 0, text: `含待到货可售 <b>${fmtInt(d.days)}</b> 天，已高于 30 天安全线。` };
     }
 
-    function projectionSvg(d) {
-        if (d.daily <= 0) {
-            return `<div class="proj-hint">区间内没有销量，无法推算库存消耗。可先确认该 SKU 是否仍在售。</div>`;
-        }
-        const W = 416, H = 176, padL = 8, padR = 8, padT = 14, padB = 24, days = 45;
-        const start = d.local + d.transit;
+    function projectionModel(d, now = new Date()) {
+        const daily = Math.max(0, d.daily), start = Math.max(0, d.local + d.transit);
+        const qty = Math.max(0, d.qty);
+        const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+        const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(d.arrive || "");
         let arrival = null;
-        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d.arrive || "");
-        if (m && d.qty > 0) {
-            const target = new Date(+m[1], +m[2] - 1, +m[3]);
-            const diff = Math.round((target - new Date()) / 86400000);
-            if (diff > 0 && diff <= days) arrival = diff;
+        if (match) {
+            const target = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+            if (target.getUTCFullYear() === +match[1] && target.getUTCMonth() === +match[2] - 1 && target.getUTCDate() === +match[3]) {
+                const diff = (target.getTime() - today) / 86400000;
+                if (diff >= 0 && qty > 0) arrival = diff;
+            }
         }
-        if (arrival === null && d.qty > 0) arrival = 25;
+        const inWindow = arrival !== null && arrival <= 45;
+        const stockAt = t => {
+            if (!inWindow || t < arrival) return Math.max(0, start - daily * t);
+            return Math.max(0, Math.max(0, start - daily * arrival) + qty - daily * (t - arrival));
+        };
+        const initialZero = daily > 0 ? start / daily : Infinity;
+        const zero = inWindow && arrival <= initialZero ? (start + qty) / daily : initialZero;
+        const arrivalText = !qty ? "未设置新增订货量，本图不计新增补货。"
+            : arrival === null ? `订货量 ${fmtInt(qty)} 件的到货日期缺失、已过期或无效，本图暂不计入这批补货；请先核对到货日期。`
+            : arrival > 45 ? `订货量 ${fmtInt(qty)} 件预计在第 ${arrival} 天到货，超出本图45天范围，暂不计入。`
+            : `假设订货量 ${fmtInt(qty)} 件在${arrival === 0 ? "今天" : `第 ${arrival} 天`}（${String(d.arrive).slice(0, 10)}）一次到货。`;
+        return {start, daily, qty, arrival, inWindow, stockAt, zero, arrivalText};
+    }
 
-        const max = Math.max(start, start + d.qty, 1) * 1.08;
-        const X = t => padL + (t / days) * (W - padL - padR);
-        const Y = v => H - padB - (Math.max(0, v) / max) * (H - padT - padB);
-        const stockAt = t => Math.max(0, start + (arrival !== null && t >= arrival ? d.qty : 0) - d.daily * t);
-
-        const pts = [];
-        for (let t = 0; t <= days; t++) pts.push([X(t), Y(stockAt(t))]);
-        const line = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-        const area = `${line} L${X(days)},${Y(0)} L${X(0)},${Y(0)} Z`;
-
-        const zeroDay = Math.max(0, Math.min(days, Math.ceil(start / d.daily)));
-        const safe = d.daily * 30;
-        const safeY = Y(safe);
-        const gradId = "pg" + Math.random().toString(36).slice(2, 7);
-
-        return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="库存消耗投影">
-            <defs><linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#2f6b53" stop-opacity=".18"/>
-                <stop offset="100%" stop-color="#2f6b53" stop-opacity="0"/>
-            </linearGradient></defs>
-            ${[0.25, 0.5, 0.75].map(f => `<line x1="${padL}" y1="${(padT + f * (H - padT - padB)).toFixed(1)}" x2="${W - padR}" y2="${(padT + f * (H - padT - padB)).toFixed(1)}" stroke="#f0ece2" stroke-width="1"/>`).join("")}
-            <path d="${area}" fill="url(#${gradId})"/>
-            <path d="${line}" fill="none" stroke="#2f6b53" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-            ${safe > 0 && safe < max ? `<line x1="${padL}" y1="${safeY.toFixed(1)}" x2="${W - padR}" y2="${safeY.toFixed(1)}" stroke="#c08a18" stroke-width="1.1" stroke-dasharray="3 3"/>
-                <text x="${padL + 2}" y="${(safeY - 4).toFixed(1)}" font-size="9" fill="#a07a2a">30 天安全库存</text>` : ""}
-            ${zeroDay <= days ? `<line x1="${X(zeroDay).toFixed(1)}" y1="${padT}" x2="${X(zeroDay).toFixed(1)}" y2="${H - padB}" stroke="#c0604f" stroke-width="1" stroke-dasharray="3 3"/>
-                <circle cx="${X(zeroDay).toFixed(1)}" cy="${Y(stockAt(zeroDay)).toFixed(1)}" r="2.6" fill="#c0604f"/>
-                <text x="${Math.min(W - 46, X(zeroDay) + 5).toFixed(1)}" y="${padT + 9}" font-size="9" fill="#a8453a">断货 D+${zeroDay}</text>` : ""}
-            ${[[0, "今天"], [15, "D+15"], [30, "D+30"], [45, "D+45"]].map(([t, label]) =>
-                `<text x="${X(t).toFixed(1)}" y="${H - 6}" font-size="9" fill="#a9a294" text-anchor="${t === 0 ? "start" : t === 45 ? "end" : "middle"}">${label}</text>`).join("")}
-        </svg>`;
+    function projectionSvg(d) {
+        if (d.daily <= 0) return '<div class="proj-hint">没有日均销量，暂时无法估算库存变化。</div>';
+        const model = projectionModel(d);
+        const {start, daily, qty, arrival, inWindow, stockAt, zero} = model;
+        const W = 480, H = 210, left = 48, right = 18, top = 28, bottom = 32;
+        const safe = daily * 30;
+        const maximum = Math.max(start + (inWindow ? qty : 0), safe, 1) * 1.15;
+        const X = t => left + t / 45 * (W - left - right);
+        const Y = value => H - bottom - Math.max(0, value) / maximum * (H - top - bottom);
+        const times = [...new Set([...Array.from({length:46}, (_, i) => i), ...(inWindow ? [arrival] : []), ...(zero >= 0 && zero <= 45 ? [zero] : [])])].sort((a,b) => a-b);
+        const points = [];
+        times.forEach(t => {
+            if (inWindow && t === arrival) points.push([X(t), Y(Math.max(0, start - daily * t))]);
+            points.push([X(t), Y(stockAt(t))]);
+        });
+        const line = points.map(([x,y],i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+        const depletion = zero <= 45;
+        const summary = depletion ? `预计第 ${Math.ceil(zero)} 天首次缺货${inWindow && arrival > zero ? "，早于补货到仓，存在断货空档" : ""}。` : "按当前假设，未来45天预计不会缺货。";
+        return `<div class="proj-hint" style="font-weight:600;color:var(--ink)">${summary} 第45天预计剩余 ${fmtInt(stockAt(45))} 件。</div>
+        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="未来45天预计剩余库存，纵轴为件，横轴为从今天起的天数">
+            <text x="${left}" y="14" font-size="10" fill="#7c877f">预计剩余库存（件）</text>
+            ${[0, .5, 1].map(f => { const value = maximum * f; return `<line x1="${left}" y1="${Y(value)}" x2="${W-right}" y2="${Y(value)}" stroke="#edeae2"/><text x="${left-7}" y="${Y(value)+3}" text-anchor="end" font-size="9" fill="#8c918b">${fmtInt(value)}</text>`; }).join("")}
+            <path d="${line} L${X(45)},${Y(0)} L${X(0)},${Y(0)} Z" fill="rgba(47,107,83,.08)"/>
+            <path d="${line}" fill="none" stroke="#2f6b53" stroke-width="2"/>
+            <line x1="${left}" y1="${Y(safe)}" x2="${W-right}" y2="${Y(safe)}" stroke="#c08a18" stroke-dasharray="4 3"/>
+            <text x="${W-right}" y="${Y(safe)-5}" text-anchor="end" font-size="9" fill="#a07a2a">30天安全库存 · ${fmtInt(safe)}件</text>
+            ${inWindow ? `<circle cx="${X(arrival)}" cy="${Y(stockAt(arrival))}" r="3" fill="#1663a8"/><text x="${Math.min(W-right, Math.max(left+55, X(arrival)))}" y="${Math.max(top, Y(stockAt(arrival))-9)}" text-anchor="middle" font-size="9" fill="#1663a8">${arrival === 0 ? "今天" : `第${arrival}天`}到货 +${fmtInt(qty)}件</text>` : ""}
+            ${depletion ? `<line x1="${X(zero)}" y1="${top}" x2="${X(zero)}" y2="${Y(0)}" stroke="#c0604f" stroke-dasharray="3 3"/><circle cx="${X(zero)}" cy="${Y(0)}" r="3" fill="#c0604f"/>` : ""}
+            ${[0,15,30,45].map(t => `<text x="${X(t)}" y="${H-10}" text-anchor="${t === 0 ? "start" : t === 45 ? "end" : "middle"}" font-size="10" fill="#8c918b">${t === 0 ? "今天" : `第${t}天`}</text>`).join("")}
+        </svg><div class="proj-hint">${esc(model.arrivalText)}</div>`;
     }
 
     function dayText(v) {
@@ -2935,6 +1350,35 @@ const CONF = {
         el.scrim.hidden = false;
         renderBody();
         el.dBody.scrollTop = 0;
+    }
+
+    function annotationPanel(d, row, comments, tags) {
+        const warehouses = ["本地库存", "美东库存", "美西库存", "FBT-US库存", "FBT-UK库存"];
+        const original = Object.entries(comments).map(([col, text]) => `<div class="note"><b>${esc(sheet().columns[col] ?? "批注")}</b><div class="annotation-raw">${esc(text)}</div></div>`).join("");
+        const generation = state.generation || {};
+        return `${tags ? `<div class="taglist" style="margin-bottom:14px">${tags}</div>` : ""}
+            <div class="annotation-grid">
+                <article class="annotation-card">
+                    <div class="annotation-title">库存构成 <small>当前快照</small></div>
+                    <div class="annotation-total"><b>${fmtInt(d.local)}</b><span>件 · 总库存</span></div>
+                    <div class="annotation-pills">${warehouses.map(name => `<span>${esc(name)} <b>${fmtInt(rawValue(row, name))}</b></span>`).join("")}</div>
+                </article>
+                <article class="annotation-card">
+                    <div class="annotation-title">近期销量 <small>当前统计区间</small></div>
+                    <div class="annotation-sales"><div><span>区间销量</span><strong>${fmtInt(d.sales)}</strong></div><div><span>日均销量</span><strong>${fmtDecimal(d.daily)}</strong></div></div>
+                    <div class="annotation-trend">${esc(generation.sales_start || "—")} 至 ${esc(generation.sales_end || "—")}</div>
+                </article>
+                <article class="annotation-card annotation-order">
+                    <div class="annotation-title">补货计划 <small>运营填写</small></div>
+                    <div class="annotation-total"><b>${fmtInt(d.qty)}</b><span>件 · 当前订货量</span></div>
+                    <p>采购在途 <b>${fmtInt(d.transit)} 件</b><br>订货后覆盖 <b>${dayText(d.afterDays)} </b></p>
+                </article>
+                <article class="annotation-card">
+                    <div class="annotation-title">样品与视频 <small>当前统计区间</small></div>
+                    <div class="annotation-pills">${["近期发样品数", "近期发布视频个数", "近期发布视频播放量"].map(name => `<span>${esc(name)} <b>${fmtInt(rawValue(row, name))}</b></span>`).join("")}</div>
+                </article>
+            </div>
+            <div class="annotation-extras"><details><summary>原始批注<small>保留完整记录，按需展开核对</small></summary>${original || '<p class="annotation-subtle">暂无原始批注</p>'}</details></div>`;
     }
 
     function openRow(index) {
@@ -2968,9 +1412,6 @@ const CONF = {
             const meta = MARK_LABELS[t];
             return meta ? `<span class="mtag ${meta[1]}"><i></i>${meta[0]}</span>` : "";
         }).join("");
-
-        const notes = Object.entries(commentMap).map(([col, text]) =>
-            `<div class="note"><b>${esc(String(s.columns[col] ?? ""))}</b>${esc(text)}</div>`).join("");
 
         el.dBody.innerHTML = `
             <section class="dsec">
@@ -3008,8 +1449,8 @@ const CONF = {
                         <tr><td>可售量对应的可售天数</td><td class="formula">平台仓可售量 ÷ 日均</td><td>${dayText(d.fbaDays)}</td></tr>
                         <tr><td>不含待到货量的可售天数</td><td class="formula">总库存 ÷ 日均</td><td>${dayText(d.localDays)}</td></tr>
                         <tr class="strong"><td>含待到货量的可售天数</td><td class="formula">(总库存 + 待到货) ÷ 日均</td><td>${dayText(d.days)}</td></tr>
-                        <tr><td>订货量</td><td class="formula">生成后由运营填写</td><td>${fmtInt(d.qty || v.need)}</td></tr>
-                        <tr><td>订货后可售天数</td><td class="formula">(库存 + 待到货 + 订货) ÷ 日均</td><td>${dayText(d.afterDays || d.days)}</td></tr>
+                        <tr><td>订货量</td><td class="formula">按推荐规则生成，可手动调整</td><td>${fmtInt(d.qty)}</td></tr>
+                        <tr><td>订货后可售天数</td><td class="formula">(库存 + 待到货 + 订货) ÷ 补货计算日均</td><td>${dayText(d.afterDays)}</td></tr>
                     </tbody>
                 </table>
             </section>
@@ -3018,14 +1459,16 @@ const CONF = {
                 <h3>库存消耗投影 <span>未来 45 天</span></h3>
                 <div class="proj">${projectionSvg(d)}</div>
                 <div class="proj-legend">
-                    <span class="l1"><i></i>库存消耗</span>
-                    <span class="l2"><i></i>断货 / 安全线</span>
+                    <span><i style="background:#2f6b53"></i>预计剩余库存</span>
+                    <span><i style="background:#c08a18"></i>30天安全库存</span>
+                    <span><i style="background:#c0604f"></i>首次缺货日</span>
                 </div>
-                <div class="proj-hint">按日均 ${fmtDecimal(d.daily)} 件线性消耗估算${d.qty ? `，假设 ${esc(d.arrive || "第 25 天")} 到仓 ${fmtInt(d.qty)} 件` : "，未计入还未创建的订货"}。</div>
+                <div class="proj-hint">按每天销售 ${fmtDecimal(d.daily)} 件估算。起始库存 ${fmtInt(d.local + d.transit)} 件（总库存 ${fmtInt(d.local)} + 待到货 ${fmtInt(d.transit)}）；待到货暂按可用量计入，未按实际到仓日拆分。此图用于粗略估算，实际到货延迟或销量变化会影响结果。</div>
+
             </section>
 
             <section class="dsec">
-                <h3>销量与TikTok 参数</h3>
+                <h3>销量与运营参数</h3>
                 <table class="kv">
                     <tr><td>区间销量</td><td>${fmtInt(d.sales)} 件</td></tr>
                     <tr><td>K 值（波动系数）</td><td>${d.k.toFixed(2)}${Math.abs(d.k) > 0.34 ? " · 波动较大" : ""}</td></tr>
@@ -3037,8 +1480,7 @@ const CONF = {
 
             <section class="dsec">
                 <h3>标记与批注</h3>
-                <div class="taglist">${tags || `<span class="mtag"><i></i>无特殊标记</span>`}</div>
-                ${notes ? `<div class="notes">${notes}</div>` : ""}
+                ${annotationPanel(d, row, commentMap, tags)}
             </section>`;
 
         el.drawer.hidden = false;
@@ -3052,82 +1494,44 @@ const CONF = {
     /* ------------------------------------------------------- 逐日销量走势图 */
     const trendCache = new Map();
 
-    let trendFillSeq = 0;
-
-    function trendChart(data) {
+    function renderTrend(box, sku, data) {
+        if (drawerSalesChart) drawerSalesChart.dispose();
+        drawerSalesChart = null;
         const days = data.days || [];
-        const tone = (days.at(-1)?.qty || 0) > (days[0]?.qty || 0) ? "#d63e35" : "#21835a";
-        if (!days.length) return `<div class="trend-empty">该区间没有逐日销量记录</div>`;
-        const W = 416, H = 140, padL = 6, padR = 6, padT = 18, padB = 22;
-        const max = Math.max(1, ...days.map(item => item.qty));
-        const avg = data.avg || 0;
-        const H2 = H - padT - padB;
-        const X = i => padL + (days.length === 1 ? 0 : (i / (days.length - 1)) * (W - padL - padR));
-        const Y = v => H - padB - (Math.max(0, v) / max) * H2;
-        const pts = days.map((item, i) => ({ x: X(i), y: Y(item.qty), item }));
-        const line = pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-        const area = `${line} L${pts[pts.length - 1].x.toFixed(1)},${H - padB} L${pts[0].x.toFixed(1)},${H - padB} Z`;
-        const avgY = Y(avg);
-        const fillId = `trendFill${trendFillSeq++}`;
-        const peak = days.reduce((best, item) => (item.qty > best.qty ? item : best), days[0]);
-        const peakIndex = days.indexOf(peak);
-        const meta = `${data.start.slice(5)} 至 ${data.end.slice(5)}${data.source ? ` · ${data.source}口径` : ""}`;
-        const node = document.querySelector("[data-trend-meta]");
-        if (node) node.textContent = meta;
-        return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="近 ${days.length} 天逐日销量走势">
-            <defs><linearGradient id="${fillId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="${tone}" stop-opacity=".16"/>
-                <stop offset="100%" stop-color="${tone}" stop-opacity="0"/>
-            </linearGradient></defs>
-            ${[0.33, 0.66].map(f => `<line x1="${padL}" y1="${(padT + f * H2).toFixed(1)}" x2="${W - padR}" y2="${(padT + f * H2).toFixed(1)}" stroke="#f0ece2" stroke-width="1"/>`).join("")}
-            <path d="${area}" fill="url(#${fillId})"/>
-            <path d="${line}" fill="none" stroke="${tone}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-            ${pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.9" fill="#fff" stroke="${tone}" stroke-width="1.3">
-                <title>${p.item.date} · ${fmtInt(p.item.qty)} 件</title></circle>`).join("")}
-            ${avg > 0 ? `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#b58b3c" stroke-width="1.1" stroke-dasharray="3 3"/>
-                <text x="${W - padR}" y="${Math.max(9, avgY - 4).toFixed(1)}" font-size="9" fill="#a07a2a" text-anchor="end">日均 ${fmtDecimal(avg)}</text>` : ""}
-            ${peak.qty > 0 ? `<text x="${pts[peakIndex].x.toFixed(1)}" y="${Math.max(9, pts[peakIndex].y - 6).toFixed(1)}" font-size="9" fill="#5f7d6f" text-anchor="middle">峰 ${fmtInt(peak.qty)}</text>` : ""}
-            ${days.map((item, i) => {
-                if (i !== 0 && i !== days.length - 1 && i % 5 !== 0) return "";
-                const anchor = i === 0 ? "start" : i === days.length - 1 ? "end" : "middle";
-                return `<text x="${X(i).toFixed(1)}" y="${H - 6}" font-size="9" fill="#a9a294" text-anchor="${anchor}">${item.date.slice(5)}</text>`;
-            }).join("")}
-        </svg>
-        <div class="trend-sum">
-            <span>合计 <b>${fmtInt(data.sum)}</b> 件</span>
-            <span>日均 <b>${fmtDecimal(avg)}</b> 件</span>
-            <span>峰值 <b>${fmtInt(peak.qty)}</b> 件 · ${esc(peak.date.slice(5))}</span>
-        </div>`;
+        if (!days.length) { box.innerHTML = '<div class="trend-empty">该区间没有逐日销量记录</div>'; return; }
+        const meta = document.querySelector("[data-trend-meta]");
+        if (meta) meta.textContent = `${data.start.slice(5)} 至 ${data.end.slice(5)}`;
+        box.innerHTML = `<div class="trend-large" data-tone="${trendTone(state.selected?.index)}" data-sku="${esc(sku)}"></div><div class="trend-sum"><span>合计 <b>${fmtInt(data.sum)}</b> 件</span><span>日均 <b>${fmtDecimal(data.avg)}</b> 件</span></div>`;
+        drawerSalesChart = createSalesChart(box.querySelector(".trend-large"), data, false);
     }
 
     async function loadTrend(sku) {
         const box = document.querySelector("[data-trend]");
         if (!box || !sku) return;
+        if (drawerSalesChart) drawerSalesChart.dispose();
+        drawerSalesChart = null;
         const cached = trendCache.get(sku);
-        if (cached) {
-            box.innerHTML = trendChart(cached);
-            return;
-        }
+        if (cached) { renderTrend(box, sku, cached); return; }
         const generation = state.generation || {};
-        const query = new URLSearchParams({ sku });
+        const query = new URLSearchParams({sku});
         if (generation.sales_start) query.set("start", generation.sales_start);
         if (generation.sales_end) query.set("end", generation.sales_end);
         try {
-            const response = await fetch(`${CONF.trendUrl}?${query.toString()}`, { cache: "no-store" });
+            const response = await fetch(`${CONF.trendUrl}?${query}`, {cache: "no-store"});
             const data = await response.json();
             if (!response.ok || !data.success) throw new Error(data.message || "读取失败");
+            if (document.querySelector("[data-trend]") !== box || !box.isConnected) return;
             trendCache.set(sku, data);
-            if (document.querySelector("[data-trend]") !== box) return;
-            box.innerHTML = trendChart(data);
+            renderTrend(box, sku, data);
         } catch (err) {
-            if (document.querySelector("[data-trend]") !== box) return;
-            const metaNode = document.querySelector("[data-trend-meta]");
-            if (metaNode) metaNode.textContent = "暂不可用";
-            box.innerHTML = `<div class="trend-empty">逐日销量读取失败：${esc((err && err.message) || "接口无响应")}</div>`;
+            if (document.querySelector("[data-trend]") !== box || !box.isConnected) return;
+            box.innerHTML = `<div class="trend-empty">逐日销量读取失败：${esc(err.message || "接口无响应")}</div>`;
         }
     }
 
     function closeRow() {
+        if (drawerSalesChart) drawerSalesChart.dispose();
+        drawerSalesChart = null;
         el.drawer.hidden = true;
         el.scrim.hidden = true;
         el.drawer.setAttribute("aria-hidden", "true");
@@ -3196,17 +1600,22 @@ const CONF = {
 
     function apply(data, persist = true) {
         state.sheets = data.sheets || {};
-        miniTkTrends = new Map();
+        trendCache.clear();
         const dailySheet = state.sheets["SKU销量"] || {};
         const dc = dailySheet.columns || [];
+        const bySku = new Map();
         (dailySheet.rows || []).forEach(row => {
             const sku = String(row[dc.indexOf("SKU")] || "");
-            const date = String(row[dc.indexOf("日期")] || "").slice(0,10);
-            if (sku && date) { if (!miniTkTrends.has(sku)) miniTkTrends.set(sku,[]); miniTkTrends.get(sku).push({date,qty:num(row[dc.indexOf("销量")])}); }
+            const date = String(row[dc.indexOf("日期")] || "").slice(0, 10);
+            if (!sku || !date) return;
+            if (!bySku.has(sku)) bySku.set(sku, new Map());
+            const dates = bySku.get(sku);
+            dates.set(date, (dates.get(date) || 0) + num(row[dc.indexOf("销量")]));
         });
-        miniTkTrends.forEach((days,sku) => {
-            const map = new Map(); days.forEach(d=>map.set(d.date,(map.get(d.date)||0)+d.qty));
-            miniTkTrends.set(sku,[...map.entries()].sort(([a],[b])=>a.localeCompare(b)).slice(-15).map(([date,qty])=>({date,qty})));
+        bySku.forEach((dates, sku) => {
+            const days = [...dates.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, qty]) => ({date, qty}));
+            const sum = days.reduce((total, day) => total + day.qty, 0);
+            trendCache.set(sku, {days, sum, avg: sum / days.length, start: days[0].date, end: days.at(-1).date});
         });
         resetQuantityTracking(data);
         const g = data.generation || {};
@@ -3235,10 +1644,8 @@ const CONF = {
         if (el.activeSheetName) el.activeSheetName.textContent = "暂无数据";
         el.chips.innerHTML = "";
         if (el.sidebarStatus) el.sidebarStatus.hidden = true;
-        el.notice.hidden = true;
         el.count.textContent = "尚未载入";
         el.footLeft.textContent = "—";
-        el.purpose.textContent = "";
         el.grid.innerHTML = `<tbody><tr><td>
             <div class="empty" style="padding:72px 20px">${icon("box")}
                 <div style="font-size:13px;color:var(--ink-2);margin-bottom:4px">${esc(title)}</div>
@@ -3291,8 +1698,11 @@ const CONF = {
     }
 
     function refreshFailed(err, btn, html) {
+        const message = err instanceof TypeError ? "服务连接中断，请稍后重试" : (err?.message || "请稍后重试");
         setStatus("刷新失败", "error");
-        toast(err instanceof TypeError ? "服务连接中断，请稍后重试" : (err?.message || "刷新失败"), "warn");
+        el.refreshError.textContent = `刷新失败：${message}`;
+        el.refreshError.hidden = false;
+        toast(message, "warn");
         restoreRefresh(btn, html);
     }
 
@@ -3321,6 +1731,7 @@ const CONF = {
     }
 
     async function refresh(event) {
+        el.refreshError.hidden = true;
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成或刷新", "warn"); return; }
         if (!confirm("确定刷新“智能补货中心-Tiktok”的全部 TikTok 工作表吗？")) return;
         if (state.dirtyQuantities.size && !(await syncOrderQuantities())) return;
@@ -3715,15 +2126,7 @@ const CONF = {
         renderTable();
     });
 
-    el.notice.addEventListener("click", e => {
-        const b = e.target.closest("[data-quick-jump]");
-        if (!b) return;
-        state.quick = b.dataset.quickJump;
-        renderChips();
-        renderTable();
-    });
-
-    let searchTimer = null;
+    let searchTimer;
     el.search.addEventListener("input", () => {
         state.search = el.search.value;
         state.limit = 160;
@@ -3757,13 +2160,13 @@ const CONF = {
         if (!e.target.closest("#pop") && !e.target.closest("[data-filter]") && !e.target.closest("#colsBtn")) closePop();
     });
 
-    window.addEventListener("resize", () => { closePop(); syncPins(); });
+    window.addEventListener("resize", () => { closePop(); syncPins(); salesChartInstances.forEach(chart => chart.resize()); if (drawerSalesChart) drawerSalesChart.resize(); });
 
     document.addEventListener("keydown", e => {
         if (e.key === "Escape") {
             if (!$("#legendDialog").open) { closePop(); if (!el.drawer.hidden) closeRow(); }
         }
-        if (e.key === "/" && document.activeElement !== el.search) {
+        if (e.key === "/" && !e.target.closest("input, textarea, [contenteditable=true]")) {
             e.preventDefault();
             el.search.focus();
             el.search.select();
@@ -3777,7 +2180,7 @@ const CONF = {
         const s = sheet();
         const columns = s.columns || [];
         const hidden = hiddenOf();
-        const visible = visibleTableColumns(columns, hidden);
+        const visible = visibleTableColumns(columns, hidden).filter(i => i >= 0);
         const lines = [visible.map(i => String(columns[i])).join(",")];
         state.rows.forEach(({ row }) => {
             lines.push(visible.map(i => {
@@ -3869,9 +2272,18 @@ const CONF = {
         restorePopToBody();
     });
     const paramsDialog = $("#paramsDialog");
+    const parameterInputs = [$("#listingDays"), $("#recentDays"), $("#sampleDays")];
+    let savedParameterValues = parameterInputs.map(input => input.value);
     if (el.paramsBtn) el.paramsBtn.addEventListener("click", () => paramsDialog.showModal());
     $("#paramsClose").addEventListener("click", () => paramsDialog.close());
-    $("#paramsSave").addEventListener("click", () => { paramsDialog.close(); toast("参数已保存，点击“生成 / 刷新”应用"); });
+    $("#paramsCancel").addEventListener("click", () => paramsDialog.close());
+    paramsDialog.addEventListener("close", () => parameterInputs.forEach((input, index) => { input.value = savedParameterValues[index]; }));
+    $("#tiktokParamsForm").addEventListener("submit", event => {
+        event.preventDefault();
+        savedParameterValues = parameterInputs.map(input => input.value);
+        paramsDialog.close();
+        toast("参数已保存，点击“生成 / 刷新”应用");
+    });
 
     const columnKey = (columns, i) => i === -2 ? "@status" : i === -1 ? "@trend" : String(columns[i]).replace(/\d+[.\/-]\d+\s*-\s*\d+[.\/-]\d+/, "@period");
     let preferencesSheets = {};
@@ -3952,8 +2364,8 @@ const CONF = {
                     state.columnOrder[name] = settings.order || [];
                     if (settings.sort && index(settings.sort.key) >= 0) state.sort[name] = {col: index(settings.sort.key), dir: settings.sort.dir};
                 });
-                if (state.sheets[saved.active]) state.active = saved.active;
-                state.quick = saved.quick || "all";
+                // Match Amazon: open the main sheet with the order filter.
+                state.quick = "order";
                 state.search = saved.search || "";
                 el.search.value = state.search;
                 renderAll();
