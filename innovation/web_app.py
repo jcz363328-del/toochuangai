@@ -1150,7 +1150,9 @@ def edit_innovation_star_content(item_id):
 
 @app.route('/manage', endpoint='innovation.innovation_manage')
 def manage():
-    """管理页面 - 所有用户可访问"""
+    """管理页面 - 所有已登录用户可访问。"""
+    if not str(session.get('feishu_user_id') or '').strip():
+        return redirect('/feishu/auth?next=' + quote(request.full_path.rstrip('?'), safe=''))
     username = session.get('username', '')  # 获取会话中的用户名
 
     raw_name = session.get('feishu_user_name', '')
@@ -2912,6 +2914,15 @@ def get_project_departments(project_id):
 @app.route('/api/handle_innovation', methods=['POST'])
 def handle_innovation():
     """处理创新项目"""
+    # The form's editable handler name is not an authenticated identity. A page
+    # opened before login (or left open after expiry) must authenticate first.
+    if not str(session.get('feishu_user_id') or '').strip():
+        return jsonify({
+            'success': False,
+            'code': 'login_required',
+            'message': '登录已失效，请重新授权后再提交处理',
+            'auth_url': '/feishu/auth?next=' + quote('/innovation/manage?resume_handle=1', safe=''),
+        }), 401
     try:
         data = request.get_json(silent=True) or {}
         try:
@@ -3004,7 +3015,7 @@ def handle_innovation():
         if receiver is None or flow_type in {ARCHIVED_FLOW, GROUP_HANDLED}:
             return jsonify({'success': False, 'message': '该待办已合并或不存在，请刷新列表'}), 409
         if flow_type == GROUP_PENDING:
-            if not special_subject_in_departments((receiver,)):
+            if not special_subject_in_departments((receiver,), include_all_descendants=True):
                 return jsonify({'success': False, 'message': '只有承接部门成员可以处理此待办'}), 403
             if status not in {'进行中', '已拒绝', '已完成'}:
                 return jsonify({'success': False, 'message': '处理状态无效'}), 400

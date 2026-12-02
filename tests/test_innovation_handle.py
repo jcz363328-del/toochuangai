@@ -1,4 +1,5 @@
 import importlib
+from flask import session
 
 from innovation import innovation_blueprint  # noqa: F401 - prepares the innovation module path
 
@@ -40,6 +41,7 @@ def test_immediate_adoption_accepts_percent_in_notes_and_stores_score(monkeypatc
     }
 
     with web_app.app.test_request_context(json=payload):
+        session['feishu_user_id'] = 'ou_test'
         response = web_app.handle_innovation()
 
     assert response.status_code == 200
@@ -67,6 +69,7 @@ def test_immediate_adoption_requires_a_score(monkeypatch):
     }
 
     with web_app.app.test_request_context(json=payload):
+        session['feishu_user_id'] = 'ou_test'
         response, status_code = web_app.handle_innovation()
 
     assert status_code == 400
@@ -105,11 +108,13 @@ def test_grouped_todo_closes_once_and_preserves_archived_flows(monkeypatch):
     monkeypatch.setattr(web_app, 'sf_db', query)
     monkeypatch.setattr(web_app, 'dui_db', write)
     monkeypatch.setattr(web_app, 'get_message_service', MessageService)
-    monkeypatch.setattr(web_app, 'special_subject_in_departments', lambda roots: state['allowed'] and roots == ('亚马逊运营部',))
+    monkeypatch.setattr(web_app, 'special_subject_in_departments', lambda roots, *, include_all_descendants=False:
+                        state['allowed'] and roots == ('亚马逊运营部',) and include_all_descendants)
     payload = dict(innovation_id=7, flow_id=42, status='进行中', handler='处理人',
                    handler_notes='同意', score='C', operation_type='采纳，立即执行')
 
     with web_app.app.test_request_context(json=payload):
+        session['feishu_user_id'] = 'ou_test'
         assert web_app.handle_innovation()[1] == 403
         assert not writes and not notices
         state['allowed'] = True
