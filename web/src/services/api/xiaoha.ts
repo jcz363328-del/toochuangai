@@ -22,12 +22,13 @@ export type XiaohaImageFeatureOption = {
 };
 
 export const A_PLUS_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
+    { value: "seedream_coordinate_edit", label: "精准字体替换", fixedEngine: true, requiresReference: true },
     { value: "reference_reverse", label: "参考图反推", fixedEngine: true },
     { value: "reference_compose", label: "文案组合生图", fixedEngine: true },
     { value: "main_image_a_plus", label: "主图生A+", fixedEngine: true },
     { value: "a_plus_reference_lab", label: "A+版式参考实验室", fixedEngine: true },
     { value: "a_plus_style_model_replace", label: "A+首屏风格复刻—替换模特", fixedEngine: true, requiresReference: true },
-    { value: "a_plus_first_screen_selling_points", label: "首屏+卖点融合", fixedEngine: true, requiresReference: true },
+    { value: "a_plus_first_screen_selling_points", label: "首屏+卖点融合", fixedEngine: false, requiresReference: true },
     { value: "amazon_to_walmart_a_plus", label: "亚马逊A+改沃尔玛A+", fixedEngine: true },
     { value: "a_plus_hero_style_reverse", label: "A+首屏风格反推", fixedEngine: true },
     { value: "amazon_a_plus", label: "自由创作PSD", fixedEngine: true },
@@ -40,6 +41,7 @@ export function getAPlusImageInputRule(feature: CanvasXiaohaImageFeature) {
     if (feature === "reference_reverse" || feature === "a_plus_hero_style_reverse" || feature === "amazon_to_walmart_a_plus") {
         return { min: 1, max: 1, hint: feature === "amazon_to_walmart_a_plus" ? "连接 1 张完整 A+，输出沃尔玛版本。" : "每个节点使用 1 张参考图；多图请分别创建反推节点。" };
     }
+    if (feature === "seedream_coordinate_edit") return { min: 2, max: 2, hint: "上传待编辑原图和字体参考图，并框选文字。" };
     if (feature === "a_plus_style_model_replace") return { min: 2, max: 2, hint: "第 1 张为首屏风格参考，第 2 张为目标模特。" };
     if (feature === "a_plus_first_screen_selling_points") return { min: 2, max: 10, hint: "第 1 张为首屏底稿，第 2–10 张为卖点素材。" };
     return { min: 1, max: feature === "a_plus_reference_lab" ? 8 : 10, hint: "第 1 张为核心商品，其余图片补充角度、细节或风格参考。" };
@@ -147,7 +149,7 @@ export async function requestXiaohaImageFeature(
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ feature, images, prompt: prompt.trim(), method, outpaint }),
+        body: JSON.stringify({ feature, images, prompt: prompt.trim(), method, fontBoxes, outpaint }),
         signal,
     });
     const payload = (await response.json().catch(() => ({}))) as ModelHdResponse;
@@ -157,14 +159,14 @@ export async function requestXiaohaImageFeature(
     return payload.image;
 }
 
-export async function requestXiaohaAPlusFeature(references: ReferenceImage[], feature: CanvasXiaohaImageFeature, prompt: string, signal?: AbortSignal) {
+export async function requestXiaohaAPlusFeature(references: ReferenceImage[], feature: CanvasXiaohaImageFeature, prompt: string, signal?: AbortSignal, method?: CanvasModelHdMethod, fontBoxes?: number[][]) {
     const inputError = getAPlusImageInputError(feature, references.length);
     if (inputError) throw new Error(inputError);
     const images = await Promise.all(references.map((reference) => imageToDataUrl({ dataUrl: reference.dataUrl, storageKey: reference.storageKey })));
     if (!images.length || images.some((image) => !image)) throw new Error("请连接可读取的A+素材图片");
     const response = await fetch(xiaohaApiUrl("image-feature"), {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ feature, images, prompt: prompt.trim() }), signal,
+        body: JSON.stringify({ feature, images, prompt: prompt.trim(), method, fontBoxes }), signal,
     });
     const payload = (await response.json().catch(() => ({}))) as ModelHdResponse;
     if (!response.ok || !payload.success || !payload.images?.length) throw new Error(payload.message || `A+处理失败（HTTP ${response.status}）`);

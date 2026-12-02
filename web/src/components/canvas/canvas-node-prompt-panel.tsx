@@ -1,3 +1,4 @@
+import { WORKFLOW_START_ID } from "@/lib/canvas/workspace";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { saveAs } from "file-saver";
 import { useEffect, useState } from "react";
@@ -36,10 +37,13 @@ type CanvasNodePromptPanelProps = {
     onGenerate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => void;
     onStop: (nodeId: string) => void;
     mentionReferences?: CanvasResourceReference[];
+    onRemoveSlotImage: (imageId: string, isBase: boolean) => void;
+    onSlotUpload: (role: "base" | "selling", files: File[]) => void;
     onImageSettingsOpenChange?: (open: boolean) => void;
 };
 
-export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfigChange, onGenerate, onStop, mentionReferences = [] }: CanvasNodePromptPanelProps) {
+export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfigChange, onGenerate, onStop, onSlotUpload, onRemoveSlotImage, mentionReferences = [] }: CanvasNodePromptPanelProps) {
+    const [selectedImage, setSelectedImage] = useState<string | null>(null);
     const globalConfig = useEffectiveConfig();
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
@@ -63,7 +67,16 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const isReferenceReverse = imageFeature === "reference_reverse";
     const hasTextInputs = mentionReferences.some((reference) => reference.kind === "text" && reference.nodeId !== node.id);
     const hasInputImage = isReferenceCompose ? hasTextInputs : isReferenceReverse ? connectedImageCount + Number(hasImageContent) === 1 : hasImageContent || (isAPlusFeature(imageFeature) && connectedImageCount > 0);
-    const hasRequiredReference = !aPlusInputError && (!imageFeatureOption.requiresReference || connectedImageCount >= (hasImageContent ? 1 : 2));
+    const fontSlot = node.id === "fixed-font-editor";
+    const [drag,setDrag] = useState<number[] | null>(null);
+    const boxes = node.metadata?.fontBoxes || [];
+    const replaceSlots = fontSlot || imageFeature === "a_plus_style_model_replace" && !node.metadata?.generationType;
+    const sellingSlots = replaceSlots || node.id === WORKFLOW_START_ID && imageFeature === "a_plus_first_screen_selling_points";
+    const images = mentionReferences.filter(ref => ref.kind === "image" && ref.nodeId !== node.id);
+    const base = hasImageContent ? { nodeId: node.id, previewUrl: node.metadata?.content, title: "首屏底稿" }
+        : node.metadata?.sellingBaseId === undefined ? images[0] : images.find(ref => ref.nodeId === node.metadata?.sellingBaseId);
+    const materials = images.filter(ref => ref.nodeId !== base?.nodeId);
+    const hasRequiredReference = (!sellingSlots || !!base) && !aPlusInputError && (!imageFeatureOption.requiresReference || connectedImageCount >= (hasImageContent ? 1 : 2));
     const outpaintTotal =
         Number(node.metadata?.outpaintTop ?? 100) +
         Number(node.metadata?.outpaintBottom ?? 100) +
@@ -123,16 +136,16 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
         >
             {isXiaohaImage ? (
                 <div className="mb-2 flex min-w-0 items-center gap-2">
-                    <Select
+                    {(fontSlot || imageFeature === "a_plus_style_model_replace") && node.id !== WORKFLOW_START_ID ? <span className="text-sm font-medium">{imageFeatureOption.label}</span> : <Select
                         className="min-w-0 flex-1"
                         value={imageFeature}
-                        options={workspaceImageFeatureOptions.map((option) => ({
+                        options={workspaceImageFeatureOptions.filter((option) => option.value !== "seedream_coordinate_edit" && option.value !== "a_plus_style_model_replace" && (node.id !== WORKFLOW_START_ID || option.value === "a_plus_first_screen_selling_points" || option.value === "reference_reverse")).map((option) => ({
                             value: option.value,
                             label: `${option.label}${option.requiresReference ? " · 需参考图" : ""}`,
                         }))}
                         popupMatchSelectWidth={240}
                         onChange={(value) => onConfigChange(node.id, { imageFunction: value as CanvasXiaohaImageFeature })}
-                    />
+                    />}
                     {!imageFeatureOption.fixedEngine ? (
                         <ModelPicker
                             className="min-w-0 flex-1"
@@ -153,14 +166,65 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 const url = await resolveMediaUrl(node.metadata?.psdFile?.storageKey);
                 if (url) saveAs(await (await fetch(url)).blob(), `${node.title || "A-plus"}.psd`);
             }}>下载分层PSD</Button> : null}
-            {isXiaohaImage && isAPlusFeature(imageFeature) ? <p className="mb-2 text-xs" style={{ color: theme.node.text }}>
+            {sellingSlots && <div className={replaceSlots ? "mb-3 grid grid-cols-2 gap-2" : "mb-3 grid gap-2"}>
+                {(["base", "selling"] as const).map(role => {
+                    const isBase = role === "base";
+                    const previews = isBase ? (base ? [base] : []) : materials;
+                    return <div key={role} tabIndex={0} className="cursor-pointer rounded-lg border border-dashed p-3 text-xs focus:ring-2"
+                        onDragOver={e => { e.preventDefault(); e.stopPropagation(); }}
+                        onDrop={e => { e.preventDefault(); e.stopPropagation(); onSlotUpload(role, Array.from(e.dataTransfer.files)); }}
+                        onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); e.stopPropagation(); onSlotUpload(role, Array.from(e.clipboardData.files)); } }}>
+                        <label className="block cursor-pointer"><strong>{fontSlot ? (isBase ? "待编辑原图" : "字体参考图") : replaceSlots ? (isBase ? "首屏风格参考" : "目标模特") : isBase ? "首屏底稿 · 1 张" : `卖点素材 · ${materials.length}/9 张`}</strong>
+                        <input type="file" className="sr-only" accept="image/*" multiple={!isBase && !replaceSlots}
+                            onChange={e => { onSlotUpload(role, Array.from(e.target.files || [])); e.target.value = ""; }} />
+                        <span className="mt-1 block opacity-70">{isBase && base ? "点击替换底稿" : "点击选图"} · 拖入或 Ctrl+V 粘贴</span></label>
+                        <div className="mt-1 flex flex-wrap gap-1">{previews.map((ref, index) => <button type="button" key={ref.nodeId}
+                            aria-label={replaceSlots ? (isBase ? "选择首屏风格参考" : "选择目标模特") : isBase ? "选择首屏底稿" : `选择第 ${index + 1} 张卖点素材`} aria-pressed={selectedImage === ref.nodeId}
+                            className={selectedImage === ref.nodeId ? "rounded ring-2 ring-blue-500" : "rounded"}
+                            aria-keyshortcuts="Delete" title="选中后按 Delete 删除"
+                            onBlur={() => setSelectedImage(null)}
+                            onClick={event => { event.currentTarget.focus(); setSelectedImage(ref.nodeId); }}
+                            onKeyDown={event => {
+                                if (event.key !== "Delete") return;
+                                event.preventDefault();
+                                event.stopPropagation();
+                                if (isRunning || event.repeat || selectedImage !== ref.nodeId) return;
+                                onRemoveSlotImage(ref.nodeId, isBase);
+                                setSelectedImage(null);
+                            }}>
+                            <img src={ref.previewUrl} alt={ref.title} className="h-12 w-12 rounded object-contain" />
+                        </button>)}</div>
+                    </div>;
+                })}
+            </div>}
+            {!sellingSlots && isXiaohaImage && isAPlusFeature(imageFeature) ? <p className="mb-2 text-xs" style={{ color: theme.node.text }}>
                 {aPlusRule?.hint} {aPlusRule && aPlusRule.max > 0 ? `已接入 ${inputImageCount} 张；可批量上传，素材会按选择顺序连入此节点。` : ""}
                 {aPlusInputError ? <span className="mt-1 block">{aPlusInputError}</span> : null}
             </p> : null}
-            {isXiaohaImage && aPlusRule && aPlusRule.max > 0 && inputImageCount > 0 ? <div className="mb-2 flex max-h-32 flex-col gap-1 overflow-y-auto text-xs">
+            {!sellingSlots && isXiaohaImage && aPlusRule && aPlusRule.max > 0 && inputImageCount > 0 ? <div className="mb-2 flex max-h-32 flex-col gap-1 overflow-y-auto text-xs">
                 {hasImageContent ? <span>1. 当前节点图片</span> : null}
                 {mentionReferences.filter((reference) => reference.kind === "image" && reference.nodeId !== node.id).map((reference, index) => <span key={reference.nodeId} className="truncate" title={reference.title}>{index + 1 + Number(hasImageContent)}. {reference.title}</span>)}
             </div> : null}
+            {fontSlot && base?.previewUrl && <div className="mb-2 max-h-80 overflow-auto">
+                <p>在原图上拖动框选文字，可多选</p>
+                <div className="relative touch-none select-none" onPointerDown={e=>{
+                    e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId);
+                    const r=e.currentTarget.getBoundingClientRect();
+                    const x=(e.clientX-r.left)*999/r.width,y=(e.clientY-r.top)*999/r.height;
+                    setDrag([x,y,x,y]);
+                }} onPointerMove={e=>{
+                    if (!drag) return;
+                    const r=e.currentTarget.getBoundingClientRect();
+                    setDrag([drag[0],drag[1],Math.max(0,Math.min(999,(e.clientX-r.left)*999/r.width)),Math.max(0,Math.min(999,(e.clientY-r.top)*999/r.height))]);
+                }} onPointerCancel={()=>setDrag(null)} onPointerUp={()=>{
+                    if(drag && boxes.length<40 && Math.abs(drag[0]-drag[2])>1 && Math.abs(drag[1]-drag[3])>1) onConfigChange(node.id,{fontBoxes:[...boxes,drag.map(Math.round)]});
+                    setDrag(null);
+                }}>
+                    <img draggable={false} src={base.previewUrl} className="block w-full" alt="框选文字" />
+                    {[...boxes,...(drag?[drag]:[])].map(([x,y,u,v],i)=><div key={i} className="pointer-events-none absolute border-2 border-blue-500" style={{left:Math.min(x,u)/9.99+"%",top:Math.min(y,v)/9.99+"%",width:Math.abs(x-u)/9.99+"%",height:Math.abs(y-v)/9.99+"%"}} />)}
+                </div>
+                {!!boxes.length && <button onClick={()=>onConfigChange(node.id,{fontBoxes:boxes.slice(0,-1)})}>撤销最后一个选框</button>}
+            </div>}
             <CanvasResourceMentionTextarea
                 value={prompt}
                 references={mentionReferences}
@@ -176,7 +240,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     {!isXiaohaImage ? <CanvasPromptLibrary onSelect={updatePrompt} /> : (
                         <span className="truncate text-xs opacity-60">{hasRequiredReference ? imageFeatureOption.label : "请先连接参考图"}</span>
                     )}
-                    {isXiaohaImage && isAPlusFeature(imageFeature) ? <span className="text-xs opacity-60">{isReferenceReverse ? "视觉反推" : "Nano Banana 2.1"}</span> : mode === "video" ? (
+                    {isXiaohaImage && isAPlusFeature(imageFeature) ? imageFeature === "a_plus_first_screen_selling_points" ? null : <span className="text-xs opacity-60">{fontSlot ? "Seedream 5 Pro" : isReferenceReverse ? "视觉反推" : "Nano Banana 2.1"}</span> : mode === "video" ? (
                         <>
                             <ModelPicker config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability="video" onMissingConfig={() => openConfigDialog(true)} />
                             <CanvasVideoSettingsPopover config={config} buttonClassName="!h-10 !max-w-[170px] !justify-start !rounded-full !px-3" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />
@@ -194,7 +258,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     type="primary"
                     className="!h-10 !min-w-16 shrink-0 !rounded-full !px-3"
                     danger={isRunning}
-                    disabled={!isRunning && !canSubmit}
+                    disabled={!isRunning && (!canSubmit || fontSlot && !boxes.length)}
                     onClick={() => (isRunning ? onStop(node.id) : submit())}
                     aria-label={isRunning ? "停止生成" : isReferenceReverse ? "反推文案" : isReferenceCompose ? "组合生图" : "生成"}
                 >

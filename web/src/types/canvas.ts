@@ -40,6 +40,7 @@ export type CanvasXiaohaImageFeature =
     | "ai_qa_image"
     | "main_image_a_plus"
     | "a_plus_reference_lab"
+    | "seedream_coordinate_edit"
     | "a_plus_style_model_replace"
     | "a_plus_first_screen_selling_points"
     | "amazon_to_walmart_a_plus"
@@ -51,6 +52,7 @@ export type CanvasImageFunction = "generate" | CanvasXiaohaImageFeature;
 export type CanvasModelHdMethod = "nano-banana-2" | "seedream-5-pro";
 
 export type CanvasNodeMetadata = {
+    fontBoxes?: number[][];
     referenceAnalysis?: Record<string, string>;
     referenceFields?: string[];
     referenceSourceNodeId?: string;
@@ -64,6 +66,7 @@ export type CanvasNodeMetadata = {
     generationMode?: CanvasGenerationMode;
     generationType?: CanvasImageGenerationType;
     businessModule?: CanvasBusinessModule;
+    sellingBaseId?: string | null;
     imageFunction?: CanvasImageFunction;
     sourceTitle?: string;
     modelHdMethod?: CanvasModelHdMethod;

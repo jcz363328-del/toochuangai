@@ -1,4 +1,4 @@
-import { canvasWorkspaceTitle, isAPlusWorkspace } from "@/lib/canvas/workspace";
+import { canvasWorkspaceTitle, isAPlusWorkspace, WORKFLOW_START_ID } from "@/lib/canvas/workspace";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent as ReactChangeEvent, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -141,6 +141,10 @@ function createCanvasNode(type: CanvasNodeType, position: Position, metadata?: C
         height: spec.height,
         metadata: { ...spec.metadata, ...metadata },
     };
+}
+
+function replacementModule(nodes: CanvasNodeData[]) {
+    return nodes.find(node => node.id !== WORKFLOW_START_ID && node.metadata?.imageFunction === "a_plus_style_model_replace" && !node.metadata?.generationType && !node.metadata?.content);
 }
 
 export default function CanvasPage() {
@@ -465,6 +469,31 @@ function InfiniteCanvasPage() {
 
         const restore = async () => {
             const restoredNodes = await hydrateCanvasImages(resetInterruptedGeneration(project.nodes));
+            if (isAPlusWorkspace && !restoredNodes.some((node) => node.id === WORKFLOW_START_ID)) {
+                const start = createCanvasNode(CanvasNodeType.Image, { x: 80, y: 100 }, {
+                    imageFunction: "a_plus_first_screen_selling_points", status: NODE_STATUS_IDLE, prompt: "",
+                });
+                start.id = WORKFLOW_START_ID;
+                start.title = "第一步 · 选择起始工具";
+                restoredNodes.push(start);
+            }
+            if (isAPlusWorkspace && !replacementModule(restoredNodes)) {
+                const start = restoredNodes.find(node => node.id === WORKFLOW_START_ID)!;
+                const module = createCanvasNode(CanvasNodeType.Image, start.position, {
+                    imageFunction: "a_plus_style_model_replace", status: NODE_STATUS_IDLE, prompt: "",
+                });
+                module.position = { x: start.position.x + start.width + 96, y: start.position.y };
+                module.title = getXiaohaImageFeatureOption("a_plus_style_model_replace").label;
+                restoredNodes.push(module);
+            }
+            if (isAPlusWorkspace && !restoredNodes.some(n => n.id === "fixed-font-editor")) {
+                const anchor = replacementModule(restoredNodes)!;
+                const font = createCanvasNode(CanvasNodeType.Image, anchor.position, { imageFunction: "seedream_coordinate_edit", status: NODE_STATUS_IDLE });
+                font.id = "fixed-font-editor";
+                font.title = "精准字体替换";
+                font.position = { x: anchor.position.x + anchor.width + 96, y: anchor.position.y };
+                restoredNodes.push(font);
+            }
             const restoredSessions = await hydrateAssistantImages(project.chatSessions || []);
             setNodes(restoredNodes);
             setConnections(project.connections);
@@ -691,6 +720,18 @@ function InfiniteCanvasPage() {
         [screenToCanvas],
     );
 
+    const internalInputs = useMemo(() => {
+        const slotTargets = new Set([WORKFLOW_START_ID, "fixed-font-editor", ...nodes.filter(node => node.metadata?.imageFunction === "a_plus_style_model_replace" && !node.metadata?.generationType).map(node => node.id)]);
+        const ids = new Set(connections.filter(edge => slotTargets.has(edge.toNodeId)).map(edge => edge.fromNodeId));
+        for (const edge of connections) {
+            ids.delete(edge.toNodeId);
+            if (!slotTargets.has(edge.toNodeId)) ids.delete(edge.fromNodeId);
+        }
+        for (const node of nodes) {
+            if (node.type !== CanvasNodeType.Image || node.metadata?.groupId || node.metadata?.batchRootId) ids.delete(node.id);
+        }
+        return ids;
+    }, [connections, nodes]);
     const visibleNodes = useMemo(() => {
         const padding = 280;
         const rect = containerRef.current?.getBoundingClientRect();
@@ -701,8 +742,8 @@ function InfiniteCanvasPage() {
         const viewRight = viewLeft + width / viewport.k + padding * 2;
         const viewBottom = viewTop + height / viewport.k + padding * 2;
 
-        return nodes.filter((node) => !isHiddenBatchChild(node, nodes, collapsingBatchIds) && node.position.x + node.width > viewLeft && node.position.x < viewRight && node.position.y + node.height > viewTop && node.position.y < viewBottom);
-    }, [collapsingBatchIds, nodes, size.height, size.width, viewport.k, viewport.x, viewport.y]);
+        return nodes.filter((node) => !internalInputs.has(node.id) && !isHiddenBatchChild(node, nodes, collapsingBatchIds) && node.position.x + node.width > viewLeft && node.position.x < viewRight && node.position.y + node.height > viewTop && node.position.y < viewBottom);
+    }, [internalInputs, collapsingBatchIds, nodes, size.height, size.width, viewport.k, viewport.x, viewport.y]);
 
     const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
     const toolbarNode = toolbarNodeId ? nodeById.get(toolbarNodeId) || null : null;
@@ -922,6 +963,10 @@ function InfiniteCanvasPage() {
             nodesRef.current.forEach((node) => {
                 if (ids.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => allIds.add(childId));
             });
+            allIds.delete(WORKFLOW_START_ID);
+            allIds.delete("fixed-font-editor");
+            const fixed = isAPlusWorkspace && replacementModule(nodesRef.current);
+            if (fixed) allIds.delete(fixed.id);
             setNodes((prev) => {
                 const next = prev.filter((node) => !allIds.has(node.id));
                 return next.map((node) => {
@@ -982,7 +1027,9 @@ function InfiniteCanvasPage() {
     }, [cancelPendingConnectionCreate]);
 
     const clearCanvas = useCallback(() => {
-        setNodes([]);
+        setNodes(prev => isAPlusWorkspace
+            ? prev.filter(node => node.id === WORKFLOW_START_ID || node.id === "fixed-font-editor" || node === replacementModule(prev))
+            : []);
         setConnections([]);
         setInfoNodeId(null);
         setCropNodeId(null);
@@ -1432,13 +1479,23 @@ function InfiniteCanvasPage() {
         setDialogNodeId(id);
     }, []);
 
-    const importAPlusImages = useCallback(async (files: File[], position: Position, targetNodeId?: string) => {
+    const importAPlusImages = useCallback(async (files: File[], position: Position, targetNodeId?: string, role?: "base" | "selling") => {
         if (importingAPlusImagesRef.current) { message.info("图片正在导入，请稍候再添加"); return; }
         const target = nodesRef.current.find((node) => node.id === targetNodeId && node.type === CanvasNodeType.Image);
         const feature = target?.metadata?.imageFunction && target.metadata.imageFunction !== "generate" ? target.metadata.imageFunction : DEFAULT_XIAOHA_IMAGE_FEATURE;
         const existingCount = target ? buildNodeGenerationInputs(target.id, nodesRef.current, connectionsRef.current).filter((input) => input.image).length + Number(Boolean(target.metadata?.content)) : 0;
         const rule = target ? getAPlusImageInputRule(feature) : undefined;
-        if (rule && existingCount + files.length > rule.max) {
+        const inputs = target ? buildNodeGenerationInputs(target.id, nodesRef.current, connectionsRef.current).flatMap(input => input.image ? [input.image.id] : []) : [];
+        const previousBase = target?.metadata?.sellingBaseId === undefined ? inputs[0] : target.metadata.sellingBaseId;
+        const hasConnectedBase = !!previousBase && inputs.includes(previousBase);
+        if (role && files.some(file => !file.type.startsWith("image/"))) throw new Error("请选择图片文件");
+        if (role === "base" && files.length !== 1) throw new Error("首屏底稿只能选择一张");
+        if (role === "selling" && inputs.length - Number(hasConnectedBase && !target?.metadata?.content) + files.length > 9) throw new Error("卖点素材最多 9 张");
+        const targetModel = (feature === "seedream_coordinate_edit" || feature === "a_plus_style_model_replace") && role === "selling";
+        if (targetModel && files.length !== 1) throw new Error("目标模特只能选择一张");
+        const oldModel = targetModel ? inputs.find(id => id !== previousBase) : undefined;
+        const replacing = !!oldModel || role === "base" && (hasConnectedBase || target?.metadata?.content);
+        if (rule && existingCount + files.length - Number(Boolean(replacing)) > rule.max) {
             throw new Error(`${getXiaohaImageFeatureOption(feature).label}最多接入 ${rule.max} 张图片，当前已有 ${existingCount} 张。${rule.hint}`);
         }
         importingAPlusImagesRef.current = true;
@@ -1461,15 +1518,21 @@ function InfiniteCanvasPage() {
             }
             if (!imported.length) throw new Error("图片导入失败，请重新选择文件");
             const connectTarget = target && nodesRef.current.some((node) => node.id === target.id) ? target : undefined;
-            setNodes((prev) => [...prev, ...imported]);
-            if (connectTarget) setConnections((prev) => [...prev, ...imported.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: connectTarget.id }))]);
+            const replacedInternal = oldModel && internalInputs.has(oldModel) && connectionsRef.current.filter(edge => edge.fromNodeId === oldModel).length === 1 ? oldModel : role === "base" && previousBase && !target?.metadata?.content && internalInputs.has(previousBase) && connectionsRef.current.filter(edge => edge.fromNodeId === previousBase).length === 1 ? previousBase : undefined;
+            setNodes((prev) => [...prev.filter(node => node.id !== replacedInternal).map(node => {
+                if (!role || node.id !== connectTarget?.id) return node;
+                const metadata = { ...node.metadata, sellingBaseId: role === "base" ? imported[0].id : previousBase ?? null };
+                if (role === "base") { delete metadata.fontBoxes; delete metadata.content; delete metadata.storageKey; }
+                return { ...node, metadata };
+            }), ...imported]);
+            if (connectTarget) setConnections((prev) => [...prev.filter(edge => !(edge.toNodeId === connectTarget.id && (edge.fromNodeId === oldModel || role === "base" && !target?.metadata?.content && edge.fromNodeId === previousBase))), ...imported.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: connectTarget.id }))]);
             setSelectedNodeIds(new Set(connectTarget ? [connectTarget.id] : imported.map((node) => node.id)));
             setSelectedConnectionId(null);
             setDialogNodeId(connectTarget?.id || (imported.length === 1 ? imported[0].id : null));
             if (failures.length) message.warning(`已导入 ${imported.length} 张，失败 ${failures.length} 张：${failures.join("、")}`);
             else message.success(connectTarget ? `已按顺序接入 ${imported.length} 张素材，已有图片保留` : `已导入 ${imported.length} 张图片，可多选后添加 A+ 功能节点`);
         } finally { importingAPlusImagesRef.current = false; }
-    }, [message]);
+    }, [message, internalInputs]);
 
     const pasteImageFile = useCallback(async (file: File, position: Position) => {
         const selectedIds = selectedNodeIdsRef.current;
@@ -2274,6 +2337,11 @@ function InfiniteCanvasPage() {
                 : sourceImage
                   ? [sourceImage, ...connectedSourceImages.filter((image) => image.id !== sourceImage.id)]
                   : isAPlusFeature(imageFeature) ? connectedSourceImages : [];
+            if ((imageFeature === "seedream_coordinate_edit" || imageFeature === "a_plus_style_model_replace" || nodeId === WORKFLOW_START_ID && imageFeature === "a_plus_first_screen_selling_points") && !sourceImage && sourceNode?.metadata?.sellingBaseId !== undefined) {
+                const baseIndex = xiaohaSourceImages.findIndex(image => image.id === sourceNode.metadata?.sellingBaseId);
+                if (baseIndex < 0) { message.warning(imageFeature === "a_plus_style_model_replace" ? "请先上传首屏风格参考" : "请先上传首屏底稿"); return; }
+                xiaohaSourceImages.unshift(...xiaohaSourceImages.splice(baseIndex, 1));
+            }
             if (!isXiaohaImageRequest && !isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true);
                 return;
@@ -2419,7 +2487,7 @@ function InfiniteCanvasPage() {
                     setSelectedConnectionId(null);
                     const controller = startGenerationRequest(outputId, nodeId, nodeId, runController);
                     try {
-                        const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(xiaohaSourceImages, imageFeature, featurePrompt, controller.signal) : null;
+                        const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(xiaohaSourceImages, imageFeature, featurePrompt, controller.signal, modelHdMethod, sourceNode?.metadata?.fontBoxes) : null;
                         const outputImages = aPlusResult?.images || [await requestXiaohaImageFeature(
                             xiaohaSourceImages,
                             imageFeature,
@@ -2763,6 +2831,11 @@ function InfiniteCanvasPage() {
                 return;
             }
             const sourceNode = findRetrySourceNode(node.id, nodesRef.current, connectionsRef.current) || node;
+            if (node.metadata?.imageFunction === "seedream_coordinate_edit") {
+                const editor = nodesRef.current.find(item => item.id === "fixed-font-editor");
+                if (editor) await handleGenerateNode(editor.id, "image", editor.metadata?.prompt || "");
+                return;
+            }
             const batchRoot = node.metadata?.batchRootId ? nodesRef.current.find((item) => item.id === node.metadata?.batchRootId) : null;
             const savedImageMetadata = node.type === CanvasNodeType.Image ? { ...batchRoot?.metadata, ...node.metadata } : undefined;
             const hasSavedImageMetadata = Boolean(savedImageMetadata?.generationType);
@@ -2776,7 +2849,8 @@ function InfiniteCanvasPage() {
                           count: "1",
                       }
                     : { ...buildGenerationConfig(effectiveConfig, sourceNode, node.type === CanvasNodeType.Text ? "text" : node.type === CanvasNodeType.Video ? "video" : node.type === CanvasNodeType.Audio ? "audio" : "image"), count: "1" };
-            if (!isAiConfigReady(generationConfig, generationConfig.model)) {
+            const retrySellingPoints = savedImageMetadata?.generationType === "edit" && savedImageMetadata.imageFunction === "a_plus_first_screen_selling_points";
+            if (!retrySellingPoints && !isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true);
                 return;
             }
@@ -2798,7 +2872,7 @@ function InfiniteCanvasPage() {
             }
             const retryImages = retryReferenceImages || [];
 
-            if (retryImages.length) {
+            if (!retrySellingPoints && retryImages.length) {
                 try {
                     const result = await detectPublicFigures(retryImages);
                     if (result.detected) {
@@ -2816,6 +2890,15 @@ function InfiniteCanvasPage() {
             const controller = startGenerationRequest(node.id, sourceNode.id, node.id);
 
             try {
+                if (retrySellingPoints) {
+                    const result = await requestXiaohaAPlusFeature(retryImages, "a_plus_first_screen_selling_points", prompt, controller.signal, savedImageMetadata?.modelHdMethod);
+                    const uploaded = await uploadImage(result.images[0]);
+                    const dimensions = fitNodeSize(uploaded.width, uploaded.height, node.width, node.height);
+                    setNodes(prev => prev.map(item => item.id === node.id
+                        ? { ...item, ...dimensions, metadata: { ...item.metadata, ...imageMetadata(uploaded), errorDetails: undefined } }
+                        : item));
+                    return;
+                }
                 if (node.type === CanvasNodeType.Text) {
                     if (!context) return;
                     let streamed = "";
@@ -3029,7 +3112,7 @@ function InfiniteCanvasPage() {
                             .filter((connection) => {
                                 const from = nodeById.get(connection.fromNodeId);
                                 const to = nodeById.get(connection.toNodeId);
-                                return Boolean(from && to && !isHiddenBatchConnectionEndpoint(from, nodes) && !isHiddenBatchConnectionEndpoint(to, nodes));
+                                return Boolean(from && to && !internalInputs.has(from.id) && !isHiddenBatchConnectionEndpoint(from, nodes) && !isHiddenBatchConnectionEndpoint(to, nodes));
                             })
                             .map((connection) => {
                                 const from = nodeById.get(connection.fromNodeId);
@@ -3102,6 +3185,19 @@ function InfiniteCanvasPage() {
                                         onConfigChange={handleConfigNodeChange}
                                         onGenerate={handleGenerateNode}
                                         onStop={confirmStopGeneration}
+                                        onRemoveSlotImage={(imageId, isBase) => {
+                                            setConnections(prev => prev.filter(edge => !(edge.fromNodeId === imageId && edge.toNodeId === panelNode.id)));
+                                            setNodes(prev => prev.filter(item => item.id !== imageId || !internalInputs.has(imageId) || connectionsRef.current.some(edge => edge.fromNodeId === imageId && edge.toNodeId !== panelNode.id)).map(item => {
+                                                if (item.id !== panelNode.id || !isBase) return item;
+                                                const metadata = { ...item.metadata, sellingBaseId: null };
+                                                if (imageId === item.id) { delete metadata.content; delete metadata.storageKey; }
+                                                return { ...item, metadata };
+                                            }));
+                                        }}
+                                        onSlotUpload={(role, files) => {
+                                            if (files.length) void importAPlusImages(files, panelNode.position, panelNode.id, role)
+                                                .catch(error => message.error(error instanceof Error ? error.message : "上传失败"));
+                                        }}
                                         onImageSettingsOpenChange={(open) => {
                                             setNodeImageSettingsOpen(open);
                                             if (open) setToolbarNodeId(null);
@@ -3229,7 +3325,7 @@ function InfiniteCanvasPage() {
                     }}
                 />
 
-                {isMiniMapOpen ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
+                {isMiniMapOpen ? <Minimap nodes={nodes.filter(node => !internalInputs.has(node.id))} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
 
                 <CanvasZoomControls scale={viewport.k} onScaleChange={setZoomScale} onReset={resetViewport} isMiniMapOpen={isMiniMapOpen} onToggleMiniMap={() => setIsMiniMapOpen((value) => !value)} />
 
@@ -3430,11 +3526,12 @@ function CanvasTopBar({
                             </button>
                         )}
                     </div>
-                    <CompactAgentStatus status={compactAgentStatus} onClick={onToggleAgent} />
+                    {!isAPlusWorkspace && <CompactAgentStatus status={compactAgentStatus} onClick={onToggleAgent} />}
                 </div>
 
                 <div className="pointer-events-auto flex items-center gap-1.5">
                     <UserStatusActions
+                        showDocs={!isAPlusWorkspace}
                         variant="canvas"
                         onOpenShortcuts={() => setShortcutsOpen(true)}
                     />

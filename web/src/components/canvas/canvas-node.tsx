@@ -1,3 +1,4 @@
+import { WORKFLOW_START_ID } from "@/lib/canvas/workspace";
 import { isAPlusFeature } from "@/services/api/xiaoha";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -414,6 +415,31 @@ function NodeContent(props: NodeContentRendererProps) {
     if (props.node.metadata?.status === "loading") return <LoadingContent theme={props.theme} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} />;
 
+    const fontSlot = props.node.id === "fixed-font-editor";
+    const replaceSlots = fontSlot || props.node.metadata?.imageFunction === "a_plus_style_model_replace" && !props.node.metadata?.generationType;
+    if (props.node.id === WORKFLOW_START_ID || replaceSlots) {
+        const images = props.mentionReferences.filter(ref => ref.kind === "image" && ref.previewUrl && ref.nodeId !== props.node.id);
+        const own = props.node.metadata?.content;
+        const baseId = props.node.metadata?.sellingBaseId;
+        const base = own ? { nodeId: props.node.id, previewUrl: own, title: "首屏底稿" }
+            : baseId === undefined ? images[0] : images.find(image => image.nodeId === baseId);
+        const selling = props.node.metadata?.imageFunction === "a_plus_first_screen_selling_points";
+        const groups = selling || replaceSlots ? [
+            { label: fontSlot ? "待编辑原图" : replaceSlots ? "首屏风格参考" : "首屏底稿", images: base ? [base] : [] },
+            { label: fontSlot ? "字体参考图" : replaceSlots ? "目标模特" : "卖点素材", images: images.filter(image => image.nodeId !== base?.nodeId) },
+        ] : [{ label: "反推参考图", images: own ? [{ nodeId: props.node.id, previewUrl: own, title: "参考图" }, ...images] : images }];
+        return <div className="grid h-full w-full gap-2 p-2" style={{ gridTemplateColumns: replaceSlots ? "repeat(2,minmax(0,1fr))" : selling ? "minmax(0, 2fr) minmax(0, 3fr)" : "1fr" }}>
+            {groups.map((group, i) => <section key={group.label} className="flex min-h-0 min-w-0 flex-col gap-1 rounded-lg border p-2"
+                style={{ borderColor: props.theme.node.stroke, color: props.theme.node.text }}>
+                <strong className="truncate text-xs">{group.label} · {group.images.length} 张</strong>
+                <div className="grid min-h-0 flex-1 gap-1 overflow-auto" style={{ gridTemplateColumns: group.images.length > 1 ? "repeat(2,minmax(0,1fr))" : "1fr" }}>
+                    {group.images.map((image, index) => <img key={image.nodeId} src={image.previewUrl} alt={selling && i === 1 ? `卖点素材 ${index + 1}` : group.label}
+                        title={image.title} draggable={false} className="h-full min-h-0 w-full rounded object-contain" />)}
+                    {!group.images.length && <span className="self-center text-center text-xs opacity-60">待上传</span>}
+                </div>
+            </section>)}
+        </div>;
+    }
     const Renderer = nodeContentRenderers[props.node.type];
     return Renderer ? <Renderer {...props} /> : <UnknownNodeContent theme={props.theme} />;
 }
