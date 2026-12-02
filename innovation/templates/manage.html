@@ -808,7 +808,9 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/innovation/static/js/handle_auth.js?v=20261202-login"></script>
 <script>
+const handleLoginUserId = {{ feishu_user_id | tojson }};
 let allInnovations = [];
 let filteredInnovations = [];
 let allRewards = [];
@@ -913,6 +915,10 @@ document.addEventListener('DOMContentLoaded', function() {
         loadMeetingDrawState();
     } else {
         loadInnovations(1);
+        if (new URLSearchParams(window.location.search).get('resume_handle') === '1') {
+            const draft = InnovationHandleAuth.take(handleLoginUserId);
+            if (draft) openHandleModal(Number(draft.innovation_id), draft);
+        }
     }
 });
 
@@ -2356,13 +2362,14 @@ function submitToMeeting(innovationId) {
 }
 
 // 打开处理模态框
-function openHandleModal(innovationId) {
+function openHandleModal(innovationId, draft = null) {
     const handleForm = document.getElementById('handleForm');
     handleForm.reset();
     updateHandleConditionalFields();
 
     // 获取创新提案详情
     const innovation = allInnovations.find(item => item.id === innovationId);
+    document.getElementById('innovationInfo').textContent = `提案 #${innovationId}`;
     if (innovation) {
         // 填充提案信息
         const innovationInfoDiv = document.getElementById('innovationInfo');
@@ -2462,6 +2469,12 @@ function openHandleModal(innovationId) {
                 if (departmentSelect.children.length === 1) {
                     departmentSelect.innerHTML = '<option value="">暂无可处理的部门</option>';
                 }
+                if (draft) {
+                    departmentSelect.value = String(draft.flow_id);
+                    if (!departmentSelect.value) {
+                        InnovationApp.showMessage('原待办已被处理或变更，请核对部门后再提交。处理备注已恢复。', 'warning');
+                    }
+                }
             }
         })
         .catch(error => {
@@ -2471,6 +2484,20 @@ function openHandleModal(innovationId) {
 
     // 设置项目ID
     document.getElementById('handleInnovationId').value = innovationId;
+    if (draft) {
+        const statusSelect = document.getElementById('handleStatus');
+        statusSelect.selectedIndex = Array.from(statusSelect.options).findIndex(option =>
+            option.value === draft.status && option.dataset.operationType === draft.operation_type);
+        for (const [key, id] of Object.entries({
+            handler_notes: 'handleNotes', score: 'handleScore',
+            project_responsible: 'handleProjectResponsible',
+            expected_completion_date: 'handleExpectedCompletionDate'
+        })) {
+            document.getElementById(id).value = draft[key] || '';
+        }
+        updateHandleConditionalFields();
+        InnovationApp.showMessage('登录已恢复，处理内容已还原，请核对后重新提交。', 'info');
+    }
 
     // 显示模态框
     new bootstrap.Modal(document.getElementById('handleModal')).show();
@@ -2937,6 +2964,7 @@ function submitHandle() {
                 }
             }
             console.error('处理失败:', error);
+            if (InnovationHandleAuth.recover(error, data, handleLoginUserId)) return;
             const errorMessage = error.response?.data?.message || '处理失败，请重试';
             InnovationApp.showMessage(errorMessage, 'error');
         });
