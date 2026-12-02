@@ -12,16 +12,18 @@ class CanvasAPlusNodeTests(unittest.TestCase):
     def test_every_a_plus_node_reuses_its_job_and_preserves_input_order(self):
         for key in node_api.FEATURE_KEYS:
             feature = site.get_feature_by_key(key)
-            files = [{'name': str(i), 'data': b'test'} for i in range(max(1, feature['min_images']))]
+            files = [{'name': str(i), 'data': b'test'} for i in range(2 if key == 'seedream_coordinate_edit' else max(1, feature['min_images']))]
             with self.subTest(key=key), patch.object(site, 'run_feature_job', return_value={'images': ['one', 'two']}) as run, \
                  patch.object(site, 'get_uploaded_input_dimensions', return_value=(1464, 2400)), \
                  patch.object(site, 'analyze_hero_style_reverse_reference', return_value={'prompt': 'analyzed'}):
-                result = node_api.run_node(site, feature, files, 'design notes', 'tester')
+                result = node_api.run_node(site, feature, files, 'design notes', 'tester', font_boxes=[[10, 20, 100, 200]] if key == 'seedream_coordinate_edit' else None)
                 context = run.call_args.args[0]
                 self.assertEqual(context['uploaded_files'], files)
                 self.assertEqual(context['account_name'], 'tester')
                 self.assertEqual(result['images'], ['one', 'two'])
                 self.assertEqual(context['max_output_images'], 1)
+                if key == 'seedream_coordinate_edit':
+                    self.assertEqual(context['seedream_options']['size'], '1464x2400')
                 if key == 'a_plus_hero_style_reverse':
                     self.assertEqual(context['prompt'], 'analyzed')
 

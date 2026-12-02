@@ -634,7 +634,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                 if feature_key in CANVAS_A_PLUS_FEATURE_KEYS:
                     from Department.视觉设计部.xiaoha.canvas_a_plus import run_node, prepare_psd_download
                     result = run_node(SimpleNamespace(**get_runtime()), feature, source_inputs,
-                                      str(payload.get("prompt") or "").strip()[:10000], username)
+                                      str(payload.get("prompt") or "").strip()[:10000], username, payload.get("method"), payload.get("fontBoxes"))
                     images = []
                     for image_url in result.get("images") or []:
                         data, mime = load_image_bytes_from_url(str(image_url))

@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from ..generation_settings import seedream_size_for_canvas
+from contextvars import ContextVar
 import re
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 from typing import Any
+
+
+DEFAULT_PROMPT = "保留底稿尺寸和原有元素，把一个主卖点自然融入纸面留白。尽可能利用所有素材元素，保持整体协调、衔接自然。产品等比呈现，图文完整，避免裁断、遮挡或局部缺失，输出整图。"
+sending_fusion_prompt = ContextVar("sending_fusion_prompt", default=False)
 
 
 def detect_first_screen_fill_bounds(
@@ -21,7 +27,7 @@ def detect_first_screen_fill_bounds(
         pass
     # Colored gradients, side borders and footer decorations are valid templates.
     rgb = source.convert('RGB')
-    margin = max(1, rgb.width // 10)
+    margin = max(1, rgb.width // 6)
     center = rgb.crop((margin, 0, rgb.width - margin, rgb.height))
     background = ImageStat.Stat(center.crop((0, rgb.height // 2, center.width, rgb.height))).median
     start = None
@@ -77,15 +83,21 @@ def build_first_screen_fill_mask(
     # The detection band can include paper texture and fading edges. Keep the
     # strict pixel eligibility above, but allow the usable background to sit
     # inside that band rather than requiring it to reach every boundary.
-    # Seed only at the edge of a continuous run spanning the central 80% of the
-    # original image. A flat foreground patch inside detailed art is insufficient.
-    broad_run = re.compile(b'\xff{%d,}' % (source.width-2*margin))
+    # Decorative side rails may occupy more than 10% on either side.
+    # Require a broad central run matching the sampled background; retain
+    # the strict detail mask and component-height check below.
+    min_width = max(1, (source.width * 2 + 2) // 3)
+    broad_run = re.compile(b'\xff{%d,}' % min_width)
     rows = eligible.tobytes()
     seeds = []
     for y in range(start, end):
         run = broad_run.search(rows[y*source.width:(y+1)*source.width])
-        if run and run.start() <= margin and run.end() >= source.width-margin:
-            seeds.append((run.end()-run.start(), run.start(), y))
+        if run:
+            x = (run.start() + run.end()) // 2
+            if max(abs(value - ref) for value, ref in zip(rgb.getpixel((x, y)), background)) <= 2 or (
+                run.start() <= margin and run.end() >= source.width-margin
+            ):
+                seeds.append((run.end()-run.start(), run.start(), y))
     pixels = eligible.load()
     mask = None
     for _, x, y in sorted(seeds, reverse=True):
@@ -158,28 +170,47 @@ def run_first_screen_selling_points_job(
     get_uploaded_file_bytes,
     io,
     select_closest_aspect_ratio,
+    is_ark_seedream_model,
+    call_seedream_official_image_api,
+    load_image_bytes_from_url,
+    image_bytes_to_data_url,
 ) -> dict[str, Any]:
     """Let the image model identify empty space and fuse the supplied selling points."""
     files = list(job_context.get('uploaded_files') or [])
     if len(files) < 2:
         raise RuntimeError("请上传首屏底稿和至少一张卖点素材图。")
     with Image.open(io.BytesIO(get_uploaded_file_bytes(files[0]))) as image:
-        source_size = ImageOps.exif_transpose(image).size
-    prompt = (
-        "第1张图是完整的 A+ 底稿，第2张起是卖点素材。"
-        "请识别第1张底稿中没有人物、商品、文字或装饰的空白区域，将后续素材中的真实卖点自然融合进去。"
-        "保留底稿原有的人物、商品、文字、Logo、边框和装饰，不修改、不移动、不遮挡已有元素。"
-        "新增卖点的配色、字体、光影和排版应延续底稿风格，与原有背景和纹理自然衔接，避免直接拼贴整张素材海报。"
-        "可按信息价值选择素材、等比调整大小并重新组织新增内容；被采用的商品及必要文字须完整、清晰，不裁切、不拉伸，不编造或重复卖点。"
-        "合理安排层级、间距和留白，放不下或无法完整呈现的素材可以省略，不必用完所有素材，不强行填满。"
-        f"沿用第1张底稿的完整构图和宽高比例（原图 {source_size[0]}×{source_size[1]}），输出一张融合完成的完整 A+ 图片。\n"
-        + build_a_plus_first_screen_user_override(str(job_context.get('a_plus_first_screen_requirements') or ''))
-    )
-    result = call_openrouter_images_api(
-        model=str(job_context['model']), prompt=prompt, uploaded_files=files,
-        aspect_ratio=select_closest_aspect_ratio(source_size),
-        resolution=AMAZON_A_PLUS_NATIVE_IMAGE_SIZE,
-    )
+        size = ImageOps.exif_transpose(image).size
+    ratio = select_closest_aspect_ratio(size)
+    extra = build_a_plus_first_screen_user_override(str(job_context.get('a_plus_first_screen_requirements') or ''))
+    prompt = DEFAULT_PROMPT + ("\n" + extra if extra else "")
+    token = sending_fusion_prompt.set(True)
+    try:
+        model = str(job_context['model'])
+        if is_ark_seedream_model(model):
+            result = call_seedream_official_image_api(prompt, files, size=seedream_size_for_canvas(*size))
+        else:
+            rw, rh = map(int, ratio.split(":"))
+            if size[0] * rh != size[1] * rw:
+                raise ValueError(f"Nano Banana 不支持底稿 {size[0]}×{size[1]} 的精确比例，请选择 Seedream。")
+            result = call_openrouter_images_api(
+                model=model, prompt=prompt, uploaded_files=files,
+                aspect_ratio=ratio, resolution=AMAZON_A_PLUS_NATIVE_IMAGE_SIZE,
+            )
+    finally:
+        sending_fusion_prompt.reset(token)
     if not result.get('images'):
         raise RuntimeError("卖点融合未返回图片。")
-    return result
+    images = []
+    for url in result["images"]:
+        data, mime = load_image_bytes_from_url(url)
+        with Image.open(io.BytesIO(data)) as image:
+            output = ImageOps.exif_transpose(image)
+            if output.width * size[1] != output.height * size[0]:
+                raise RuntimeError(f"模型返回 {output.width}×{output.height}，与底稿 {size[0]}×{size[1]} 比例不符。")
+            if output.size != size or image.getexif().get(274, 1) != 1:
+                buffer = io.BytesIO()
+                output.resize(size, Image.Resampling.LANCZOS).save(buffer, format="PNG")
+                data, mime = buffer.getvalue(), "image/png"
+        images.append(image_bytes_to_data_url(data, mime))
+    return {**result, "images": images}

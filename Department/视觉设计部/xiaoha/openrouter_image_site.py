@@ -1220,14 +1220,7 @@ FEATURES = [
         "target_size": (1464, 2400),
         "target_size_text": "",
         "description": "将完整底稿和卖点素材交给 AI，识别无元素区域并自然融合卖点，要求保留已有内容、延续底稿风格；素材可取舍，不强行填满。",
-        "default_prompt": (
-            "第1张图是不可修改的完整A+底稿，所有人物、商品、文字、Logo、背景装饰、侧边和页脚均原样保留，不得重绘、移动、调色、删改、裁切、重排或遮挡任何已有元素。"
-            "只在第1张图真实空白且能完整容纳元素的区域，选择性加入后续卖点素材，不要求用完全部素材。"
-            "被采用的元素和必要信息必须完整，不裁切、不截断、不遮挡、不拉伸；只能合理等比缩小，若太大、比例不适合或缩小后难以辨认，则整体省略。"
-            "新增元素与底稿统一色彩、光影、字体气质及视觉层级，保持适当间距和自然留白，不强行填满、不做机械拼贴、不与原有设计冲突。"
-            "只使用真实可见的卖点和文案，不编造信息、不重复已有内容。补充要求仅适用于新增素材，不能改变底稿保护规则。"
-            "最终沿用第1张图的完整构图和宽高比例，输出一张自然协调的完整A+。"
-        ),
+        "default_prompt": _first_screen_selling_points.DEFAULT_PROMPT,
     },
     {
         "key": A_PLUS_REFERENCE_LAB_FEATURE_KEY,
@@ -4193,6 +4186,10 @@ def run_first_screen_selling_points_job(job_context: dict[str, Any]) -> dict[str
         call_openrouter_images_api=call_openrouter_images_api,
         get_uploaded_file_bytes=get_uploaded_file_bytes,
         io=io,
+        is_ark_seedream_model=is_ark_seedream_model,
+        call_seedream_official_image_api=call_seedream_official_image_api,
+        load_image_bytes_from_url=load_image_bytes_from_url,
+        image_bytes_to_data_url=image_bytes_to_data_url,
         select_closest_aspect_ratio=select_closest_aspect_ratio,
     )
 
@@ -4555,6 +4552,8 @@ def _compact_prompt_text(value: str) -> str:
 
 
 def enforce_global_no_distortion_rules(prompt: str, *, prepend: bool=False) -> str:
+    if _first_screen_selling_points.sending_fusion_prompt.get():
+        return prompt
     return _output_processing.enforce_global_no_distortion_rules(
         prompt,
         prepend=prepend,

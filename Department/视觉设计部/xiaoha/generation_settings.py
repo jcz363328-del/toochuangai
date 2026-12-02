@@ -2,9 +2,28 @@
 from contextvars import ContextVar
 from functools import wraps
 import inspect
+from math import gcd, isqrt
 
 SEEDREAM_MODEL = "doubao-seedream-5-0-pro-260628"
 SEEDREAM_MODEL_ALIASES = (SEEDREAM_MODEL, "Dola-Seedream-5.0-pro", "bytedance-seed/seedream-4.5", "seedream-5-pro")
+
+
+SEEDREAM_MIN_PIXELS = 921600
+SEEDREAM_MAX_PIXELS = 4624220
+
+
+def seedream_size_for_canvas(width, height):
+    if min(width, height) <= 0 or max(width, height) > 16 * min(width, height):
+        raise ValueError(f"底稿 {width}×{height} 的比例超出 Seedream 的 1:16 至 16:1 范围。")
+    scale = gcd(width, height)
+    w, h = width // scale, height // scale
+    unit = w * h
+    smallest = isqrt((SEEDREAM_MIN_PIXELS - 1) // unit) + 1
+    largest = isqrt(SEEDREAM_MAX_PIXELS // unit)
+    if smallest > largest:
+        raise ValueError(f"底稿 {width}×{height} 在 Seedream 像素范围内没有精确等比的整数尺寸。")
+    scale = min(max(scale, smallest), largest)
+    return f"{w * scale}x{h * scale}"
 
 
 def is_seedream_model(model):

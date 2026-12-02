@@ -1,5 +1,6 @@
 """A+ canvas nodes reuse the existing A+ job implementations and history storage."""
 FEATURE_KEYS = {
+    "seedream_coordinate_edit",
     'main_image_a_plus', 'a_plus_reference_lab', 'a_plus_style_model_replace',
     'a_plus_first_screen_selling_points', 'amazon_to_walmart_a_plus',
     'a_plus_hero_style_reverse', 'amazon_a_plus',
@@ -38,10 +39,27 @@ def build_context(site, feature, files, prompt, username):
     return context
 
 
-def run_node(site, feature, files, prompt, username):
+def run_node(site, feature, files, prompt, username, method=None, font_boxes=None):
     if feature['key'] not in FEATURE_KEYS:
         raise ValueError('不支持的A+画布功能')
     context = build_context(site, feature, files, prompt, username)
+    if feature['key'] == 'seedream_coordinate_edit':
+        from ..generation_settings import seedream_size_for_canvas
+        from .seedream_tools import validate_marks
+        if len(files) != 2 or not isinstance(font_boxes, list) or not font_boxes:
+            raise ValueError("请上传原图、字体参考图并框选文字")
+        if any(not isinstance(box, list) or len(box) != 4 for box in font_boxes):
+            raise ValueError("文字选框无效")
+        context['seedream_marks'] = validate_marks([{"type": "rect", "points": [box[:2], box[2:]]} for box in font_boxes], coordinates=True)
+        context['model'] = site.ARK_SEEDREAM_5_PRO_MODEL
+        width, height = site.get_uploaded_input_dimensions(files[0])
+        context['seedream_options'] = {'size': seedream_size_for_canvas(width, height)}
+        context['prompt'] = "仅将图1选框内文字的字体改成图2参考字形。保持原文字、位置、颜色、背景和框外内容。" + prompt
+    if feature['key'] == 'a_plus_first_screen_selling_points':
+        if method == 'seedream-5-pro':
+            context['model'] = site.ARK_SEEDREAM_5_PRO_MODEL
+        elif method not in (None, 'nano-banana-2'):
+            raise ValueError('不支持的卖点融合模型')
     if feature['key'] == 'a_plus_hero_style_reverse':
         analysis = site.analyze_hero_style_reverse_reference(files[0], prompt)
         context['prompt'] = str(analysis.get('prompt') or '').strip()

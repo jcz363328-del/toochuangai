@@ -603,7 +603,8 @@ def call_ark_seedream_images_api(
         if not dimensions:
             raise ValueError("Seedream 5 Pro 支持 1K、1.5K、2K 分辨率。")
         width, height = map(int, dimensions.groups())
-        if min(width, height) <= 0 or not 921600 <= width * height <= 4624220 or not 1 / 16 <= width / height <= 16:
+        from .generation_settings import SEEDREAM_MIN_PIXELS, SEEDREAM_MAX_PIXELS
+        if min(width, height) <= 0 or not SEEDREAM_MIN_PIXELS <= width * height <= SEEDREAM_MAX_PIXELS or not 1 / 16 <= width / height <= 16:
             raise ValueError("Seedream 5 Pro 图片尺寸超出官方支持范围。")
     headers = {
         "Authorization": f"Bearer {api_key}",

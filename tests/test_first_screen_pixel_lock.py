@@ -133,6 +133,16 @@ class FirstScreenPixelLockTests(unittest.TestCase):
         self.assertEqual(mask.getpixel((80, 86)), 0)
         self.assertEqual(mask.getpixel((80, 200)), 255)
 
+    def test_wide_side_rails_leave_central_blank_editable(self):
+        source = Image.new("RGB", (160, 320), (255, 232, 216))
+        source.paste((30, 40, 50), (0, 0, 160, 80))
+        source.paste((160, 120, 100), (0, 80, 20, 320))
+        source.paste((160, 120, 100), (140, 80, 160, 320))
+        mask = site.build_first_screen_fill_mask(source)
+        self.assertEqual(mask.getpixel((80, 180)), 255)
+        self.assertEqual(mask.getpixel((18, 180)), 0)
+        self.assertEqual(mask.getpixel((142, 180)), 0)
+
     def test_safe_region_is_largest_available_rectangle(self):
         mask = Image.new('L', (140, 220), 0)
         mask.paste(255, (20, 80, 120, 200))
