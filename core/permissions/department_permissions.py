@@ -1516,8 +1516,8 @@ class FeishuPermissionManager:
             depth += 1
         return False
 
-    def _user_in_department_tree(self, user_departments, root_name):
-        """判断用户是否在某个根部门树下（按部门ID追溯父级）。"""
+    def _user_in_department_tree(self, user_departments, root_name, *, include_excluded=False):
+        """按部门ID追溯父级；成员资格校验可显式包含菜单权限中排除的部门。"""
         for row in (user_departments or []):
             if str(row.get('status') or '').strip() == 'invalid':
                 continue
@@ -1532,7 +1532,7 @@ class FeishuPermissionManager:
             dept_name = str(
                 row.get('name') or DEPARTMENT_ID_MAPPING.get(dept_id) or ''
             ).strip()
-            if dept_name in DEPARTMENT_TREE_INHERIT_EXCLUDED_DEPARTMENTS:
+            if not include_excluded and dept_name in DEPARTMENT_TREE_INHERIT_EXCLUDED_DEPARTMENTS:
                 continue
             if self._department_matches_root_name(dept_id, root_name):
                 return True

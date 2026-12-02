@@ -7,7 +7,7 @@ import threading
 from bjc import dui_db
 from department_permissions import permission_manager
 from flask import has_request_context, session
-from innovation.config import DEPARTMENTS, RENAMED_DEPARTMENTS
+from innovation.config import RENAMED_DEPARTMENTS
 
 
 _STORAGE_READY = False
@@ -266,7 +266,7 @@ def user_in_receiver_department(receiver_department: str, user_id: str) -> bool:
     target = RENAMED_DEPARTMENTS.get(target, target)
     if any(_same_department(RENAMED_DEPARTMENTS.get(name, name), target) for name in departments):
         return True
-    return target in DEPARTMENTS and special_subject_in_departments((target,))
+    return special_subject_in_departments((target,), include_all_descendants=True)
 
 
 
@@ -300,15 +300,23 @@ def special_permission_subject():
             rows = permission_manager.get_user_departments(user_id) or []
         except Exception:
             pass
-    rows = [row for row in rows if isinstance(row, dict) and row.get('status') not in {'invalid', 'unmapped'}]
-    names.update(str(row.get('name') or '').strip() for row in rows)
+    # Unknown mapping entries still carry a verified department ID. Its parent
+    # chain can establish membership without treating the placeholder as a name.
+    rows = [row for row in rows if isinstance(row, dict) and row.get('status') != 'invalid']
+    names.update(str(row.get('name') or '').strip() for row in rows if row.get('status') != 'unmapped')
     if using_debug and not user_id:
         rows = permission_manager._resolve_effective_department_rows([], list(names), True)
     return name.split('（', 1)[0].strip(), names, rows
 
 
-def special_subject_in_departments(roots) -> bool:
+def special_subject_in_departments(roots, *, include_all_descendants=False) -> bool:
     _, names, rows = special_permission_subject()
+    if include_all_descendants:
+        # Proposal handling follows organization membership, independently of
+        # exclusions used for unrelated application/menu permissions.
+        return any(_same_department(name, root) for name in names for root in roots) or any(
+            permission_manager._user_in_department_tree(rows, root, include_excluded=True) for root in roots
+        )
     return any(_same_department(name, root) for name in names for root in roots) or any(
         permission_manager._user_in_department_tree(rows, root) for root in roots
     )

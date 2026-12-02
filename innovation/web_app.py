@@ -3004,7 +3004,7 @@ def handle_innovation():
         if receiver is None or flow_type in {ARCHIVED_FLOW, GROUP_HANDLED}:
             return jsonify({'success': False, 'message': '该待办已合并或不存在，请刷新列表'}), 409
         if flow_type == GROUP_PENDING:
-            if not special_subject_in_departments((receiver,)):
+            if not special_subject_in_departments((receiver,), include_all_descendants=True):
                 return jsonify({'success': False, 'message': '只有承接部门成员可以处理此待办'}), 403
             if status not in {'进行中', '已拒绝', '已完成'}:
                 return jsonify({'success': False, 'message': '处理状态无效'}), 400
