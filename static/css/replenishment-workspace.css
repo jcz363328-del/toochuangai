@@ -1761,3 +1761,144 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
 }
 
 .platform-badge .tiktok-wordmark { font-size:14px; font-weight:750; letter-spacing:-.5px; color:#171717; }
+
+.amazon-topbar-title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+}
+.amazon-topbar-title .replenishment-heading { max-width: 100%; }
+.amazon-topbar-title .platform-badge {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+.amazon-topbar-title .platform-badge .amazon-wordmark {
+    width: clamp(72px, 12vw, 120px);
+    max-width: 100%;
+    height: auto;
+}
+.amazon-topbar-title .eyebrow { white-space: normal; }
+.sidebar-brand .brand:has(.replenishment-brand-mark) { gap: 11px; }
+.sidebar-brand .replenishment-brand-mark + .brand-text b {
+    font-size: clamp(14px, 1.4vw, 17px);
+    line-height: 1.2;
+}
+.sidebar-brand .replenishment-brand-mark {
+    display: block;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+}
+
+.topbar-title .platform-wordmark-heading {
+    gap: 6px;
+}
+.platform-wordmark-heading img {
+    display: block;
+    flex: none;
+    width: clamp(32px, 6vw, 44px);
+    height: auto;
+}
+
+.replenishment-platform-switch {
+    margin-inline-start: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #f5f3ed;
+}
+.replenishment-platform-switch a {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 90px;
+    height: 34px;
+    gap: 6px;
+    padding: 0 8px;
+    border-radius: 7px;
+    color: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1;
+    text-decoration: none;
+}
+.replenishment-platform-switch a:hover { background: #ebe8df; }
+.replenishment-platform-switch a[aria-current="page"] {
+    background: #fff;
+}
+.replenishment-platform-switch a[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    left: calc(50% - 8px);
+    width: 16px;
+    height: 2px;
+    border-radius: 2px;
+    background: #a67c20;
+}
+.replenishment-platform-switch a:focus-visible { outline: 2px solid #82621d; outline-offset: 1px; }
+.replenishment-platform-switch a[aria-busy="true"] {
+    background: #fff1cd;
+    cursor: progress;
+}
+.replenishment-platform-switch img { display: block; width: 24px; height: 24px; object-fit: contain; }
+.replenishment-platform-switch .switch-logo-amazon { width: 62px; height: 22px; transform: translateY(1px); }
+
+.tab[aria-expanded="false"] + .sidebar-status { display: none; }
+.tab .status-chevron {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    margin-inline-start: auto;
+    border-inline-end: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+}
+.tab[aria-expanded="true"] .status-chevron { transform: rotate(45deg); }
+
+/* Replenishment navigation */
+.app-sidebar:has(.replenishment-brand-mark) { background: #fff; }
+.app-sidebar:has(.replenishment-brand-mark) .tab {
+    color: #45423a;
+    border-color: transparent;
+}
+.app-sidebar:has(.replenishment-brand-mark) .tab:hover { background: #f7f5ef; }
+.app-sidebar:has(.replenishment-brand-mark) .tab.active {
+    background: #fff1cd;
+    color: #493814;
+    font-weight: 700;
+}
+.app-sidebar:has(.replenishment-brand-mark) .sidebar-status {
+    margin: 4px 0 8px 12px;
+    padding: 0 0 0 10px;
+    border: 0;
+}
+.app-sidebar:has(.replenishment-brand-mark) .sidebar-status .sheet-sidebar-head { display: none; }
+.app-sidebar:has(.replenishment-brand-mark) .sidebar-status .chip {
+    border-color: transparent;
+    box-shadow: none;
+    background: transparent;
+    color: #45423a;
+}
+.app-sidebar:has(.replenishment-brand-mark) .sidebar-status .chip:hover { background: #f7f5ef; }
+.app-sidebar:has(.replenishment-brand-mark) .sidebar-status .chip.active {
+    background: #fff7e4;
+    color: #664b12;
+    font-weight: 650;
+}
+.app-sidebar:has(.replenishment-brand-mark) .sidebar-status .chip .n {
+    background: transparent;
+    color: #635e52;
+    font-variant-numeric: tabular-nums;
+}

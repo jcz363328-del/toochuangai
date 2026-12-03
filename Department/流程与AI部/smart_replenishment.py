@@ -31,6 +31,7 @@ DEFAULT_PARAMS: dict[str, Any] = {
     "target_a": 80.0,
     "target_b": 65.0,
     "target_c": 55.0,
+    "target_unclassified": 45.0,
     "sea_target_a": 90.0,
     "sea_target_b": 75.0,
     "sea_target_c": 65.0,
@@ -118,8 +119,9 @@ def _normalized_store(value: Any) -> str:
 def _normalized_category(value: Any) -> str:
     text = str(value if value is not None else "").strip()
     if not text or text.lower() == "nan":
-        return "C"
-    return text[0].upper()
+        return "未分类"
+    category = text[0].upper()
+    return category if category in {"A", "B", "C"} else "未分类"
 
 
 def _tier_round(quantity: float) -> int:
@@ -365,11 +367,13 @@ def suggest(
         "A": float(options["target_a"]),
         "B": float(options["target_b"]),
         "C": float(options["target_c"]),
+        "未分类": float(options["target_unclassified"]),
     }
     sea_target_days = {
         "A": float(options["sea_target_a"]),
         "B": float(options["sea_target_b"]),
         "C": float(options["sea_target_c"]),
+        "未分类": float(options["target_unclassified"]),
     }
     trigger_days = _trigger_days(target_days, float(options["trigger_offset"]))
     sea_trigger_days = _trigger_days(sea_target_days, float(options["trigger_offset"]))
@@ -648,6 +652,15 @@ def suggest(
                     calc_process += f" - {adjust:g}(规则9调整)"
 
         total = max(0, int(round(final_order)))
+        if total and main_target is not None:
+            supply = (_num(values[_COL_TOTAL]) or 0.0) + (_num(values[_COL_PENDING]) or 0.0)
+            cap = max(0, math.floor(main_target * (daily_sales_raw or 0.0) - supply))
+            if total > cap:
+                order_reasons.append(f"按{main_target:g}天目标上限，将建议量从{total}件限制为{cap}件")
+                total = cap
+                if not total:
+                    no_order_reasons.append(f"当前库存与待到货已达到{main_target:g}天目标")
+
         if no_order_reasons:
             results[sku] = {
                 "qty": 0,

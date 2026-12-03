@@ -1,0 +1,15 @@
+{% if not embedded_workspace %}
+<nav class="replenishment-platform-switch" aria-label="切换补货平台">
+    {% for key, endpoint, logo, label in [
+        ('amazon', 'daily_replenishment_operation.page', 'amazon-wordmark.png', 'Amazon'),
+        ('tiktok', 'daily_replenishment_tiktok.page', 'tiktok-platform-icon.png', 'TikTok'),
+        ('walmart', 'walmart_replenishment.page', 'walmart-spark-transparent.png', 'Walmart')
+    ] %}
+    <a href="{{ url_for(endpoint) }}" aria-label="{{ label }}"{% if key == active_platform %} aria-current="page"{% endif %}>
+        <img class="switch-logo-{{ key }}" src="{{ url_for('static', filename='branding/' ~ logo) }}" alt="">
+        {% if key != 'amazon' %}<span>{{ label }}</span>{% endif %}
+    </a>
+    {% endfor %}
+</nav>
+<script src="{{ url_for('static', filename='js/replenishment-platform-switch.js') }}" defer></script>
+{% endif %}

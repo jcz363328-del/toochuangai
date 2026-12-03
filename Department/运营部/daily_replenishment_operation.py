@@ -1007,6 +1007,8 @@ def _attach_client_cache_meta(
 @daily_replenishment_operation_bp.get("/ai/daily-replenishment-operation")
 @require_permission(PERMISSION_NAME)
 def page():
+    if request.args.get("embedded") != "1":
+        return render_template("运营部/replenishment_platform_workspace.html", active_platform="amazon")
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     stores = set(access["read_stores"])

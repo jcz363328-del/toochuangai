@@ -17,36 +17,38 @@
 <body>
   <div class="app-shell">
   <aside class="sheet-sidebar app-sidebar" aria-label="工作表导航">
-    <div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">▦</span><span class="brand-text"><b>图创AI系统</b><i>运营工作台</i></span></div></div>
-    <div class="tabs"><button class="tab active" type="button" aria-current="page">智能补货</button></div>
-    <div class="sidebar-status" aria-label="状态筛选">
+    <div class="sidebar-brand"><div class="brand"><img class="replenishment-brand-mark" src="{{ url_for('static', filename='branding/replenishment-mark.png') }}" alt="" width="32" height="32"><span class="brand-text"><b>智能补货中心</b></span></div></div>
+    <div class="tabs"><button class="tab active" type="button" aria-current="page" aria-controls="sidebarStatus" aria-expanded="false" onclick="this.setAttribute('aria-expanded', String(this.getAttribute('aria-expanded') !== 'true'))">智能补货<span class="status-chevron" aria-hidden="true"></span></button>
+    <div class="sidebar-status" id="sidebarStatus" aria-label="状态筛选">
       <div class="sheet-sidebar-head"><span>状态</span></div>
       <div class="chips" id="filters">
         <button class="chip active" type="button" data-filter="orders" aria-pressed="true">有订货量 <span class="n" id="order-count">0</span></button>
         <button class="chip" type="button" data-filter="all" aria-pressed="false">全部 <span class="n" id="all-count">0</span></button>
       </div>
     </div>
+    </div>
   </aside>
   <div class="app-main">
   <header class="topbar">
-    <div class="topbar-title"><h1 class="replenishment-heading">智能补货中心 <span class="platform-badge">沃尔玛</span></h1><p class="eyebrow">沃尔玛运营<span aria-hidden="true">·</span>库存与补货管理</p></div>
+      {% set active_platform = "walmart" %}
+    {% include "运营部/replenishment_platform_switch.html" %}
+    </header>
+  <main class="page">
+    <section class="pagehead"><div class="head-meta"><span class="meta-chip" id="status" role="status" aria-live="polite"></span></div>
     <div class="topbar-right"><div class="head-actions">
       <button class="btn" type="button" id="export" disabled>导出采购建议</button>
-      <button class="btn primary" type="submit" form="controls" id="refresh">生成 / 刷新</button>
+      <button class="btn primary" type="submit" form="controls" id="refresh">生成</button>
     </div>
-    <a class="back" href="{{ url_for('dashboard') }}">返回首页</a>
     </div>
-  </header>
-  <main class="page">
-    <section class="pagehead"><div class="head-meta"><span class="meta-chip" id="status" role="status" aria-live="polite"></span></div></section>
+    </section>
     <section class="ws">
       <div class="ws-head"><div class="ws-context"><span class="eyebrow">当前工作表</span><strong>智能补货</strong></div><span class="count" id="visible-count"></span></div>
       <form class="walmart-controls" id="controls">
-        <label>销量窗口<select name="sales_window_days"><option>3</option><option selected>7</option><option>15</option></select></label>
-        <label>D 类目标覆盖天数<input name="target_d" type="number" min="0" value="45" required></label>
-        <label>D 类起补天数<input name="trigger_d" type="number" min="0" value="38" required></label>
-        <label>最小采购缺口<input name="min_order_gap" type="number" min="0" value="70" required></label>
-        <label>最低日均销量<input name="d_min_daily_sales" type="number" min="0" step="any" value="3" required></label>
+        <label>销量窗口<select name="sales_window_days">{% for days in (3, 7, 15) %}<option{% if days == purchase_defaults.sales_window_days %} selected{% endif %}>{{ days }}</option>{% endfor %}</select></label>
+        <label>D 类目标覆盖天数<input name="target_d" type="number" min="0" value="{{ purchase_defaults.target_d|int }}" required></label>
+        <label>D 类起补天数<input name="trigger_d" type="number" min="0" value="{{ purchase_defaults.trigger_d|int }}" required></label>
+        <label>最小采购缺口<input name="min_order_gap" type="number" min="0" value="{{ purchase_defaults.min_order_gap|int }}" required></label>
+        <label>最低日均销量<input name="d_min_daily_sales" type="number" min="0" step="any" value="{{ purchase_defaults.d_min_daily_sales }}" required></label>
       </form>
       <div class="tablewrap">
         <table class="grid">

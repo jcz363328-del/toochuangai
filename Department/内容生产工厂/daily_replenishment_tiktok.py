@@ -802,13 +802,13 @@ def load_snapshot(path: Path) -> dict[str, Any]:
         workbook.close()
 
 
-def load_snapshot_cached(path: Path) -> dict[str, Any]:
+def load_snapshot_cached(path: Path, *, copy_payload: bool = True) -> dict[str, Any]:
     key = str(path.resolve())
     modified = path.stat().st_mtime_ns
     with _snapshot_cache_lock:
         cached = _snapshot_cache.get(key)
         if cached and cached[0] == modified:
-            return copy.deepcopy(cached[1])
+            return copy.deepcopy(cached[1]) if copy_payload else cached[1]
     payload = load_snapshot(path)
     with _snapshot_cache_lock:
         _snapshot_cache[key] = (modified, copy.deepcopy(payload))
@@ -912,6 +912,8 @@ def _save_quantity_changes(snapshot: Path, access: dict[str, Any], changes: list
 @daily_replenishment_tiktok_bp.get("/ai/daily-replenishment-tiktok")
 @require_permission(PERMISSION_NAME)
 def page():
+    if request.args.get("embedded") != "1":
+        return render_template("运营部/replenishment_platform_workspace.html", active_platform="tiktok")
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     snapshot, shared = _resolve_snapshot_for_user(user_name)
@@ -995,7 +997,7 @@ def data():
     snapshot, shared = _resolve_snapshot_for_user(user_name)
     if snapshot is None:
         return jsonify({"success": False, "message": "今日的 TikTok 智能补货快照尚未生成"}), 404
-    payload = _scope_payload(load_snapshot_cached(snapshot), access)
+    payload = _scope_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
     payload.update(success=True, stores=sorted(access["read_stores"]), snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared))
     return jsonify(payload)
 

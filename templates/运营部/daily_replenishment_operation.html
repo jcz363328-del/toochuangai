@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>智能补货中心-亚马逊 - 图创AI系统</title>
+<title>智能补货中心-{{ platform_name|default("亚马逊") }} - 图创AI系统</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css') }}">
 </head>
 <body>
@@ -12,10 +12,14 @@
     <aside class="sheet-sidebar app-sidebar" aria-label="工作表导航">
         <div class="sidebar-brand">
             <div class="brand">
+                {% if platform_name and platform_name != "沃尔玛" %}
                 <span class="brand-mark">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4v10l-9 4-9-4z"/><path d="m3 7 9 4 9-4M12 21V11"/></svg>
                 </span>
-                <span class="brand-text"><b>图创AI系统</b><i>运营工作台</i></span>
+                {% else %}
+                <img class="replenishment-brand-mark" src="{{ url_for('static', filename='branding/replenishment-mark.png') }}" alt="" width="32" height="32">
+                {% endif %}
+                <span class="brand-text">{% if platform_name and platform_name != "沃尔玛" %}<b>图创AI系统</b><i>运营工作台</i>{% else %}<b>智能补货中心</b>{% endif %}</span>
             </div>
         </div>
         <div class="sidebar-status" id="sidebarStatus" aria-label="状态筛选">
@@ -30,45 +34,10 @@
 
     <div class="app-main">
         <header class="topbar">
-            <div class="topbar-title">
-                <h1 class="replenishment-heading"><span>智能补货中心</span><span class="platform-badge"><img class="amazon-wordmark" src="{{ url_for('static', filename='branding/amazon-wordmark.png') }}" alt="Amazon" width="62" height="24"></span></h1>
-                <p class="eyebrow">亚马逊运营<span aria-hidden="true">·</span>库存与补货管理</p>
-            </div>
-            <div class="topbar-right">
-                <div class="head-actions">
-                    {% if can_write %}
-                    <label class="btn" for="file" id="fileLabel">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V9m0 0 4 4m-4-4L8 13M5 4h14"/></svg>
-                        <span id="fileName">运营版参数表</span><i class="btn-sub">可选</i>
-                    </label>
-                    <button class="btn" id="paramsBtn" type="button" >运营参数 <i class="btn-sub">点击修改</i></button>
-                    <input id="file" type="file" accept=".xlsx,.xlsm" hidden>
-                    <button class="btn" id="saveQuantities" type="button" disabled title="保存表格中修改过的订货量">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z"/><path d="M8 5v5h8V5M8 19v-5h8v5"/></svg>
-                        同步订货量
-                    </button>
-                    <button class="btn" id="shippingPlan" type="button" title="确认采购明细后，直接在赛狐保存采购计划">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
-                        在赛狐创建采购计划
-                    </button>
-                    <button class="btn primary" id="refresh" type="button">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 6.1"/><path d="M20 5v6h-6"/></svg>
-                        生成 / 刷新
-                    </button>
-                    {% endif %}
-
-                    <button class="btn" id="legendTopButton" type="button" title="查看表格颜色与标记说明">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 1 9-9c0 2.2-1.8 3.4-3.6 3.4h-1.6a2 2 0 0 0-1.4 3.4A1.4 1.4 0 0 1 12 21z"/><circle cx="8" cy="10" r=".9"/><circle cx="12" cy="7.4" r=".9"/><circle cx="15.5" cy="10" r=".9"/></svg>
-                        状态说明
-                    </button>
-                </div>
-                {% if not can_write %}<span class="meta-chip plain" style="height:24px"><i class="sdot"></i>只读权限</span>{% endif %}
-                <a class="back" href="{{ url_for('dashboard') }}">
-                    <svg class="ic sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>
-                    返回首页
-                </a>
-            </div>
-        </header>
+            {% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
+    {% set embedded_workspace = request.args.get("embedded") == "1" if request is defined else false %}
+    {% include "运营部/replenishment_platform_switch.html" %}
+    </header>
 
 <main class="page">
     <section class="pagehead">
@@ -91,6 +60,36 @@
                 </span>
             </div>
         </div>
+            <div class="topbar-right">
+                <div class="head-actions">
+                    {% block platform_actions %}{% if can_write %}
+                    <label class="btn" for="file" id="fileLabel">
+                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V9m0 0 4 4m-4-4L8 13M5 4h14"/></svg>
+                        <span id="fileName">运营版参数表</span><i class="btn-sub">可选</i>
+                    </label>
+                    <button class="btn" id="paramsBtn" type="button" >运营参数 <i class="btn-sub">点击修改</i></button>
+                    <input id="file" type="file" accept=".xlsx,.xlsm" hidden>
+                    <button class="btn" id="shippingPlan" type="button" title="确认采购明细后，直接在赛狐保存采购计划">
+                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
+                        在赛狐创建采购计划
+                    </button>
+                    {% endif %}{% endblock %}
+
+                    <button class="btn" id="legendTopButton" type="button" title="查看表格颜色与标记说明">
+                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 1 9-9c0 2.2-1.8 3.4-3.6 3.4h-1.6a2 2 0 0 0-1.4 3.4A1.4 1.4 0 0 1 12 21z"/><circle cx="8" cy="10" r=".9"/><circle cx="12" cy="7.4" r=".9"/><circle cx="15.5" cy="10" r=".9"/></svg>
+                        状态说明
+                    </button>
+                    {% block platform_generate %}
+                    {% if can_write %}
+                    <button class="btn primary" id="refresh" type="button">
+                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 6.1"/><path d="M20 5v6h-6"/></svg>
+                        生成
+                    </button>
+                    {% endif %}
+                    {% endblock %}
+                </div>
+                {% if not can_write and not platform_name %}<span class="meta-chip plain" style="height:24px"><i class="sdot"></i>只读权限</span>{% endif %}
+            </div>
     </section>
 
     <p class="refresh-error" id="refreshError" role="alert" hidden></p>
@@ -200,6 +199,7 @@
         </div>
     </div>
     <p style="padding:0 20px;color:var(--muted);font-size:12px;line-height:1.7">商品标签统一展示在“状态”列，每行最多三个，超过后自动换行；点击表头漏斗可筛选状态。销量上涨、下降通过走势图颜色表示，不再单独显示标签。配色切换用于其他工作表的原始单元格标记。</p>
+    {% if platform_name == "沃尔玛" %}<p style="padding:0 20px;color:var(--muted);font-size:12px;line-height:1.7">沃尔玛商品有采购在途时显示“待到货”；未匹配销量时显示“待补录销量”，已知日均销量为零时显示“无销量”。没有其他提醒且建议订货量为零时显示“暂无需补货”。这些状态可通过表头漏斗筛选。</p>{% endif %}
     <div class="legend-list">
         <div class="legend-item"><span class="legend-swatch sw-danger">红色标签</span><div><strong>断货 / 低库存</strong><span>库存为零且有销量时显示断货；低于安全库存条件时显示低库存。</span></div></div>
         <div class="legend-item"><span class="legend-swatch sw-green">绿色标签</span><div><strong>待下单</strong><span>当前订货量大于 0，且未标记为清货。</span></div></div>
@@ -273,6 +273,7 @@
 
 <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
 <script>
+{% block workspace_config %}
 const CONF = {
     fbaQuantityUrl: {{ url_for('daily_replenishment_operation.update_fba_quantity')|tojson }},
     shippingReferenceUrl: {{ url_for('daily_replenishment_operation.shipping_reference')|tojson }},
@@ -294,6 +295,7 @@ const CONF = {
     stores: {{ operator_stores|tojson }},
     initialData: {{ initial_data|tojson }}
 };
+{% endblock %}
 
 (async function () {
     "use strict";
@@ -375,7 +377,7 @@ const CONF = {
         sort: {},
         hidden: {},
         columnOrder: {},
-        quick: "order",
+        quick: CONF.initialQuick || "order",
         search: "",
         limit: 160,
         rows: [],
@@ -547,7 +549,7 @@ const CONF = {
         <article class="stat">
             <div class="stat-label">${icon("stack")}建议补货量</div>
             <div class="stat-main"><b>${fmtInt(m.orderSum)}</b><span class="unit">件</span></div>
-            <div class="stat-sub"><b>${fmtInt(m.orderCount)}</b> 个 SKU 待下单 · 按 45 天覆盖</div>
+            <div class="stat-sub"><b>${fmtInt(m.orderCount)}</b> 个 SKU 待下单 · ${CONF.previewOnly ? "按分类补货规则" : "按 45 天覆盖"}</div>
             <div class="stat-viz">${barViz(m.byCat.map(x => x[1]), "#8fb3a2")}</div>
         </article>
         <article class="stat">
@@ -559,6 +561,8 @@ const CONF = {
     }
 
     /* ------------------------------------------------------------------ tabs */
+    let statusMenuOpen = false;
+
     function renderTabs() {
         const names = SHEET_ORDER.filter(n => state.availableSheets.includes(n) || state.sheets[n]);
         if (!state.sheets[state.active]) state.active = names[0] || MAIN_SHEET;
@@ -567,8 +571,8 @@ const CONF = {
         el.tabs.innerHTML = names.map(n => {
             const count = state.sheets[n] ? fmtInt((state.sheets[n].rows || []).length) : "…";
             return `<div class="tab-entry">
-                <button class="tab${!state.seaView && n === state.active ? " active" : ""}" role="tab" data-name="${esc(n)}">
-                    ${esc(sheetLabel(n))}<span class="cnt">${count}</span></button>
+                <button class="tab${!state.seaView && n === state.active ? " active" : ""}" role="tab" data-name="${esc(n)}"${n === MAIN_SHEET ? ` aria-controls="sidebarStatus" aria-expanded="${statusMenuOpen}"` : ""}>
+                    ${esc(sheetLabel(n))}${n === MAIN_SHEET ? '<span class="status-chevron" aria-hidden="true"></span>' : ""}<span class="cnt">${count}</span></button>
                 ${n === MAIN_SHEET ? '<div class="tab-status-slot"></div>' : ''}
             </div>`;
         }).join("");
@@ -579,7 +583,6 @@ const CONF = {
     /* ----------------------------------------------------------------- chips */
     const QUICK = [
         { key: "all", label: "全部" },
-        { key: "stockout", label: "断货", dot: "danger" },
         { key: "low", label: "低库存", dot: "warn" },
         { key: "order", label: "有订货量" },
         { key: "clear", label: "清货" },
@@ -656,7 +659,7 @@ const CONF = {
         })).filter(item => item.sku && Number.isFinite(item.avg_daily_sales));
         const available = new Set(state.seaRecommendations.map(item => item.sku));
         state.seaSelected = new Set([...state.seaSelected].filter(sku => available.has(sku)));
-        renderSeaRecommendations(snapshotSheet ? "" : "当前快照尚未包含推荐海运，请生成 / 刷新快照");
+        renderSeaRecommendations(snapshotSheet ? "" : "当前快照尚未包含推荐海运，请生成快照");
     }
 
     function updateDrawerSeaButton() {
@@ -960,6 +963,13 @@ const CONF = {
             if (!marks.has(key) || ["mark-low-stock", "mark-clearance", "mark-sales-rise", "mark-falling"].includes(key)) return;
             add(key, value[0], value[1]);
         });
+        if (CONF.showReplenishmentStatus) {
+            const sales = cellOf(row, "日均销量");
+            if (sales === null || sales === undefined || sales === "") add("missing-sales", "待补录销量", "warn");
+            else if (daily <= 0) add("no-sales", "无销量", "mute");
+            if (num(cellOf(row, "待到货")) > 0) add("pending-arrival", "待到货", "blue");
+            if (!labels.length && cellOf(row, "订货量") === 0) add("no-order", "暂无需补货", "green");
+        }
         return labels;
     }
 
@@ -1426,13 +1436,13 @@ const CONF = {
             : arrival === null ? `订货量 ${fmtInt(qty)} 件的到货日期缺失、已过期或无效，本图暂不计入这批补货；请先核对到货日期。`
             : arrival > 45 ? `订货量 ${fmtInt(qty)} 件预计在第 ${arrival} 天到货，超出本图45天范围，暂不计入。`
             : `假设订货量 ${fmtInt(qty)} 件在${arrival === 0 ? "今天" : `第 ${arrival} 天`}（${String(d.arrive).slice(0, 10)}）一次到货。`;
-        return {start, daily, qty, arrival, inWindow, stockAt, zero, arrivalText};
+        return {start, daily, qty, arrival, inWindow, stockAt, zero, arrivalText, today};
     }
 
     function projectionSvg(d) {
         if (d.daily <= 0) return '<div class="proj-hint">没有日均销量，暂时无法估算库存变化。</div>';
         const model = projectionModel(d);
-        const {start, daily, qty, arrival, inWindow, stockAt, zero} = model;
+        const {start, daily, qty, arrival, inWindow, stockAt, zero, today} = model;
         const W = 480, H = 210, left = 48, right = 18, top = 28, bottom = 32;
         const safe = daily * 30;
         const maximum = Math.max(start + (inWindow ? qty : 0), safe, 1) * 1.15;
@@ -1446,8 +1456,9 @@ const CONF = {
         });
         const line = points.map(([x,y],i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
         const depletion = zero <= 45;
-        const summary = depletion ? `预计第 ${Math.ceil(zero)} 天首次缺货${inWindow && arrival > zero ? "，早于补货到仓，存在断货空档" : ""}。` : "按当前假设，未来45天预计不会缺货。";
-        return `<div class="proj-hint" style="font-weight:600;color:var(--ink)">${summary} 第45天预计剩余 ${fmtInt(stockAt(45))} 件。</div>
+        const dateAt = days => new Date(today + days * 86400000).toISOString().slice(0, 10);
+        const summary = depletion ? `预计 ${dateAt(Math.ceil(zero))} 首次缺货${inWindow && arrival > zero ? "，早于补货到仓，存在断货空档" : ""}。` : "按当前假设，未来45天预计不会缺货。";
+        return `<div class="proj-hint" style="font-weight:600;color:var(--ink)">${summary} ${dateAt(45)} 预计剩余 ${fmtInt(stockAt(45))} 件。</div>
         <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="未来45天预计剩余库存，纵轴为件，横轴为从今天起的天数">
             <text x="${left}" y="14" font-size="10" fill="#7c877f">预计剩余库存（件）</text>
             ${[0, .5, 1].map(f => { const value = maximum * f; return `<line x1="${left}" y1="${Y(value)}" x2="${W-right}" y2="${Y(value)}" stroke="#edeae2"/><text x="${left-7}" y="${Y(value)+3}" text-anchor="end" font-size="9" fill="#8c918b">${fmtInt(value)}</text>`; }).join("")}
@@ -1554,9 +1565,9 @@ const CONF = {
         const orderQtyIndex = (s.columns || []).findIndex(column => String(column) === "订货量");
         const orderReason = orderQtyIndex >= 0 ? String(commentMap[String(orderQtyIndex)] || "").trim() : "";
         if (orderReason) v.text = esc(orderReason).replaceAll("\r\n", "<br>");
-        el.dAddNote.hidden = false;
-        $("#dClearance").hidden = false;
-        $("#dAddAB").hidden = false;
+        el.dAddNote.hidden = !!CONF.previewOnly;
+        $("#dClearance").hidden = !!CONF.previewOnly;
+        $("#dAddAB").hidden = !!CONF.previewOnly;
         $("#dAddAB").disabled = !CONF.canWrite;
         el.dAddNote.disabled = !CONF.canWrite;
         $("#dClearance").disabled = !CONF.canWrite || Object.values(stylesAt(index)).some(tokens => tokens.includes("mark-clearance"));
@@ -1592,10 +1603,10 @@ const CONF = {
             </section>
 
             <section class="dsec">
-                <h3>库存快照 <span>本地 + FBA + 在途</span></h3>
+                <h3>库存快照 <span>${CONF.previewOnly ? "库存与在途" : "本地 + FBA + 在途"}</span></h3>
                 <div class="tiles">
                     <div class="tile"><span>总库存（本地）</span><b>${fmtInt(d.local)}</b></div>
-                    <div class="tile"><span>FBA 可售量</span><b>${fmtInt(d.fba)}</b></div>
+                    <div class="tile"><span>${CONF.previewOnly ? "平台仓可售量" : "FBA 可售量"}</span><b>${fmtInt(d.fba)}</b></div>
                     <div class="tile"><span>待到货</span><b>${fmtInt(d.transit)}</b></div>
                     <div class="tile"><span>日均销量</span><b>${fmtDecimal(d.daily)}<small>件 / 天</small></b></div>
                 </div>
@@ -1609,14 +1620,14 @@ const CONF = {
             </section>
 
             <section class="dsec">
-                <h3>天数口径计算链路 <span>45 天覆盖</span></h3>
+                <h3>天数口径计算链路 <span>${CONF.previewOnly ? "按分类补货规则" : "45 天覆盖"}</span></h3>
                 <table class="calc">
                     <thead><tr><th>口径</th><th>算式</th><th style="text-align:right">结果</th></tr></thead>
                     <tbody>
                         <tr><td>可售量对应的可售天数</td><td class="formula">FBA可售 ÷ 日均</td><td>${dayText(d.fbaDays)}</td></tr>
                         <tr><td>不含待到货量的可售天数</td><td class="formula">总库存 ÷ 日均</td><td>${dayText(d.localDays)}</td></tr>
                         <tr class="strong"><td>含待到货量的可售天数</td><td class="formula">(总库存 + 待到货) ÷ 日均</td><td>${dayText(d.days)}</td></tr>
-                        <tr><td>建议订货量</td><td class="formula">45 × 日均 − 总库存 − 待到货</td><td>${fmtInt(d.qty || v.need)}</td></tr>
+                        <tr><td>建议订货量</td><td class="formula">${CONF.previewOnly ? "见补货计算依据" : "45 × 日均 − 总库存 − 待到货"}</td><td>${fmtInt(CONF.previewOnly ? d.qty : d.qty || v.need)}</td></tr>
                         <tr><td>订货后可售天数</td><td class="formula">(库存 + 待到货 + 订货) ÷ 日均</td><td>${dayText(d.afterDays || d.days)}</td></tr>
                     </tbody>
                 </table>
@@ -1728,7 +1739,7 @@ const CONF = {
             if (!box.isConnected) return;
         }
         const data = trendCache.get(sku);
-        if (!data) { box.innerHTML = '<div class="trend-empty">当前快照尚未包含逐日销量，请生成 / 刷新快照</div>'; return; }
+        if (!data) { box.innerHTML = '<div class="trend-empty">当前快照尚未包含逐日销量，请生成快照</div>'; return; }
         const meta = document.querySelector("[data-trend-meta]");
         if (meta) meta.textContent = `${data.start.slice(5)} 至 ${data.end.slice(5)} · ${data.source}口径`;
         box.innerHTML = `<div class="trend-large" data-tone="${trendTone(state.selected?.index)}" data-sku="${esc(sku)}"></div><div class="trend-sum"><span>合计 <b>${fmtInt(data.sum)}</b> 件</span><span>日均 <b>${fmtDecimal(data.avg)}</b> 件</span></div>`;
@@ -1741,7 +1752,7 @@ const CONF = {
         el.drawer.hidden = true;
         el.scrim.hidden = true;
         el.drawer.setAttribute("aria-hidden", "true");
-        el.dAddNote.hidden = false;
+        el.dAddNote.hidden = !!CONF.previewOnly;
         state.selected = null;
         renderBody();
     }
@@ -1763,6 +1774,10 @@ const CONF = {
     }
 
     /* ------------------------------------------------------------- 数据接入 */
+    function cacheDay() {
+        return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    }
+
     function saveLocalCache(data) {
         const meta = data?.snapshot || {};
         const key = meta.client_cache_key;
@@ -1773,7 +1788,7 @@ const CONF = {
                 const oldKey = localStorage.key(i);
                 if (oldKey && oldKey.startsWith(prefix) && oldKey !== key) localStorage.removeItem(oldKey);
             }
-            localStorage.setItem(key, JSON.stringify(data));
+            localStorage.setItem(key, JSON.stringify({ day: cacheDay(), data }));
         } catch (err) {
             console.warn("本机缓存写入失败", err);
         }
@@ -1784,7 +1799,10 @@ const CONF = {
         if (!key) return null;
         try {
             const raw = localStorage.getItem(key);
-            return raw ? JSON.parse(raw) : null;
+            const entry = raw ? JSON.parse(raw) : null;
+            if (entry?.day === cacheDay()) return entry.data;
+            localStorage.removeItem(key);
+            return null;
         } catch (err) {
             localStorage.removeItem(key);
             return null;
@@ -1904,7 +1922,7 @@ const CONF = {
     function showLoadError(err) {
         setStatus("加载失败", "error");
         const message = err instanceof TypeError ? "服务连接中断，请刷新页面后重试" : (err?.message || "请求失败，请稍后重试");
-        renderEmpty("今日数据读取失败", message, CONF.canWrite ? "生成 / 刷新" : "");
+        renderEmpty("今日数据读取失败", message, CONF.canWrite ? "生成" : "");
         toast(message, "warn");
     }
 
@@ -1913,7 +1931,7 @@ const CONF = {
         try {
             const url = new URL(CONF.dataUrl, location.href);
             url.searchParams.set("view", "initial");
-            r = await fetch(url, { cache: "no-store" });
+            r = await fetch(url, { cache: CONF.previewOnly ? "no-cache" : "no-store" });
             d = await r.json();
         } catch (err) {
             if (attempt < 1) { await sleep(1000); return load(attempt + 1); }
@@ -1922,9 +1940,9 @@ const CONF = {
         }
         if (r.status === 404) {
             setStatus("今日尚未生成", "warn");
-            renderEmpty("今日的智能补货中心-亚马逊快照尚未生成",
-                CONF.canWrite ? "点击右上角“生成 / 刷新”，后台会生成 7 个工作表" : "当前为只读权限，请联系有写权限的运营生成",
-                CONF.canWrite ? "生成 / 刷新" : "");
+            renderEmpty("今日的智能补货快照尚未生成",
+                CONF.canWrite ? "点击右上角“生成”，后台会生成 7 个工作表" : "当前为只读权限，请联系有写权限的运营生成",
+                CONF.canWrite ? "生成" : "");
             return;
         }
         if (!r.ok || !d.success) {
@@ -2461,6 +2479,12 @@ const CONF = {
     el.tabs.addEventListener("click", async e => {
         const btn = e.target.closest("[data-name]");
         if (!btn) return;
+        if (btn.dataset.name === MAIN_SHEET && state.active === MAIN_SHEET && !state.seaView) {
+            statusMenuOpen = !statusMenuOpen;
+            btn.setAttribute("aria-expanded", String(statusMenuOpen));
+            return;
+        }
+        statusMenuOpen = btn.dataset.name === MAIN_SHEET;
         const navigation = ++sheetNavigation;
         const name = btn.dataset.name;
         btn.setAttribute("aria-busy", "true");
@@ -2688,7 +2712,7 @@ const CONF = {
             el.fileName.title = f ? f.name : "";
         });
     }
-    if (el.refresh) el.refresh.addEventListener("click", refresh);
+    if (el.refresh) el.refresh.addEventListener("click", CONF.previewOnly ? () => load() : refresh);
     if (el.saveQuantities) el.saveQuantities.addEventListener("click", syncOrderQuantities);
     if (el.shippingPlan) el.shippingPlan.addEventListener("click", openPurchasePlanDialog);
 
@@ -2886,7 +2910,7 @@ const CONF = {
     }
 
     /* --------------------------------------------------------------- 启动 */
-    await restoreOperationParameters();
+    const parametersReady = CONF.parametersUrl ? restoreOperationParameters() : null;
     const cached = readLocalCache();
     if (cached && cached.sheets) {
         cached.message = "已从本机缓存直接加载";
@@ -2896,7 +2920,7 @@ const CONF = {
     } else {
         await load();
     }
-    await restorePreferences();
+    await Promise.all([parametersReady, CONF.preferencesUrl ? restorePreferences() : null]);
 })();
 </script>
 </body>

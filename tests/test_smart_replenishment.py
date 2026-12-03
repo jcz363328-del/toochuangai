@@ -105,11 +105,11 @@ class SmartReplenishmentTests(unittest.TestCase):
         self.assertEqual(0, result["qty"])
         self.assertIn("主盘面基础缺口", result["no_order_reason"])
 
-    def test_unknown_category_blocks_order(self):
+    def test_unknown_category_uses_default_target(self):
         rows = [make_row(category="D")]
         result = smart.suggest(rows, empty_context())["SKU-A"]
         self.assertEqual(0, result["qty"])
-        self.assertIn("未定义补货规则", result["no_order_reason"])
+        self.assertIn("未分类", result["no_order_reason"])
 
     def test_ab_sufficiency_blocks_b_product(self):
         rows = [

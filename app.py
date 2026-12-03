@@ -1696,7 +1696,6 @@ def api_ai_version_update_departments():
 @require_permission('admin_functions')
 def api_ai_delete_innovation_project():
     return _innovation_admin_routes.api_ai_delete_innovation_project(
-        dui_db=dui_db,
         jsonify=jsonify,
         request=request,
     )
@@ -1708,7 +1707,6 @@ def api_ai_innovation_project_preview():
     return _innovation_admin_routes.api_ai_innovation_project_preview(
         jsonify=jsonify,
         request=request,
-        sf_db=sf_db,
     )
 
 

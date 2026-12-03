@@ -670,17 +670,22 @@
                     <i class="fas fa-trash-alt"></i>
                 </div>
                 <h3>创新项目删除</h3>
-                <p>输入项目编号，一键删除对应的流转记录和提案记录</p>
+                <p>按编号预览并删除单条提案，或整个专项及其关联提案</p>
                 <details class="danger-tool">
                     <summary>展开删除工具</summary>
                     <div class="danger-tool-content">
                         <ul class="feature-list">
-                            <li>根据项目编号删除 chuangxin_liuzhuan1 中的流转记录</li>
-                            <li>同时删除 chuangxin_tibao1 中对应的提案记录</li>
+                            <li>单条提案：清理该提案及关联的流转、评分和收藏等记录</li>
+                            <li>整个专项：同时清理专项下全部提案，支持清理以前已删除专项的残留记录</li>
                             <li>仅限 AI部 和 总经办人员使用</li>
                             <li>操作不可撤销，请谨慎输入编号</li>
                         </ul>
                         <div style="margin-top: 10px;">
+                            <label for="deleteTargetType">删除范围</label>
+                            <select id="deleteTargetType" onchange="updateInnovationDeleteType()" style="width:100%;max-width:260px;padding:8px 10px;border-radius:8px;border:1px solid #d1d5db;margin-bottom:8px;">
+                                <option value="proposal">单条提案</option>
+                                <option value="special">整个专项（含关联提案）</option>
+                            </select>
                             <input id="deleteProjectId" type="text" placeholder="请输入要删除的项目编号" style="width: 100%; max-width: 260px; padding: 8px 10px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 0.9rem;">
                             <div style="font-size: 0.8rem; color: #dc2626; margin-top: 6px;">确认编号无误后再执行，删除后无法恢复</div>
                             <div id="deleteProjectStatus" style="font-size: 0.85rem; margin-top: 6px;"></div>
@@ -1032,8 +1037,16 @@
                 }
             });
         }
+        function updateInnovationDeleteType(){
+            document.getElementById('deleteProjectId').value = '';
+            document.getElementById('deleteProjectId').placeholder = document.getElementById('deleteTargetType').value === 'special' ? '请输入专项编号，例如 003' : '请输入要删除的提案编号';
+            document.getElementById('deleteProjectStatus').textContent = '';
+        }
         function deleteInnovationProject(){
             var input = document.getElementById('deleteProjectId');
+            var typeSelect = document.getElementById('deleteTargetType');
+            var targetType = typeSelect.value;
+            var targetLabel = targetType === 'special' ? '专项' : '提案';
             var status = document.getElementById('deleteProjectStatus');
             var btn = document.getElementById('deleteProjectBtn');
             if(!input || !btn){
@@ -1041,21 +1054,23 @@
             }
             var projectId = (input.value || '').trim();
             if(!projectId){
-                alert('请输入要删除的项目编号');
+                alert('请输入要删除的' + targetLabel + '编号');
                 return;
             }
             if(!/^\d+$/.test(projectId)){
-                alert('项目编号必须为数字');
+                alert('编号必须为数字');
                 return;
             }
             var oldText = btn.textContent;
             btn.disabled = true;
-            btn.textContent = '正在读取项目...';
+            typeSelect.disabled = true;
+            input.disabled = true;
+            btn.textContent = '正在读取' + targetLabel + '...';
             if(status){
                 status.textContent = '';
                 status.style.color = '#374151';
             }
-            fetch('/api/ai/innovation_project_preview?project_id=' + encodeURIComponent(projectId))
+            fetch('/api/ai/innovation_project_preview?project_id=' + encodeURIComponent(projectId) + '&target_type=' + targetType)
             .then(function(r){
                 return r.json().then(function(j){
                     return {ok: r.ok, data: j};
@@ -1074,10 +1089,13 @@
                 }
 
                 var confirmed = confirm(
-                    '请确认要删除的创新项目：\n\n' +
-                    '项目编号：' + projectId + '\n' +
-                    '项目标题：' + title + '\n' +
-                    '项目内容：' + content + '\n\n' +
+                    '请确认要彻底删除的' + targetLabel + '：\n\n' +
+                    targetLabel + '编号：' + project.display_number + '\n' +
+                    '标题：' + title + '\n' +
+                    '内容：' + content + '\n\n' +
+                    (project.already_deleted ? '该专项此前已标记删除，本次将清理残留记录。\n' : '') +
+                    '将删除 ' + project.proposal_count + ' 条提案，以及关联流转、评分、积分和收藏等记录。\n' +
+                    (targetType === 'special' ? '关联提案编号：' + (project.proposal_ids.join('、') || '无') + '\n' : '') +
                     '删除后无法恢复，是否继续？'
                 );
                 if(!confirmed){
@@ -1092,7 +1110,7 @@
                 return fetch('/api/ai/delete_innovation_project', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({project_id: projectId})
+                    body: JSON.stringify({project_id: projectId, target_type: targetType, target_id: project.target_id, proposal_ids: project.proposal_ids})
                 }).then(function(r){
                     return r.json();
                 });
@@ -1119,6 +1137,8 @@
                 }
             }).finally(function(){
                 btn.disabled = false;
+                typeSelect.disabled = false;
+                input.disabled = false;
                 btn.textContent = oldText;
             });
         }

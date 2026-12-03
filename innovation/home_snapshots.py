@@ -4,10 +4,17 @@ from calendar import monthrange
 from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 
-from flask import current_app, request
+from flask import current_app, has_app_context, request
 
 SHANGHAI = timezone(timedelta(hours=8))
 EXTENSION = 'innovation_home_snapshots'
+GENERATION = 'innovation_home_snapshots_generation'
+
+
+def invalidate_snapshots():
+    if has_app_context():
+        current_app.extensions[GENERATION] = object()
+        current_app.extensions.pop(EXTENSION, None)
 
 
 def monthly_query(now):
@@ -30,6 +37,7 @@ def read_snapshot(endpoint):
 def warm_snapshots(app, now):
     from innovation.web_app import get_dashboard_data, get_statistics
 
+    generation = app.extensions.get(GENERATION)
     snapshots = {}
     previous = app.extensions.get(EXTENSION, {})
     for endpoint, query, handler in (
@@ -48,7 +56,8 @@ def warm_snapshots(app, now):
             app.logger.exception('Could not warm innovation homepage %s snapshot', endpoint)
             if key in previous:
                 snapshots[key] = previous[key]
-    app.extensions[EXTENSION] = snapshots
+    if app.extensions.get(GENERATION) is generation:
+        app.extensions[EXTENSION] = snapshots
 
 
 def start_home_snapshot_worker(app):

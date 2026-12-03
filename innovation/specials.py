@@ -11,6 +11,7 @@ import uuid
 from flask import jsonify, render_template, request, session, url_for, g
 
 from bjc import dui_db, sf_db
+from innovation.deletion import delete_innovation
 from innovation.special_support import (
     ensure_special_storage,
     sql_int,
@@ -358,20 +359,19 @@ def create_special():
 
 
 def delete_special(special_id: int):
-    ensure_special_storage()
     if not _can_delete_special():
         return jsonify({'success': False, 'message': '没有专项删除权限'}), 403
-    special = _load_special(special_id)
-    if not special:
+    ensure_special_storage()
+    try:
+        result = delete_innovation('special', special_id)
+    except LookupError:
         return jsonify({'success': False, 'message': '专项不存在'}), 404
-    dui_db(f"""
-        UPDATE dbo.chuangxin_zhuanxiang
-        SET zhuangtai = 'yishanchu', gengxin_shijian = SYSDATETIME()
-        WHERE zhuanxiang_id = {int(special_id)} AND zhuangtai <> 'yishanchu'
-    """)
+    except Exception:
+        logger.exception('删除创新专项失败 special_id=%s', special_id)
+        return jsonify({'success': False, 'message': '删除失败，未提交任何更改'}), 500
     logger.info('删除创新专项 special_id=%s user_id=%s user_name=%s',
                 special_id, session.get('feishu_user_id'), _get_current_feishu_user_name())
-    return jsonify({'success': True})
+    return jsonify({'success': True, 'message': f"删除成功，已清理 {result['proposal_count']} 条关联提案"})
 
 
 def update_special(special_id: int):

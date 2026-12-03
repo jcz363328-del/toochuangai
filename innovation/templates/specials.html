@@ -244,7 +244,7 @@
     };
 
     window.deleteSpecial = async (specialId) => {
-        if (!window.confirm('确认删除这个专项吗？删除后将不再显示，已有提案和积分记录会保留。')) return;
+        if (!window.confirm('确认彻底删除这个专项及其全部关联提案吗？关联流转、评分和专项积分也会删除，操作无法恢复。')) return;
         try {
             const response = await fetch(`/innovation/api/specials/${specialId}`, {method: 'DELETE'});
             const result = await response.json();

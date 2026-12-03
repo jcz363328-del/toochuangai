@@ -13,10 +13,12 @@ DEFAULT_PARAMS = {
     "target_b": 55,
     "target_c": 50,
     "target_d": 45,
+    "target_u": 45,
     "trigger_a": 58,
     "trigger_b": 48,
     "trigger_c": 43,
     "trigger_d": 38,
+    "trigger_u": 38,
     "min_order_gap": 70,
     "d_min_daily_sales": 3,
     "trend_enabled": True,
@@ -53,12 +55,12 @@ def normalize_params(params: dict[str, Any] | None = None) -> dict[str, Any]:
             result[key] = value if isinstance(value, bool) else str(value).lower() in {"1", "true", "y", "yes", "on"}
     window = int(result["sales_window_days"])
     result["sales_window_days"] = window if window in VALID_SALES_WINDOWS else 7
-    for category in "ABCD":
+    for category in "ABCDU":
         target_key = f"target_{category.lower()}"
         trigger_key = f"trigger_{category.lower()}"
         result[target_key] = max(0.0, result[target_key])
         result[trigger_key] = min(max(0.0, result[trigger_key]), result[target_key])
-    for key in NUMERIC_PARAMS - {f"target_{c}" for c in "abcd"} - {f"trigger_{c}" for c in "abcd"}:
+    for key in NUMERIC_PARAMS - {f"target_{c}" for c in "abcdu"} - {f"trigger_{c}" for c in "abcdu"}:
         result[key] = max(0.0, result[key])
     return result
 
@@ -118,8 +120,8 @@ def _social_signal(row: dict[str, Any], params: dict[str, Any]) -> tuple[bool, s
 
 
 def recommend_purchase(row: dict[str, Any], history: list[tuple[Any, float]], params: dict[str, Any]) -> tuple[int, float, str]:
-    category = str(_cell(row, "分类", "D")).strip().upper()[:1] or "D"
-    category = category if category in "ABCD" else "D"
+    category = str(_cell(row, "分类", "")).strip().upper()[:1]
+    category = category if category in {"A", "B", "C", "D"} else "U"
     fallback_sales = safe_float(_cell(row, "日均销量"))
     base_sales, actual_days = get_sales_by_window(history, fallback_sales, params["sales_window_days"])
     daily_sales, _, trend_text = adjusted_sales(history, base_sales, params)
@@ -132,8 +134,6 @@ def recommend_purchase(row: dict[str, Any], history: list[tuple[Any, float]], pa
     target_days = params[f"target_{category.lower()}"]
     trigger_days = params[f"trigger_{category.lower()}"]
     social_hit, social_text = _social_signal(row, params)
-    if params["social_enabled"] and social_hit and daily_sales > 0 and available_days <= trigger_days + 15:
-        target_days += params["social_buffer_days"]
 
     raw_gap = max(0.0, target_days * daily_sales - supply)
     order_qty = 0
@@ -163,8 +163,8 @@ def recommend_purchase(row: dict[str, Any], history: list[tuple[Any, float]], pa
         no_order_reasons.append(f"有效缺口{raw_gap:.0f}小于起补量{params['min_order_gap']:.0f}")
 
     if not no_order_reasons:
-        order_qty = round_order_qty(raw_gap)
-        order_reasons.append(f"补至{target_days:.1f}天")
+        order_qty = min(round_order_qty(raw_gap), math.floor(raw_gap))
+        order_reasons.append(f"目标上限{target_days:.1f}天")
 
     post_days = (supply + order_qty) / daily_sales if daily_sales > 0 else available_days
     reason = "；".join(no_order_reasons or order_reasons)

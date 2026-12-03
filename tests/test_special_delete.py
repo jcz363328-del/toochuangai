@@ -16,7 +16,7 @@ specials = SimpleNamespace()
 specials.__dict__.update(session=session, jsonify=jsonify, permission_manager=permission_manager,
     special_permission_subject=special_permission_subject, special_subject_in_departments=special_subject_in_departments, _same_department=_same_department, logger=logging.getLogger(__name__),
     _get_current_feishu_user_name=lambda: str(session.get('feishu_user_name') or ''),
-    ensure_special_storage=lambda: None, _load_special=lambda special_id: None, dui_db=lambda sql: None)
+    ensure_special_storage=lambda: None, delete_innovation=lambda *args: None)
 exec(compile(ast.Module(body=selected, type_ignores=[]), str(source), 'exec'), specials.__dict__)
 
 
@@ -38,21 +38,23 @@ class SpecialDeleteTests(unittest.TestCase):
             self.assertTrue(specials._can_delete_special())
 
     def test_unauthorized_request_never_writes(self):
-        with self.app.test_request_context('/'), patch.object(specials, 'ensure_special_storage'), patch.object(specials, '_can_delete_special', return_value=False), patch.object(specials, 'dui_db') as execute:
+        with self.app.test_request_context('/'), patch.object(specials, 'ensure_special_storage') as storage, patch.object(specials, '_can_delete_special', return_value=False), patch.object(specials, 'delete_innovation') as execute:
             self.assertEqual(specials.delete_special(1)[1], 403)
             execute.assert_not_called()
+            storage.assert_not_called()
 
-    def test_deletion_preserves_ideas_and_points(self):
-        with self.app.test_request_context('/'), patch.object(specials, 'ensure_special_storage'), patch.object(specials, '_can_delete_special', return_value=True), patch.object(specials, '_load_special', return_value={'zhuanxiang_id': 1}), patch.object(specials, 'dui_db') as execute:
+    def test_deletion_uses_shared_hard_delete(self):
+        with self.app.test_request_context('/'), patch.object(specials, 'ensure_special_storage'), patch.object(specials, '_can_delete_special', return_value=True), patch.object(specials, 'delete_innovation', return_value={'proposal_count': 3}) as execute:
             self.assertTrue(specials.delete_special(1).get_json()['success'])
-            sql = execute.call_args.args[0]
-            self.assertIn("zhuangtai = 'yishanchu'", sql)
-            self.assertNotIn('chuangxin_tibao1', sql)
+            execute.assert_called_once_with('special', 1)
 
     def test_missing_special_returns_404(self):
-        with self.app.test_request_context('/'), patch.object(specials, 'ensure_special_storage'), patch.object(specials, '_can_delete_special', return_value=True), patch.object(specials, '_load_special', return_value=None), patch.object(specials, 'dui_db') as execute:
+        with self.app.test_request_context('/'), patch.object(specials, 'ensure_special_storage'), patch.object(specials, '_can_delete_special', return_value=True), patch.object(specials, 'delete_innovation', side_effect=LookupError):
             self.assertEqual(specials.delete_special(1)[1], 404)
-            execute.assert_not_called()
+
+    def test_failure_returns_error(self):
+        with self.app.test_request_context('/'), patch.object(specials, 'ensure_special_storage'), patch.object(specials, '_can_delete_special', return_value=True), patch.object(specials, 'delete_innovation', side_effect=RuntimeError('failure')):
+            self.assertEqual(specials.delete_special(1)[1], 500)
 
     def test_request_department_override_removes_real_named_user_grant(self):
         from flask import g
