@@ -37,6 +37,28 @@ class WorkspaceCatalogTests(unittest.TestCase):
         with self.app.test_request_context():
             self.assertEqual(self.catalog()[1], 401)
 
+    def test_developer_sales_entry_allows_ai_members_and_yang_yue(self):
+        for name, ai_member, expected in [
+            ('杨悦', False, True), ('AI成员', True, True), ('普通用户', False, False),
+        ]:
+            with self.subTest(name=name), self.app.test_request_context():
+                session.update(feishu_user_id='member', feishu_user_name=name)
+                self.namespace['_can_access_ai_workspace'] = lambda: ai_member
+                body = self.catalog([]).get_json()
+                operations = next(group for group in body['groups'] if group['key'] == 'operations')
+                item = next(item for item in operations['items'] if item['menu'] == '我开发的产品销售')
+                self.assertEqual(item['allowed'], expected)
+
+    def test_developer_sales_entry_uses_switched_identity(self):
+        self.namespace['_can_access_ai_workspace'] = lambda: False
+        self.namespace['_permission_debug_effective_state'] = lambda: {'user_name': '普通用户'}
+        with self.app.test_request_context():
+            session.update(feishu_user_id='real', feishu_user_name='杨悦')
+            body = self.catalog([]).get_json()
+            operations = next(group for group in body['groups'] if group['key'] == 'operations')
+            item = next(item for item in operations['items'] if item['menu'] == '我开发的产品销售')
+            self.assertFalse(item['allowed'])
+
     def test_nested_permission_decorators_still_require_every_permission(self):
         def require(function_name):
             def decorate(view):

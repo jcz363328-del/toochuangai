@@ -158,6 +158,13 @@ def dashboard_workspace_catalog(
     def allowed(key):
         return key in permission_names
 
+    debug_state = _permission_debug_effective_state()
+    effective_name = str(
+        debug_state.get('user_name') or session.get('permission_debug_user_name')
+        or session.get('feishu_user_name') or ''
+    ).strip()
+    developer_sales_allowed = allowed('ai_dept') or can_access_ai_workspace or effective_name == '杨悦'
+    developer_sales_path = url_for('developer_product_sales.page')
     routes = []
     for rule in app.url_map.iter_rules():
         if 'GET' not in rule.methods or rule.arguments - set((rule.defaults or {}).keys()):
@@ -166,6 +173,9 @@ def dashboard_workspace_catalog(
         keys = view_permission_keys(view)
         if keys:
             routes.append({'path': rule.rule, 'allowed': all(allowed(key) for key in keys), 'permissions': keys})
+        elif rule.endpoint.startswith('developer_product_sales.'):
+            routes.append({'path': rule.rule, 'allowed': developer_sales_allowed,
+                           'permissions': ['ai_dept / 流程与AI部 / 杨悦']})
     route_permissions = {route['path']: route['permissions'] for route in routes}
     route_permissions[url_for('business_analysis')] = ['business_analysis']
     route_permissions[url_for('tk_seedance')] = ['tk_project_seedance']
@@ -237,10 +247,10 @@ def dashboard_workspace_catalog(
     ]:
         href = url_for(endpoint)
         operations['items'].append({'menu': menu, 'href': href,
-            'permission': permission, 'required_permissions': [permission],
-            'allowed': allowed(permission), 'iconClass': icon, 'id': menu + '::' + href})
+            'permission': permission, 'required_permissions': ['ai_dept / 流程与AI部 / 杨悦'] if href == developer_sales_path else [permission],
+            'allowed': developer_sales_allowed if href == developer_sales_path else allowed(permission),
+            'iconClass': icon, 'id': menu + '::' + href})
     operations['items'] = list({item['href']: item for item in operations['items']}.values())
-    debug_state = _permission_debug_effective_state()
     user_key = str(debug_state.get('user_name') or user_id).strip()
     response = jsonify({'success': True, 'groups': groups, 'routes': routes, 'user_key': user_key, 'can_access_ai_workspace': can_access_ai_workspace})
     response.headers['Cache-Control'] = 'no-store'

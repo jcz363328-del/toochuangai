@@ -1,14 +1,15 @@
-"""Developer-owned product sales for store 37, based on the legacy Excel button."""
+"""Developer-owned product sales with department-scoped developer selection."""
 
 from __future__ import annotations
 
 from datetime import date, timedelta
+from functools import wraps
 from typing import Any
 
 import pytds
 from flask import Blueprint, g, has_request_context, jsonify, render_template, request, session
 
-from department_permissions import require_permission
+from department_permissions import permission_manager, require_permission
 from secret_settings import sql_server_config
 
 
@@ -57,6 +58,86 @@ def _parse_store(value: str) -> int:
     if store <= 0 or store > 999999:
         raise ValueError("店铺号必须为正整数")
     return store
+
+
+def _can_select_developer() -> bool:
+    if not session.get("feishu_user_id"):
+        return False
+    cached = getattr(g, "developer_sales_can_select", None)
+    if cached is not None:
+        return cached
+    allowed = _developer_name() == "杨悦"
+    if not allowed:
+        try:
+            switched = getattr(g, "permission_debug_state", None)
+            if isinstance(switched, dict):
+                names = switched.get("departments") or []
+            else:
+                rows = permission_manager.get_user_departments(session["feishu_user_id"]) or []
+                names = [
+                    str(row.get("name") or "").strip()
+                    for row in rows
+                    if isinstance(row, dict) and row.get("status") != "invalid"
+                ]
+                names, _ = permission_manager._resolve_effective_departments(names, PERMISSION_KEY)
+            allowed = bool({"AI部", "流程与AI部"}.intersection(names))
+        except Exception:
+            allowed = False
+    g.developer_sales_can_select = allowed
+    return allowed
+
+
+def _require_sales_permission(view):
+    legacy_view = require_permission(PERMISSION_KEY)(view)
+
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if _can_select_developer():
+            return view(*args, **kwargs)
+        return legacy_view(*args, **kwargs)
+
+    return wrapped
+
+
+def _selected_developer() -> str:
+    current = _developer_name()
+    selected = request.args.get("developer", "").strip() or current
+    if selected != current and not _can_select_developer():
+        raise PermissionError("当前用户只能查询本人开发的产品")
+    if not selected or len(selected) > 100:
+        raise ValueError("请选择有效的开发人")
+    return selected
+
+
+def _load_developers() -> list[str]:
+    with pytds.connect(**sql_server_config()) as connection:
+        cursor = connection.cursor()
+        cursor.execute("""
+SELECT DISTINCT LTRIM(RTRIM(KaiFaRen))
+FROM dbo.ZiDian
+WHERE NULLIF(LTRIM(RTRIM(KaiFaRen)), N'') IS NOT NULL
+ORDER BY 1
+""")
+        return [str(row[0]).strip() for row in cursor.fetchall() or []]
+
+
+def _load_developer_stores(developer: str) -> list[dict[str, Any]]:
+    with pytds.connect(**sql_server_config()) as connection:
+        cursor = connection.cursor()
+        cursor.execute("""
+SELECT dp.Dian, MAX(LTRIM(RTRIM(dp.DianMing)))
+FROM dbo.PinPaiDianPu AS dp
+WHERE dp.Dian > 0 AND EXISTS (
+    SELECT 1 FROM dbo.ZiDian AS zd
+    WHERE zd.Dian = dp.Dian AND LTRIM(RTRIM(zd.KaiFaRen)) = %(developer)s
+)
+GROUP BY dp.Dian
+ORDER BY dp.Dian
+""", {"developer": developer})
+        return [
+            {"store": int(row[0]), "name": str(row[1] or "").strip()}
+            for row in cursor.fetchall() or []
+        ]
 
 
 def _query_sales(developer: str, store: int, start: date, end: date) -> dict[str, Any]:
@@ -140,27 +221,62 @@ WHERE lr.RiQi >= %(cumulative_start)s
 
 
 @developer_product_sales_bp.get("/ai/developer-product-sales")
-@require_permission(PERMISSION_KEY)
+@_require_sales_permission
 def page():
     today = date.today()
     return render_template(
         "流程与AI部/developer_product_sales.html",
         developer=_developer_name(),
+        can_select_developer=_can_select_developer(),
         default_start=(today - timedelta(days=29)).isoformat(),
         default_end=today.isoformat(),
     )
 
 
+@developer_product_sales_bp.get("/api/ai/developer-product-sales/options")
+@_require_sales_permission
+def options():
+    if not _can_select_developer():
+        return jsonify({"success": False, "message": "当前用户无权选择开发人"}), 403
+    try:
+        developers = _load_developers()
+        selected = request.args.get("developer", "").strip()
+        if selected and selected not in developers:
+            raise ValueError("请选择有效的开发人")
+        if not selected and _developer_name() in developers:
+            selected = _developer_name()
+        stores = _load_developer_stores(selected) if selected else []
+        return jsonify({"success": True, "developers": developers, "developer": selected, "stores": stores})
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    except Exception:
+        return jsonify({"success": False, "message": "开发人及店铺加载失败，请稍后重试"}), 503
+
+
 @developer_product_sales_bp.get("/api/ai/developer-product-sales")
-@require_permission(PERMISSION_KEY)
+@_require_sales_permission
 def query():
     developer = _developer_name()
     if not developer:
         return jsonify({"success": False, "message": "未获取到当前飞书用户名，请重新登录"}), 401
     try:
+        developer = _selected_developer()
         start, end = _parse_range(request.args.get("start", ""), request.args.get("end", ""))
-        store = _parse_store(request.args.get("store", ""))
+        store_text = request.args.get("store", "").strip()
+        if _can_select_developer():
+            stores = _load_developer_stores(developer)
+            if not stores:
+                raise ValueError("该开发人在 PinPaiDianPu 中没有匹配店铺")
+            if not store_text and len(stores) == 1:
+                store_text = str(stores[0]["store"])
+            store = _parse_store(store_text)
+            if store not in {item["store"] for item in stores}:
+                raise ValueError("所选店铺不属于当前开发人，请重新选择")
+        else:
+            store = _parse_store(store_text)
         return jsonify({"success": True, "data": _query_sales(developer, store, start, end)})
+    except PermissionError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 403
     except ValueError as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     except Exception:
