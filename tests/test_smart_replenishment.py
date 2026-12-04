@@ -55,7 +55,7 @@ class SmartReplenishmentTests(unittest.TestCase):
                 make_row(sku="UNKNOWN", category=None, available=20)]
         results = smart.suggest(rows, context, params={"target_a": 120})
         self.assertEqual(600, results["SKU-A"]["qty"])
-        self.assertEqual(300, results["UNKNOWN"]["qty"])
+        self.assertEqual(250, results["UNKNOWN"]["qty"])
         self.assertEqual(100, legacy_params["target_a"])
         self.assertNotIn("target_unclassified", legacy_params)
         self.assertEqual(80, smart.DEFAULT_PARAMS["target_a"])
@@ -70,6 +70,23 @@ class SmartReplenishmentTests(unittest.TestCase):
         self.assertEqual(200, result["qty"])
         self.assertIn("规则1", result["order_reason"])
         self.assertIn("规则2:计算200->规范200", result["order_reason"])
+
+    def test_final_target_adjustment_still_respects_minimum_and_multiple(self):
+        for remaining, expected in [(1, 100), (70, 100), (83, 100), (100, 100),
+                (100.1, 150), (101, 150), (127, 150), (150, 150), (150.1, 200), (151, 200), (249, 250)]:
+            with self.subTest(remaining=remaining):
+                row = make_row(total=800-remaining, pending=0, available=40, daily=10)
+                result = smart.suggest([row], empty_context())['SKU-A']
+                self.assertEqual(expected, result['qty'])
+
+    def test_final_trend_adjustment_rounds_up_after_all_rules(self):
+        row = make_row(available=60, daily=10, k=-4)
+        result = smart.suggest([row], empty_context(), params={'rule10_adjust': 117})['SKU-A']
+        self.assertEqual(100, result['qty'])
+
+    def test_satisfied_target_is_not_turned_into_minimum_order(self):
+        result = smart.suggest([make_row(total=800, pending=0, available=60)], empty_context())['SKU-A']
+        self.assertEqual(0, result['qty'])
 
     def test_sufficient_days_blocks_order(self):
         rows = [make_row(available=100)]

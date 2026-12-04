@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from shared_modules.replenishment_quantity import round_recommended_quantity
+
 
 VALID_SALES_WINDOWS = (3, 7, 15)
 DEFAULT_PARAMS = {
@@ -66,16 +68,7 @@ def normalize_params(params: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def round_order_qty(raw_qty: float) -> int:
-    if raw_qty <= 0:
-        return 0
-    if raw_qty <= 100:
-        return 100
-    if raw_qty <= 150:
-        return 150
-    if raw_qty <= 200:
-        return 200
-    step = 100 if raw_qty <= 6000 else 500
-    return int(math.ceil(raw_qty / step) * step)
+    return round_recommended_quantity(raw_qty)
 
 
 def get_sales_by_window(history: list[tuple[Any, float]], fallback: float, window_days: int) -> tuple[float, int]:
@@ -163,8 +156,8 @@ def recommend_purchase(row: dict[str, Any], history: list[tuple[Any, float]], pa
         no_order_reasons.append(f"有效缺口{raw_gap:.0f}小于起补量{params['min_order_gap']:.0f}")
 
     if not no_order_reasons:
-        order_qty = min(round_order_qty(raw_gap), math.floor(raw_gap))
-        order_reasons.append(f"目标上限{target_days:.1f}天")
+        order_qty = round_order_qty(raw_gap)
+        order_reasons.append(f"目标{target_days:.1f}天，100件起订、50件倍数向上取整")
 
     post_days = (supply + order_qty) / daily_sales if daily_sales > 0 else available_days
     reason = "；".join(no_order_reasons or order_reasons)

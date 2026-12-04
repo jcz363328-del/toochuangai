@@ -101,15 +101,15 @@ class WalmartReplenishmentTests(unittest.TestCase):
         cases = [
             # name, daily history, stock, transit, clearance, expected quantity
             ("normal purchase tier", [10] * 7, 100, 0, False, 350),
-            ("at 38 days and 70 units", [10] * 7, 280, 100, False, 70),
+            ("at 38 days and 70 units", [10] * 7, 280, 100, False, 100),
             ("above 38 days", [10] * 7, 281, 100, False, 0),
             ("below minimum daily sales", [2.9] * 7, 0, 0, False, 0),
-            ("exact minimum sales and gap", [3] * 7, 65, 0, False, 70),
+            ("exact minimum sales and gap", [3] * 7, 65, 0, False, 100),
             ("gap below 70", [3] * 7, 66, 0, False, 0),
             ("clearance", [10] * 7, 0, 0, True, 0),
             ("no sales", [0] * 7, 0, 0, False, 0),
             ("rising sales", [10] * 4 + [20] * 3, 100, 0, False, 800),
-            ("falling sales", [10] * 4 + [2] * 3, 100, 0, False, 77),
+            ("falling sales", [10] * 4 + [2] * 3, 100, 0, False, 100),
         ]
         for name, quantities, stock, transit, clearance, expected_qty in cases:
             with self.subTest(name=name):

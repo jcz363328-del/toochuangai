@@ -1,6 +1,6 @@
 {% extends "运营部/daily_replenishment_operation.html" %}
 {% block platform_actions %}
-<span class="meta-chip plain" id="walmartRuleSummary" title="与 TikTok 共用补货规则：可售天数不超过 {{ purchase_defaults.trigger_d|int }} 天、日均销量至少 {{ purchase_defaults.d_min_daily_sales|int }} 件、缺口至少 {{ purchase_defaults.min_order_gap|int }} 件时，补至 {{ purchase_defaults.target_d|int }} 天并按采购档位取整。">D 类：{{ purchase_defaults.target_d|int }} 天目标 / {{ purchase_defaults.trigger_d|int }} 天起补</span>
+<span class="meta-chip plain" id="walmartRuleSummary" title="与 TikTok 共用补货规则：可售天数不超过 {{ purchase_defaults.trigger_d|int }} 天、日均销量至少 {{ purchase_defaults.d_min_daily_sales|int }} 件、缺口至少 {{ purchase_defaults.min_order_gap|int }} 件时，补至 {{ purchase_defaults.target_d|int }} 天；自动推荐至少 100 件，并向上取整为 50 的倍数。">D 类：{{ purchase_defaults.target_d|int }} 天目标 / {{ purchase_defaults.trigger_d|int }} 天起补</span>
 <a class="btn" href="{{ url_for('walmart_replenishment.inputs') }}">补录销量 / 运营参数</a>
 {% endblock %}
 {% block platform_generate %}

@@ -12,7 +12,7 @@
 6. 规则 A（自适应日均销量）默认关闭。
 
 因此默认参数下真正影响数量的只有：
-主盘面 A/B/C 目标天数缺口、百件档位取整、最小起补缺口、分站点缺口（规则 8）、
+主盘面 A/B/C 目标天数缺口、100 件起订并按 50 件倍数取整、最小起补缺口、分站点缺口（规则 8）、
 以及规则 5/6/7/14 的硬性不下单拦截。
 """
 
@@ -24,6 +24,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import daily_replenishment as base
+from shared_modules.replenishment_quantity import round_recommended_quantity
 
 
 # 源实现默认参数（见《下单系统逻辑说明》第 5 节）
@@ -125,16 +126,8 @@ def _normalized_category(value: Any) -> str:
 
 
 def _tier_round(quantity: float) -> int:
-    """源实现的百件档位取整。"""
-    if quantity <= 100:
-        return 100
-    if quantity <= 150:
-        return 150
-    if quantity <= 200:
-        return 200
-    if quantity <= 6000:
-        return int(math.ceil(quantity / 100.0) * 100)
-    return int(math.ceil(quantity / 500.0) * 500)
+    """Automatic recommendations start at 100 and use multiples of 50."""
+    return round_recommended_quantity(quantity)
 
 
 def _trigger_days(target_days: dict[str, float], offset: float) -> dict[str, float]:
@@ -653,12 +646,12 @@ def suggest(
                 if adjust:
                     calc_process += f" - {adjust:g}(规则9调整)"
 
-        total = max(0, int(round(final_order)))
+        total = max(0, final_order)
         if total and main_target is not None:
             supply = (_num(values[_COL_TOTAL]) or 0.0) + (_num(values[_COL_PENDING]) or 0.0)
-            cap = max(0, math.floor(main_target * (daily_sales_raw or 0.0) - supply))
+            cap = max(0, main_target * (daily_sales_raw or 0.0) - supply)
             if total > cap:
-                order_reasons.append(f"按{main_target:g}天目标上限，将建议量从{total}件限制为{cap}件")
+                order_reasons.append(f"按{main_target:g}天目标缺口，将取整前建议量从{total:g}件调整为{cap:g}件")
                 total = cap
                 if not total:
                     no_order_reasons.append(f"当前库存与待到货已达到{main_target:g}天目标")
@@ -673,6 +666,10 @@ def suggest(
             }
         else:
             if total > 0:
+                rounded_total = round_recommended_quantity(total)
+                if rounded_total != total:
+                    order_reasons.append(f"按100件起订、50件倍数向上取整：{total:g}件 → {rounded_total}件")
+                total = rounded_total
                 calc_process += f" = {total}"
             results[sku] = {
                 "qty": total,
