@@ -2850,7 +2850,8 @@ function InfiniteCanvasPage() {
                       }
                     : { ...buildGenerationConfig(effectiveConfig, sourceNode, node.type === CanvasNodeType.Text ? "text" : node.type === CanvasNodeType.Video ? "video" : node.type === CanvasNodeType.Audio ? "audio" : "image"), count: "1" };
             const retrySellingPoints = savedImageMetadata?.generationType === "edit" && savedImageMetadata.imageFunction === "a_plus_first_screen_selling_points";
-            if (!retrySellingPoints && !isAiConfigReady(generationConfig, generationConfig.model)) {
+            const retryXiaohaFeature = savedImageMetadata?.generationType === "edit" && savedImageMetadata.imageFunction && savedImageMetadata.imageFunction !== "generate" && !isAPlusFeature(savedImageMetadata.imageFunction) ? savedImageMetadata.imageFunction : undefined;
+            if (!retrySellingPoints && !retryXiaohaFeature && !isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true);
                 return;
             }
@@ -2890,9 +2891,16 @@ function InfiniteCanvasPage() {
             const controller = startGenerationRequest(node.id, sourceNode.id, node.id);
 
             try {
-                if (retrySellingPoints) {
-                    const result = await requestXiaohaAPlusFeature(retryImages, "a_plus_first_screen_selling_points", prompt, controller.signal, savedImageMetadata?.modelHdMethod);
-                    const uploaded = await uploadImage(result.images[0]);
+                if (retrySellingPoints || retryXiaohaFeature) {
+                    const resultImage = retryXiaohaFeature
+                        ? await requestXiaohaImageFeature(retryImages, retryXiaohaFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, {
+                              top: savedImageMetadata?.outpaintTop ?? 0,
+                              bottom: savedImageMetadata?.outpaintBottom ?? 0,
+                              left: savedImageMetadata?.outpaintLeft ?? 0,
+                              right: savedImageMetadata?.outpaintRight ?? 0,
+                          })
+                        : (await requestXiaohaAPlusFeature(retryImages, "a_plus_first_screen_selling_points", prompt, controller.signal, savedImageMetadata?.modelHdMethod)).images[0];
+                    const uploaded = await uploadImage(resultImage);
                     const dimensions = fitNodeSize(uploaded.width, uploaded.height, node.width, node.height);
                     setNodes(prev => prev.map(item => item.id === node.id
                         ? { ...item, ...dimensions, metadata: { ...item.metadata, ...imageMetadata(uploaded), errorDetails: undefined } }

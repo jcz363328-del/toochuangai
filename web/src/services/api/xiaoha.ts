@@ -149,7 +149,7 @@ export async function requestXiaohaImageFeature(
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ feature, images, prompt: prompt.trim(), method, fontBoxes, outpaint }),
+        body: JSON.stringify({ feature, images, prompt: prompt.trim(), method, outpaint }),
         signal,
     });
     const payload = (await response.json().catch(() => ({}))) as ModelHdResponse;
