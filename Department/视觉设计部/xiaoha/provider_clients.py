@@ -519,7 +519,7 @@ def call_ark_seedream_images_api(
     layer_decomposition=False,
     output_format=None,
     response_format="url",
-    watermark=True,
+    watermark=False,
     optimize_prompt_mode=None,
     background=None,
     interactive_edit=False,

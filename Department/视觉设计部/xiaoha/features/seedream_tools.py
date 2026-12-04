@@ -236,7 +236,7 @@ def run_job(api, context):
     result = api.call_ark_seedream_images_api(
         prompt, files, size=options.get("size", "2K"), layer_decomposition=mode == "seedream_layers",
         output_format=options.get("output_format", "png"), response_format=options.get("response_format", "url"),
-        watermark=options.get("watermark", True), optimize_prompt_mode=options.get("optimize_prompt_mode", "standard"),
+        watermark=options.get("watermark", False), optimize_prompt_mode=options.get("optimize_prompt_mode", "standard"),
         background=options.get("background"), interactive_edit=True,
     )
     return persist_result(api, context, result)
@@ -361,7 +361,7 @@ def render(api, feature):
             size = st.selectbox("分辨率", sizes, index=0 if is_layers else 2, format_func=lambda value: "自动（按原图比例适配）" if value == "auto" else value, key=key+"_size")
             output_format = st.selectbox("底图格式" if is_layers else "输出格式", ["png", "jpeg"], key=key+"_format")
             optimize = st.selectbox("生成模式", ["standard", "fast"], format_func=lambda value: "标准（质量优先）" if value == "standard" else "快速（速度优先）", key=key+"_speed")
-            watermark = st.checkbox("添加 AI 生成水印", value=True, key=key+"_watermark")
+            watermark = st.checkbox("添加 AI 生成水印", value=False, key=key+"_watermark")
             response_format = st.selectbox("图片返回方式", ["url", "b64_json"], format_func=lambda value: "下载链接（自动保存）" if value == "url" else "直接返回图片数据", key=key+"_response")
             transparent = False
             if key == "seedream_coordinate_edit" and source is not None and not references and output_format == "png":

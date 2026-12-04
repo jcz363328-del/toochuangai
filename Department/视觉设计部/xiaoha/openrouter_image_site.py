@@ -5005,7 +5005,7 @@ def call_seedream_official_image_api(prompt: str, uploaded_files: list[Any] | No
 
 
 @limited_request("ark")
-def call_ark_seedream_images_api(prompt: str, uploaded_files: list[Any] | None=None, size: str=ARK_SEEDREAM_5_PRO_SIZE, *, layer_decomposition: bool=False, output_format: str | None=None, response_format: str="url", watermark: bool=True, optimize_prompt_mode: str | None=None, background: str | None=None, interactive_edit: bool=False) -> dict[str, Any]:
+def call_ark_seedream_images_api(prompt: str, uploaded_files: list[Any] | None=None, size: str=ARK_SEEDREAM_5_PRO_SIZE, *, layer_decomposition: bool=False, output_format: str | None=None, response_format: str="url", watermark: bool=False, optimize_prompt_mode: str | None=None, background: str | None=None, interactive_edit: bool=False) -> dict[str, Any]:
     return _provider_clients.call_ark_seedream_images_api(
         prompt,
         uploaded_files,
