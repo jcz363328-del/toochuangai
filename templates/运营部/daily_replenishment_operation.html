@@ -98,13 +98,15 @@
 
     <section class="ws sea-details" id="seaRecommendationView" hidden aria-label="推荐海运明细">
         <div class="ws-head">
-            <div><strong>推荐海运</strong><p class="sea-detail-hint">近 30 日日均销量超过 20 件，且尚未加入海运计划的 SKU</p></div>
+            <div><strong>推荐海运</strong><p class="sea-detail-hint">准入条件：近 30 个完整销售日日均 &gt; 20 件，且未加入海运计划。</p></div>
             <div class="sea-recommendation-actions">
                 <button class="btn" id="seaRecommendationSelectAll" type="button">全选</button>
                 <button class="btn primary" id="seaRecommendationAdd" type="button" disabled>加入海运</button>
             </div>
         </div>
-        <div class="sea-detail-columns"><span></span><span>SKU</span><span>日均销量</span></div>
+        <div class="sea-overview" id="seaRecommendationOverview" aria-live="polite"></div>
+        <p class="sea-data-note" id="seaRecommendationBasis"></p>
+        <div class="sea-detail-columns" aria-hidden="true"><span></span><span>SKU / 运营 / 分类</span><span>近 30 日日均</span><span>近 7 日表现</span><span>近 15 天销量走势</span><span>库存覆盖参考</span><span>为什么推荐海运</span></div>
         <div class="sea-recommendation-list" id="seaRecommendationList"></div>
     </section>
 
@@ -629,27 +631,89 @@ const CONF = {
         el.seaRecommendation.setAttribute("aria-pressed", String(state.seaView));
     }
 
+    function seaRecommendationMetrics(item, columns, row, trendSheet, trendRow) {
+        const numeric = value => {
+            if (value === null || value === undefined || String(value).trim() === "") return null;
+            const n = Number(String(value).replaceAll(",", ""));
+            return Number.isFinite(n) ? n : null;
+        };
+        const value = name => row?.[columns.indexOf(name)];
+        const dates = (trendSheet?.columns || []).slice(1);
+        const quantities = dates.map((_, index) => numeric(trendRow?.[index + 1]));
+        // Missing daily data must not become zero sales or a fabricated decline.
+        const complete = dates.length === 15 && quantities.every(qty => qty !== null);
+        const days = complete ? dates.map((date, index) => ({date, qty: quantities[index]})) : [];
+        const last7 = complete ? quantities.slice(-7).reduce((sum, qty) => sum + qty, 0) : null;
+        const previous7 = complete ? quantities.slice(-14, -7).reduce((sum, qty) => sum + qty, 0) : null;
+        const change = previous7 > 0 ? (last7 / previous7 - 1) * 100 : null;
+        const direction = !complete ? "missing" : last7 > previous7 ? "up" : last7 < previous7 ? "down" : "flat";
+        return {
+            ...item, operator: value("运营"), store: value("店铺"), category: value("分类"),
+            daily7: complete ? last7 / 7 : null, previous7, change, direction, days,
+            total15: complete ? quantities.reduce((sum, qty) => sum + qty, 0) : null,
+            fba: numeric(value("FBA可售量")), fbaDays: numeric(value("可售量对应的可售天数")),
+            inventoryDays: numeric(value("含待到货量的可售天数")),
+        };
+    }
+
+    function seaSalesSparkline(item) {
+        if (!item.days.length) return '<span class="sea-missing">暂无逐日销量</span>';
+        const maximum = Math.max(1, ...item.days.map(day => day.qty));
+        const minimum = Math.min(0, ...item.days.map(day => day.qty));
+        const points = item.days.map((day, i) => [4 + i * 10, 42 - (day.qty - minimum) / (maximum - minimum) * 36]);
+        const line = points.map(point => point.join(",")).join(" ");
+        const label = item.days.map(day => `${day.date}：${fmtInt(day.qty)} 件`).join("；");
+        return `<svg class="sea-spark" viewBox="0 0 148 48" role="img" aria-label="${esc(label)}">
+            <title>${esc(label)}</title><path class="sea-spark-base" d="M4 42H144"/>
+            <polygon points="4,42 ${line} 144,42"/><polyline points="${line}"/>
+            ${points.map((point, i) => `<circle cx="${point[0]}" cy="${point[1]}" r="3"><title>${esc(item.days[i].date)} · ${fmtInt(item.days[i].qty)} 件</title></circle>`).join("")}
+        </svg><small>15 日合计 ${fmtInt(item.total15)} 件</small>`;
+    }
+
     function renderSeaRecommendations(message = "") {
         if (!el.seaRecommendation) return;
         el.seaRecommendation.hidden = false;
         const items = state.seaRecommendations;
         el.seaRecommendationCount.textContent = fmtInt(items.length);
+        const main = state.sheets[MAIN_SHEET] || {};
+        const columns = main.columns || [];
+        const skuIndex = columns.indexOf("SKU");
+        const normalizeSku = sku => String(sku || "").replace(/^@/, "").trim();
+        const mainRows = new Map((main.rows || []).map(row => [normalizeSku(row[skuIndex]), row]));
+        const trendSheet = state.sheets["近15天销量"];
+        const trendRows = new Map((trendSheet?.rows || []).map(row => [normalizeSku(row[0]), row]));
+        const enriched = items.map(item => seaRecommendationMetrics(item, columns, mainRows.get(item.sku), trendSheet, trendRows.get(item.sku)));
+        const rising = enriched.filter(item => item.direction === "up").length;
+        const falling = enriched.filter(item => item.direction === "down").length;
+        const measured = enriched.filter(item => item.direction !== "missing").length;
+        $("#seaRecommendationOverview").innerHTML = `<span>候选 <b>${fmtInt(items.length)}</b> 个 SKU</span><span>${measured ? `周销量上升 <b>${fmtInt(rising)}</b> 个 · 下降 <b>${fmtInt(falling)}</b> 个` : "暂无周表现数据"}${measured < items.length ? ` · ${fmtInt(items.length - measured)} 个待补齐` : ""}</span><span>已选 <b>${fmtInt(state.seaSelected.size)}</b> 个</span>`;
+        const dates = (trendSheet?.columns || []).slice(1);
+        const range = dates.length ? `${dates[0]} 至 ${dates[dates.length - 1]}` : "暂无逐日数据";
+        $("#seaRecommendationBasis").textContent = `30 日准入按付款销量；近期表现按${state.generation.sales_source || "付款"}销量（${range}），周环比比较最近 7 天与此前 7 天。库存天数沿用补货表日均口径。销量表现和库存仅供判断，准入不代表库存足以等待海运。`;
         if (message) {
             el.seaRecommendationList.innerHTML = `<div class="sea-recommendation-empty">${esc(message)}</div>`;
         } else if (!items.length) {
             el.seaRecommendationList.innerHTML = '<div class="sea-recommendation-empty">暂无符合条件的 SKU</div>';
         } else {
-            el.seaRecommendationList.innerHTML = items.map(item => `
-                <label class="sea-recommendation-row">
-                    <input type="checkbox" data-sea-sku="${esc(item.sku)}" ${state.seaSelected.has(item.sku) ? "checked" : ""}>
-                    <span class="sku" title="${esc(item.sku)}">${esc(item.sku)}</span>
-                    <span class="avg">${fmtDecimal(item.avg_daily_sales)}/日</span>
-                </label>`).join("");
+            el.seaRecommendationList.innerHTML = enriched.map(item => {
+                const growth = item.direction === "missing" ? "暂无周环比" : item.previous7 === 0 && item.daily7 > 0 ? "由零起量" : item.direction === "flat" ? "周环比持平" : `周环比 ${item.change > 0 ? "+" : ""}${fmtDecimal(item.change)}%`;
+                const days = value => value === null ? "—" : `${fmtInt(value)} 天`;
+                return `<label class="sea-recommendation-row${state.seaSelected.has(item.sku) ? " is-selected" : ""}">
+                    <input type="checkbox" data-sea-sku="${esc(item.sku)}" aria-label="选择 ${esc(item.sku)} 加入海运" ${!CONF.canWrite || state.seaAdding ? "disabled" : ""} ${state.seaSelected.has(item.sku) ? "checked" : ""}>
+                    <span class="sea-product"><span class="sku">${esc(item.sku)}</span><small>${esc(item.operator || "运营未分配")} · ${esc(item.store ?? "—")} 店</small><span class="sea-category">${esc(item.category || "未分类")}${item.category ? " 类" : ""}</span></span>
+                    <span class="sea-metric" data-label="近 30 日日均"><strong class="avg">${fmtDecimal(item.avg_daily_sales)}<small> 件 / 日</small></strong><small>准入门槛 &gt; 20 件 / 日</small></span>
+                    <span class="sea-metric" data-label="近 7 日表现"><strong>${item.daily7 === null ? "—" : fmtDecimal(item.daily7)}<small> 件 / 日</small></strong><span class="sea-change ${item.direction}">${esc(growth)}</span></span>
+                    <span class="sea-trend ${item.direction}" data-label="近 15 天走势">${seaSalesSparkline(item)}</span>
+                    <span class="sea-inventory" data-label="库存覆盖参考"><span>FBA 可售 <b>${days(item.fbaDays)}</b></span><small>${item.fba === null ? "可售量未提供" : `可售 ${fmtInt(item.fba)} 件`}</small><span>含待到货 <b>${days(item.inventoryDays)}</b></span></span>
+                    <span class="sea-reasons" data-label="为什么推荐海运"><span>${icon("check", "sm")}日均 ${fmtDecimal(item.avg_daily_sales)} &gt; 20 件</span><span>${icon("check", "sm")}尚未加入海运计划</span><small>达到销量门槛的 ${fmtDecimal(item.avg_daily_sales / 20)} 倍</small></span>
+                </label>`;
+            }).join("");
         }
         const hasSelected = state.seaSelected.size > 0;
         el.seaRecommendationAdd.disabled = !CONF.canWrite || !hasSelected || state.seaAdding;
-        el.seaRecommendationAdd.textContent = CONF.canWrite ? "加入海运" : "只读权限";
+        el.seaRecommendationAdd.textContent = !CONF.canWrite ? "只读权限" : state.seaAdding ? "加入中…" : `加入海运${hasSelected ? `（${state.seaSelected.size}）` : ""}`;
         el.seaRecommendationSelectAll.hidden = !items.length;
+        el.seaRecommendationSelectAll.disabled = !CONF.canWrite || state.seaAdding;
         el.seaRecommendationSelectAll.textContent = items.length && state.seaSelected.size === items.length ? "取消全选" : "全选";
     }
 
@@ -682,7 +746,7 @@ const CONF = {
         if (!skus.length || !CONF.canWrite || state.seaAdding) return;
         state.seaAdding = true;
         updateDrawerSeaButton();
-        el.seaRecommendationAdd.disabled = true;
+        renderSeaRecommendations();
         try {
             const response = await fetch(CONF.seaShippingRecommendationsUrl, {
                 method: "POST",
@@ -1894,6 +1958,7 @@ const CONF = {
                 if (epoch !== snapshotEpoch) return;
                 void ensureSheet("近15天销量").then(() => {
                     if (epoch === snapshotEpoch && state.active === MAIN_SHEET) renderBody();
+                    if (epoch === snapshotEpoch && state.seaView) renderSeaRecommendations();
                 }).catch(() => {});
             }, 100);
         }
@@ -2517,11 +2582,14 @@ const CONF = {
 
     el.seaRecommendation.addEventListener("click", async () => {
         const navigation = ++sheetNavigation;
-        if (state.availableSheets.includes("推荐海运")) {
-            try { await ensureSheet("推荐海运"); }
-            catch (err) { toast(err.message, "warn"); return; }
-        }
+        const names = ["推荐海运", "近15天销量"].filter(name => state.availableSheets.includes(name));
+        const results = await Promise.allSettled(names.map(name => ensureSheet(name)));
         if (navigation !== sheetNavigation) return;
+        for (let index = 0; index < results.length; index++) {
+            if (results[index].status !== "rejected") continue;
+            toast(results[index].reason?.message || "读取海运推荐数据失败", "warn");
+            if (names[index] === "推荐海运") return;
+        }
         state.seaView = true;
         loadSeaShippingRecommendations();
         closePop();

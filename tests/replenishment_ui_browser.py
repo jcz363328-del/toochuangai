@@ -46,12 +46,13 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.writes = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
 
-    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None):
-        data = fixture()
+    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None, data_override=None, lazy_sheets=False):
+        data = data_override or fixture()
+        initial_data = {**data, 'sheets': {'日常补货': data['sheets']['日常补货']}} if lazy_sheets else data
         env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=select_autoescape())
         env.globals['url_for'] = lambda endpoint, **kwargs: '/static/' + kwargs['filename'] if endpoint == 'static' else '/api/' + endpoint
         template = {'tiktok': '内容生产工厂/daily_replenishment_tiktok.html', 'walmart': '运营部/walmart_workspace.html'}.get(platform, '运营部/daily_replenishment_operation.html')
-        html = env.get_template(template).render(snapshot=data['snapshot'], can_write=writable, operator_stores=['1', '2'], initial_data=None if empty else data,
+        html = env.get_template(template).render(snapshot=data['snapshot'], can_write=writable, operator_stores=['1', '2'], initial_data=None if empty else initial_data,
             shipping_p90_reference=REFERENCE, purchase_targets=purchase_targets or {}, platform_name='沃尔玛' if platform == 'walmart' else None,
             purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
 
@@ -88,6 +89,10 @@ class ReplenishmentBrowserTests(unittest.TestCase):
             elif path.endswith('.create_sellfox_purchase_plan'):
                 self.writes.append((path, request.post_data_json))
                 route.fulfill(json={'success': True, 'message': '已在赛狐保存采购计划', 'item_count': 1, 'creator': '测试运营'})
+            elif path.endswith('.sea_shipping_recommendations') and request.method == 'POST':
+                body = request.post_data_json
+                self.writes.append((path, body))
+                route.fulfill(json={'success': True, 'added': len(body['skus']), 'skipped': 0, 'skus': body['skus']})
             elif path.endswith('.data'):
                 route.fulfill(json=data)
             else:
@@ -97,6 +102,67 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.page.goto('http://replenishment.test/')
         if not empty:
             expect(self.page.locator('#grid tbody tr[data-index]').first).to_be_visible()
+
+    def test_sea_recommendation_evidence_and_selection(self):
+        data = fixture()
+        data['available_sheets'] = ['日常补货', '推荐海运', '近15天销量']
+        data['sheets']['推荐海运'] = {'columns': ['SKU', '日均销量'], 'rows': [['TK-001', 40], ['TK-002', 21], ['MISSING', 50]]}
+        data['sheets']['近15天销量'] = {
+            'columns': ['SKU', *[f'2026-11-{16+i}' for i in range(15)]],
+            'rows': [['TK-001', 9999, *([10]*7), *([20]*7)], ['TK-002', *([0]*15)]],
+        }
+        self.open_page('amazon', data_override=data, lazy_sheets=True)
+        page = self.page
+        page.set_default_timeout(10000)
+        page.locator('[data-name="日常补货"]').click()
+        page.locator('#seaRecommendation').click()
+        rows = page.locator('.sea-recommendation-row')
+        expect(rows).to_have_count(3)
+        expect(rows.nth(0)).to_contain_text('周环比 +100%')
+        expect(rows.nth(0)).to_contain_text('日均 40 > 20 件')
+        expect(rows.nth(0)).to_contain_text('尚未加入海运计划')
+        expect(rows.nth(0)).to_contain_text('测试运营')
+        expect(rows.nth(0).locator('svg.sea-spark')).to_be_visible()
+        expect(rows.nth(1)).to_contain_text('周环比持平')
+        expect(rows.nth(2)).to_contain_text('暂无逐日销量')
+        expect(rows.nth(2)).to_contain_text('暂无周环比')
+        expect(page.locator('#seaRecommendationOverview')).to_contain_text('1 个待补齐')
+        expect(page.locator('#seaRecommendationAdd')).to_be_disabled()
+        rows.nth(0).locator('input').check()
+        expect(page.locator('#seaRecommendationAdd')).to_have_text('加入海运（1）')
+        page.locator('#seaRecommendationSelectAll').click()
+        expect(page.locator('#seaRecommendationOverview')).to_contain_text('已选 3 个')
+        page.locator('#seaRecommendationSelectAll').click()
+        expect(page.locator('#seaRecommendationAdd')).to_be_disabled()
+        page.screenshot(path=str(OUTPUT / 'sea-recommendations-desktop.png'), full_page=True)
+        page.set_viewport_size({'width': 390, 'height': 844})
+        rect = rows.nth(0).bounding_box()
+        self.assertGreaterEqual(rect['x'], 0)
+        self.assertLessEqual(rect['x'] + rect['width'], 390)
+        self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        page.screenshot(path=str(OUTPUT / 'sea-recommendations-mobile.png'), full_page=True)
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.writes)
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        rows.nth(0).locator('input').check()
+        page.locator('#seaRecommendationAdd').click()
+        expect(rows).to_have_count(2)
+        expect(page.locator('#seaRecommendationOverview')).to_contain_text('已选 0 个')
+        self.assertEqual([('/api/daily_replenishment_operation.sea_shipping_recommendations', {'skus': ['TK-001']})], self.writes)
+
+    def test_sea_recommendation_read_only_and_legacy_snapshot(self):
+        data = fixture()
+        data['sheets']['推荐海运'] = {'columns': ['SKU', '日均销量'], 'rows': [['TK-001', 40]]}
+        self.open_page('amazon', writable=False, data_override=data)
+        self.page.set_default_timeout(10000)
+        self.page.locator('[data-name="日常补货"]').click()
+        self.page.locator('#seaRecommendation').click()
+        expect(self.page.locator('.sea-recommendation-row')).to_contain_text('暂无逐日销量')
+        expect(self.page.locator('.sea-recommendation-row input')).to_be_disabled()
+        expect(self.page.locator('#seaRecommendationSelectAll')).to_be_disabled()
+        expect(self.page.locator('#seaRecommendationAdd')).to_have_text('只读权限')
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.writes)
 
     def test_shipping_p90_reference_across_platforms(self):
         for platform in ('amazon', 'tiktok', 'walmart'):
