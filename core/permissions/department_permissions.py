@@ -43,7 +43,7 @@ DEPARTMENT_ID_MAPPING = {
     # 格式: 'department_id': 'department_name'
     'od-f652a036dd421ff38d25b92e423026df': '流程与AI部',
     'od-82e136378bb07aeae74247dd78a08b18': 'TK直播部',
-    'od-e7b5654df37bd9375225e8fce462a408': '财务部',
+    'od-e7b5654df37bd9375225e8fce462a408': '财经管理部',
     'od-9929dd4f4d3b0be7c1f635d17e46ae22': '采购部',
     'od-692236b3673407d6c0333c42fd6b01af': '仓储部',
     'od-bca4e38e980226d367f7c501b3697e5a': '技术部',
@@ -54,7 +54,7 @@ DEPARTMENT_ID_MAPPING = {
     'od-8cef8256533e2b792c727a8415eecc82': '薪酬绩效',
     'od-3c08a06d9d0502672b8267852a7570d9': '员工关系',
     'od-b642b4bbac9459c5bf94c0389d882c67': '企业文化',
-    'od-b6cb4fee59585494ccc3f95bdb466097': '行政',
+    'od-b6cb4fee59585494ccc3f95bdb466097': '行政部',
     'od-c578d5d92e77d1edbb0320012728bf0a': 'HRBP',
     'od-533088d36a43c281e0a2e99161e7e6a9': '摄影部',
     'od-c6530027bce19f79a623f46dc9a57372': '深圳团队',
@@ -62,17 +62,17 @@ DEPARTMENT_ID_MAPPING = {
     'od-7f3fe0bc0e3d40946363a85b07e4c1c9': '外部顾问',
     'od-580f76720379d11ad66be30aaf7034a4': '新人组',
     'od-364835a9f7cc1ad050046cd995f886e4': '研发部',
-    'od-9fca123ccde5fe9b2e8705d01365e754': '运营部',
-    'od-44dc61c250f0246d8d91bb606828cc15': '总经办',
+    'od-9fca123ccde5fe9b2e8705d01365e754': '亚马逊运营部',
+    'od-44dc61c250f0246d8d91bb606828cc15': '董事会',
     'od-1fd573a06618d5efc50558aa4c6c8fde': 'BD部',
     'od-6fffe97f7129ad9bc85162ac5cabcb20': 'TK部门',
     'od-996da0561bdfe1bfb6ddb42adaa3b0e3': '产品&店铺运营',
     'od-85fabb3ca442f1f655e028732fda41b6': '独立站',
-    'od-411009520c49cf4d96112d486356cacd': '短视频部',
-    'od-3a5fdfc4a7c8a87f5f35b297dce74113': '客服',
-    'od-98dc240d6d8d96f5dddcdc865adbbb03': '库管',
+    'od-411009520c49cf4d96112d486356cacd': '自营短视频部',
+    'od-3a5fdfc4a7c8a87f5f35b297dce74113': 'TK运营部',
+    'od-98dc240d6d8d96f5dddcdc865adbbb03': '仓储-库管',
     'od-fc042116143e21654afa2dba4caf5d75': '人力行政',
-    'od-8b20d4711c627f81b0bf8b72a0cc53fa': '文员',
+    'od-8b20d4711c627f81b0bf8b72a0cc53fa': '仓储-文员',
     'od-b19ea8d2a8a9544921f0e437538f35e6': '沃尔玛',
     'od-3588e87a8fd07c8765285f3b95616fb4': '亚马逊',
     'od-89f78f0f72f3bfee4741b8aa1570b6c9': '运营二部',
@@ -80,16 +80,16 @@ DEPARTMENT_ID_MAPPING = {
     'od-ee2a36f326f6cfad44ce06a80f2f07e8': '运营七部',
     'od-5ad4b6e18c3734622dbdae8ba05d27fd': '运营三部',
     'od-6d3c01c56d414c3b6ae96bc973b8ce70': '运营一部',
-    'od-98541a1b5223e1166c4dfe456110bc34': '质检',
-    'od-a96f3c9bcc41bf6e8d75ae7cf249c240': '桌长',
-    'od-9eac17d59c51684f90a0a6c78ffe21ef': 'BD二组',
-    'od-8e234df817e0707418b6fa50b1acd9c4': 'BD三组',
-    'od-d98b885bdc8ee6cc33b62707404e8a43': 'BD四组',
-    'od-884d568d0952416a876a77c087a1d15a': 'BD一组',
+    'od-98541a1b5223e1166c4dfe456110bc34': '仓储-质检',
+    'od-a96f3c9bcc41bf6e8d75ae7cf249c240': '仓储-桌长',
+    'od-9eac17d59c51684f90a0a6c78ffe21ef': 'BD2组',
+    'od-8e234df817e0707418b6fa50b1acd9c4': 'BD3组',
+    'od-d98b885bdc8ee6cc33b62707404e8a43': 'BD4组',
+    'od-884d568d0952416a876a77c087a1d15a': 'BD1组',
 }
 
 # 根部门权限按飞书父子部门链自动向下继承，无需逐个枚举子部门名称。
-DEPARTMENT_TREE_INHERIT_ROOTS = {'内容生产工厂', '运营部'}
+DEPARTMENT_TREE_INHERIT_ROOTS = {'内容生产工厂', '运营部', '亚马逊运营部'}
 DEPARTMENT_TREE_INHERIT_EXCLUDED_DEPARTMENTS = {'新人组'}
 
 # 权限配置 - 根据需求定义各功能模块的部门权限
@@ -1553,9 +1553,7 @@ class FeishuPermissionManager:
     def _get_tree_inherited_departments(self, user_departments, allowed_departments):
         """返回命中的部门树继承项，例如 内容生产工厂/运营部。"""
         inherited = []
-        for root_name in DEPARTMENT_TREE_INHERIT_ROOTS:
-            if root_name not in (allowed_departments or []):
-                continue
+        for root_name in allowed_departments or ():
             if self._user_in_department_tree(user_departments, root_name):
                 inherited.append(f'{root_name}(子部门继承)')
         return inherited

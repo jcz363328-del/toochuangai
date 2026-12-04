@@ -47,8 +47,9 @@ def save_state(state):
 def process_command(pid):
     result = subprocess.run([
         'powershell', '-NoProfile', '-Command',
+        f"[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); "
         f"(Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}').CommandLine",
-    ], capture_output=True, text=True, errors='replace', check=True)
+    ], capture_output=True, encoding='utf-8', errors='replace', check=True)
     return result.stdout.strip()
 
 
