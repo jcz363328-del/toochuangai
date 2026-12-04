@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 from integrations import purchase_audit as audit
 from integrations.sellfox.sellfox_purchase import PurchaseRejected, PurchaseUncertain
 import app as app_module
@@ -105,6 +105,33 @@ class AuditEndpointTests(unittest.TestCase):
         self.assertEqual(200,response.status_code)
         self.assertEqual("success",self.finish.call_args.args[0]["status"])
         self.assertTrue(self.finish.call_args.args[0]["reused"])
+
+    def test_new_confirmation_gets_new_remote_number_and_same_confirmation_is_reused(self):
+        url = "/api/ai/daily-replenishment-operation/purchase-plan/create"
+        create_once = operation.sellfox_purchase.create_once
+        sender = Mock(side_effect=[["PP-NEW-1"], ["PP-NEW-2"]])
+        first = "10997a29-31c1-4e76-952d-3753eb5a9efe"
+        second = "99891f85-2071-4c10-bf0f-cb04cfdd0a5e"
+        def create(payload, path, **kwargs):
+            self.assertNotIn("request_id", payload)
+            return create_once(payload, path, sender=sender, **kwargs)
+        with patch.object(operation.sellfox_purchase, "create_once", side_effect=create):
+            for request_id, number, reused in ((first, "PP-NEW-1", False), (first, "PP-NEW-1", True),
+                                                (second, "PP-NEW-2", False)):
+                response = self.client.post(url, json={**self.body, "request_id": request_id})
+                self.assertEqual(200, response.status_code, response.get_json())
+                self.assertEqual([number], response.get_json()["data"])
+                self.assertEqual(reused, response.get_json()["reused"])
+        self.assertEqual(2, sender.call_count)
+
+    def test_invalid_confirmation_id_does_not_call_sellfox_or_write_audit(self):
+        with patch.object(operation.sellfox_purchase, "create_once") as create:
+            for request_id in ("", "invalid", 123, []):
+                response = self.client.post("/api/ai/daily-replenishment-operation/purchase-plan/create",
+                                            json={**self.body, "request_id": request_id})
+                self.assertEqual(400, response.status_code)
+        create.assert_not_called()
+        self.start.assert_not_called()
 
     def test_excel_generation_failure_is_audited_as_failed(self):
         with patch.object(operation,"_write_purchase_plan_template",side_effect=OSError("disk unavailable")):

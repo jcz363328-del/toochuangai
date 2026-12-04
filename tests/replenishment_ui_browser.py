@@ -3,6 +3,7 @@ import os
 import unittest
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import UUID
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from playwright.sync_api import sync_playwright, expect
@@ -125,6 +126,32 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 expect(page.locator('#purchasePlanExport')).to_be_disabled()
                 page.locator('#purchasePlanClose').click()
                 page.unroute(endpoint)
+        self.assertEqual([], self.errors)
+
+    def test_amazon_retries_keep_confirmation_id_and_reopening_starts_new_plan(self):
+        self.open_page('amazon')
+        page = self.page
+        submitted = []
+        def create(route):
+            submitted.append(route.request.post_data_json)
+            if len(submitted) == 1:
+                route.fulfill(status=409, json={'success': False, 'message': '结果未确认，请先核对，勿重复创建'})
+            else:
+                route.fulfill(json={'success': True, 'data': ['PP-TEST'], 'item_count': 1, 'creator': '测试运营'})
+        page.route('**/api/daily_replenishment_operation.create_sellfox_purchase_plan', create)
+        page.locator('#shippingPlan').click()
+        page.locator('#purchasePlanExport').click()
+        expect(page.locator('#purchasePlanStatus')).to_contain_text('勿重复创建')
+        page.locator('#purchasePlanExport').click()
+        expect(page.locator('#purchasePlanExport')).to_be_disabled()
+        page.locator('#purchasePlanClose').click()
+        page.locator('#shippingPlan').click()
+        page.locator('#purchasePlanExport').click()
+        expect(page.locator('#purchasePlanExport')).to_be_disabled()
+        self.assertEqual(3, len(submitted))
+        self.assertEqual(submitted[0], submitted[1])
+        self.assertNotEqual(submitted[1]['request_id'], submitted[2]['request_id'])
+        self.assertEqual(4, UUID(submitted[2]['request_id']).version)
         self.assertEqual([], self.errors)
 
     def test_status_legend_matches_visible_labels_and_scrolls_on_mobile(self):

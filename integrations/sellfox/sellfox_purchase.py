@@ -78,10 +78,12 @@ def _database(path):
         db.close()
 
 
-def create_once(payload, ledger_path, *, sender=send_purchase):
-    """Same user and same draft on the same day return the original result."""
+def create_once(payload, ledger_path, *, request_id=None, sender=send_purchase):
+    """Deduplicate one confirmation; older callers retain daily draft protection."""
     serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    key = hashlib.sha256((date.today().isoformat() + serialized).encode()).hexdigest()
+    identity = (json.dumps(["confirmation-v1", payload.get("userName"), request_id], ensure_ascii=False)
+                if request_id is not None else date.today().isoformat() + serialized)
+    key = hashlib.sha256(identity.encode()).hexdigest()
     ledger_path = Path(ledger_path)
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
     with _database(ledger_path) as db:
@@ -92,7 +94,9 @@ def create_once(payload, ledger_path, *, sender=send_purchase):
                 db.execute(f"ALTER TABLE requests ADD COLUMN {column} TEXT")
         db.commit()
         db.execute("BEGIN IMMEDIATE")
-        prior = db.execute("SELECT status,result,error FROM requests WHERE key=?", (key,)).fetchone()
+        prior = db.execute("SELECT status,result,error,payload FROM requests WHERE key=?", (key,)).fetchone()
+        if request_id is not None and prior and prior[0] in ("success", "pending", "uncertain") and prior[3] != serialized:
+            raise PurchaseRejected("本次确认已提交，不能更换采购明细；如需创建新计划，请关闭后重新打开采购确认窗口。")
         if prior and prior[0] == "success":
             return json.loads(prior[1]), True
         if prior and prior[0] in ("pending", "uncertain"):

@@ -5,6 +5,54 @@ from unittest.mock import Mock, patch
 from integrations.sellfox import sellfox_purchase as service
 
 class SellfoxPurchaseTests(unittest.TestCase):
+    def test_new_confirmation_creates_new_plan_but_retry_reuses_original(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "ledger.sqlite"
+            sender = Mock(side_effect=[["PP-1"], ["PP-2"]])
+            payload = {"userName": "甲", "items": [{"sku": "A", "planNum": 100}]}
+            # A prior daily-protected success must not prevent a new confirmation.
+            service.create_once(payload, path, sender=Mock(return_value=["PP-OLD"]))
+            self.assertEqual((["PP-1"], False), service.create_once(payload, path, request_id="first", sender=sender))
+            self.assertEqual((["PP-1"], True), service.create_once(payload, path, request_id="first", sender=sender))
+            self.assertEqual((["PP-2"], False), service.create_once(payload, path, request_id="second", sender=sender))
+            self.assertEqual(2, sender.call_count)
+
+    def test_confirmation_does_not_expire_at_midnight(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "ledger.sqlite"
+            sender = Mock(return_value=["PP-1"])
+            service.create_once({"userName": "甲"}, path, request_id="first", sender=sender)
+            with patch.object(service, "date") as clock:
+                result = service.create_once({"userName": "甲"}, path, request_id="first", sender=sender)
+            self.assertEqual((["PP-1"], True), result)
+            clock.today.assert_not_called()
+            sender.assert_called_once()
+
+    def test_pending_confirmation_blocks_second_send(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "ledger.sqlite"
+            payload = {"userName": "甲"}
+            duplicate_sender = Mock()
+            def send(_):
+                with self.assertRaises(service.PurchaseUncertain):
+                    service.create_once(payload, path, request_id="first", sender=duplicate_sender)
+                return ["PP-1"]
+            self.assertEqual((["PP-1"], False), service.create_once(payload, path, request_id="first", sender=send))
+            duplicate_sender.assert_not_called()
+
+    def test_uncertain_confirmation_blocks_changed_details_and_retries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "ledger.sqlite"
+            sender = Mock(side_effect=service.PurchaseUncertain("等待核对"))
+            payload = {"userName": "甲", "items": [{"sku": "A", "planNum": 100}]}
+            for _ in range(2):
+                with self.assertRaises(service.PurchaseUncertain):
+                    service.create_once(payload, path, request_id="first", sender=sender)
+            with self.assertRaises(service.PurchaseRejected):
+                service.create_once({**payload, "items": [{"sku": "A", "planNum": 200}]}, path,
+                                    request_id="first", sender=sender)
+            sender.assert_called_once()
+
     def test_repeat_returns_original(self):
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp)/"ledger.sqlite"

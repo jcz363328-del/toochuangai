@@ -2031,6 +2031,14 @@ def create_sellfox_purchase_plan():
     confirmations = body.get("items") if isinstance(body, dict) else None
     if not isinstance(confirmations, list) or not confirmations:
         return jsonify(success=False, message="请先选择采购明细"), 400
+    request_id = body.get("request_id")
+    if request_id is not None:
+        try:
+            request_id = str(uuid.UUID(request_id)) if isinstance(request_id, str) else None
+            if request_id is None:
+                raise ValueError("invalid request_id")
+        except ValueError:
+            return jsonify(success=False, message="采购确认标识无效，请重新打开采购确认窗口"), 400
     try:
         prepared = perf_counter()
         with _refresh_lock:
@@ -2062,7 +2070,7 @@ def create_sellfox_purchase_plan():
                                  items=purchase_audit.template_items(rows, sources),
                                  queue_dir=get_output_dir(create=True) / "_留痕补偿", snapshot=snapshot.name) as audit:
             audited = perf_counter()
-            result, reused = sellfox_purchase.create_once(api_payload, ledger)
+            result, reused = sellfox_purchase.create_once(api_payload, ledger, request_id=request_id)
             remote_done = perf_counter()
             audit.result, audit.reused = result, reused
         completed = perf_counter()

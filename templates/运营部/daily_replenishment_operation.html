@@ -265,7 +265,7 @@
     <div class="dlg-head">
         <div>
             <h3 id="purchasePlanTitle">采购计划明细确认</h3>
-            <p>确认采购数量后直接在赛狐保存采购计划（不提交）。仓库：青岛仓；创建人：当前登录的飞书用户。店铺编号保留在商品备注中。</p>
+            <p>每次打开本窗口确认后，将在赛狐保存一张新采购计划（不提交）。仓库：青岛仓；创建人：当前登录的飞书用户。店铺编号保留在商品备注中。</p>
         </div>
         <button class="icon-btn" id="purchasePlanClose" type="button" title="关闭">×</button>
     </div>
@@ -410,6 +410,8 @@ const CONF = {
         seaSelected: new Set(),
         seaAdding: false,
         purchaseItems: [],
+        purchaseRequestId: null,
+        purchaseSubmitting: false,
         purchaseFilters: { selection: [], sku: [], store: [], purchaser: [], originalQuantity: [], quantity: [] },
     };
 
@@ -2327,12 +2329,19 @@ const CONF = {
 
     async function openPurchasePlanDialog() {
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成采购计划", "warn"); return; }
+        if (state.purchaseSubmitting) { toast("采购计划仍在创建中，请等待赛狐回执", "warn"); return; }
         if (state.dirtyQuantities.size && !(await syncOrderQuantities())) return;
         $("#purchasePlanStatus").hidden = true;
         el.purchasePlanExport.disabled = false;
         el.purchasePlanExport.textContent = "在赛狐创建采购计划";
         const candidates = purchaseCandidates();
         if (!candidates.length) { toast("没有订货量大于 10 的明细", "warn"); return; }
+        // getRandomValues also works on the production HTTP origin.
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+        state.purchaseRequestId = `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
         state.purchaseItems = candidates.map(item => ({ ...item, originalQuantity: item.quantity }));
         renderPurchasePlanDialog();
         el.purchasePlanDialog.showModal();
@@ -2391,8 +2400,10 @@ const CONF = {
     }
 
     async function confirmPurchasePlan() {
+        if (state.purchaseSubmitting) return;
         const selected = selectedPurchasePlanItems();
         if (!selected) return;
+        state.purchaseSubmitting = true;
         const btn = el.purchasePlanExport;
         const html = btn.innerHTML;
         const statusBox = $("#purchasePlanStatus");
@@ -2414,6 +2425,7 @@ const CONF = {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     items: selected,
+                    request_id: state.purchaseRequestId,
                 }),
             });
             if (!r.ok) {
@@ -2445,6 +2457,7 @@ const CONF = {
         } finally {
             clearInterval(progress);
             clearTimeout(timeout);
+            state.purchaseSubmitting = false;
             btn.disabled = completed;
             btn.classList.remove("spinning");
             btn.innerHTML = completed ? "已创建" : html;
