@@ -201,23 +201,46 @@
             </button>
         </div>
     </div>
-    <p style="padding:0 20px;color:var(--muted);font-size:12px;line-height:1.7">商品标签统一展示在“状态”列，每行最多三个，超过后自动换行；点击表头漏斗可筛选状态。销量上涨、下降通过走势图颜色表示，不再单独显示标签。配色切换用于其他工作表的原始单元格标记。</p>
-    {% if platform_name == "沃尔玛" %}<p style="padding:0 20px;color:var(--muted);font-size:12px;line-height:1.7">沃尔玛商品有采购在途时显示“待到货”；未匹配销量时显示“待补录销量”，已知日均销量为零时显示“无销量”。没有其他提醒且建议订货量为零时显示“暂无需补货”。这些状态可通过表头漏斗筛选。</p>{% endif %}
+    <div class="legend-intro">
+        <p>“状态”列显示所有命中的标签，每排最多三个，超过后换行；表头漏斗可筛选标签。断货、低库存和待下单根据当前行计算，其余商品标记来自快照。</p>
+        <p id="legendSnapshotContext">时间窗口以快照生成日为准。以下阈值为默认值，实际以快照生成配置及单元格批注为准。</p>
+        <p>配色切换只影响其他工作表的原始单元格标记；状态标签、SKU 字体和销量走势颜色保持各自口径。</p>
+    </div>
     <div class="legend-list">
-        <div class="legend-item"><span class="legend-swatch sw-danger">红色标签</span><div><strong>断货 / 低库存</strong><span>库存为零且有销量时显示断货；低于安全库存条件时显示低库存。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-green">绿色标签</span><div><strong>待下单</strong><span>当前订货量大于 0，且未标记为清货。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-warn">黄色标签</span><div><strong>需关注</strong><span>半成品、逾期未到货、订单减量、低库存费、海运在途。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-mute">灰色标签</span><div><strong>清货</strong><span>已登记为清货的商品，整行弱化显示。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-ink">黑色标签</span><div><strong>新品 / 新到本地</strong><span>标识新品或新到本地的商品。新品 SKU 同时以黑色粗体显示。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-blue">蓝色标签</span><div><strong>销量波动大 / 海运 SKU</strong><span>标识销量波动提醒或已纳入海运管理的商品。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-orange">橙色标签</span><div><strong>近期起量</strong><span>近期销量达到起量条件。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-green">绿色标签</span><div><strong>近期销量</strong><span>商品存在近期销量标记，可结合走势查看逐日销量。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-danger">红色标签</span><div><strong>运营提醒</strong><span>仅本地库存、催货等需优先关注的状态。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-mute">浅灰标签</span><div><strong>近期计划</strong><span>标识最近一天内有新订货计划的商品。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-blue">SKU</span><div><strong>SKU 字体</strong><span>海运 SKU 显示蓝字；新品显示黑色粗体；同时符合时显示蓝色粗体。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-danger">红色走势</span><div><strong>销量上涨</strong><span>上涨使用红色折线；无涨跌标记时，按区间末日与首日销量比较。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-green">绿色走势</span><div><strong>销量下降 / 持平</strong><span>下降或持平使用绿色折线；悬停图表可查看每日销量。</span></div></div>
-        <div class="legend-item"><span class="legend-swatch sw-warn">添加海运</span><div><strong>明细中的海运操作</strong><span>近30天日均销量超过20件且尚未加入有效海运名单时，明细显示“添加海运”。</span></div></div>
+        <div class="legend-item" data-legend-key="stockout"><span class="legend-status status-cell"><span class="sku-status danger">断货</span></span><div><strong>断货</strong><span>日均销量 &gt; 0，且“总库存 + FBA可售量 + 待到货”合计为 0 时显示。</span></div></div>
+        <div class="legend-item" data-legend-key="low-stock"><span class="legend-status status-cell"><span class="sku-status danger">低库存</span></span><div><strong>低库存</strong><span>未触发断货时，日均销量 &gt; 0 且含待到货可售天数 &lt; 30；或快照已带低库存标记时显示。该标记默认按 FBA 可售天数 ≤ 30 判断。</span></div></div>
+        <div class="legend-item" data-legend-key="order"><span class="legend-status status-cell"><span class="sku-status order">待下单</span></span><div><strong>待下单</strong><span>本行当前“订货量” &gt; 0，且未标记清货时显示。手动修改订货量后也按此判断。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-clearance"><span class="legend-status status-cell"><span class="sku-status mute">清货</span></span><div><strong>清货</strong><span>商品已命中清货标记，整行弱化显示，并隐藏“待下单”标签；其他风险或商品标签仍可同时显示。</span></div></div>
+        {% if platform_name != "沃尔玛" %}
+        <div class="legend-item" data-legend-key="mark-half-finished"><span class="legend-status status-cell"><span class="sku-status warn">半成品</span></span><div><strong>半成品</strong><span>总库存批注中有半成品库存记录时显示，可查看批注中的组成明细。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-overdue"><span class="legend-status status-cell"><span class="sku-status warn">逾期未到货</span></span><div><strong>逾期未到货</strong><span>采购已下单至少 10 天，且对应未到货数量 &gt; 10 件时显示（默认）。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-reduced-order"><span class="legend-status status-cell"><span class="sku-status warn">订单减量</span></span><div><strong>订单减量</strong><span>近 3 天窗口内的运营下单记录中，实际下单量小于要求订货量时显示（默认）。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-low-inventory-fee"><span class="legend-status status-cell"><span class="sku-status warn">低库存费</span></span><div><strong>低库存费</strong><span>商品在生成快照时命中低库存费名单，与“低库存”的天数判断分别显示。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-new-product"><span class="legend-status status-cell"><span class="sku-status ink">新品</span></span><div><strong>新品</strong><span>首次有付款销量的日期晚于快照生成日前 30 天时显示（默认），SKU 同时显示粗体。</span></div></div>
+        {% endif %}
+        <div class="legend-item" data-legend-key="mark-new-local"><span class="legend-status status-cell"><span class="sku-status ink">新到本地</span></span><div><strong>新到本地</strong><span>首次到本地仓日期在快照生成日前 90 天内（含边界）时显示。</span></div></div>
+        {% if platform_name != "沃尔玛" %}
+        <div class="legend-item" data-legend-key="mark-variation"><span class="legend-status status-cell"><span class="sku-status blue">销量波动大</span></span><div><strong>销量波动大</strong><span>日均销量 &gt; 0，且 K值 ÷ 日均销量 ≥ 0.08 时显示（默认）。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-surge"><span class="legend-status status-cell"><span class="sku-status orange">近期起量</span></span><div><strong>近期起量</strong><span>有近 4 天内的起量记录，销量 &gt; 2、倍数 ≥ 2，且命中订货后可售天数阈值（默认 30 天）时显示。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-recent-sales"><span class="legend-status status-cell"><span class="sku-status green">近期销量</span></span><div><strong>最近开售商品的销量提示</strong><span>首次付款日期在近 15 天内，且有近期销量统计时显示（默认）；销量批注列出近 3 天统计窗口。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-only-local"><span class="legend-status status-cell"><span class="sku-status danger">仅本地库存</span></span><div><strong>仅本地库存</strong><span>总库存批注存在“本地”记录且没有“FBA”记录时显示，可在批注核对仓库库存。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-shipping-transit"><span class="legend-status status-cell"><span class="sku-status warn">海运在途</span></span><div><strong>海运货件在途信息</strong><span>FBA 库存批注中存在近 120 天海运在途信息时显示，可在批注查看具体货件。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-recent-plan"><span class="legend-status status-cell"><span class="sku-status line">近期计划</span></span><div><strong>近期采购计划</strong><span>采购计划明细含快照生成当天或前一天的日期时显示，按自然日判断。可在订货量批注查看计划。</span></div></div>
+        {% endif %}
+        <div class="legend-item" data-legend-key="mark-expedite"><span class="legend-status status-cell"><span class="sku-status danger">催货</span></span><div><strong>催货</strong><span>商品在快照生成时命中近 20 天审批通过的催货名单。</span></div></div>
+        <div class="legend-item" data-legend-key="mark-ocean"><span class="legend-status status-cell"><span class="sku-status blue">海运 SKU</span></span><div><strong>海运 SKU</strong><span>商品已加入有效海运管理名单，SKU 同时显示蓝字。</span></div></div>
+        {% if platform_name == "沃尔玛" %}
+        <div class="legend-item" data-legend-key="pending-arrival"><span class="legend-status status-cell"><span class="sku-status blue">待到货</span></span><div><strong>待到货</strong><span>本行“待到货”数量 &gt; 0 时显示。</span></div></div>
+        <div class="legend-item" data-legend-key="missing-sales"><span class="legend-status status-cell"><span class="sku-status warn">待补录销量</span></span><div><strong>待补录销量</strong><span>本行没有匹配到日均销量数据时显示。</span></div></div>
+        <div class="legend-item" data-legend-key="no-sales"><span class="legend-status status-cell"><span class="sku-status mute">无销量</span></span><div><strong>无销量</strong><span>已有日均销量数据，且数值 ≤ 0 时显示。</span></div></div>
+        <div class="legend-item" data-legend-key="no-order"><span class="legend-status status-cell"><span class="sku-status green">暂无需补货</span></span><div><strong>暂无需补货</strong><span>没有其他状态标签，且订货量为 0 时显示。</span></div></div>
+        {% endif %}
+        <div class="legend-item" data-legend-key="sku-font"><span class="legend-swatch sw-blue">SKU 字体</span><div><strong>SKU 字体</strong><span>海运 SKU 显示蓝字；新品显示黑色粗体；同时符合时显示蓝色粗体。“新到本地”标签本身不改变 SKU 字体。</span></div></div>
+        <div class="legend-item" data-legend-key="trend"><span class="legend-swatch sw-danger">红 / 绿走势</span><div><strong>主表与明细的销量走势</strong><span>优先看快照中的上涨标记（近 3 天付款日均 &gt; 近 7 天付款日均 × 1.1），命中时为红色；否则有持续下滑标记时为绿色。都无标记时，图中末日销量 &gt; 首日为红色，其余为绿色。</span></div></div>
+        {% if platform_name != "沃尔玛" %}
+        <div class="legend-item" data-legend-key="sea-action"><span class="legend-swatch sw-warn">添加海运</span><div><strong>推荐海运与明细中的操作</strong><span>近 30 个完整销售日的付款日均销量 &gt; 20 件，且未加入有效海运名单时，进入推荐海运列表。名单随快照生成；明细中符合条件时显示“添加海运”。</span></div></div>
+        <div class="legend-item" data-legend-key="sea-trend"><span class="legend-swatch sw-green">海运小图</span><div><strong>推荐海运中的销量走势</strong><span>按最近 7 天销量合计与此前 7 天比较：上升为红色、下降为绿色、持平为灰色；缺少完整逐日数据时显示暂无数据。</span></div></div>
+        {% endif %}
     </div>
 </dialog>
 
@@ -778,7 +801,7 @@ const CONF = {
     /* ------------------------------------------------------------- 列与渲染 */
     const FIELD_HELP = {
         "运营":"该商品所属店铺的运营负责人。", "店铺":"商品对应的店铺编号。", "分类":"商品在当前店铺中的分类。", "SKU":"商品唯一编码，蓝色表示海运商品，黑色粗体表示新品。",
-        "状态":"商品标记和运营提醒，每行最多展示三个标签。", "近15天销量走势":"快照截止日前15天的逐日销量；红色表示上涨，绿色表示下降或持平。悬停可查看每日销量，各商品独立刻度。",
+        "状态":"显示所有命中的商品标签，每排最多三个，超过后换行。", "近15天销量走势":"快照截止日前15天的逐日销量；红色表示上涨，绿色表示下降或持平。悬停可查看每日销量，各商品独立刻度。",
         "总库存":"快照记录的商品总库存数量。", "FBA可售量":"FBA仓库中当前可供销售的数量。", "待到货":"已安排但尚未到货的数量。", "日均销量":"销量统计区间内平均每天的销售数量。", "K值":"用于补货判断的销量变化指标，正值表示增长，负值表示下降。",
         "可售量对应的可售天数":"FBA可售量按日均销量折算的可售天数。", "不含待到货量的可售天数":"不计待到货数量时，现有库存按日均销量折算的可售天数。", "含待到货量的可售天数":"计入待到货数量后，库存按日均销量折算的可售天数。",
         "订货量":"自动推荐为 0 或至少 100 件，并向上取整为 50 的倍数；手动修改不受此规则限制，修改后需同步保存。", "订货后可售天数":"计入本次订货量后，按日均销量折算的库存覆盖天数。", "到FBA仓日期":"快照记录的到FBA仓日期；特殊到货说明按原记录展示。",
@@ -2696,7 +2719,11 @@ const CONF = {
     });
 
     const legendDialog = $("#legendDialog");
-    $("#legendTopButton").addEventListener("click", () => legendDialog.showModal());
+    $("#legendTopButton").addEventListener("click", () => {
+        const generated = state.generation.as_of_date;
+        $("#legendSnapshotContext").textContent = `${generated ? `当前快照生成日：${generated}。` : ""}时间窗口以快照生成日为准。以下阈值为默认值，实际以快照生成配置及单元格批注为准。`;
+        legendDialog.showModal();
+    });
     $("#legendClose").addEventListener("click", () => legendDialog.close());
     legendDialog.addEventListener("click", e => { if (e.target === legendDialog) legendDialog.close(); });
 
