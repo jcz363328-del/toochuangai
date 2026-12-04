@@ -214,9 +214,11 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
             dataset["rows"][0]["values"][1]=1
             dataset["rows"][0]["values"][13]=120
             operation.save_operation_workbook({"main":dataset,"sheets":{},"generation":{}},operation.get_shared_snapshot_path())
-        with patch.object(operation,"_purchase_plan_sku_map",return_value={"SKU-A":"BUY-A"}), patch.object(operation,"_purchase_plan_notes",return_value={}), patch.object(operation.sellfox_purchase,"create_once",return_value=({"planNo":"TEST"},False)) as create:
+        with patch.object(operation,"_purchase_plan_sku_map",return_value={"SKU-A":"BUY-A"}), patch.object(operation,"_purchase_plan_notes",return_value={}), patch.object(operation.sellfox_purchase,"create_once",return_value=({"planNo":"TEST"},False)) as create, patch.object(operation,"_scope_snapshot_payload",wraps=operation._scope_snapshot_payload) as scope:
             response=self.request("POST","/api/ai/daily-replenishment-operation/purchase-plan/create",json={"items":[{"index":0,"quantity":150}],"userName":"伪造用户","operationType":1})
         self.assertEqual(200,response.status_code,response.get_json())
+        self.assertEqual({base.SHEET_NAME},scope.call_args.kwargs['sheet_names'])
+        self.assertIn('sellfox_ms',response.get_json()['timings'])
         body=create.call_args.args[0]
         self.assertEqual("测试用户",body["userName"])
         self.assertEqual(0,body["operationType"])

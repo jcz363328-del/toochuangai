@@ -86,6 +86,70 @@ class SeaRecommendationSnapshotTests(unittest.TestCase):
         write.assert_called_once()
         self.assertEqual(operation.load_snapshot_cached(self.path)['sheets'][operation.SEA_RECOMMENDATION_SHEET]['rows'], [['SKU-B', 40]])
 
+    def json_snapshot(self):
+        path = self.path.with_suffix('.json')
+        payload = {
+            'sheets': {
+                '日常补货': {'columns': ['SKU', '订货量'], 'rows': [['SKU-A', 150]]},
+                operation.SEA_RECOMMENDATION_SHEET: {
+                    'columns': ['SKU', '日均销量'], 'rows': [['SKU-A', 25], ['SKU-B', 40]],
+                },
+            },
+            'generation': {'shared_revision': 'current'},
+            'calculation_context': {'ocean': ['OLD'], 'history': {'SKU-A': [1, 2, 3]}},
+            'low_margin_basis': [['SKU-A', .2]],
+        }
+        operation.save_json_snapshot(path, payload)
+        return path, payload
+
+    def test_json_sheet_update_preserves_snapshot_and_existing_readers_without_deepcopy(self):
+        path, payload = self.json_snapshot()
+        existing = operation.load_snapshot_cached(path, copy_payload=False)
+        with patch.object(operation.copy, 'deepcopy', side_effect=AssertionError('full snapshot copy')):
+            self.assertTrue(operation._write_snapshot_sheet(path, removed_skus={'SKU-A'}))
+        current = operation.load_snapshot_cached(path, copy_payload=False)
+        self.assertEqual(existing, payload)
+        self.assertEqual(current['sheets'][operation.SEA_RECOMMENDATION_SHEET]['rows'], [['SKU-B', 40]])
+        for key in ['generation', 'calculation_context', 'low_margin_basis']:
+            self.assertEqual(current[key], payload[key])
+        self.assertEqual(current['sheets']['日常补货'], payload['sheets']['日常补货'])
+        with operation._snapshot_cache_lock:
+            operation._snapshot_cache.pop(str(path.resolve()))
+        self.assertEqual(operation.load_snapshot_cached(path), current)
+
+    def test_cached_json_remains_isolated_from_mutable_callers(self):
+        path, payload = self.json_snapshot()
+        payload['sheets']['日常补货']['rows'][0][1] = 999
+        self.assertTrue(operation._write_snapshot_sheet(path, removed_skus={'SKU-A'}))
+        response = operation.load_snapshot_cached(path)
+        response['sheets']['日常补货']['rows'][0][1] = 888
+        cached = operation.load_snapshot_cached(path, copy_payload=False)
+        self.assertEqual(cached['sheets']['日常补货']['rows'][0][1], 150)
+
+    def test_json_noop_does_not_write_snapshot(self):
+        path, _ = self.json_snapshot()
+        with patch.object(operation, 'save_json_snapshot') as save:
+            self.assertFalse(operation._write_snapshot_sheet(path, removed_skus={'NOT-PRESENT'}))
+        save.assert_not_called()
+
+    def test_replacement_rows_and_columns_are_not_shared_with_caller(self):
+        path, _ = self.json_snapshot()
+        rows, columns = [['SKU-A', 42]], ['SKU', '日均销量']
+        operation._write_snapshot_sheet(path, rows=rows, columns=columns)
+        rows[0][1] = 999
+        columns[1] = 'changed'
+        sheet = operation.load_snapshot_cached(path, copy_payload=False)['sheets'][operation.SEA_RECOMMENDATION_SHEET]
+        self.assertEqual(sheet['rows'], [['SKU-A', 42]])
+        self.assertEqual(sheet['columns'], ['SKU', '日均销量'])
+
+    def test_failed_json_update_keeps_disk_and_cached_snapshot(self):
+        path, payload = self.json_snapshot()
+        before = path.read_bytes()
+        with self.assertRaises(ValueError):
+            operation._write_snapshot_sheet(path, rows=[['SKU-A', float('nan')]])
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(operation.load_snapshot_cached(path), payload)
+
 
 if __name__ == '__main__':
     unittest.main()

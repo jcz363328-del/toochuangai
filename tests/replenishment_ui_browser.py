@@ -137,6 +137,81 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 self.assertEqual([], self.errors)
                 self.assertEqual([], self.writes)
 
+    def test_amazon_purchase_receipt_shows_plan_numbers_and_reused_result(self):
+        self.open_page('amazon')
+        page = self.page
+        endpoint = '**/api/daily_replenishment_operation.create_sellfox_purchase_plan'
+        for reused, numbers in ((False, ['PP-TEST-1', 'PP-TEST-2']), (True, ['PP-TEST-1'])):
+            with self.subTest(reused=reused):
+                page.locator('#shippingPlan').click()
+                page.route(endpoint, lambda route, request, reused=reused, numbers=numbers: route.fulfill(json={
+                    'success': True, 'message': '已在赛狐保存采购计划', 'data': numbers,
+                    'reused': reused, 'item_count': 1, 'creator': '测试运营', 'warehouse': '青岛仓'}))
+                page.locator('#purchasePlanExport').click()
+                result = page.locator('#purchasePlanStatus')
+                expect(result).to_contain_text('采购计划号：' + '、'.join(numbers))
+                expect(result).to_contain_text('仓库：青岛仓')
+                expect(result).to_contain_text('采购 → 采购计划')
+                if reused:
+                    expect(result).to_contain_text('复用已有计划，未新增单据')
+                else:
+                    expect(result).not_to_contain_text('复用已有计划')
+                expect(page.locator('#purchasePlanExport')).to_be_disabled()
+                page.locator('#purchasePlanClose').click()
+                page.unroute(endpoint)
+        self.assertEqual([], self.errors)
+
+    def test_status_legend_matches_visible_labels_and_scrolls_on_mobile(self):
+        for platform in ('amazon', 'walmart'):
+            with self.subTest(platform=platform):
+                data = fixture()
+                tags = ['mark-ocean', 'mark-new-local', 'mark-expedite']
+                if platform == 'amazon':
+                    tags += ['mark-half-finished', 'mark-overdue', 'mark-reduced-order',
+                             'mark-low-inventory-fee', 'mark-new-product', 'mark-variation',
+                             'mark-surge', 'mark-recent-sales', 'mark-only-local',
+                             'mark-shipping-transit', 'mark-recent-plan']
+                data['sheets']['日常补货']['styles'] = {'0': {'3': tags}, '1': {'3': ['mark-clearance']}}
+                self.page.set_viewport_size({'width': 1440, 'height': 1000})
+                self.open_page(platform, data_override=data)
+                visible = self.page.locator('#grid td.status-cell .sku-status')
+                rendered = visible.evaluate_all('items => items.map(item => ({text: item.textContent, color: getComputedStyle(item).color, background: getComputedStyle(item).backgroundColor}))')
+                self.page.locator('#legendTopButton').click()
+                dialog = self.page.locator('#legendDialog')
+                expect(dialog).to_be_visible()
+                self.assertEqual(self.page.locator('#toneToggle, #legendSnapshotContext, .legend-intro').count(), 0)
+                for item in rendered:
+                    sample = dialog.locator('.legend-status .sku-status').get_by_text(item['text'], exact=True)
+                    # The sample itself can be selected without relying on a parent role.
+                    if sample.count() == 0:
+                        sample = dialog.locator('.legend-status .sku-status').filter(has_text=item['text'])
+                    self.assertEqual(sample.count(), 1, item['text'])
+                    colors = sample.evaluate('item => ({color:getComputedStyle(item).color,background:getComputedStyle(item).backgroundColor})')
+                    self.assertEqual(colors, {'color': item['color'], 'background': item['background']})
+                expect(dialog.locator('[data-legend-key="order"]')).to_contain_text('本行当前“订货量”')
+                expect(dialog.locator('[data-legend-key="low-stock"]')).to_contain_text('FBA 可售天数 ≤ 30')
+                if platform == 'amazon':
+                    expect(dialog.locator('[data-legend-key="mark-recent-sales"]')).to_contain_text('首次付款日期在近 15 天内')
+                    expect(dialog.locator('[data-legend-key="mark-recent-plan"]')).to_contain_text('按自然日判断')
+                else:
+                    self.assertEqual(dialog.locator('[data-legend-key="mark-recent-plan"]').count(), 0)
+                    expect(dialog.locator('[data-legend-key="pending-arrival"]')).to_contain_text('数量 > 0')
+                dialog.screenshot(path=str(OUTPUT / f'legend-{platform}-desktop.png'))
+                self.page.set_viewport_size({'width': 390, 'height': 844})
+                rect = dialog.bounding_box()
+                self.assertGreaterEqual(rect['x'], 0)
+                self.assertGreaterEqual(rect['y'], 0)
+                self.assertLessEqual(rect['x'] + rect['width'], 390)
+                self.assertLessEqual(rect['y'] + rect['height'], 844)
+                dialog.locator('.legend-item').last.scroll_into_view_if_needed()
+                expect(dialog.locator('.legend-item').last).to_be_visible()
+                self.assertTrue(dialog.locator('.legend-list').evaluate('list => list.scrollHeight > list.clientHeight'))
+                dialog.screenshot(path=str(OUTPUT / f'legend-{platform}-mobile.png'))
+                self.page.locator('#legendClose').click()
+                expect(dialog).not_to_be_visible()
+                self.assertEqual([], self.errors)
+                self.assertEqual([], self.writes)
+
     def test_sea_recommendation_evidence_and_selection(self):
         data = fixture()
         data['available_sheets'] = ['日常补货', '推荐海运', '近15天销量']

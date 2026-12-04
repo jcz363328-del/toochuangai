@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock, RLock
+from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
@@ -236,8 +237,12 @@ def _existing_snapshot(path: Path) -> Path | None:
     return legacy if legacy.is_file() else None
 
 
-def save_json_snapshot(path: Path, payload: dict[str, Any]) -> None:
-    """Atomically persist only snapshot data, never response/user metadata."""
+def save_json_snapshot(path: Path, payload: dict[str, Any], *, copy_cache: bool = True) -> None:
+    """Atomically persist snapshot data, never response/user metadata.
+
+    copy_cache=False is reserved for private replacements of read-only cache
+    branches; ordinary callers retain defensive copying of mutable payloads.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -254,12 +259,14 @@ def save_json_snapshot(path: Path, payload: dict[str, Any]) -> None:
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    cache_snapshot_payload(path, payload)
+    cache_snapshot_payload(path, payload, copy_payload=copy_cache)
 
 
 def _copy_snapshot(source: Path, destination: Path) -> None:
     if source.suffix.lower() == destination.suffix.lower():
         shutil.copy2(source, destination)
+        cache_snapshot_payload(destination, load_snapshot_cached(source, copy_payload=False),
+                               copy_payload=False)
     else:
         save_json_snapshot(destination, load_snapshot_cached(source))
 
@@ -369,7 +376,7 @@ def _save_snapshot_quantity_changes(
     """Persist authorized quantity edits into the user's current snapshot."""
     if not changes:
         return snapshot, 0
-    payload = load_snapshot(snapshot)
+    payload = load_snapshot_cached(snapshot, copy_payload=False)
     main = (payload.get("sheets") or {}).get(base.SHEET_NAME) or {}
     columns = [str(value or "").strip() for value in main.get("columns") or []]
     try:
@@ -405,10 +412,20 @@ def _save_snapshot_quantity_changes(
     if not resolved:
         return snapshot, 0
 
+    changed = {index: quantity for index, quantity in resolved.items()
+               if base._as_number(rows[index][quantity_index]) != quantity}
+    if not changed:
+        return snapshot, len(resolved)
+    updated_rows = list(rows)
+    for index, quantity in changed.items():
+        updated_rows[index] = list(rows[index])
+        updated_rows[index][quantity_index] = quantity
+    updated_sheets = dict(payload["sheets"])
+    updated_sheets[base.SHEET_NAME] = dict(main, rows=updated_rows)
+    updated_payload = dict(payload, sheets=updated_sheets)
+
     if snapshot.suffix.lower() == ".json":
-        for full_index, quantity in resolved.items():
-            rows[full_index][quantity_index] = quantity
-        save_json_snapshot(snapshot, payload)
+        save_json_snapshot(snapshot, updated_payload, copy_cache=False)
         return snapshot, len(resolved)
 
     snapshot.parent.mkdir(parents=True, exist_ok=True)
@@ -419,7 +436,7 @@ def _save_snapshot_quantity_changes(
         if base.SHEET_NAME not in workbook.sheetnames:
             raise base.DailyReplenishmentError("快照缺少日常补货工作表")
         sheet = workbook[base.SHEET_NAME]
-        for full_index, quantity in resolved.items():
+        for full_index, quantity in changed.items():
             sheet.cell(row=full_index + 2, column=quantity_column).value = quantity
         with tempfile.NamedTemporaryFile(dir=snapshot.parent, suffix=".xlsx", delete=False) as tmp:
             temp_path = Path(tmp.name)
@@ -430,9 +447,7 @@ def _save_snapshot_quantity_changes(
         workbook.close()
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
-    for full_index, quantity in resolved.items():
-        rows[full_index][quantity_index] = quantity
-    cache_snapshot_payload(snapshot, payload)
+    cache_snapshot_payload(snapshot, updated_payload, copy_payload=False)
     return snapshot, len(resolved)
 
 
@@ -971,14 +986,15 @@ def load_snapshot_cached(path: Path, *, copy_payload: bool = True) -> dict[str, 
     return copy.deepcopy(payload) if copy_payload else payload
 
 
-def cache_snapshot_payload(path: Path, payload: dict[str, Any]) -> None:
+def cache_snapshot_payload(path: Path, payload: dict[str, Any], *, copy_payload: bool = True) -> None:
     cache_key = str(path.resolve())
     modified = path.stat().st_mtime_ns
-    cache_value = {
-        "sheets": copy.deepcopy(payload.get("sheets") or {}),
-        "generation": copy.deepcopy(payload.get("generation") or {}),
-        **{key: copy.deepcopy(payload[key]) for key in _SNAPSHOT_INPUTS if key in payload},
-    }
+    # A sheet update may reuse immutable data from the existing cache. Callers
+    # retaining mutable payloads keep the defensive copy used by all other saves.
+    snapshot = {"sheets": payload.get("sheets") or {},
+                "generation": payload.get("generation") or {},
+                **{key: payload[key] for key in _SNAPSHOT_INPUTS if key in payload}}
+    cache_value = copy.deepcopy(snapshot) if copy_payload else snapshot
     with _snapshot_cache_lock:
         _snapshot_cache[cache_key] = (modified, cache_value)
 
@@ -1255,8 +1271,8 @@ def _write_snapshot_sheet(path: Path, *, rows: list[list[Any]] | None = None, re
     The caller holds _refresh_lock so a refresh cannot replace this update.
     """
     if path.suffix.lower() == ".json":
-        payload = load_snapshot_cached(path)
-        sheets = payload["sheets"]
+        source = load_snapshot_cached(path, copy_payload=False)
+        sheets = dict(source["sheets"])
         if rows is None:
             if sheet_name not in sheets:
                 return False
@@ -1264,8 +1280,11 @@ def _write_snapshot_sheet(path: Path, *, rows: list[list[Any]] | None = None, re
             rows = [row for row in existing if row and str(row[0] or "").lstrip("@").strip() not in (removed_skus or set())]
             if len(rows) == len(existing):
                 return False
-        sheets[sheet_name] = {"columns": columns or ["SKU", "日均销量"], "rows": rows}
-        save_json_snapshot(path, payload)
+        sheets[sheet_name] = {"columns": list(columns or ["SKU", "日均销量"]),
+                              "rows": [list(row) for row in rows]}
+        # Only the replacement sheet is new; all other cached sheets remain
+        # read-only, avoiding two deep copies of the full shared snapshot.
+        save_json_snapshot(path, dict(source, sheets=sheets), copy_cache=False)
         return True
     workbook = load_workbook(path)
     temp_path = None
@@ -2027,6 +2046,7 @@ def _sellfox_purchase_payload(rows: list[list[Any]], user_name: str) -> dict[str
 @daily_replenishment_operation_bp.post("/api/ai/daily-replenishment-operation/purchase-plan/create")
 @require_permission(PERMISSION_NAME)
 def create_sellfox_purchase_plan():
+    started = perf_counter()
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     if not user_name or not access.get("can_write"):
@@ -2036,11 +2056,14 @@ def create_sellfox_purchase_plan():
     if not isinstance(confirmations, list) or not confirmations:
         return jsonify(success=False, message="请先选择采购明细"), 400
     try:
+        prepared = perf_counter()
         with _refresh_lock:
+            locked = perf_counter()
             snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
             if snapshot is None:
                 return jsonify(success=False, message="请先生成今日快照"), 404
-            payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
+            payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access,
+                                              sheet_names={base.SHEET_NAME})
             main = (payload.get("sheets") or {}).get(base.SHEET_NAME) or {}
             rows = _purchase_plan_confirmed_rows(main, confirmations)
             store_col = main["columns"].index("店铺")
@@ -2055,17 +2078,29 @@ def create_sellfox_purchase_plan():
                 _copy_snapshot(snapshot, own)
                 snapshot = own
             _save_snapshot_quantity_changes(snapshot, access, confirmations)
+        snapshot_saved = perf_counter()
         ledger = get_output_dir(create=True) / "_采购计划" / "sellfox_requests.sqlite"
         sources = [main["rows"][int(item["index"])][main["columns"].index("SKU")] for item in confirmations]
         with purchase_audit.trace(module="亚马逊补货", action="赛狐创建采购计划",
                                  user_id=str(session.get("feishu_user_id") or ""), user_name=user_name,
                                  items=purchase_audit.template_items(rows, sources),
                                  queue_dir=get_output_dir(create=True) / "_留痕补偿", snapshot=snapshot.name) as audit:
+            audited = perf_counter()
             result, reused = sellfox_purchase.create_once(api_payload, ledger)
+            remote_done = perf_counter()
             audit.result, audit.reused = result, reused
+        completed = perf_counter()
+        timings = {"scope_ms": round((prepared - started) * 1000),
+                   "lock_wait_ms": round((locked - prepared) * 1000),
+                   "prepare_ms": round((snapshot_saved - locked) * 1000),
+                   "audit_start_ms": round((audited - snapshot_saved) * 1000),
+                   "sellfox_ms": round((remote_done - audited) * 1000),
+                   "audit_finish_ms": round((completed - remote_done) * 1000),
+                   "total_ms": round((completed - started) * 1000)}
+        current_app.logger.info("Sellfox purchase plan completed: %s", json.dumps(timings))
         return jsonify(success=True, audit_id=audit.id, audit_pending=audit.pending, message="该采购计划已创建，请到赛狐查看" if reused else "已在赛狐保存采购计划",
                        data=result, reused=reused, item_count=len(rows), creator=user_name,
-                       warehouse=PURCHASE_PLAN_WAREHOUSE)
+                       warehouse=PURCHASE_PLAN_WAREHOUSE, timings=timings)
     except base.DailyReplenishmentError as exc:
         return jsonify(success=False, message=str(exc)), 400
     except purchase_audit.AuditUnavailable as exc:
@@ -2089,7 +2124,8 @@ def purchase_plan():
         snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
         if snapshot is None:
             return jsonify({"success": False, "message": "今日的智能补货中心-亚马逊快照尚未生成，请先点“生成 / 刷新”"}), 404
-        payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
+        payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access,
+                                          sheet_names={base.SHEET_NAME})
         sheet_payload = (payload.get("sheets") or {}).get(base.SHEET_NAME) or {}
         confirmed_items: list[dict[str, Any]] | None = None
         if request.method == "POST":
