@@ -41,6 +41,7 @@ SHEET_ORDER = (base.SHEET_NAME, "SKU销量", "数据源", "站点销量库存")
 MAIN_SHEET = base.SHEET_NAME
 DEFAULT_RECENT_DAYS = 7
 DEFAULT_SAMPLE_DAYS = 30
+TARGET_PARAMETER_KEYS = tuple(f"target_{category}" for category in "abcdu")
 _refresh_lock = Lock()
 _snapshot_cache_lock = Lock()
 _snapshot_cache: dict[str, tuple[int, dict[str, Any]]] = {}
@@ -56,6 +57,54 @@ def get_output_dir(*, create: bool = False) -> Path:
     if create:
         output_dir.mkdir(parents=True, exist_ok=True)
     return output_dir
+
+
+def _validate_purchase_targets(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict) or set(raw) != set(TARGET_PARAMETER_KEYS):
+        raise base.DailyReplenishmentError("请提供 A、B、C、D、未分类五项目标天数")
+    values = {}
+    for key in TARGET_PARAMETER_KEYS:
+        value = raw[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 365 or int(value) != value:
+            raise base.DailyReplenishmentError("目标天数必须是 1 到 365 之间的整数")
+        values[key] = int(value)
+    return values
+
+
+def _purchase_targets(owner: str, values: dict[str, int] | None = None) -> dict[str, int]:
+    import json
+    import sqlite3
+    from contextlib import closing
+    defaults = {key: int(normalize_params()[key]) for key in TARGET_PARAMETER_KEYS}
+    if not owner:
+        return defaults
+    path = get_output_dir(create=values is not None) / "purchase_parameters.sqlite3"
+    if values is None and not path.is_file():
+        return defaults
+    with closing(sqlite3.connect(path, timeout=15)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS purchase_targets (owner TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        if values is not None:
+            values = _validate_purchase_targets(values)
+            db.execute("INSERT INTO purchase_targets(owner,payload) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload",
+                       (owner, json.dumps(values)))
+            db.commit()
+        row = db.execute("SELECT payload FROM purchase_targets WHERE owner=?", (owner,)).fetchone()
+    return {**defaults, **(json.loads(row[0]) if row else {})}
+
+
+@daily_replenishment_tiktok_bp.route("/api/ai/daily-replenishment-tiktok/parameters", methods=("GET", "PUT"))
+@require_permission(PERMISSION_NAME)
+def purchase_parameters():
+    owner = str(session.get("feishu_user_id") or "").strip()
+    if not owner:
+        return jsonify(success=False, message="请先登录"), 401
+    try:
+        values = _validate_purchase_targets(request.get_json(silent=True)) if request.method == "PUT" else None
+        response = jsonify(success=True, parameters=_purchase_targets(owner, values))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except base.DailyReplenishmentError as exc:
+        return jsonify(success=False, message=str(exc)), 400
 
 
 def get_snapshot_path(snapshot_date: date | None = None, *, user_name: str = "") -> Path:
@@ -134,7 +183,12 @@ def _days(stock: Any, daily: Any) -> int:
 
 
 def _settings(source: Path | None = None, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
-    parameters = base._read_generation_parameters(source)
+    parameters = dict(base._read_generation_parameters(source))
+    target_overrides = {key: overrides[key] for key in TARGET_PARAMETER_KEYS if overrides and key in overrides}
+    if target_overrides:
+        targets = {key: normalize_params(parameters)[key] for key in TARGET_PARAMETER_KEYS}
+        validated = _validate_purchase_targets({**targets, **target_overrides})
+        parameters.update({key: validated[key] for key in target_overrides})
     raw_days = (overrides or {}).get("recent_days")
     if raw_days in (None, ""):
         raw_days = parameters.get("最近天数", DEFAULT_RECENT_DAYS)
@@ -622,6 +676,7 @@ SELECT zhuSKU,平均到货天数,单数
             "recent_days": settings["recent_days"],
             "sales_source": "TK_DingDan.XiaoLiang",
             "platform": "TikTok",
+            **{key: purchase_params[key] for key in TARGET_PARAMETER_KEYS},
         },
         "rows": rows,
     }
@@ -920,7 +975,7 @@ def page():
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     snapshot, shared = _resolve_snapshot_for_user(user_name)
-    return render_template("内容生产工厂/daily_replenishment_tiktok.html", snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared), initial_data=None, operator_stores=sorted(access["read_stores"]), can_write=bool(access["can_write"]), shipping_p90_reference=SHIPPING_P90_REFERENCE, platform_workspace=request.args.get("embedded") != "1")
+    return render_template("内容生产工厂/daily_replenishment_tiktok.html", snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared), initial_data=None, operator_stores=sorted(access["read_stores"]), can_write=bool(access["can_write"]), purchase_targets=_purchase_targets(str(session.get("feishu_user_id") or "")), shipping_p90_reference=SHIPPING_P90_REFERENCE, platform_workspace=request.args.get("embedded") != "1")
 
 
 @daily_replenishment_tiktok_bp.post("/api/ai/daily-replenishment-tiktok/refresh")
@@ -932,7 +987,15 @@ def refresh():
         return jsonify({"success": False, "message": "当前用户在 DianQuanXian 中只有阅读权限，不能生成或刷新"}), 403
     uploaded = request.files.get("file")
     source = base.save_uploaded_workbook(uploaded) if uploaded and getattr(uploaded, "filename", "") else resolve_source_path()
-    overrides: dict[str, Any] = {}
+    overrides: dict[str, Any] = _purchase_targets(str(session.get("feishu_user_id") or ""))
+    submitted_targets = dict(overrides)
+    try:
+        for key in TARGET_PARAMETER_KEYS:
+            if key in request.form:
+                submitted_targets[key] = base._as_number(request.form[key])
+        overrides.update(_validate_purchase_targets(submitted_targets))
+    except (ValueError, TypeError, base.DailyReplenishmentError):
+        return jsonify(success=False, message="目标天数必须是 1 到 365 之间的整数"), 400
     raw_days = (request.form.get("recentDays") or "").strip()
     if raw_days:
         try:

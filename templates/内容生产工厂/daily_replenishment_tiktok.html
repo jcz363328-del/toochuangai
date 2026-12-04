@@ -191,11 +191,17 @@
 <dialog class="dlg operation-params" id="paramsDialog" aria-labelledby="paramsTitle">
     <header class="op-params-head">
         <span class="op-params-icon" aria-hidden="true">⚙</span>
-        <div><h3 id="paramsTitle">TikTok 参数</h3><p>设置新品识别与销量统计范围</p></div>
+        <div><h3 id="paramsTitle">TikTok 参数</h3><p>设置补货目标、新品识别与销量统计范围</p></div>
         <button class="icon-btn" id="paramsClose" type="button" aria-label="关闭">×</button>
     </header>
     <form id="tiktokParamsForm">
         <div class="op-params-body">
+            <div class="op-params-section"><h4>补货目标天数</h4><p>用于计算各分类的建议订货量，按当前账号保存</p></div>
+            <div class="op-target-grid">
+                {% for key, label, days in [('target_a', 'A 类', 65), ('target_b', 'B 类', 55), ('target_c', 'C 类', 50), ('target_d', 'D 类', 45), ('target_u', '未分类', 45)] %}
+                <label class="op-target-card"><span>{{ label }}目标天数</span><span class="op-number"><input id="targetDays{{ key[-1]|upper }}" data-target-key="{{ key }}" type="number" min="1" max="365" step="1" required value="{{ (purchase_targets|default({})).get(key, days)|int }}"><span>天</span></span></label>
+                {% endfor %}
+            </div>
             <div class="op-params-section"><h4>统计天数</h4><p>用于下次生成补货数据</p></div>
             <div class="op-target-grid">
                 <label class="op-target-card"><span>新品标黄色天数</span><span class="op-number"><input id="listingDays" type="number" min="1" max="365" step="1" required value="30"><span>天</span></span></label>
@@ -247,6 +253,7 @@ const CONF = {
     statusUrl: {{ '/api/ai/daily-replenishment-tiktok/refresh/'|tojson }},
     downloadUrl: {{ url_for('daily_replenishment_tiktok.download')|tojson }},
     quantityUpdateUrl: {{ url_for('daily_replenishment_tiktok.update_order_quantities')|tojson }},
+    parametersUrl: {{ url_for('daily_replenishment_tiktok.purchase_parameters')|tojson }},
     purchasePlanUrl: {{ url_for('daily_replenishment_tiktok.purchase_plan')|tojson }},
     purchaseCreateUrl: {{ url_for('daily_replenishment_tiktok.create_sellfox_purchase_plan')|tojson }},
     trendUrl: {{ url_for('daily_replenishment_tiktok.sales_trend')|tojson }},
@@ -1751,6 +1758,7 @@ const CONF = {
             f.append("listingDays", $("#listingDays").value);
             f.append("recentDays", $("#recentDays").value);
             f.append("sampleDays", $("#sampleDays").value);
+            targetInputs.forEach(input => f.append(input.dataset.targetKey, input.value));
             const r = await fetch(CONF.refreshUrl, { method: "POST", body: f });
             const d = await r.json();
             if (!r.ok || !d.success) throw new Error(d.message || "刷新失败");
@@ -2336,17 +2344,32 @@ const CONF = {
         restorePopToBody();
     });
     const paramsDialog = $("#paramsDialog");
-    const parameterInputs = [$("#listingDays"), $("#recentDays"), $("#sampleDays")];
+    const targetInputs = Array.from(document.querySelectorAll('[data-target-key]'));
+    const parameterInputs = [...targetInputs, $("#listingDays"), $("#recentDays"), $("#sampleDays")];
     let savedParameterValues = parameterInputs.map(input => input.value);
     if (el.paramsBtn) el.paramsBtn.addEventListener("click", () => paramsDialog.showModal());
     $("#paramsClose").addEventListener("click", () => paramsDialog.close());
     $("#paramsCancel").addEventListener("click", () => paramsDialog.close());
     paramsDialog.addEventListener("close", () => parameterInputs.forEach((input, index) => { input.value = savedParameterValues[index]; }));
-    $("#tiktokParamsForm").addEventListener("submit", event => {
+    $("#tiktokParamsForm").addEventListener("submit", async event => {
         event.preventDefault();
-        savedParameterValues = parameterInputs.map(input => input.value);
-        paramsDialog.close();
-        toast("参数已保存，点击“生成”应用");
+        if (!event.currentTarget.reportValidity()) return;
+        const submittedValues = parameterInputs.map(input => input.value);
+        const saveButton = $("#paramsSave");
+        saveButton.disabled = true;
+        try {
+            const response = await fetch(CONF.parametersUrl, {method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(Object.fromEntries(targetInputs.map(input => [input.dataset.targetKey, Number(input.value)])))});
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || '参数保存失败');
+            savedParameterValues = submittedValues;
+            paramsDialog.close();
+            parameterInputs.forEach((input, index) => { input.value = savedParameterValues[index]; });
+            toast("参数已保存，点击“生成”应用");
+        } catch (error) {
+            toast(error.message || '参数保存失败，请重试');
+        } finally { saveButton.disabled = false; }
     });
 
     const columnKey = (columns, i) => i === -2 ? "@status" : i === -1 ? "@trend" : String(columns[i]).replace(/\d+[.\/-]\d+\s*-\s*\d+[.\/-]\d+/, "@period");

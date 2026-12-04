@@ -46,13 +46,13 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.writes = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
 
-    def open_page(self, platform='tiktok', writable=True, empty=False):
+    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None):
         data = fixture()
         env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=select_autoescape())
         env.globals['url_for'] = lambda endpoint, **kwargs: '/static/' + kwargs['filename'] if endpoint == 'static' else '/api/' + endpoint
         template = {'tiktok': '内容生产工厂/daily_replenishment_tiktok.html', 'walmart': '运营部/walmart_workspace.html'}.get(platform, '运营部/daily_replenishment_operation.html')
         html = env.get_template(template).render(snapshot=data['snapshot'], can_write=writable, operator_stores=['1', '2'], initial_data=None if empty else data,
-            shipping_p90_reference=REFERENCE, platform_name='沃尔玛' if platform == 'walmart' else None,
+            shipping_p90_reference=REFERENCE, purchase_targets=purchase_targets or {}, platform_name='沃尔玛' if platform == 'walmart' else None,
             purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
 
         def route_request(route):
@@ -79,6 +79,9 @@ class ReplenishmentBrowserTests(unittest.TestCase):
             elif path.endswith('.refresh'):
                 self.writes.append((path, request.post_data))
                 route.fulfill(status=500, json={'success': False, 'message': '测试刷新失败'})
+            elif path.endswith('.purchase_parameters'):
+                self.writes.append((path, request.post_data_json))
+                route.fulfill(json={'success': True, 'parameters': request.post_data_json})
             elif path.endswith('.purchase_plan'):
                 self.writes.append((path, request.post_data_json))
                 route.fulfill(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', headers={'Content-Disposition': 'attachment; filename="purchase.xlsx"'}, body=b'fixture export')
@@ -158,13 +161,21 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         page.keyboard.press('Escape')
         expect(page.locator('#drawer')).to_be_hidden()
         page.locator('#paramsBtn').click()
+        expect(page.locator('#targetDaysA')).to_have_value('65')
+        expect(page.locator('#targetDaysU')).to_have_value('45')
+        page.locator('#targetDaysA').fill('80')
+        page.locator('#targetDaysD').fill('60')
         page.locator('#recentDays').fill('14')
         page.locator('#paramsSave').click()
         expect(page.locator('#paramsDialog')).to_be_hidden()
+        saved = self.writes[-1][1]
+        self.assertEqual({'target_a': 80, 'target_b': 55, 'target_c': 50, 'target_d': 60, 'target_u': 45}, saved)
         page.locator('#paramsBtn').click()
         page.locator('#recentDays').fill('21')
+        page.locator('#targetDaysA').fill('90')
         page.locator('#paramsCancel').click()
         expect(page.locator('#recentDays')).to_have_value('14')
+        expect(page.locator('#targetDaysA')).to_have_value('80')
         page.locator('[data-qty-row="0"]').fill('240')
         page.locator('[data-qty-row="0"]').press('Tab')
         page.locator('#shippingPlan').click()
@@ -192,6 +203,8 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         page.locator('#refresh').click()
         expect(page.locator('#refreshError')).to_have_text('刷新失败：测试刷新失败')
         self.assertIn('14', self.writes[-1][1])
+        self.assertIn('name="target_a"\r\n\r\n80\r\n', self.writes[-1][1])
+        self.assertIn('name="target_d"\r\n\r\n60\r\n', self.writes[-1][1])
         for width in (768, 390):
             page.set_viewport_size({'width': width, 'height': 1000})
             self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
@@ -201,6 +214,23 @@ class ReplenishmentBrowserTests(unittest.TestCase):
             self.assertLessEqual(box['x'] + box['width'], width)
             page.screenshot(path=OUTPUT / f'tiktok-params-{width}.png', full_page=True)
             page.locator('#paramsCancel').click()
+        self.assertEqual([], self.errors)
+
+    def test_tiktok_targets_restore_and_failed_save_keeps_dialog_open(self):
+        self.open_page(purchase_targets={'target_a': 85, 'target_u': 60})
+        page = self.page
+        page.locator('#paramsBtn').click()
+        expect(page.locator('#targetDaysA')).to_have_value('85')
+        expect(page.locator('#targetDaysU')).to_have_value('60')
+        page.locator('#targetDaysA').fill('95')
+        page.route('**/api/daily_replenishment_tiktok.purchase_parameters', lambda route: route.fulfill(
+            status=500, json={'success': False, 'message': '测试保存失败'}))
+        page.locator('#paramsSave').click()
+        expect(page.locator('#paramsSave')).to_be_enabled()
+        expect(page.locator('#paramsDialog')).to_be_visible()
+        expect(page.locator('#targetDaysA')).to_have_value('95')
+        page.locator('#paramsCancel').click()
+        expect(page.locator('#targetDaysA')).to_have_value('85')
         self.assertEqual([], self.errors)
 
     def test_tiktok_sellfox_confirmation_and_uncertain_result(self):
@@ -237,7 +267,8 @@ class ReplenishmentBrowserTests(unittest.TestCase):
 
     def test_amazon_shared_styles_remain_usable(self):
         self.open_page(platform='amazon')
-        self.assertEqual('rgb(255, 223, 36)', self.page.locator('.brand-mark').evaluate('(el) => getComputedStyle(el).backgroundColor'))
+        expect(self.page.locator('.replenishment-brand-mark')).to_be_visible()
+        self.assertGreater(self.page.locator('.replenishment-brand-mark').evaluate('(el) => el.naturalWidth'), 0)
         self.assertEqual('64px', self.page.locator('.topbar').evaluate('(el) => getComputedStyle(el).minHeight'))
         self.page.screenshot(path=OUTPUT / 'amazon-desktop.png', full_page=True)
         self.assertEqual([], self.errors)
