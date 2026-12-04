@@ -144,9 +144,8 @@ def dashboard_workspace_catalog(
     session,
     url_for,
 ):
-    import inspect
     from urllib.parse import urlsplit
-    from core.utils.dashboard_workspace import extract_features, template_catalog_context
+    from core.utils.dashboard_workspace import extract_features, template_catalog_context, view_permission_keys
     user_id = session.get('feishu_user_id')
     if not user_id:
         return jsonify({'success': False}), 401
@@ -164,13 +163,7 @@ def dashboard_workspace_catalog(
         if 'GET' not in rule.methods or rule.arguments - set((rule.defaults or {}).keys()):
             continue
         view = app.view_functions[rule.endpoint]
-        keys = []
-        while view:
-            closure = inspect.getclosurevars(view).nonlocals
-            key = closure.get('function_name')
-            if isinstance(key, str):
-                keys.append(key)
-            view = getattr(view, '__wrapped__', None)
+        keys = view_permission_keys(view)
         if keys:
             routes.append({'path': rule.rule, 'allowed': all(allowed(key) for key in keys), 'permissions': keys})
     route_permissions = {route['path']: route['permissions'] for route in routes}

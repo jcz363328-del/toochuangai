@@ -1,8 +1,10 @@
 import unittest
+from functools import wraps
 from pathlib import Path
 from types import SimpleNamespace
 
 from core.utils.dashboard_workspace import extract_features, template_catalog_context, feature_anchor
+from core.utils.dashboard_workspace import view_permission_keys
 from core.workspace_routes import dashboard_workspace_catalog
 
 from flask import Flask, jsonify, session
@@ -34,6 +36,29 @@ class WorkspaceCatalogTests(unittest.TestCase):
     def test_login_required(self):
         with self.app.test_request_context():
             self.assertEqual(self.catalog()[1], 401)
+
+    def test_nested_permission_decorators_still_require_every_permission(self):
+        def require(function_name):
+            def decorate(view):
+                @wraps(view)
+                def wrapped():
+                    return function_name, view()
+                return wrapped
+            return decorate
+
+        @require('outer_tool')
+        @require('inner_tool')
+        def tool():
+            return 'ok'
+
+        self.app.add_url_rule('/nested-tool', view_func=tool)
+        self.assertEqual(view_permission_keys(tool), ['outer_tool', 'inner_tool'])
+        with self.app.test_request_context():
+            session['feishu_user_id'] = 'member'
+            denied = self.catalog([{'function_name': 'outer_tool'}]).get_json()
+            permitted = self.catalog([{'function_name': 'outer_tool'}, {'function_name': 'inner_tool'}]).get_json()
+        self.assertFalse(next(route for route in denied['routes'] if route['path'] == '/nested-tool')['allowed'])
+        self.assertTrue(next(route for route in permitted['routes'] if route['path'] == '/nested-tool')['allowed'])
 
     def test_operations_include_newcomer_without_department_permission(self):
         with self.app.test_request_context():

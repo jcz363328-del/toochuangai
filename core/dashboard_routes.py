@@ -271,9 +271,12 @@ def dashboard(
     tier_identity_name = permission_debug_state['current_user_name'] or user_name
     dashboard_store_tier_date, dashboard_store_tiers = _get_dashboard_store_tiers(tier_identity_name)
 
-    return render_template('主站/dashboard.html',
+    catalog_started_at = time.perf_counter()
+    workspace_catalog = dashboard_workspace_catalog(workspace_accessible_functions).get_json() if user_id else {}
+    _debug_log_elapsed('dashboard_catalog', catalog_started_at)
+    rendered = render_template('主站/dashboard.html',
                            can_access_ai_workspace=can_access_ai_workspace,
-                           workspace_catalog=dashboard_workspace_catalog(workspace_accessible_functions).get_json() if user_id else {},
+                           workspace_catalog=workspace_catalog,
                            user_name=user_name,
                            user_id=user_id,
                            user_department=user_department,
@@ -287,6 +290,8 @@ def dashboard(
                            dashboard_store_tiers=dashboard_store_tiers,
                            permission_debug_departments=permission_debug_state['current_departments'],
                            permission_debug_user_name=permission_debug_state['current_user_name'])
+    _debug_log_elapsed('dashboard_render_complete', dashboard_started_at)
+    return rendered
 
 
 def dashboard_mobile(

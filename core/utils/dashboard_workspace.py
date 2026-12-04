@@ -9,6 +9,26 @@ CARD_CLASSES = {'module-card', 'dept-feature-card', 'quick-card', 'mini-card'}
 VOID_TAGS = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}
 
 
+def view_permission_keys(view):
+    """Read permission decorators without disassembling each view's globals."""
+    keys = []
+    seen = set()
+    while view is not None and id(view) not in seen:
+        seen.add(id(view))
+        code = getattr(view, '__code__', None)
+        cells = getattr(view, '__closure__', None) or ()
+        for name, cell in zip(getattr(code, 'co_freevars', ()), cells):
+            if name == 'function_name':
+                try:
+                    key = cell.cell_contents
+                except ValueError:  # An unbound closure cell has no permission key.
+                    continue
+                if isinstance(key, str):
+                    keys.append(key)
+        view = getattr(view, '__wrapped__', None)
+    return keys
+
+
 def feature_anchor(title):
     value = 2166136261
     for character in title.strip():

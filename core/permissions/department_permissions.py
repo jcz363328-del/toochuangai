@@ -367,17 +367,29 @@ class FeishuPermissionManager:
         self._user_permission_overrides_cache = {}
         self._permission_override_storage_ready = False
         self._permission_override_storage_lock = threading.Lock()
-        self._direct_http = requests.Session()
-        self._direct_http.trust_env = False
+        self._http_sessions = threading.local()
+
+    def _feishu_http_session(self, *, direct=False):
+        # Requests' one-shot API closes its connection pool after every call.
+        # Each web worker thread keeps its own pool, without sharing cookies or
+        # mutable session state with another thread. Auth headers stay per request.
+        key = 'direct' if direct else 'proxied'
+        http = getattr(self._http_sessions, key, None)
+        if http is None:
+            http = requests.Session()
+            if direct:
+                http.trust_env = False
+            setattr(self._http_sessions, key, http)
+        return http
 
     def _feishu_request(self, method, url, **kwargs):
         # 飞书或代理异常时不能让页面请求无限等待；调用方仍可传入更短的超时。
         kwargs.setdefault('timeout', 8)
         try:
-            return requests.request(method=method, url=url, **kwargs)
+            return self._feishu_http_session().request(method=method, url=url, **kwargs)
         except requests.exceptions.ProxyError as e:
             _safe_print(f"⚠️ 代理连接失败，切换直连重试: {e}")
-            return self._direct_http.request(method=method, url=url, **kwargs)
+            return self._feishu_http_session(direct=True).request(method=method, url=url, **kwargs)
 
     def clear_cache(self, user_id=None):
         """清理缓存"""
@@ -1844,6 +1856,8 @@ class FeishuPermissionManager:
                 if self._department_name_matches(actual_name, allowed_name):
                     matched_departments.append(actual_name)
                     break
+        if matched_departments:
+            return True, f"权限表：部门权限通过（{'、'.join(matched_departments)}）"
         for inherited_name in self._get_tree_inherited_departments(
             effective_rows,
             allowed_departments,

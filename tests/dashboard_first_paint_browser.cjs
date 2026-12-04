@@ -52,7 +52,8 @@ const path = require('node:path');
             if (scenario === 'edit-during-sync') {
                 const target = await page.locator('#workspaceCatalog').evaluate(element => {
                     const catalog = JSON.parse(element.textContent);
-                    const group = catalog.groups.find(item => item.key === 'ai_dept');
+                    const group = catalog.groups.find(item => item.key === 'ai_dept' && item.items.some(feature => feature.allowed !== false)) ||
+                        catalog.groups.find(item => item.items.some(feature => feature.allowed !== false));
                     return {...group.items.find(item => item.allowed !== false), group: group.key};
                 });
                 await page.locator(`[data-group="${target.group}"]`).click();
