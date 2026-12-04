@@ -94,11 +94,21 @@ if (workspace) {
             else frame.addEventListener("load", warmNext, { once: true });
         };
         const frame = prepare(initial);
+        let warmupScheduled = false;
         const scheduleWarmup = () => {
-            if ("requestIdleCallback" in window) window.requestIdleCallback(warmNext, { timeout: 1500 });
-            else window.setTimeout(warmNext, 250);
+            if (warmupScheduled) return;
+            warmupScheduled = true;
+            // The document load event can precede the inventory response. Keep
+            // other platforms from competing with the first table and charts.
+            window.setTimeout(() => {
+                if ("requestIdleCallback" in window) window.requestIdleCallback(warmNext, { timeout: 1500 });
+                else warmNext();
+            }, 1500);
         };
-        if (frame.dataset.loaded === "true") scheduleWarmup();
+        if (initialView) {
+            if (document.documentElement.dataset.replenishmentReady === "true") scheduleWarmup();
+            else window.addEventListener("replenishment:data-ready", scheduleWarmup, { once: true });
+        } else if (frame.dataset.loaded === "true") scheduleWarmup();
         else frame.addEventListener("load", scheduleWarmup, { once: true });
     }
     for (const link of links) {

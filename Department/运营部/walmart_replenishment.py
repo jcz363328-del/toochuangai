@@ -7,6 +7,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from core.database.bjc import sf_db
 from department_permissions import require_permission
+from core.replenishment_http import compress_replenishment_response
 from .shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
 from Department.内容生产工厂.tiktok_purchase_recommendation import (
     adjusted_sales, get_sales_by_window, normalize_params, recommend_purchase, safe_float,
@@ -14,6 +15,7 @@ from Department.内容生产工厂.tiktok_purchase_recommendation import (
 
 
 bp = Blueprint("walmart_replenishment", __name__)
+bp.after_request(compress_replenishment_response)
 PERMISSION = "walmart_replenishment"
 INVENTORY_STORE = "601"
 PURCHASE_PARAMETER_KEYS = (

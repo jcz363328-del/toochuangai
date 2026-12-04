@@ -22,6 +22,30 @@ PLATFORMS = {
 
 
 class ReplenishmentNavigationBrowserTests(unittest.TestCase):
+    def test_other_platforms_wait_for_initial_inventory_before_warming(self):
+        html = '''<nav class="replenishment-platform-switch" data-workspace="inline">
+          <a href="/amazon" aria-label="Amazon" aria-current="page">Amazon</a>
+          <a href="/tiktok" aria-label="TikTok">TikTok</a>
+          <a href="/walmart" aria-label="Walmart">Walmart</a>
+        </nav><main>Loading inventory</main>'''
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.getenv('PLAYWRIGHT_CHANNEL', 'msedge'), headless=True)
+            try:
+                page = browser.new_page()
+                page.route('**/*', lambda route: route.fulfill(content_type='text/html',
+                    body=html if urlparse(route.request.url).path == '/amazon' else '<main>Platform</main>'))
+                page.goto('http://replenishment.test/amazon')
+                page.add_script_tag(path=ROOT / 'static/js/replenishment-platform-switch.js')
+                # Document load alone must not start background requests while
+                # the initial inventory API is still pending.
+                page.wait_for_timeout(2000)
+                expect(page.locator('#workspace-platforms iframe')).to_have_count(0)
+                page.evaluate("window.dispatchEvent(new Event('replenishment:data-ready'))")
+                expect(page.locator('#workspace-platforms iframe')).to_have_count(2)
+                expect(page.locator('#workspace-initial')).to_be_visible()
+            finally:
+                browser.close()
+
     def test_cached_first_page_is_direct_and_platform_views_are_preserved(self):
         env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=select_autoescape())
         pages = {key: path for key, (path, _) in PLATFORMS.items()}

@@ -10,26 +10,30 @@ import shutil
 import uuid
 import zipfile
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock, RLock
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
-from flask import Blueprint, current_app, g, has_request_context, jsonify, render_template, request, send_file, session
+from flask import Blueprint, current_app, g, has_request_context, jsonify, redirect, render_template, request, send_file, session, url_for
 from openpyxl import load_workbook
 from openpyxl.comments import Comment
 
 import daily_replenishment as base
 from integrations.sellfox import sellfox_purchase
 from integrations import purchase_audit
-from department_permissions import require_permission, is_local_superadmin
+from department_permissions import require_permission, is_local_superadmin, permission_manager
 from bjc import dui_db
 from tools import escape_sql_literal
+from core.replenishment_http import compress_replenishment_response
+from core.replenishment_navigation import default_replenishment_platform
 from .shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
 
 
 daily_replenishment_operation_bp = Blueprint("daily_replenishment_operation", __name__)
+daily_replenishment_operation_bp.after_request(compress_replenishment_response)
 
 PERMISSION_NAME = "daily_replenishment_operation"
 SHEET_ORDER = ("库存明细", "在途", "日常补货", "FBA发货", "每日库存", "海运即将到货", "低毛利率")
@@ -240,10 +244,12 @@ def save_json_snapshot(path: Path, payload: dict[str, Any]) -> None:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                          suffix=".json", delete=False) as stream:
             temporary = Path(stream.name)
-            json.dump({"sheets": payload.get("sheets") or {},
-                       "generation": payload.get("generation") or {},
-                       **{key: payload[key] for key in _SNAPSHOT_INPUTS if key in payload}},
-                      stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=base._json_value)
+            # Encode once with the JSON accelerator instead of writing each
+            # individual token through Python's streaming encoder.
+            stream.write(json.dumps({"sheets": payload.get("sheets") or {},
+                                     "generation": payload.get("generation") or {},
+                                     **{key: payload[key] for key in _SNAPSHOT_INPUTS if key in payload}},
+                                    ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=base._json_value))
         os.replace(temporary, path)
     finally:
         if temporary is not None:
@@ -569,9 +575,12 @@ def _quantity_calculation_context(owner, settings, rows, generation):
 
 
 def _decode_calculation_context(encoded):
-    context = copy.deepcopy(encoded)
-    for sku, history in context.get("history", {}).items():
-        context["history"][sku] = [(base._coerce_date(day), qty) for day, qty in history]
+    # Sales history contains scalar dates/quantities; rebuild it directly, not
+    # via a deepcopy that would immediately be replaced. Other inputs stay private.
+    context = copy.deepcopy({key: value for key, value in encoded.items() if key != "history"})
+    parse_date = lru_cache(maxsize=4096)(base._coerce_date)
+    context["history"] = {sku: [(parse_date(day), qty) for day, qty in history]
+                          for sku, history in encoded.get("history", {}).items()}
     for key in ("ocean", "clearance"):
         context[key] = set(context.get(key) or [])
     return context
@@ -794,13 +803,21 @@ def _personal_low_margin_rows(basis, settings, access):
     recent_days = settings["low_margin_recent_days"]
     threshold = settings["low_margin_threshold"]
     visible_skus = {str(sku).strip() for sku in access.get("visible_skus") or []}
+    sales_cutoff = today - timedelta(days=recent_days)
+    listing_cutoff = today - timedelta(days=listing_days)
+    # A full year's shared basis repeats the same dates across many SKUs.
+    # Parse each date once per calculation, after excluding inaccessible rows.
+    parse_date = lru_cache(maxsize=4096)(base._coerce_date)
     totals = {}
     for sku, day, revenue, margin, denominator, first_sale in basis:
         sku = str(sku or "").strip()
-        day, first_sale = base._coerce_date(day), base._coerce_date(first_sale)
-        if (sku not in visible_skus or day is None or first_sale is None
-                or day < today - timedelta(days=recent_days)
-                or first_sale > today - timedelta(days=listing_days)):
+        if sku not in visible_skus:
+            continue
+        day = parse_date(day)
+        if day is None or day < sales_cutoff:
+            continue
+        first_sale = parse_date(first_sale)
+        if first_sale is None or first_sale > listing_cutoff:
             continue
         current = totals.setdefault(sku, [0.0, 0.0, 0.0])
         for index, value in enumerate((revenue, margin, denominator)):
@@ -1008,6 +1025,13 @@ def _attach_client_cache_meta(
 @daily_replenishment_operation_bp.get("/ai/daily-replenishment-operation")
 @require_permission(PERMISSION_NAME)
 def page():
+    # Shared portal/favorite links choose a department default. Explicit platform
+    # switches and embedded views must keep the platform the user selected.
+    if (request.args.get('embedded') != '1' and request.args.get('platform') != 'amazon'
+            and default_replenishment_platform(permission_manager) == 'tiktok'):
+        response = redirect(url_for('daily_replenishment_tiktok.page'))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     stores = set(access["read_stores"])

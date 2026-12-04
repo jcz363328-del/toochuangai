@@ -30,11 +30,13 @@ from daily_replenishment_operation import (
 )
 from department_permissions import require_permission
 from tools import escape_sql_literal
+from core.replenishment_http import compress_replenishment_response
 from .tiktok_purchase_recommendation import normalize_params, recommend_purchase
 from Department.运营部.shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
 
 
 daily_replenishment_tiktok_bp = Blueprint("daily_replenishment_tiktok", __name__)
+daily_replenishment_tiktok_bp.after_request(compress_replenishment_response)
 
 PERMISSION_NAME = "daily_replenishment_tiktok"
 SHEET_ORDER = (base.SHEET_NAME, "SKU销量", "数据源", "站点销量库存")

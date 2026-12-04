@@ -232,13 +232,18 @@ PERMISSION_CONFIG = {
     },
     'daily_replenishment_operation': {
         'name': '智能补货中心',
-        'allowed_departments': ['运营部', 'AI部', '总经办'],
-        'description': '智能补货中心-亚马逊版多工作表刷新功能，运营人员按 v_PinPaiDianPu.YunYing 查看本人店铺'
+        'allowed_departments': 'all',
+        'description': '全体已登录用户可访问智能补货中心，店铺查看和修改仍按 DianQuanXian 授权'
     },
     'daily_replenishment_tiktok': {
         'name': '智能补货中心-Tiktok',
-        'allowed_departments': ['运营部', 'AI部', '总经办'],
-        'description': 'TikTok 日常补货生成、筛选、订货量编辑和采购模板导出，按店铺权限隔离数据'
+        'allowed_departments': 'all',
+        'description': '全体已登录用户可访问 TikTok 补货中心，按店铺权限隔离数据和写入操作'
+    },
+    'walmart_replenishment': {
+        'name': '智能补货中心-沃尔玛',
+        'allowed_departments': 'all',
+        'description': '全体已登录用户可访问沃尔玛补货中心，按店铺权限隔离数据和写入操作'
     },
     'ai_group_performance': {
         'name': '组别经营数据',
