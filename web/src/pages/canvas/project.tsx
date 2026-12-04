@@ -2469,8 +2469,8 @@ function InfiniteCanvasPage() {
                                         ? "即梦智能超清 8K"
                                         : imageFeature === "background_cutout"
                                           ? "智能抠图专用接口"
-                                          : modelHdMethod === "seedream-5-pro"
-                                            ? "doubao-seedream-5-0-pro-260628"
+                                          : modelHdMethod === "seedream-5-5"
+                                            ? "doubao-seedream-5-5-261028"
                                             : "gemini-nano-banana-2.1",
                                 size: imageFeature === "modelHd" ? "原图尺寸" : imageFeature === "jimeng_hd_upscale" ? "8K" : imageFeature === "outpaint" ? "扩展画布" : "自动",
                                 count: 1,

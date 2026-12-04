@@ -49,7 +49,7 @@ export type CanvasXiaohaImageFeature =
     | "reference_reverse"
     | "reference_compose";
 export type CanvasImageFunction = "generate" | CanvasXiaohaImageFeature;
-export type CanvasModelHdMethod = "nano-banana-2" | "seedream-5-pro";
+export type CanvasModelHdMethod = "nano-banana-2" | "seedream-5-5";
 
 export type CanvasNodeMetadata = {
     fontBoxes?: number[][];

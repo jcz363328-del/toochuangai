@@ -1,3 +1,4 @@
+import { resolveSeedreamSize } from "@/lib/seedream-image";
 import axios from "axios";
 
 import { buildApiUrl, resolveModelRequestConfig, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
@@ -176,7 +177,8 @@ function validateImageSize(width: number, height: number) {
     if (pixels < IMAGE_MIN_PIXELS || pixels > IMAGE_MAX_PIXELS) throw new Error("图像总像素需在 655360 到 8294400 之间，请调整尺寸");
 }
 
-function resolveRequestSize(quality: string | undefined, size: string) {
+function resolveRequestSize(quality: string | undefined, size: string, model: string) {
+    if (model.toLowerCase().includes("seedream")) return resolveSeedreamSize(quality, size);
     const value = size.trim();
     if (!value || value.toLowerCase() === "auto") return undefined;
     const dimensions = parseImageDimensions(value);
@@ -846,7 +848,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
         }
     }
     const quality = normalizeQuality(config.quality);
-    const requestSize = resolveRequestSize(quality, config.size);
+    const requestSize = resolveRequestSize(quality, config.size, requestConfig.model);
     try {
         const openRouterUrl = openRouterImageApiUrl(requestConfig);
         if (openRouterUrl) {
@@ -913,7 +915,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         }
     }
     const quality = normalizeQuality(config.quality);
-    const requestSize = resolveRequestSize(quality, config.size);
+    const requestSize = resolveRequestSize(quality, config.size, requestConfig.model);
     if (isOmniaKeyBaseUrl(requestConfig.baseUrl)) {
         if (mask) throw new Error("OmniaKey 图片编辑暂不支持蒙版");
         try {

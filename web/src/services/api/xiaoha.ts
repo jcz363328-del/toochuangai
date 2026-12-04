@@ -6,11 +6,11 @@ import type { ReferenceImage } from "@/types/image";
 export const DEFAULT_MODEL_HD_METHOD: CanvasModelHdMethod = "nano-banana-2";
 export const MODEL_HD_METHOD_OPTIONS: Array<{ value: CanvasModelHdMethod; label: string }> = [
     { value: "nano-banana-2", label: "Nano Banana 2.1 · 模特高清" },
-    { value: "seedream-5-pro", label: "即梦 5 Pro · 模特高清" },
+    { value: "seedream-5-5", label: "Seedream 5.5 · 模特高清" },
 ];
 export const IMAGE_PROCESSING_MODEL_OPTIONS: Array<{ value: CanvasModelHdMethod; label: string }> = [
     { value: "nano-banana-2", label: "Nano Banana 2.1" },
-    { value: "seedream-5-pro", label: "即梦 5 Pro" },
+    { value: "seedream-5-5", label: "Seedream 5.5" },
 ];
 
 export type XiaohaImageFeatureOption = {

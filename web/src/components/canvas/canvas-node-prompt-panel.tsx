@@ -240,7 +240,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     {!isXiaohaImage ? <CanvasPromptLibrary onSelect={updatePrompt} /> : (
                         <span className="truncate text-xs opacity-60">{hasRequiredReference ? imageFeatureOption.label : "请先连接参考图"}</span>
                     )}
-                    {isXiaohaImage && isAPlusFeature(imageFeature) ? imageFeature === "a_plus_first_screen_selling_points" ? null : <span className="text-xs opacity-60">{fontSlot ? "Seedream 5 Pro" : isReferenceReverse ? "视觉反推" : "Nano Banana 2.1"}</span> : mode === "video" ? (
+                    {isXiaohaImage && isAPlusFeature(imageFeature) ? imageFeature === "a_plus_first_screen_selling_points" ? null : <span className="text-xs opacity-60">{fontSlot ? "Seedream 5.5" : isReferenceReverse ? "视觉反推" : "Nano Banana 2.1"}</span> : mode === "video" ? (
                         <>
                             <ModelPicker config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability="video" onMissingConfig={() => openConfigDialog(true)} />
                             <CanvasVideoSettingsPopover config={config} buttonClassName="!h-10 !max-w-[170px] !justify-start !rounded-full !px-3" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />

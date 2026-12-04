@@ -20,6 +20,10 @@ export default defineConfig(({ command }) => ({
     server: {
         allowedHosts: ["www.toochuangai.com", "toochuangai.com"],
         proxy: {
+            "/infinite-canvas/api": {
+                target: hostAppUrl,
+                changeOrigin: false,
+            },
             "/lashforge/api/bootstrap-config": {
                 target: hostAppUrl,
                 changeOrigin: false,
