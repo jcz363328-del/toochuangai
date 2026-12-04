@@ -156,19 +156,19 @@ def format_user_facing_error_message(
     if "未自动重新提交" in raw_message:
         return redact_background_error_text(raw_message)[:600]
     normalized_message = raw_message.lower()
-    is_ark_seedream_error = "即梦 5 pro" in normalized_message or "火山方舟" in raw_message
+    is_ark_seedream_error = "seedream 5.5" in normalized_message or "即梦 5 pro" in normalized_message or "火山方舟" in raw_message
     if is_ark_seedream_error:
         if "ark_api_key" in normalized_message or "api key" in normalized_message and "未配置" in raw_message:
-            return "即梦 5 Pro 未配置 ARK_API_KEY，请联系管理员完成配置。"
+            return "Seedream 5.5 未配置 ARK_API_KEY，请联系管理员完成配置。"
         if "http 401" in normalized_message or "unauthorized" in normalized_message or "invalid api key" in normalized_message:
-            return "即梦 5 Pro 鉴权失败，请联系管理员检查 ARK_API_KEY 和模型开通状态。"
+            return "Seedream 5.5 鉴权失败，请联系管理员检查 ARK_API_KEY 和模型开通状态。"
         if "http 429" in normalized_message or "rate limit" in normalized_message or "并发" in raw_message:
-            return "即梦 5 Pro 当前请求较多或额度已满，请稍后重试。"
+            return "Seedream 5.5 当前请求较多或额度已满，请稍后重试。"
         if "timeout" in normalized_message or "timed out" in normalized_message or "超时" in raw_message:
-            return "即梦 5 Pro 连接超时，请稍后重试。"
+            return "Seedream 5.5 连接超时，请稍后重试。"
         if "safety" in normalized_message or "审核" in raw_message or "blocked" in normalized_message:
-            return "图片或文字要求触发了即梦 5 Pro 安全审核，请更换合规图片或调整要求后重试。"
-        return "即梦 5 Pro 请求失败，详细信息已记录在服务器，请稍后重试或联系管理员。"
+            return "图片或文字要求触发了Seedream 5.5 安全审核，请更换合规图片或调整要求后重试。"
+        return "Seedream 5.5 请求失败，详细信息已记录在服务器，请稍后重试或联系管理员。"
     is_jimeng_error = (
         "agent 请求失败" in normalized_message
         or "即梦" in raw_message

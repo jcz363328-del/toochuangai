@@ -51,13 +51,13 @@ def run_node(site, feature, files, prompt, username, method=None, font_boxes=Non
         if any(not isinstance(box, list) or len(box) != 4 for box in font_boxes):
             raise ValueError("文字选框无效")
         context['seedream_marks'] = validate_marks([{"type": "rect", "points": [box[:2], box[2:]]} for box in font_boxes], coordinates=True)
-        context['model'] = site.ARK_SEEDREAM_5_PRO_MODEL
+        context['model'] = site.ARK_SEEDREAM_MODEL
         width, height = site.get_uploaded_input_dimensions(files[0])
         context['seedream_options'] = {'size': seedream_size_for_canvas(width, height)}
         context['prompt'] = "仅将图1选框内文字的字体改成图2参考字形。保持原文字、位置、颜色、背景和框外内容。" + prompt
     if feature['key'] == 'a_plus_first_screen_selling_points':
-        if method == 'seedream-5-pro':
-            context['model'] = site.ARK_SEEDREAM_5_PRO_MODEL
+        if method == 'seedream-5-5':
+            context['model'] = site.ARK_SEEDREAM_MODEL
         elif method not in (None, 'nano-banana-2'):
             raise ValueError('不支持的卖点融合模型')
     if feature['key'] == 'a_plus_hero_style_reverse':

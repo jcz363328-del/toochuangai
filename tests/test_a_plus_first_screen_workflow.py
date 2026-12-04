@@ -45,7 +45,7 @@ class APlusFirstScreenWorkflowTests(unittest.TestCase):
 
     def test_seedream_preserves_custom_base_dimensions(self):
         base = self.upload(Image.new("RGB", (91, 213)), "base.png")
-        context = {"model": site.ARK_SEEDREAM_5_PRO_MODEL, "uploaded_files": [base, base]}
+        context = {"model": site.ARK_SEEDREAM_MODEL, "uploaded_files": [base, base]}
         for dimensions in [(182, 426), (182, 425)]:
             data = self.upload(Image.new("RGB", dimensions), "out.png")["data"]
             url = site.image_bytes_to_data_url(data, "image/png")
@@ -64,7 +64,7 @@ class APlusFirstScreenWorkflowTests(unittest.TestCase):
         from Department.视觉设计部.xiaoha.generation_settings import seedream_size_for_canvas
         w, h = map(int, seedream_size_for_canvas(1464, 4200).split("x"))
         self.assertEqual(w * 4200, h * 1464)
-        self.assertTrue(921600 <= w * h <= 4624220)
+        self.assertTrue(921600 <= w * h <= 8294400)
         self.assertEqual(seedream_size_for_canvas(1024, 2048), "1024x2048")
         with self.assertRaises(ValueError):
             seedream_size_for_canvas(100, 1800)

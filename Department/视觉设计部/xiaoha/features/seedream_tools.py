@@ -10,6 +10,7 @@ from uuid import uuid4
 import zipfile
 
 from PIL import Image, ImageDraw, ImageOps
+from ..generation_settings import SEEDREAM_DEFAULT_LAYER_IMAGES, SEEDREAM_MAX_LAYER_IMAGES
 
 FEATURES = (
     ("seedream_layers", "图层分离", "将图片拆成底图和透明图层，保留层级与位置"),
@@ -147,11 +148,11 @@ def persist_result(api, context, result):
     folder.mkdir(parents=True, exist_ok=False)
     layers = list(result.get("layers") or [])
     if layers:
-        if len(layers) > 17 or any("z_index" not in layer for layer in layers):
+        if len(layers) > SEEDREAM_MAX_LAYER_IMAGES or any(type(layer.get("z_index")) is not int for layer in layers):
             raise ValueError("图层分离返回了无效的层级信息。")
         layers.sort(key=lambda layer: int(layer["z_index"]))
         indices = [int(layer["z_index"]) for layer in layers]
-        if len(set(indices)) != len(indices) or min(indices) < 0 or max(indices) > 16:
+        if len(set(indices)) != len(indices) or min(indices) < 0 or max(indices) >= SEEDREAM_MAX_LAYER_IMAGES:
             raise ValueError("图层层级重复或超出模型支持范围。")
         if int(layers[0]["z_index"]) != 0:
             raise ValueError("图层分离没有返回底图。")
@@ -234,7 +235,8 @@ def run_job(api, context):
     if len(files) > 10:
         raise ValueError("包含标记图在内，最多提交 10 张参考图。")
     result = api.call_ark_seedream_images_api(
-        prompt, files, size=options.get("size", "2K"), layer_decomposition=mode == "seedream_layers",
+        prompt, files, size=options.get("size", "auto" if mode == "seedream_layers" else "2K"), layer_decomposition=mode == "seedream_layers",
+        layer_decomposition_options=options.get("layer_decomposition_options"),
         output_format=options.get("output_format", "png"), response_format=options.get("response_format", "url"),
         watermark=options.get("watermark", False), optimize_prompt_mode=options.get("optimize_prompt_mode", "standard"),
         background=options.get("background"), interactive_edit=True,
@@ -266,6 +268,12 @@ def render_results(api, result, key):
         st.dataframe([{"层级": layer["z_index"], "名称": layer.get("name") or ("底图" if layer["z_index"] == 0 else "图层"),
                        "说明": layer.get("description", ""), "尺寸": str(layer.get("size") or layer.get("pixel_size")),
                        "位置": str((layer.get("bounding_box") or {}).get("absolute", "整张画布"))} for layer in layers], hide_index=True, width="stretch")
+        recognized = [{"层级": layer["z_index"], "文字识别": layer["text_recognition"]}
+                      for layer in layers if layer.get("text_recognition")]
+        if recognized:
+            with st.expander("文字识别结果（内容、位置与近似样式）"):
+                st.caption("完整识别信息已随图层保存在 ZIP 内的 manifest.json，可用于后续编辑。")
+                st.json(recognized)
     images = list(result.get("images") or [])
     if layers:
         previews = []
@@ -306,7 +314,7 @@ def render(api, feature):
     key = feature["key"]
     is_layers = key == "seedream_layers"
     api.sync_background_jobs()
-    api.render_image_workbench_header(feature, "Seedream 5 Pro · 字节官方")
+    api.render_image_workbench_header(feature, "Seedream 5.5 · 字节官方")
     st.caption(feature["description"])
     left, right = st.columns([1, 1], gap="large")
     with left:
@@ -357,18 +365,31 @@ def render(api, feature):
             with st.expander("添加辅助参考图"):
                 references = api.render_multi_image_uploader("辅助参考图", key+"_refs", max_files=8 if key == "seedream_mark_edit" else 9, preview_slot_count=3)
         with st.expander("输出设置", expanded=True):
-            sizes = ["auto", "1K", "1.5K", "2K"] if is_layers else ["1K", "1.5K", "2K"]
+            sizes = ["auto", "1K", "1.5K", "2K"] if is_layers else ["1K", "1.5K", "2K", "自定义像素"]
             size = st.selectbox("分辨率", sizes, index=0 if is_layers else 2, format_func=lambda value: "自动（按原图比例适配）" if value == "auto" else value, key=key+"_size")
+            if size == "自定义像素":
+                width = st.number_input("输出宽度（像素）", min_value=1, value=2048, step=1, key=key+"_width")
+                height = st.number_input("输出高度（像素）", min_value=1, value=2048, step=1, key=key+"_height")
+                size = f"{int(width)}x{int(height)}"
+                st.caption("总像素 921600–8294400，宽高比 1:16–16:1，例如 3840×2160。")
             output_format = st.selectbox("底图格式" if is_layers else "输出格式", ["png", "jpeg"], key=key+"_format")
-            optimize = st.selectbox("生成模式", ["standard", "fast"], format_func=lambda value: "标准（质量优先）" if value == "standard" else "快速（速度优先）", key=key+"_speed")
+            st.caption("Seedream 5.5 使用标准生成模式。")
             watermark = st.checkbox("添加 AI 生成水印", value=False, key=key+"_watermark")
             response_format = st.selectbox("图片返回方式", ["url", "b64_json"], format_func=lambda value: "下载链接（自动保存）" if value == "url" else "直接返回图片数据", key=key+"_response")
-            transparent = False
-            if key == "seedream_coordinate_edit" and source is not None and not references and output_format == "png":
-                with Image.open(io.BytesIO(api.normalize_uploaded_input(source)["data"])) as opened:
-                    has_alpha = opened.mode in {"RGBA", "LA"} or "transparency" in opened.info
-                if has_alpha:
-                    transparent = st.checkbox("保留透明背景", value=False, key=key+"_transparent")
+            background = None
+            layer_options = None
+            if is_layers:
+                max_images = st.number_input("最大输出图片数（含 1 张底图）", min_value=2, max_value=SEEDREAM_MAX_LAYER_IMAGES,
+                                             value=SEEDREAM_DEFAULT_LAYER_IMAGES, step=1, key=key+"_max_images")
+                text_recognition = st.checkbox("识别文字图层的内容、位置与样式", value=False, key=key+"_text_recognition")
+                layer_options = {"max_images": int(max_images), "text_recognition": text_recognition}
+                st.caption("默认最多 30 张，可设置到 100 张。上限包含底图，实际张数由画面决定；上限越高，占用的生成额度越多。")
+            else:
+                backgrounds = ["opaque", "auto", "transparent"] if output_format == "png" else ["opaque", "auto"]
+                background = st.selectbox("背景类型", backgrounds, key=key+"_background_"+output_format,
+                                          format_func=lambda value: {"opaque": "不透明（适合连续编辑）", "auto": "自动", "transparent": "透明（PNG 素材）"}[value])
+                if background == "transparent":
+                    st.caption("原图和参考图无需自带透明通道，结果直接输出透明 PNG。")
         busy = (st.session_state.get("background_jobs", {}).get(key) or {}).get("status") in {"queued", "running"}
         with st.container(key="workbench_action_dock", border=True):
             action_feedback = st.empty()
@@ -379,14 +400,14 @@ def render(api, feature):
             try:
                 if not is_layers:
                     compose_edit_prompt(key, notes, marks, region_notes)
-                api.submit_feature_job(feature, {"feature": dict(feature), "model": api.ARK_SEEDREAM_5_PRO_MODEL,
+                api.submit_feature_job(feature, {"feature": dict(feature), "model": api.ARK_SEEDREAM_MODEL,
                     "output_mode": "image", "max_output_images": 1, "prompt": notes,
                     "uploaded_files": [api.prepare_uploaded_input(source), *[api.prepare_uploaded_input(ref) for ref in references]],
                     "seedream_marks": marks, "seedream_region_notes": region_notes,
-                    "seedream_options": {"size": size, "output_format": output_format, "optimize_prompt_mode": optimize,
+                    "seedream_options": {"size": size, "output_format": output_format, "optimize_prompt_mode": "standard",
                                          "watermark": watermark, "response_format": response_format,
-                                         "background": "transparent" if transparent else None},
-                    "generation_settings": {"model": api.ARK_SEEDREAM_5_PRO_MODEL, "resolution": "2K" if size == "auto" else size},
+                                         "background": background, "layer_decomposition_options": layer_options},
+                    "generation_settings": {"model": api.ARK_SEEDREAM_MODEL, "resolution": "2K" if size == "auto" else size},
                     "account_name": str(st.session_state.get("auth_username") or "admin")})
                 st.rerun()
             except Exception as exc:

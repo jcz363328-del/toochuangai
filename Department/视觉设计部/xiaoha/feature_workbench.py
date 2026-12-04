@@ -337,7 +337,7 @@ def render_openrouter_feature(
         meta_items.append('<span class="meta-pill">最多 10 张 · 多主图卖点融合</span>')
         meta_items.append('<span class="meta-pill">真实元素保留 · 卖点自动去重</span>')
     elif supports_outpaint:
-        meta_items.append('<span class="meta-pill">Nano Banana 2.1 / 即梦 5 Pro 可选</span>')
+        meta_items.append('<span class="meta-pill">Nano Banana 2.1 / Seedream 5.5 可选</span>')
         meta_items.append('<span class="meta-pill">画布宽高最大可扩至原图 3 倍</span>')
         meta_items.append('<span class="meta-pill">自动匹配扩展画幅</span>')
         meta_items.append('<span class="meta-pill">整图一次生成 · 无矩形拼接</span>')

@@ -517,6 +517,7 @@ def call_ark_seedream_images_api(
     size,
     *,
     layer_decomposition=False,
+    layer_decomposition_options=None,
     output_format=None,
     response_format="url",
     watermark=False,
@@ -528,8 +529,8 @@ def call_ark_seedream_images_api(
     ARK_IMAGES_READ_TIMEOUT_SECONDS,
     ARK_IMAGES_RETRY_DELAYS,
     ARK_IMAGES_URL,
-    ARK_SEEDREAM_5_PRO_MODEL,
-    ARK_SEEDREAM_5_PRO_SIZE,
+    ARK_SEEDREAM_MODEL,
+    ARK_SEEDREAM_SIZE,
     Any,
     ImageOutcomeUnknown,
     enforce_global_no_distortion_rules,
@@ -543,22 +544,22 @@ def call_ark_seedream_images_api(
 ) -> dict[str, Any]:
     api_key = load_ark_api_key()
     if not api_key:
-        raise RuntimeError("即梦 5 Pro 未配置 ARK_API_KEY。")
+        raise RuntimeError("Seedream 5.5 未配置 ARK_API_KEY。")
 
     normalized_files = list(uploaded_files or [])
     if layer_decomposition and len(normalized_files) != 1:
         raise ValueError("图层分离需要且仅支持 1 张原图。")
     if len(normalized_files) > 10:
-        raise RuntimeError("即梦 5 Pro 单次最多支持 10 张参考图。")
+        raise RuntimeError("Seedream 5.5 单次最多支持 10 张参考图。")
 
     image_inputs = [
         file_to_data_url(prepare_ark_seedream_uploaded_input(uploaded_file))
         for uploaded_file in normalized_files
     ]
     payload: dict[str, Any] = {
-        "model": ARK_SEEDREAM_5_PRO_MODEL,
+        "model": ARK_SEEDREAM_MODEL,
         "prompt": str(prompt or "").strip() if layer_decomposition or interactive_edit else enforce_global_no_distortion_rules(prompt),
-        "size": str(size or ARK_SEEDREAM_5_PRO_SIZE).strip() or ARK_SEEDREAM_5_PRO_SIZE,
+        "size": str(size or ("auto" if layer_decomposition else ARK_SEEDREAM_SIZE)).strip(),
         "response_format": response_format,
         "watermark": bool(watermark),
     }
@@ -566,32 +567,43 @@ def call_ark_seedream_images_api(
         raise ValueError("请填写编辑要求。")
     if response_format not in {"url", "b64_json"}:
         raise ValueError("返回格式必须为 url 或 b64_json。")
-    if output_format is not None:
-        if output_format not in {"png", "jpeg"}:
-            raise ValueError("输出格式必须为 PNG 或 JPEG。")
-        payload["output_format"] = output_format
-    if optimize_prompt_mode is not None:
-        if optimize_prompt_mode not in {"standard", "fast"}:
-            raise ValueError("生成模式必须为 standard 或 fast。")
-        payload["optimize_prompt_options"] = {"mode": optimize_prompt_mode}
+    output_format = "png" if output_format is None else output_format
+    if output_format not in {"png", "jpeg"}:
+        raise ValueError("输出格式必须为 PNG 或 JPEG。")
+    payload["output_format"] = output_format
+    # Queued jobs may still contain the 5 Pro fast option; 5.5 only accepts standard.
+    if optimize_prompt_mode not in {None, "standard", "fast"}:
+        raise ValueError("Seedream 5.5 仅支持 standard 标准模式。")
+    payload["optimize_prompt_options"] = {"mode": "standard"}
+    if layer_decomposition_options is not None and not layer_decomposition:
+        raise ValueError("图层拆分选项仅用于图层分离。")
     if layer_decomposition:
+        from .generation_settings import SEEDREAM_DEFAULT_LAYER_IMAGES, SEEDREAM_MAX_LAYER_IMAGES
+        options = {} if layer_decomposition_options is None else layer_decomposition_options
+        if not isinstance(options, dict) or set(options) - {"max_images", "text_recognition"}:
+            raise ValueError("图层拆分选项仅支持 max_images 和 text_recognition。")
+        max_images = options.get("max_images", SEEDREAM_DEFAULT_LAYER_IMAGES)
+        text_recognition = options.get("text_recognition", False)
+        if type(max_images) is not int or not 2 <= max_images <= SEEDREAM_MAX_LAYER_IMAGES:
+            raise ValueError("图层最大输出图片数需为 2–100 的整数（含底图）。")
+        if type(text_recognition) is not bool:
+            raise ValueError("文字识别选项必须为布尔值。")
         if background is not None:
             raise ValueError("图层分离不能同时设置透明背景参数。")
         payload["layer_decomposition"] = True
+        payload["layer_decomposition_options"] = {"max_images": max_images, "text_recognition": text_recognition}
         raw_bytes = base64.b64decode(image_inputs[0].split(',', 1)[1])
         with Image.open(io.BytesIO(raw_bytes)) as source:
             w, h = source.size
             if source.format not in {"PNG", "JPEG"} or not 262144 <= w * h <= 36000000 or not 1 / 16 <= w / h <= 16:
                 raise ValueError("图层分离原图需为 PNG/JPEG，像素总数在 512×512 至 6000×6000 之间，宽高比在 1:16 至 16:1 之间。")
-    if background is not None:
-        if background not in {"opaque", "transparent"}:
-            raise ValueError("背景模式必须为 opaque 或 transparent。")
-        if background == "transparent":
-            if output_format != "png" or len(normalized_files) != 1:
-                raise ValueError("透明背景编辑需要 1 张带透明通道的原图，并使用 PNG 输出。")
-            with Image.open(io.BytesIO(base64.b64decode(image_inputs[0].split(',', 1)[1]))) as source:
-                if source.mode not in {"RGBA", "LA"} and "transparency" not in source.info:
-                    raise ValueError("透明背景编辑的输入图必须带透明通道。")
+    if not layer_decomposition:
+        # Keep existing portrait/product editing opaque unless transparency is requested.
+        background = "opaque" if background is None else background
+        if background not in {"auto", "opaque", "transparent"}:
+            raise ValueError("背景模式必须为 auto、opaque 或 transparent。")
+        if background == "transparent" and output_format != "png":
+            raise ValueError("透明背景需要使用 PNG 输出。")
         payload["background"] = background
     if image_inputs:
         payload["image"] = image_inputs[0] if len(image_inputs) == 1 else image_inputs
@@ -601,11 +613,11 @@ def call_ark_seedream_images_api(
             raise ValueError("图层分离支持 auto、1K、1.5K、2K 分辨率。")
         dimensions = re.fullmatch(r"(\d+)x(\d+)", requested_size)
         if not dimensions:
-            raise ValueError("Seedream 5 Pro 支持 1K、1.5K、2K 分辨率。")
+            raise ValueError("Seedream 5.5 支持 1K、1.5K、2K 或指定宽×高像素尺寸。")
         width, height = map(int, dimensions.groups())
         from .generation_settings import SEEDREAM_MIN_PIXELS, SEEDREAM_MAX_PIXELS
         if min(width, height) <= 0 or not SEEDREAM_MIN_PIXELS <= width * height <= SEEDREAM_MAX_PIXELS or not 1 / 16 <= width / height <= 16:
-            raise ValueError("Seedream 5 Pro 图片尺寸超出官方支持范围。")
+            raise ValueError("Seedream 5.5 图片尺寸超出官方支持范围。")
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -626,15 +638,15 @@ def call_ark_seedream_images_api(
             )
         except (requests.Timeout, requests.ConnectionError) as exc:
             raise ImageOutcomeUnknown(
-                "即梦 5 Pro 连接中断或等待超时，远端结果尚未确认，未自动重新提交。"
+                "Seedream 5.5 连接中断或等待超时，远端结果尚未确认，未自动重新提交。"
             ) from exc
         except requests.RequestException as exc:
             raise ImageOutcomeUnknown(
-                "即梦 5 Pro 响应传输中断，远端结果尚未确认，未自动重新提交。"
+                "Seedream 5.5 响应传输中断，远端结果尚未确认，未自动重新提交。"
             ) from exc
         if response.status_code >= 500 or response.status_code == 408:
             raise ImageOutcomeUnknown(
-                f"即梦 5 Pro 返回 HTTP {response.status_code}，远端结果尚未确认，未自动重新提交。"
+                f"Seedream 5.5 返回 HTTP {response.status_code}，远端结果尚未确认，未自动重新提交。"
             )
         if (
             response.status_code == 429
@@ -647,11 +659,11 @@ def call_ark_seedream_images_api(
         break
 
     if response is None:
-        raise RuntimeError(f"即梦 5 Pro 连接失败：{last_request_error or '未收到响应'}")
+        raise RuntimeError(f"Seedream 5.5 连接失败：{last_request_error or '未收到响应'}")
     try:
         data = response.json()
     except Exception as exc:
-        raise ImageOutcomeUnknown(f"即梦 5 Pro 返回了无法解析的内容（HTTP {response.status_code}），未自动重新提交。") from exc
+        raise ImageOutcomeUnknown(f"Seedream 5.5 返回了无法解析的内容（HTTP {response.status_code}），未自动重新提交。") from exc
     if response.status_code >= 400:
         error_payload = data.get("error") if isinstance(data, dict) else data
         error_message = (
@@ -659,7 +671,7 @@ def call_ark_seedream_images_api(
             if isinstance(error_payload, dict)
             else error_payload
         )
-        raise RuntimeError(f"即梦 5 Pro 请求失败（HTTP {response.status_code}）：{error_message}")
+        raise RuntimeError(f"Seedream 5.5 请求失败（HTTP {response.status_code}）：{error_message}")
 
     images: list[str] = []
     layers: list[dict[str, Any]] = []
@@ -678,18 +690,20 @@ def call_ark_seedream_images_api(
             mime = "image/jpeg" if item.get("output_format", output_format) == "jpeg" else "image/png"
             images.append(f"data:{mime};base64,{encoded_image}")
         if layer_decomposition:
-            layers.append({key: item[key] for key in ("z_index", "bounding_box", "name", "description", "size", "output_format") if key in item} | {"source": images[-1]})
+            layers.append({key: item[key] for key in ("z_index", "bounding_box", "name", "description", "size", "output_format", "background", "text_recognition") if key in item} | {"source": images[-1]})
     if not images:
-        raise RuntimeError("即梦 5 Pro 没有返回可用图片。")
+        raise RuntimeError("Seedream 5.5 没有返回可用图片。")
+    if layer_decomposition and len(layers) > payload["layer_decomposition_options"]["max_images"]:
+        raise ValueError("图层分离返回图片数超过本次设置的上限。")
     return {
         "images": images,
         "text": "",
         "raw": data,
-        "channel": "即梦 5 Pro · 火山方舟",
+        "channel": "Seedream 5.5 · 火山方舟",
         "requested_resolution": payload["size"],
         "layers": layers,
         "usage": dict(data.get("usage") or {}),
-        "model": ARK_SEEDREAM_5_PRO_MODEL,
+        "model": ARK_SEEDREAM_MODEL,
         "request_id": str(response.headers.get("x-request-id") or ""),
     }
 

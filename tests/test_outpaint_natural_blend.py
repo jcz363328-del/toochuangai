@@ -24,14 +24,14 @@ def uploaded_image(image: Image.Image, name: str = "source.png") -> dict[str, ob
 
 
 class NaturalOutpaintTests(unittest.TestCase):
-    def test_outpaint_exposes_ark_seedream_5_pro_as_an_alternate_channel(self) -> None:
+    def test_outpaint_exposes_ark_seedream_5_5_as_an_alternate_channel(self) -> None:
         self.assertEqual(
             site.OUTPAINT_MODEL_OPTIONS,
-            [site.NANO_BANANA_MODEL, site.ARK_SEEDREAM_5_PRO_MODEL],
+            [site.NANO_BANANA_MODEL, site.ARK_SEEDREAM_MODEL],
         )
         self.assertEqual(
-            site.get_model_display_name(site.ARK_SEEDREAM_5_PRO_MODEL),
-            "即梦 5 Pro（火山方舟）",
+            site.get_model_display_name(site.ARK_SEEDREAM_MODEL),
+            "Seedream 5.5（火山方舟）",
         )
 
     def test_ark_seedream_request_uses_reference_image_and_2k_output(self) -> None:
@@ -53,13 +53,13 @@ class NaturalOutpaintTests(unittest.TestCase):
         self.assertEqual(request.kwargs["headers"]["Authorization"], "Bearer test-ark-key")
         self.assertNotIn("proxies", request.kwargs)
         payload = request.kwargs["json"]
-        self.assertEqual(payload["model"], "doubao-seedream-5-0-pro-260628")
+        self.assertEqual(payload["model"], "doubao-seedream-5-5-261028")
         self.assertEqual(payload["size"], "2K")
         self.assertEqual(payload["response_format"], "url")
-        self.assertTrue(payload["watermark"])
+        self.assertFalse(payload["watermark"])
         self.assertTrue(payload["image"].startswith("data:image/png;base64,"))
         self.assertEqual(result["images"], ["https://example.com/seedream.png"])
-        self.assertEqual(result["channel"], "即梦 5 Pro · 火山方舟")
+        self.assertEqual(result["channel"], "Seedream 5.5 · 火山方舟")
 
     def test_outpaint_routes_ark_model_through_seedream_api(self) -> None:
         source = uploaded_image(Image.new("RGB", (100, 100), "white"))
@@ -68,7 +68,7 @@ class NaturalOutpaintTests(unittest.TestCase):
         assert feature is not None
         job_context = {
             "feature": feature,
-            "model": site.ARK_SEEDREAM_5_PRO_MODEL,
+            "model": site.ARK_SEEDREAM_MODEL,
             "prompt": "自然扩展背景",
             "output_mode": "image",
             "aspect_ratio": site.DEFAULT_ASPECT_RATIO,

@@ -362,16 +362,13 @@ _INFINITE_CANVAS_OMNIAKEY_IMAGE_MODELS = (
     "gpt-image-2",
     "grok-imagine-image-quality",
 )
-_INFINITE_CANVAS_OPENROUTER_IMAGE_MODELS = (
-    "bytedance-seed/seedream-4.5",
-)
+_INFINITE_CANVAS_OPENROUTER_IMAGE_MODELS = ()
 _INFINITE_CANVAS_LEGACY_IMAGE_MODELS = (
     "openai/gpt-5.4-image-2",
     "openai/gpt-5-image-mini",
     "openai/gpt-5-image",
     "x-ai/grok-imagine-image-quality",
     "recraft/recraft-v4.1-utility-pro",
-    "bytedance-seed/seedream-4.5",
 )
 _INFINITE_CANVAS_OPENROUTER_TEXT_MODELS = (
     "google/gemini-2.5-flash",
@@ -5175,7 +5172,10 @@ def visual_design_image_tool_status():
 @app.route('/api/infinite-canvas/bootstrap-config')
 @require_permission('visual_design_dept')
 def api_infinite_canvas_bootstrap_config():
+    canvas_user = _normalize_feishu_user_name(session.get('feishu_user_name', ''), fallback='')
     return _canvas_routes.api_infinite_canvas_bootstrap_config(
+        username=canvas_user,
+        auth_token=_build_lashforge_auth_token(canvas_user),
         _INFINITE_CANVAS_LEGACY_IMAGE_MODELS=_INFINITE_CANVAS_LEGACY_IMAGE_MODELS,
         _INFINITE_CANVAS_OMNIAKEY_IMAGE_MODELS=_INFINITE_CANVAS_OMNIAKEY_IMAGE_MODELS,
         _INFINITE_CANVAS_OMNIAKEY_MODEL=_INFINITE_CANVAS_OMNIAKEY_MODEL,

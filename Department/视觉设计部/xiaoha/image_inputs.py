@@ -96,7 +96,7 @@ def prepare_ark_seedream_uploaded_input(
     normalized = normalize_uploaded_input(uploaded_file)
     image_bytes = bytes(normalized.get("data") or b"")
     if not image_bytes:
-        raise RuntimeError("即梦 5 Pro 输入图片为空，请重新上传。")
+        raise RuntimeError("Seedream 5.5 输入图片为空，请重新上传。")
 
     original_name = sanitize_file_name(str(normalized.get("name") or "seedream_input.png"))
     stem = Path(original_name).stem or "seedream_input"
@@ -148,9 +148,9 @@ def prepare_ark_seedream_uploaded_input(
     except RuntimeError:
         raise
     except Exception as exc:
-        raise RuntimeError(f"即梦 5 Pro 输入图片预处理失败：{exc}") from exc
+        raise RuntimeError(f"Seedream 5.5 输入图片预处理失败：{exc}") from exc
 
-    raise RuntimeError("即梦 5 Pro 输入图片压缩后仍超过 30MB，请降低图片尺寸后重试。")
+    raise RuntimeError("Seedream 5.5 输入图片压缩后仍超过 30MB，请降低图片尺寸后重试。")
 
 
 def save_upload_cache(

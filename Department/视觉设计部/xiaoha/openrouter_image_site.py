@@ -37,7 +37,7 @@ APP_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = APP_DIR.parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
-from Department.视觉设计部.xiaoha.generation_settings import apply_image_settings, with_job_image_settings, current_resolution
+from Department.视觉设计部.xiaoha.generation_settings import SEEDREAM_MODEL, apply_image_settings, with_job_image_settings, current_resolution
 
 import Department.视觉设计部.xiaoha.page as _xiaoha_page
 import Department.视觉设计部.xiaoha.history as _xiaoha_history
@@ -132,8 +132,8 @@ from Department.视觉设计部.xiaoha.amazon_a_plus_psd import (
 )
 
 ARK_IMAGES_URL = "https://ark.cn-beijing.volces.com/api/v3/images/generations"
-ARK_SEEDREAM_5_PRO_MODEL = "doubao-seedream-5-0-pro-260628"
-ARK_SEEDREAM_5_PRO_SIZE = "2K"
+ARK_SEEDREAM_MODEL = SEEDREAM_MODEL
+ARK_SEEDREAM_SIZE = "2K"
 _OMNIAKEY_API_BASE_RAW = str(os.getenv("OMNIAKEY_BASE_URL") or "https://api.omniakey.com").strip().rstrip("/")
 OMNIAKEY_API_BASE = (
     _OMNIAKEY_API_BASE_RAW[:-3]
@@ -337,7 +337,7 @@ DEFAULT_PUBLIC_APP_URL = "http://www.toochuangai.com:8501/lashforge"
 INFINITE_CANVAS_STATIC_ROUTE_PREFIX = "/infinite-canvas"
 INFINITE_CANVAS_MODEL_HD_MAX_REQUEST_BYTES = 80 * 1024 * 1024
 INFINITE_CANVAS_MODEL_HD_METHOD_NANO = "nano-banana-2"
-INFINITE_CANVAS_MODEL_HD_METHOD_SEEDREAM = "seedream-5-pro"
+INFINITE_CANVAS_MODEL_HD_METHOD_SEEDREAM = "seedream-5-5"
 INFINITE_CANVAS_MODEL_HD_METHODS = {
     INFINITE_CANVAS_MODEL_HD_METHOD_NANO,
     INFINITE_CANVAS_MODEL_HD_METHOD_SEEDREAM,
@@ -394,12 +394,12 @@ INFINITE_CANVAS_BUILD_DIR = Path(
 DEFAULT_LOGIN_ACCOUNTS = {}
 MODEL_OPTIONS = [
     JIMENG_MODEL_NAME,
-    ARK_SEEDREAM_5_PRO_MODEL,
+    ARK_SEEDREAM_MODEL,
     *OMNIA_IMAGE_MODELS,
 ]
 OUTPAINT_MODEL_OPTIONS = [
     NANO_BANANA_MODEL,
-    ARK_SEEDREAM_5_PRO_MODEL,
+    ARK_SEEDREAM_MODEL,
 ]
 INFINITE_CANVAS_IMAGE_MODELS = tuple(
     model for model in MODEL_OPTIONS if model != JIMENG_MODEL_NAME
@@ -1348,7 +1348,7 @@ FEATURES = [
     },
 ]
 
-FEATURES.extend(seedream_feature_definitions(ARK_SEEDREAM_5_PRO_MODEL))
+FEATURES.extend(seedream_feature_definitions(ARK_SEEDREAM_MODEL))
 
 FEATURE_NAME_OVERRIDES = {
     "hd_batch": "批量高清",
@@ -3717,7 +3717,7 @@ def is_jimeng_model(model_name: str) -> bool:
 
 
 def is_ark_seedream_model(model_name: str) -> bool:
-    return _model_choices.is_ark_seedream_model(model_name, ARK_SEEDREAM_5_PRO_MODEL=ARK_SEEDREAM_5_PRO_MODEL)
+    return _model_choices.is_ark_seedream_model(model_name, ARK_SEEDREAM_MODEL=ARK_SEEDREAM_MODEL)
 
 
 def is_nano_banana_model(model_name: str) -> bool:
@@ -5005,12 +5005,13 @@ def call_seedream_official_image_api(prompt: str, uploaded_files: list[Any] | No
 
 
 @limited_request("ark")
-def call_ark_seedream_images_api(prompt: str, uploaded_files: list[Any] | None=None, size: str=ARK_SEEDREAM_5_PRO_SIZE, *, layer_decomposition: bool=False, output_format: str | None=None, response_format: str="url", watermark: bool=False, optimize_prompt_mode: str | None=None, background: str | None=None, interactive_edit: bool=False) -> dict[str, Any]:
+def call_ark_seedream_images_api(prompt: str, uploaded_files: list[Any] | None=None, size: str="", *, layer_decomposition: bool=False, layer_decomposition_options: dict[str, Any] | None=None, output_format: str | None=None, response_format: str="url", watermark: bool=False, optimize_prompt_mode: str | None=None, background: str | None=None, interactive_edit: bool=False) -> dict[str, Any]:
     return _provider_clients.call_ark_seedream_images_api(
         prompt,
         uploaded_files,
         size,
         layer_decomposition=layer_decomposition,
+        layer_decomposition_options=layer_decomposition_options,
         output_format=output_format,
         response_format=response_format,
         watermark=watermark,
@@ -5022,8 +5023,8 @@ def call_ark_seedream_images_api(prompt: str, uploaded_files: list[Any] | None=N
         ARK_IMAGES_READ_TIMEOUT_SECONDS=ARK_IMAGES_READ_TIMEOUT_SECONDS,
         ARK_IMAGES_RETRY_DELAYS=ARK_IMAGES_RETRY_DELAYS,
         ARK_IMAGES_URL=ARK_IMAGES_URL,
-        ARK_SEEDREAM_5_PRO_MODEL=ARK_SEEDREAM_5_PRO_MODEL,
-        ARK_SEEDREAM_5_PRO_SIZE=ARK_SEEDREAM_5_PRO_SIZE,
+        ARK_SEEDREAM_MODEL=ARK_SEEDREAM_MODEL,
+        ARK_SEEDREAM_SIZE=ARK_SEEDREAM_SIZE,
         Any=Any,
         ImageOutcomeUnknown=ImageOutcomeUnknown,
         enforce_global_no_distortion_rules=enforce_global_no_distortion_rules,

@@ -258,7 +258,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                 {
                     "success": True,
                     "config": {
-                        "configVersion": "2026-11-19-shared-queue-" + hashlib.sha256(canvas_token.encode()).hexdigest()[:12],
+                        "configVersion": "seedream-5-5-shared-queue-" + hashlib.sha256(canvas_token.encode()).hexdigest()[:12],
                         "channel": channels[0],
                         "channels": channels,
                         "imageModel": NANO_BANANA_MODEL,
@@ -277,7 +277,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
 
         def serve_infinite_canvas_model_hd(self, query_text: str) -> None:
             runtime = get_runtime()
-            ARK_SEEDREAM_5_PRO_MODEL = runtime['ARK_SEEDREAM_5_PRO_MODEL']
+            ARK_SEEDREAM_MODEL = runtime['ARK_SEEDREAM_MODEL']
             AUTH_QUERY_TOKEN_KEY = runtime['AUTH_QUERY_TOKEN_KEY']
             AUTH_QUERY_USER_KEY = runtime['AUTH_QUERY_USER_KEY']
             DEFAULT_ASPECT_RATIO = runtime['DEFAULT_ASPECT_RATIO']
@@ -354,7 +354,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                         uploaded_files=[source_input],
                     )
                     result = finalize_portrait_hd_result(result, source_input)
-                    result["channel"] = "即梦 5 Pro 模特高清 · 原图尺寸输出"
+                    result["channel"] = "Seedream 5.5 模特高清 · 原图尺寸输出"
                 else:
                     result = call_openrouter_portrait_hd(
                         model=NANO_BANANA_MODEL,
@@ -374,7 +374,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                     }
                 )
                 usage_model = (
-                    ARK_SEEDREAM_5_PRO_MODEL
+                    ARK_SEEDREAM_MODEL
                     if method == INFINITE_CANVAS_MODEL_HD_METHOD_SEEDREAM
                     else NANO_BANANA_MODEL
                 )
@@ -554,7 +554,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
 
         def serve_infinite_canvas_image_feature(self, query_text: str) -> None:
             runtime = get_runtime()
-            ARK_SEEDREAM_5_PRO_MODEL = runtime['ARK_SEEDREAM_5_PRO_MODEL']
+            ARK_SEEDREAM_MODEL = runtime['ARK_SEEDREAM_MODEL']
             AUTH_QUERY_TOKEN_KEY = runtime['AUTH_QUERY_TOKEN_KEY']
             AUTH_QUERY_USER_KEY = runtime['AUTH_QUERY_USER_KEY']
             CANVAS_A_PLUS_FEATURE_KEYS = runtime['CANVAS_A_PLUS_FEATURE_KEYS']
@@ -659,7 +659,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                 if method not in INFINITE_CANVAS_MODEL_HD_METHODS:
                     raise ValueError("不支持的图片处理模型")
                 model = (
-                    ARK_SEEDREAM_5_PRO_MODEL
+                    ARK_SEEDREAM_MODEL
                     if method == INFINITE_CANVAS_MODEL_HD_METHOD_SEEDREAM
                     else NANO_BANANA_MODEL
                 )

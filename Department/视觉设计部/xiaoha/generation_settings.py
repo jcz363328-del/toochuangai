@@ -4,12 +4,15 @@ from functools import wraps
 import inspect
 from math import gcd, isqrt
 
-SEEDREAM_MODEL = "doubao-seedream-5-0-pro-260628"
-SEEDREAM_MODEL_ALIASES = (SEEDREAM_MODEL, "Dola-Seedream-5.0-pro", "bytedance-seed/seedream-4.5", "seedream-5-pro")
+SEEDREAM_MODEL = "doubao-seedream-5-5-261028"
+SEEDREAM_MODEL_ALIASES = (SEEDREAM_MODEL, "seedream-5-5", "doubao-seedream-5-0-pro-260628",
+                        "Dola-Seedream-5.0-pro", "bytedance-seed/seedream-4.5", "seedream-5-pro")
 
 
 SEEDREAM_MIN_PIXELS = 921600
-SEEDREAM_MAX_PIXELS = 4624220
+SEEDREAM_MAX_PIXELS = 8294400
+SEEDREAM_MAX_LAYER_IMAGES = 100
+SEEDREAM_DEFAULT_LAYER_IMAGES = 30
 
 
 def seedream_size_for_canvas(width, height):
@@ -32,7 +35,7 @@ def is_seedream_model(model):
 IMAGE_MODELS = {
     "gemini-nano-banana-2.1": "Nano Banana 2.1",
     "gpt-image-2.6-sunburst": "GPT Image 2.6 Sunburst",
-    SEEDREAM_MODEL: "Seedream 5 Pro（字节官方）",
+    SEEDREAM_MODEL: "Seedream 5.5（字节官方）",
 }
 DEFAULT_IMAGE_MODEL = "gemini-nano-banana-2.1"
 DEFAULT_RESOLUTION = "2K"
@@ -84,7 +87,7 @@ def current_resolution():
 
 def media_image_parameters(model, resolution="2K", aspect_ratio="1:1"):
     if is_seedream_model(model):
-        raise ValueError("Seedream 5 Pro 必须使用字节官方接口。")
+        raise ValueError("Seedream 5.5 必须使用字节官方接口。")
     if resolution not in resolution_options(model):
         raise ValueError("该模型不支持所选分辨率。")
     if model.startswith("gpt-image-"):

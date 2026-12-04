@@ -89,10 +89,10 @@ def is_jimeng_model(
 def is_ark_seedream_model(
     model_name,
     *,
-    ARK_SEEDREAM_5_PRO_MODEL,
+    ARK_SEEDREAM_MODEL,
 ) -> bool:
     from .generation_settings import is_seedream_model
-    return is_seedream_model(model_name) or str(model_name or "").strip() == ARK_SEEDREAM_5_PRO_MODEL
+    return is_seedream_model(model_name) or str(model_name or "").strip() == ARK_SEEDREAM_MODEL
 
 
 def is_nano_banana_model(
@@ -146,7 +146,7 @@ def get_model_display_name(
 ) -> str:
     normalized_name = str(model_name or "").strip()
     if is_ark_seedream_model(normalized_name):
-        return "即梦 5 Pro（火山方舟）"
+        return "Seedream 5.5（火山方舟）"
     if normalized_name == JIMENG_HD_MODEL_NAME:
         return "即梦智能超清 8K"
     if is_jimeng_model(normalized_name):

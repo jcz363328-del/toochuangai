@@ -526,6 +526,8 @@ class CanvasBootstrapTests(unittest.TestCase):
         self.assertNotIn("real-upstream-key", json.dumps(payload))
         self.assertTrue(channel["apiKey"].startswith("xh1."))
         self.assertIn("shared-queue", payload["config"]["configVersion"])
+        self.assertIn("seedream-5-5", payload["config"]["configVersion"])
+        self.assertIn("doubao-seedream-5-5-261028", payload["config"]["imageModels"])
 
     def test_existing_static_handler_dispatches_both_api_methods(self):
         from Department.视觉设计部.xiaoha import openrouter_image_site as site

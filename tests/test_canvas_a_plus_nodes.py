@@ -9,6 +9,16 @@ from Department.视觉设计部.xiaoha import openrouter_image_site as site
 
 
 class CanvasAPlusNodeTests(unittest.TestCase):
+    def test_seedream_5_5_canvas_entries_select_official_model(self):
+        self.assertEqual(site.INFINITE_CANVAS_MODEL_HD_METHOD_SEEDREAM,'seedream-5-5')
+        for key in ['a_plus_first_screen_selling_points','seedream_coordinate_edit']:
+            with self.subTest(key=key),patch.object(site,'run_feature_job',return_value={'images':['ok']}) as run,patch.object(site,'get_uploaded_input_dimensions',return_value=(3840,2160)):
+                node_api.run_node(site,site.get_feature_by_key(key),[{},{}],'edit','tester',method='seedream-5-5',font_boxes=[[10,20,100,200]])
+                context=run.call_args.args[0]
+                self.assertEqual(context['model'],'doubao-seedream-5-5-261028')
+                if key=='seedream_coordinate_edit':
+                    self.assertEqual(context['seedream_options']['size'],'3840x2160')
+
     def test_every_a_plus_node_reuses_its_job_and_preserves_input_order(self):
         for key in node_api.FEATURE_KEYS:
             feature = site.get_feature_by_key(key)

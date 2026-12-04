@@ -145,6 +145,8 @@ def read_canvas_payload(handler):
 
 
 def _image_options(site, payload):
+    from .generation_settings import is_seedream_model, SEEDREAM_MIN_PIXELS, SEEDREAM_MAX_PIXELS
+    seedream = is_seedream_model(payload.get("model"))
     prompt = str(payload.get("prompt") or "").strip()
     if not prompt or len(prompt) > 30000:
         raise CanvasRequestError("请填写图片要求，长度不能超过 30000 字")
@@ -161,14 +163,19 @@ def _image_options(site, payload):
         if not matched:
             raise CanvasRequestError("图片尺寸格式无效")
         width, height = map(int, matched.groups())
-        if min(width, height) < 64 or max(width, height) > 8192 or width * height > 4096 ** 2:
+        if seedream:
+            if min(width, height) <= 0 or not SEEDREAM_MIN_PIXELS <= width * height <= SEEDREAM_MAX_PIXELS or not 1 / 16 <= width / height <= 16:
+                raise CanvasRequestError("Seedream 尺寸需满足 921600–8294400 总像素、1:16–16:1 宽高比")
+        elif min(width, height) < 64 or max(width, height) > 8192 or width * height > 4096 ** 2:
             raise CanvasRequestError("图片尺寸超出限制")
-        ratio = min(site.GEMINI_IMAGE_ASPECT_RATIOS, key=lambda item: abs(float(item.split(":")[0]) / float(item.split(":")[1]) - width / height))
+        ratio = f"{width}:{height}" if seedream else min(site.GEMINI_IMAGE_ASPECT_RATIOS, key=lambda item: abs(float(item.split(":")[0]) / float(item.split(":")[1]) - width / height))
         edge = math.sqrt(width * height)
         resolution = "4K" if edge >= 3000 else "2K" if edge >= 1500 else "1K"
     else:
         size = ""
         resolution = {"high": "4K", "medium": "2K", "low": "1K", "hd": "2K", "standard": "1K"}.get(str(payload.get("quality") or "").lower(), "2K")
+        if seedream and resolution == "4K":
+            size = "2880x2880"
     return prompt, count, size, ratio, resolution
 
 
