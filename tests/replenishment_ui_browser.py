@@ -47,7 +47,7 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.writes = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
 
-    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None, data_override=None, lazy_sheets=False):
+    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None, data_override=None, lazy_sheets=False, hold_charts=False):
         data = data_override or fixture()
         initial_data = {**data, 'sheets': {'日常补货': data['sheets']['日常补货']}} if lazy_sheets else data
         env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=select_autoescape())
@@ -56,6 +56,8 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         html = env.get_template(template).render(snapshot=data['snapshot'], can_write=writable, operator_stores=['1', '2'], initial_data=None if empty else initial_data,
             shipping_p90_reference=REFERENCE, purchase_targets=purchase_targets or {}, platform_name='沃尔玛' if platform == 'walmart' else None,
             purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
+
+        self.held_charts = []
 
         def route_request(route):
             request = route.request
@@ -66,6 +68,9 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 asset = (ROOT / path.lstrip('/')).resolve()
                 if not asset.is_relative_to(ROOT / 'static'):
                     route.abort()
+                    return
+                if hold_charts and path.endswith('/echarts.min.js'):
+                    self.held_charts.append(route)
                     return
                 route.fulfill(path=asset)
             elif path.endswith('.data') and empty:
@@ -100,9 +105,38 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 route.fulfill(json={'success': True, 'parameters': {}, 'items': []})
 
         self.page.route('**/*', route_request)
-        self.page.goto('http://replenishment.test/')
+        self.page.goto('http://replenishment.test/', wait_until='commit' if hold_charts else 'load')
         if not empty:
             expect(self.page.locator('#grid tbody tr[data-index]').first).to_be_visible()
+
+    def test_table_is_usable_before_chart_library_finishes_loading(self):
+        for platform in ('amazon', 'tiktok'):
+            with self.subTest(platform=platform):
+                data = fixture()
+                data['sheets']['近15天销量'] = {
+                    'columns': ['SKU', *[f'2026-11-{16+i}' for i in range(15)]],
+                    'rows': [['TK-001', *range(15)], ['TK-002', *range(15)]],
+                }
+                self.open_page(platform, data_override=data, hold_charts=True)
+                page = self.page
+                expect(page.locator('#grid tbody tr[data-index]').first).to_be_visible()
+                expect(page.locator('.sales-spark').first).to_contain_text('图表加载中')
+                page.locator('#search').fill('TK-001')
+                expect(page.locator('#grid tbody tr[data-index]')).to_have_count(1)
+                # Amazon's default order filter already has one row; let the
+                # debounced search finish before starting an unrelated edit.
+                page.wait_for_timeout(150)
+                quantity = page.locator('input[data-qty-row]').first
+                quantity.fill('123')
+                page.locator('#wrap').evaluate('(wrap) => { wrap.scrollLeft = 0; }')
+                self.assertEqual(1, len(self.held_charts))
+                self.held_charts[0].fulfill(path=ROOT / 'static/vendor/echarts/echarts.min.js')
+                expect(page.locator('.sales-spark canvas').first).to_be_visible()
+                expect(page.locator('#search')).to_have_value('TK-001')
+                expect(quantity).to_have_value('123')
+                expect(quantity).to_be_focused()
+                self.assertEqual([], self.errors)
+                self.assertEqual([], self.writes)
 
     def test_amazon_purchase_receipt_shows_plan_numbers_and_reused_result(self):
         self.open_page('amazon')

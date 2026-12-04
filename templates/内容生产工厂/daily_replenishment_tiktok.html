@@ -244,7 +244,9 @@
     </footer>
 </dialog>
 
-<script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}" defer fetchpriority="low"
+        onload="window.dispatchEvent(new Event('replenishment:charts-ready'))"
+        onerror="document.documentElement.dataset.chartLoadFailed='true';window.dispatchEvent(new Event('replenishment:charts-ready'))"></script>
 <script>
 const CONF = {
     preferencesUrl: {{ url_for('daily_replenishment_tiktok.table_preferences')|tojson }},
@@ -685,7 +687,8 @@ const CONF = {
     }
 
     function createSalesChart(node, data, mini = true) {
-        if (!window.echarts) { node.textContent = "图表加载失败，请刷新"; return null; }
+        if (!window.echarts) { node.textContent = document.documentElement.dataset.chartLoadFailed ? "图表加载失败，请刷新" : "图表加载中…"; return null; }
+        node.textContent = "";
         const chart = echarts.init(node, null, {renderer: "canvas"});
         const days = data.days || [];
         const dates = days.map(day => day.date);
@@ -1645,6 +1648,8 @@ const CONF = {
         if (snap.download_available === false) el.download.hidden = true;
 
         renderAll();
+        document.documentElement.dataset.replenishmentReady = "true";
+        window.dispatchEvent(new Event("replenishment:data-ready"));
         if (persist) saveLocalCache(data);
     }
 
@@ -2463,6 +2468,13 @@ const CONF = {
     }
 
     /* --------------------------------------------------------------- 启动 */
+    window.addEventListener("replenishment:charts-ready", () => {
+        // Upgrade only charts so an in-progress quantity edit keeps its focus/value.
+        disposeSalesCharts();
+        mountSalesCharts();
+        const chart = document.querySelector("[data-trend] .trend-large[data-sku]");
+        if (chart) void loadTrend(chart.dataset.sku);
+    });
     const cached = readLocalCache();
     if (cached && cached.sheets) {
         cached.message = "已从本机缓存直接加载";

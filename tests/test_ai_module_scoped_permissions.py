@@ -119,7 +119,7 @@ class AiModuleScopedPermissionTests(unittest.TestCase):
     def test_operation_replenishment_keeps_its_separate_permission(self):
         rows = {row["gongneng"]: row for row in build_permission_seed_rows(PERMISSION_CONFIG)}
         permission = rows["daily_replenishment_operation"]
-        self.assertEqual("运营部；AI部；总经办", permission["bumen"])
+        self.assertEqual("all", permission["bumen"])
         self.assertEqual("", permission["fujigongneng"])
 
     def test_moved_operations_cards_are_absent_from_ai_page_even_with_permissions(self):

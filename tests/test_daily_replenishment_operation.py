@@ -23,6 +23,9 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
         self.audit_finish.start()
         self.addCleanup(self.audit_start.stop)
         self.addCleanup(self.audit_finish.stop)
+        navigation = patch.object(operation, 'default_replenishment_platform', return_value='amazon')
+        navigation.start()
+        self.addCleanup(navigation.stop)
         self.old_dir = app_module.app.config.get("DAILY_REPLENISHMENT_OPERATION_OUTPUT_DIR")
         app_module.app.config.update(
             TESTING=True,

@@ -1,7 +1,7 @@
 import copy
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import date, timedelta
 from io import BytesIO
 from unittest.mock import patch
 
@@ -158,6 +158,38 @@ class SharedRefreshTests(unittest.TestCase):
         self.assertEqual([], self.read('account-A').get_json()['sheets']['低毛利率']['rows'])
         rows = self.read('account-B').get_json()['sheets']['低毛利率']['rows']
         self.assertEqual(['SKU-A'], [row[0] for row in rows])
+
+    def test_decoded_inputs_are_private_and_preserve_sales_history(self):
+        encoded = {'history': {'SKU-A': [['2026-12-01', 10], ['2026-12-02', 20]]},
+                   'stock': {'SKU-A': {'available': 60}}, 'ocean': ['SKU-A'], 'clearance': []}
+        original = copy.deepcopy(encoded)
+        first = op._decode_calculation_context(encoded)
+        self.assertEqual([(date(2026, 12, 1), 10), (date(2026, 12, 2), 20)], first['history']['SKU-A'])
+        first['history']['SKU-A'].append((date(2026, 12, 3), 999))
+        first['stock']['SKU-A']['available'] = 0
+        first['ocean'].clear()
+        self.assertEqual(original, encoded)
+        second = op._decode_calculation_context(encoded)
+        self.assertEqual(2, len(second['history']['SKU-A']))
+        self.assertEqual(60, second['stock']['SKU-A']['available'])
+        self.assertEqual({'SKU-A'}, second['ocean'])
+
+    def test_low_margin_date_boundaries_and_inaccessible_rows(self):
+        settings = dict(op.OPERATION_PARAMETER_DEFAULTS, as_of_date=date(2026, 12, 4),
+                        low_margin_recent_days=30, low_margin_listing_days=60, low_margin_threshold=0.1)
+        basis = [['SKU-A', '2026-11-04', 100, 5, 100, '2026-10-05'],
+                 ['SKU-A', '2026-12-04', 100, 5, 100, '2026-10-05'],
+                 ['SKU-A', '2026-11-03', 999, 0, 999, '2026-10-05'],
+                 ['SKU-A', '2026-12-04', 999, 0, 999, '2026-10-06'],
+                 ['SKU-A', None, 999, 0, 999, '2026-10-05'],
+                 ['SKU-A', '2026-12-04', 999, 0, 999, None],
+                 ['SKU-B', '2026-12-04', 999, 0, 999, '2026-10-05']]
+        original = copy.deepcopy(basis)
+        rows = op._personal_low_margin_rows(basis, settings, self.access('1'))
+        self.assertEqual(1, len(rows))
+        self.assertEqual(['SKU-A', 200, 10], rows[0][:3])
+        self.assertAlmostEqual(10 / 200.0001, rows[0][3])
+        self.assertEqual(original, basis)
 
     def test_personal_snapshot_is_never_used_as_a_full_shared_snapshot(self):
         with self.app.app_context():

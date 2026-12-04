@@ -5,11 +5,11 @@
         ('tiktok', 'daily_replenishment_tiktok.page', 'tiktok-platform-icon.png', 'TikTok'),
         ('walmart', 'walmart_replenishment.page', 'walmart-spark-transparent.png', 'Walmart')
     ] %}
-    <a href="{{ url_for(endpoint) }}" aria-label="{{ label }}"{% if key == active_platform %} aria-current="page"{% endif %}>
-        <img class="switch-logo-{{ key }}" src="{{ url_for('static', filename='branding/' ~ logo) }}" alt="">
+    <a href="{{ url_for(endpoint, platform='amazon') if key == 'amazon' else url_for(endpoint) }}" aria-label="{{ label }}"{% if key == active_platform %} aria-current="page"{% endif %}>
+        <img class="switch-logo-{{ key }}" src="{{ url_for('static', filename='branding/' ~ logo) }}" alt="" decoding="async" fetchpriority="low">
         {% if key != 'amazon' %}<span>{{ label }}</span>{% endif %}
     </a>
     {% endfor %}
 </nav>
-<script src="{{ url_for('static', filename='js/replenishment-platform-switch.js', v='20261203-direct') }}" defer></script>
+<script src="{{ url_for('static', filename='js/replenishment-platform-switch.js', v='20261204-first-paint') }}" defer></script>
 {% endif %}
