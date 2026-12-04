@@ -349,7 +349,9 @@ def suggest(
     params: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """对每一行执行源实现第 6 节的决策顺序，返回 {SKU: 结果}。"""
-    options = dict(context.get("params") or DEFAULT_PARAMS)
+    # Persisted calculation contexts may predate newly added parameters.
+    options = dict(DEFAULT_PARAMS)
+    options.update(context.get("params") or {})
     if params:
         options.update(params)
 

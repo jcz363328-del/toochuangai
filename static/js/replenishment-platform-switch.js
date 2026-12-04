@@ -1,5 +1,5 @@
 for (const nav of document.querySelectorAll(".replenishment-platform-switch")) {
-    if (document.getElementById("workspace-platforms")) continue;
+    if (document.getElementById("workspace-platforms") || nav.dataset.workspace === "inline") continue;
     const prefetched = new Set();
     for (const link of nav.querySelectorAll("a:not([aria-current])")) {
         const prefetch = () => {
@@ -22,11 +22,34 @@ for (const nav of document.querySelectorAll(".replenishment-platform-switch")) {
     window.addEventListener("pageshow", () => nav.querySelector("[aria-busy]")?.removeAttribute("aria-busy"));
 }
 
-const workspace = document.getElementById("workspace-platforms");
+let workspace = document.getElementById("workspace-platforms");
+const inlineNav = document.querySelector('.replenishment-platform-switch[data-workspace="inline"]');
+let initialView = null;
+if (!workspace && inlineNav) {
+    // Keep the first page in this document so its data cache can render directly.
+    const bar = document.createElement("header");
+    bar.className = "workspace-platform-bar";
+    bar.append(inlineNav);
+    initialView = document.createElement("div");
+    initialView.id = "workspace-initial";
+    for (const node of [...document.body.children]) {
+        if (node.tagName !== "SCRIPT" && node.tagName !== "LINK") initialView.append(node);
+    }
+    workspace = document.createElement("main");
+    workspace.id = "workspace-platforms";
+    document.body.classList.add("replenishment-platform-workspace");
+    document.body.append(initialView, workspace, bar);
+}
 if (workspace) {
     const links = [...document.querySelectorAll(".replenishment-platform-switch a")];
     const frames = new Map();
+    let initialScrollY = 0;
     const cacheDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    if (initialView) {
+        initialView.dataset.day = cacheDay();
+        initialView.dataset.loaded = "true";
+        frames.set(location.pathname, initialView);
+    }
     const prepare = link => {
         const day = cacheDay();
         let frame = frames.get(link.pathname);
@@ -46,7 +69,13 @@ if (workspace) {
     };
     const show = link => {
         const active = prepare(link);
+        const returningToInitial = active === initialView && initialView.hidden;
+        if (initialView && !initialView.hidden && active !== initialView) {
+            initialScrollY = window.scrollY;
+            for (const dialog of initialView.querySelectorAll("dialog[open]")) dialog.close();
+        }
         for (const frame of frames.values()) frame.hidden = frame !== active;
+        if (returningToInitial) window.scrollTo(0, initialScrollY);
         for (const item of links) {
             if (item === link) item.setAttribute("aria-current", "page");
             else item.removeAttribute("aria-current");

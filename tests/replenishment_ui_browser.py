@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from playwright.sync_api import sync_playwright, expect
+from Department.运营部.shipping_reference import REFERENCE
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'outputs' / 'replenishment-ui'
@@ -49,8 +50,10 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         data = fixture()
         env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=select_autoescape())
         env.globals['url_for'] = lambda endpoint, **kwargs: '/static/' + kwargs['filename'] if endpoint == 'static' else '/api/' + endpoint
-        template = '内容生产工厂/daily_replenishment_tiktok.html' if platform == 'tiktok' else '运营部/daily_replenishment_operation.html'
-        html = env.get_template(template).render(snapshot=data['snapshot'], can_write=writable, operator_stores=['1', '2'], initial_data=None if empty else data)
+        template = {'tiktok': '内容生产工厂/daily_replenishment_tiktok.html', 'walmart': '运营部/walmart_workspace.html'}.get(platform, '运营部/daily_replenishment_operation.html')
+        html = env.get_template(template).render(snapshot=data['snapshot'], can_write=writable, operator_stores=['1', '2'], initial_data=None if empty else data,
+            shipping_p90_reference=REFERENCE, platform_name='沃尔玛' if platform == 'walmart' else None,
+            purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
 
         def route_request(route):
             request = route.request
@@ -79,6 +82,9 @@ class ReplenishmentBrowserTests(unittest.TestCase):
             elif path.endswith('.purchase_plan'):
                 self.writes.append((path, request.post_data_json))
                 route.fulfill(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', headers={'Content-Disposition': 'attachment; filename="purchase.xlsx"'}, body=b'fixture export')
+            elif path.endswith('.create_sellfox_purchase_plan'):
+                self.writes.append((path, request.post_data_json))
+                route.fulfill(json={'success': True, 'message': '已在赛狐保存采购计划', 'item_count': 1, 'creator': '测试运营'})
             elif path.endswith('.data'):
                 route.fulfill(json=data)
             else:
@@ -89,6 +95,42 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         if not empty:
             expect(self.page.locator('#grid tbody tr[data-index]').first).to_be_visible()
 
+    def test_shipping_p90_reference_across_platforms(self):
+        for platform in ('amazon', 'tiktok', 'walmart'):
+            for writable in (True, False):
+                with self.subTest(platform=platform, writable=writable):
+                    self.open_page(platform, writable=writable)
+                    page = self.page
+                    page.locator('#shippingP90Button').click()
+                    dialog = page.locator('#shippingP90Dialog')
+                    expect(dialog).to_be_visible()
+                    expect(page.locator('#shippingP90Rows tr')).to_have_count(len(REFERENCE['routes']))
+                    expect(dialog).to_contain_text('2025-11-27 至 2026-11-27')
+                    page.locator('#shippingP90Country').select_option('美国')
+                    page.locator('#shippingP90Search').fill('海运')
+                    expect(page.locator('#shippingP90Rows tr')).to_have_count(2)
+                    expect(page.locator('#shippingP90Rows')).to_contain_text('32 天')
+                    expect(page.locator('#shippingP90Rows')).to_contain_text('样本不足')
+                    page.locator('#shippingP90Search').fill('不存在的线路')
+                    expect(page.locator('#shippingP90Empty')).to_be_visible()
+                    page.locator('#shippingP90Search').fill('')
+                    page.set_viewport_size({'width': 390, 'height': 844})
+                    rect = dialog.bounding_box()
+                    self.assertGreaterEqual(rect['x'], 0)
+                    self.assertLessEqual(rect['x'] + rect['width'], 391)
+                    self.assertLessEqual(rect['height'], 844)
+                    self.assertGreaterEqual(rect['y'], 64)  # Keep clear of the outer iframe platform switch.
+                    self.assertLessEqual(rect['y'] + rect['height'], 845)
+                    page.keyboard.press('Escape')
+                    expect(dialog).not_to_be_visible()
+                    expect(page.locator('#shippingP90Button')).to_be_focused()
+                    page.locator('#shippingP90Button').click()
+                    page.locator('#shippingP90Close').click()
+                    expect(dialog).not_to_be_visible()
+                    page.set_viewport_size({'width': 1440, 'height': 1000})
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.writes)
+
     def test_tiktok_workflow_and_responsive_layout(self):
         self.open_page()
         page = self.page
@@ -98,6 +140,7 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         page.locator('.sales-spark').first.focus()
         page.keyboard.press('ArrowLeft')
         expect(page.locator('.sales-echarts-tooltip').first).to_be_visible()
+        page.locator('[data-name="日常补货"]').click()
         page.locator('[data-quick="all"]').click()
         page.locator('#search').fill('TK-002')
         expect(page.locator('#grid tbody tr[data-index]')).to_have_count(1)
@@ -124,16 +167,18 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         expect(page.locator('#recentDays')).to_have_value('14')
         page.locator('[data-qty-row="0"]').fill('240')
         page.locator('[data-qty-row="0"]').press('Tab')
-        expect(page.locator('#saveQuantities')).to_be_enabled()
-        page.locator('#saveQuantities').click()
-        expect(page.locator('#saveQuantities')).to_be_disabled()
-        self.assertEqual(self.writes[-1][1]['changes'][0]['quantity'], 240)
         page.locator('#shippingPlan').click()
         expect(page.locator('#purchasePlanDialog')).to_be_visible()
+        self.assertEqual(self.writes[-1][1]['changes'][0]['quantity'], 240)
         with page.expect_download():
-            page.locator('#purchasePlanExport').click()
+            page.locator('#purchasePlanTemplate').click()
         self.assertTrue(any(path.endswith('.purchase_plan') for path, _ in self.writes))
-        expect(page.locator('#purchasePlanDialog')).to_be_hidden()
+        expect(page.locator('#purchasePlanDialog')).to_be_visible()
+        page.locator('#purchasePlanExport').click()
+        expect(page.locator('#purchasePlanStatus')).to_contain_text('已在赛狐保存采购计划')
+        expect(page.locator('#purchasePlanExport')).to_be_disabled()
+        self.assertTrue(any(path.endswith('.create_sellfox_purchase_plan') for path, _ in self.writes))
+        page.locator('#purchasePlanClose').click()
         with page.expect_download() as download:
             page.locator('#exportBtn').click()
         csv = Path(download.value.path()).read_text(encoding='utf-8-sig')
@@ -158,10 +203,36 @@ class ReplenishmentBrowserTests(unittest.TestCase):
             page.locator('#paramsCancel').click()
         self.assertEqual([], self.errors)
 
+    def test_tiktok_sellfox_confirmation_and_uncertain_result(self):
+        self.open_page()
+        page = self.page
+        expect(page.locator('#shippingPlan')).to_have_text('在赛狐创建采购计划')
+        page.locator('#shippingPlan').click()
+        page.locator('[data-purchase-quantity]').fill('345')
+        endpoint = '**/api/daily_replenishment_tiktok.create_sellfox_purchase_plan'
+        page.route(endpoint, lambda route: route.fulfill(status=409, json={
+            'success': False, 'uncertain': True, 'message': '创建结果未确认，请先到赛狐核对，勿重复创建。'}))
+        page.locator('#purchasePlanExport').click()
+        expect(page.locator('#purchasePlanStatus')).to_contain_text('勿重复创建')
+        page.unroute(endpoint)
+        page.locator('#purchasePlanExport').click()
+        expect(page.locator('#purchasePlanStatus')).to_contain_text('创建人：测试运营')
+        expect(page.locator('#purchasePlanExport')).to_be_disabled()
+        submitted = next(body for path, body in self.writes if path.endswith('.create_sellfox_purchase_plan'))
+        self.assertEqual(345, submitted['items'][0]['quantity'])
+        self.assertEqual('TK-001', submitted['items'][0]['sku'])
+        for width in (1440, 390):
+            page.set_viewport_size({'width': width, 'height': 1000})
+            expect(page.locator('#purchasePlanTemplate')).to_be_visible()
+            expect(page.locator('#purchasePlanExport')).to_be_visible()
+            page.screenshot(path=OUTPUT / f'tiktok-sellfox-{width}.png')
+        self.assertEqual([], self.errors)
+
     def test_readonly_and_empty_states(self):
         self.open_page(writable=False, empty=True)
         expect(self.page.locator('#grid')).to_contain_text('尚未生成')
         expect(self.page.locator('#refresh')).to_have_count(0)
+        expect(self.page.locator('#shippingPlan')).to_have_count(0)
         self.assertEqual([], self.errors)
 
     def test_amazon_shared_styles_remain_usable(self):

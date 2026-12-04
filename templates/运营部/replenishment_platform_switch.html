@@ -1,5 +1,5 @@
 {% if not embedded_workspace %}
-<nav class="replenishment-platform-switch" aria-label="切换补货平台">
+<nav class="replenishment-platform-switch" aria-label="切换补货平台"{% if platform_workspace %} data-workspace="inline"{% endif %}>
     {% for key, endpoint, logo, label in [
         ('amazon', 'daily_replenishment_operation.page', 'amazon-wordmark.png', 'Amazon'),
         ('tiktok', 'daily_replenishment_tiktok.page', 'tiktok-platform-icon.png', 'TikTok'),
@@ -11,5 +11,5 @@
     </a>
     {% endfor %}
 </nav>
-<script src="{{ url_for('static', filename='js/replenishment-platform-switch.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/replenishment-platform-switch.js', v='20261203-direct') }}" defer></script>
 {% endif %}

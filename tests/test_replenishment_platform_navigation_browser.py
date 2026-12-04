@@ -1,0 +1,141 @@
+import copy
+import json
+import os
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from playwright.sync_api import expect, sync_playwright
+
+from Department.运营部.shipping_reference import REFERENCE
+from tests.replenishment_ui_browser import fixture
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PLATFORMS = {
+    'amazon': ('/ai/daily-replenishment-operation', '运营部/daily_replenishment_operation.html'),
+    'tiktok': ('/ai/daily-replenishment-tiktok', '内容生产工厂/daily_replenishment_tiktok.html'),
+    'walmart': ('/ai/walmart-replenishment', '运营部/walmart_workspace.html'),
+}
+
+
+class ReplenishmentNavigationBrowserTests(unittest.TestCase):
+    def test_cached_first_page_is_direct_and_platform_views_are_preserved(self):
+        env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=select_autoescape())
+        pages = {key: path for key, (path, _) in PLATFORMS.items()}
+
+        def url_for(endpoint, **kwargs):
+            if endpoint == 'static':
+                return '/static/' + kwargs['filename']
+            if endpoint.endswith('.page'):
+                key = {'daily_replenishment_operation': 'amazon',
+                       'daily_replenishment_tiktok': 'tiktok',
+                       'walmart_replenishment': 'walmart'}[endpoint.split('.')[0]]
+                return pages[key]
+            return '/api/' + endpoint
+
+        env.globals['url_for'] = url_for
+        data = fixture()
+        data['snapshot'].update(client_cache_key='regression:v1:current', client_cache_prefix='regression:v1:')
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.getenv('PLAYWRIGHT_CHANNEL', 'msedge'), headless=True,
+                                                 ignore_default_args=['--hide-scrollbars'])
+            try:
+                for initial in PLATFORMS:
+                    with self.subTest(initial=initial):
+                        context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+                        try:
+                            page = context.new_page()
+                            errors, documents, data_requests = [], [], []
+                            page.on('pageerror', lambda error: errors.append(str(error)))
+                            page.add_init_script('''
+                                localStorage.setItem('regression:v1:current', JSON.stringify({
+                                    day: new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10),
+                                    data: %s
+                                }));
+                            ''' % json.dumps(data))
+
+                            def handle(route):
+                                url = urlparse(route.request.url)
+                                if route.request.resource_type == 'document':
+                                    documents.append(url.path)
+                                platform = next((key for key, (path, _) in PLATFORMS.items() if path == url.path), None)
+                                if platform:
+                                    embedded = parse_qs(url.query).get('embedded') == ['1']
+                                    html = env.get_template(PLATFORMS[platform][1]).render(
+                                        request=SimpleNamespace(args={'embedded': '1'} if embedded else {}),
+                                        platform_workspace=not embedded, snapshot=data['snapshot'],
+                                        initial_data=None, operator_stores=['1', '2'], can_write=False,
+                                        platform_name='沃尔玛' if platform == 'walmart' else None,
+                                        shipping_p90_reference=REFERENCE,
+                                        purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
+                                    route.fulfill(content_type='text/html', body=html)
+                                elif url.path.startswith('/static/'):
+                                    route.fulfill(path=ROOT / url.path.lstrip('/'))
+                                elif url.path.endswith('.data'):
+                                    data_requests.append(url.path)
+                                    route.fulfill(json=copy.deepcopy(data))
+                                elif url.path.endswith('.table_preferences'):
+                                    route.fulfill(json={'success': True, 'preferences': None})
+                                else:
+                                    route.fulfill(json={'success': True, 'parameters': {}})
+
+                            page.route('**/*', handle)
+                            page.goto('http://replenishment.test' + pages[initial])
+                            expect(page.locator('#workspace-initial #grid tbody tr[data-index]').first).to_be_visible()
+                            self.assertEqual(1, documents.count(pages[initial]))
+                            self.assertEqual(0, page.locator('#workspace-platforms iframe:not([hidden])').count())
+                            if initial != 'walmart':
+                                endpoint = 'daily_replenishment_operation' if initial == 'amazon' else 'daily_replenishment_tiktok'
+                                self.assertNotIn('/api/' + endpoint + '.data', data_requests)
+                            page.locator('#workspace-initial #search').fill('TK-001')
+                            initial_nav_bounds = page.locator('.replenishment-platform-switch').bounding_box()
+                            other = next(key for key in PLATFORMS if key != initial)
+                            label = {'amazon': 'Amazon', 'tiktok': 'TikTok', 'walmart': 'Walmart'}[other]
+                            page.get_by_role('link', name=label, exact=True).click()
+                            expect(page).to_have_url('http://replenishment.test' + pages[other])
+                            expect(page.frame_locator('#workspace-platforms iframe:not([hidden])').locator('#grid tbody tr[data-index]').first).to_be_visible()
+                            switched_nav_bounds = page.locator('.replenishment-platform-switch').bounding_box()
+                            for axis in ('x', 'y', 'width', 'height'):
+                                self.assertAlmostEqual(initial_nav_bounds[axis], switched_nav_bounds[axis], delta=0.5,
+                                                       msg=f'{initial}: platform switch moved on {axis}')
+                            initial_label = {'amazon': 'Amazon', 'tiktok': 'TikTok', 'walmart': 'Walmart'}[initial]
+                            page.get_by_role('link', name=initial_label, exact=True).click()
+                            expect(page.locator('#workspace-initial')).to_be_visible()
+                            expect(page.locator('#workspace-initial #search')).to_have_value('TK-001')
+                            self.assertEqual(1, documents.count(pages[initial]))
+                            if initial == 'amazon':
+                                output = ROOT / 'outputs' / 'replenishment-ui'
+                                output.mkdir(parents=True, exist_ok=True)
+                                page.screenshot(path=output / 'direct-entry-desktop.png')
+                                page.set_viewport_size({'width': 390, 'height': 844})
+                                expect(page.get_by_role('link', name='Amazon', exact=True)).to_be_visible()
+                                self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+                                page.screenshot(path=output / 'direct-entry-mobile.png')
+                            page.go_back()
+                            expect(page.locator('#workspace-initial')).to_be_hidden()
+                            page.go_forward()
+                            expect(page.locator('#workspace-initial #search')).to_have_value('TK-001')
+                            third = next(key for key in PLATFORMS if key not in (initial, other))
+                            for width in (1440, 390):
+                                page.set_viewport_size({'width': width, 'height': 1000})
+                                bounds = page.locator('.replenishment-platform-switch').bounding_box()
+                                for target in (other, third, initial):
+                                    label = {'amazon': 'Amazon', 'tiktok': 'TikTok', 'walmart': 'Walmart'}[target]
+                                    page.get_by_role('link', name=label, exact=True).click()
+                                    expect(page.get_by_role('link', name=label, exact=True)).to_have_attribute('aria-current', 'page')
+                                    after = page.locator('.replenishment-platform-switch').bounding_box()
+                                    for axis in ('x', 'y', 'width', 'height'):
+                                        self.assertAlmostEqual(bounds[axis], after[axis], delta=0.5,
+                                                               msg=f'{initial} -> {target} at {width}px: moved on {axis}')
+                            self.assertEqual([], errors)
+                        finally:
+                            context.close()
+            finally:
+                browser.close()
+
+
+if __name__ == '__main__':
+    unittest.main()

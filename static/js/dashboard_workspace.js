@@ -49,7 +49,15 @@
     let selected = 'favorites';
     const userKey = catalogUserKey;
     const storageKey = `dashboard_favorite_items:${userKey}`;
+    const hiddenDefaultsKey = `dashboard_hidden_default_favorites:${userKey}`;
+    const defaultFavoriteMenus = new Set(Array.from(document.querySelectorAll('#quickFavorites .quick-card:not(.user-favorite)')).map(card => card.dataset.menu));
     function saved() { try { return JSON.parse(localStorage.getItem(storageKey) || '[]'); } catch (_) { return []; } }
+    function hiddenDefaults() { try { const value = JSON.parse(localStorage.getItem(hiddenDefaultsKey) || '[]'); return Array.isArray(value) ? value : []; } catch (_) { return []; } }
+    function isFavorite(item) {
+        return defaultFavoriteMenus.has(item.menu)
+            ? !hiddenDefaults().includes(item.menu)
+            : saved().some(value => value.id === item.id);
+    }
     const currentItems = Array.from(groups.values()).flatMap(group => group.items || group.sources.map(entry).filter(Boolean));
     const aiFeatureTargets = new Set((groups.get('ai_dept')?.items || []).map(item => {
         const url = new URL(item.href, location.href);
@@ -137,7 +145,7 @@
         grid.textContent = '正在加载功能…';
         let items = [];
         try {
-            if (key === 'favorites') items = Array.from(document.querySelectorAll('#quickFavorites .quick-card')).filter(card => !card.classList.contains('favorite-hidden') && card.dataset.allowed !== 'false').map(entry).filter(Boolean).concat(saved()).map(currentFavorite).filter(Boolean);
+            if (key === 'favorites') items = Array.from(document.querySelectorAll('#quickFavorites .quick-card')).filter(card => card.dataset.allowed !== 'false').map(entry).filter(Boolean).concat(saved()).map(currentFavorite).filter(Boolean).filter(item => !defaultFavoriteMenus.has(item.menu) || isFavorite(item));
             else {
                 const targets = key === 'overview' ? Array.from(groups.entries()).filter(([name]) => !['overview', 'favorites', 'ai_dept'].includes(name)) : [[key, groups.get(key)]];
                 for (const [name, group] of targets) {
@@ -178,8 +186,19 @@
                 const title = document.createElement('strong'); title.textContent = item.menu;
                 const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = 'favorite-toggle';
                 favorite.dataset.favoriteId = item.id;
-                const refresh = () => { const active = saved().some(value => value.id === item.id); favorite.classList.toggle('active', active); favorite.innerHTML = active ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>'; favorite.setAttribute('aria-label', active ? '取消收藏' : '收藏功能'); };
-                favorite.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); const values = saved(); const exists = values.some(value => value.id === item.id); window.dashboardFavorites.save(storageKey, exists ? values.filter(value => value.id !== item.id) : values.concat(item)); refresh(); if (selected === 'favorites') render('favorites'); });
+                favorite.dataset.favoriteMenu = item.menu;
+                const refresh = () => { const active = isFavorite(item); favorite.classList.toggle('active', active); favorite.innerHTML = active ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>'; favorite.setAttribute('aria-label', active ? '取消收藏' : '收藏功能'); };
+                favorite.addEventListener('click', event => {
+                    event.preventDefault(); event.stopPropagation();
+                    if (defaultFavoriteMenus.has(item.menu)) {
+                        const hidden = hiddenDefaults();
+                        window.dashboardFavorites.save(hiddenDefaultsKey, isFavorite(item) ? [...new Set(hidden.concat(item.menu))] : hidden.filter(menu => menu !== item.menu));
+                    } else {
+                        const values = saved(); const exists = values.some(value => value.id === item.id);
+                        window.dashboardFavorites.save(storageKey, exists ? values.filter(value => value.id !== item.id) : values.concat(item));
+                    }
+                    refresh(); if (selected === 'favorites') render('favorites');
+                });
                 refresh(); card.append(icon, title);
                 if (locked) { const label = document.createElement('span'); label.className = 'workspace-lock'; label.textContent = '未开通权限'; card.append(label); }
                 else card.append(favorite);
@@ -211,7 +230,9 @@
         else {
             const favorites = new Set(saved().map(item => item.id));
             workspace.querySelectorAll('[data-favorite-id]').forEach(button => {
-                const active = favorites.has(button.dataset.favoriteId);
+                const active = defaultFavoriteMenus.has(button.dataset.favoriteMenu)
+                    ? !hiddenDefaults().includes(button.dataset.favoriteMenu)
+                    : favorites.has(button.dataset.favoriteId);
                 button.classList.toggle('active', active);
                 button.innerHTML = active ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>';
                 button.setAttribute('aria-label', active ? '取消收藏' : '收藏功能');

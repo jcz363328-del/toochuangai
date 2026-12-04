@@ -325,6 +325,12 @@
                 <i class="fa-solid fa-video"></i>
                 <h3>培训视频</h3>
             </div>
+            {% if 'daily_replenishment_operation' in (dashboard_allowed_functions or []) %}
+            <div class="quick-card available" data-menu="智能补货中心" data-href="{{ url_for('daily_replenishment_operation.page') }}" data-permission="daily_replenishment_operation" data-search="智能补货中心 亚马逊 TikTok 沃尔玛">
+                <i class="fas fa-warehouse"></i>
+                <h3>智能补货中心</h3>
+            </div>
+            {% endif %}
         {% else %}
             <div class="quick-card available" data-menu="飞书登录" data-href="{{ url_for('feishu_auth') }}" data-search="飞书登录 授权">
                 <i class="fa-solid fa-right-to-bracket"></i>
@@ -602,6 +608,7 @@
             '智能补货中心-AI版': 'replenishment_vben',
             '智能补货中心-运营': 'daily_replenishment_operation',
             '智能补货中心-亚马逊': 'daily_replenishment_operation',
+            '智能补货中心': 'daily_replenishment_operation',
             '智能补货中心-Tiktok': 'daily_replenishment_tiktok',
             '组别经营数据': 'ai_group_performance',
             'VideoClaw AI视频创作': 'video_claw',
@@ -649,8 +656,8 @@
                 const parsed = JSON.parse(localStorage.getItem(secondaryStorageKey) || '[]');
                 return Array.isArray(parsed)
                     ? parsed.filter(item => item && item.menu && item.href).map(item =>
-                        item.menu === '智能补货中心-运营'
-                            ? {...item, menu: '智能补货中心-亚马逊', search: '智能补货中心-亚马逊'}
+                        ['智能补货中心-运营', '智能补货中心-亚马逊'].includes(item.menu)
+                            ? {...item, menu: '智能补货中心', search: '智能补货中心'}
                             : item)
                     : [];
             } catch (_) {
@@ -997,6 +1004,6 @@
 </script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261110-audit">
 <script id="workspaceCatalog" type="application/json">{{ (workspace_catalog or {})|tojson }}</script>
-<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261201-default-favorites"></script>
+<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261203-replenishment-default"></script>
 </body>
 </html>

@@ -53,6 +53,7 @@
         </div>
             <div class="topbar-right">
                 <div class="head-actions">
+                    {% include "运营部/shipping_p90_button.html" %}
                     {% if can_write %}
                     <label class="btn" for="file" id="fileLabel">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V9m0 0 4 4m-4-4L8 13M5 4h14"/></svg>
@@ -60,9 +61,9 @@
                     </label>
                     <button class="btn" id="paramsBtn" type="button">TikTok 参数 <i class="btn-sub">点击修改</i></button>
                     <input id="file" type="file" accept=".xlsx,.xlsm" hidden>
-                    <button class="btn" id="shippingPlan" type="button" title="先确认采购明细，再生成采购导入模板（下单导入.xlsx）">
+                    <button class="btn" id="shippingPlan" type="button" title="确认采购明细后，直接在赛狐保存采购计划">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
-                        生成采购计划
+                        在赛狐创建采购计划
                     </button>
                     {% endif %}
 
@@ -211,7 +212,7 @@
     <div class="dlg-head">
         <div>
             <h3 id="purchasePlanTitle">采购计划明细确认</h3>
-            <p>勾选需要导出的明细，并确认最终采购数量。导出时会同步本次修改到快照。</p>
+            <p>确认采购数量后直接在赛狐保存采购计划（不提交）。仓库：青岛仓；创建人：当前登录的飞书用户。创建时会同步本次修改到快照，店铺编号保留在商品备注中。</p>
         </div>
         <button class="icon-btn" id="purchasePlanClose" type="button" title="关闭">×</button>
     </div>
@@ -229,9 +230,11 @@
             <tbody id="purchasePlanBody"></tbody>
         </table>
     </div>
+    <div id="purchasePlanStatus" class="purchase-result" role="status" aria-live="polite" hidden></div>
     <footer class="purchase-foot">
         <button class="btn" id="purchasePlanCancel" type="button">取消</button>
-        <button class="btn primary" id="purchasePlanExport" type="button">确认并导出</button>
+        <button class="btn" id="purchasePlanTemplate" type="button" title="按当前勾选和最终采购数量生成赛狐导入文件">生成 Excel 导入模板</button>
+        <button class="btn primary" id="purchasePlanExport" type="button">在赛狐创建采购计划</button>
     </footer>
 </dialog>
 
@@ -245,6 +248,7 @@ const CONF = {
     downloadUrl: {{ url_for('daily_replenishment_tiktok.download')|tojson }},
     quantityUpdateUrl: {{ url_for('daily_replenishment_tiktok.update_order_quantities')|tojson }},
     purchasePlanUrl: {{ url_for('daily_replenishment_tiktok.purchase_plan')|tojson }},
+    purchaseCreateUrl: {{ url_for('daily_replenishment_tiktok.create_sellfox_purchase_plan')|tojson }},
     trendUrl: {{ url_for('daily_replenishment_tiktok.sales_trend')|tojson }},
     canWrite: {{ can_write|tojson }},
     snapshot: {{ snapshot|tojson }},
@@ -1848,7 +1852,7 @@ const CONF = {
         store: "店铺",
         purchaser: "采购方",
         originalQuantity: "当前订货量",
-        quantity: "最终导出数量",
+        quantity: "最终采购数量",
     };
 
     function purchaseFilterValues(key) {
@@ -1958,7 +1962,7 @@ const CONF = {
                 <td>${esc(item.store)}</td>
                 <td>${esc(item.purchaser)}</td>
                 <td class="n">${fmtInt(item.originalQuantity ?? item.quantity)}</td>
-                <td class="n"><input type="number" min="1" step="1" inputmode="numeric" data-purchase-quantity value="${esc(item.quantity)}" aria-label="${esc(item.sku)} 最终导出数量"></td>
+                <td class="n"><input type="number" min="1" step="1" inputmode="numeric" data-purchase-quantity value="${esc(item.quantity)}" aria-label="${esc(item.sku)} 最终采购数量"></td>
             </tr>`).join("") : `<tr><td class="purchase-empty" colspan="6">${items.length ? "没有符合当前筛选条件的明细" : "没有订货量大于 10 的明细"}</td></tr>`;
     }
 
@@ -1970,7 +1974,7 @@ const CONF = {
                 <th>店铺<button class="purchase-filter-button" data-purchase-filter-button="store" type="button">全部</button></th>
                 <th>采购方<button class="purchase-filter-button" data-purchase-filter-button="purchaser" type="button">全部</button></th>
                 <th class="n">当前订货量<button class="purchase-filter-button" data-purchase-filter-button="originalQuantity" type="button">全部</button></th>
-                <th class="n">最终导出数量<button class="purchase-filter-button" data-purchase-filter-button="quantity" type="button">全部</button></th>
+                <th class="n">最终采购数量<button class="purchase-filter-button" data-purchase-filter-button="quantity" type="button">全部</button></th>
             </tr>`;
         el.purchasePlanHead.querySelectorAll("[data-purchase-filter-button]").forEach(button => {
             button.addEventListener("click", event => {
@@ -1985,6 +1989,9 @@ const CONF = {
     async function openPurchasePlanDialog() {
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成采购计划", "warn"); return; }
         if (state.dirtyQuantities.size && !(await syncOrderQuantities())) return;
+        $("#purchasePlanStatus").hidden = true;
+        el.purchasePlanExport.disabled = false;
+        el.purchasePlanExport.textContent = "在赛狐创建采购计划";
         const candidates = purchaseCandidates();
         if (!candidates.length) { toast("没有订货量大于 10 的明细", "warn"); return; }
         state.purchaseItems = candidates.map(item => ({ ...item, originalQuantity: item.quantity }));
@@ -1992,8 +1999,7 @@ const CONF = {
         el.purchasePlanDialog.showModal();
     }
 
-    async function confirmPurchasePlan() {
-        const visible = filteredPurchaseItems();
+    function selectedPurchasePlanItems() {
         el.purchasePlanBody.querySelectorAll("tr[data-purchase-index]").forEach(row => {
             const item = state.purchaseItems.find(value => value.index === Number(row.dataset.purchaseIndex));
             if (!item) return;
@@ -2001,21 +2007,74 @@ const CONF = {
             item.quantity = Number(row.querySelector("[data-purchase-quantity]")?.value);
         });
         const selected = state.purchaseItems.filter(item => item.selected);
-        if (!selected.length) { toast("请至少选择一条采购明细", "warn"); return; }
+        if (!selected.length) { toast("请至少选择一条采购明细", "warn"); return null; }
         if (selected.some(item => !Number.isInteger(item.quantity) || item.quantity <= 0)) {
-            toast("最终导出数量必须是大于 0 的整数", "warn"); return;
+            toast("最终采购数量必须是大于 0 的整数", "warn"); return null;
         }
+        return selected.map(item => ({ index: item.index, quantity: item.quantity, sku: item.sku, store: item.store, operator: item.purchaser }));
+    }
+
+    async function downloadPurchasePlanTemplate() {
+        const items = selectedPurchasePlanItems();
+        if (!items) return;
+        const button = $("#purchasePlanTemplate");
+        button.disabled = true;
+        button.textContent = "正在生成…";
+        let objectUrl;
+        try {
+            const response = await fetch(CONF.purchasePlanUrl, {
+                method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({items}),
+            });
+            if (!response.ok) {
+                let message = "生成导入模板失败";
+                try { message = (await response.json()).message || message; } catch (_) {}
+                throw new Error(message);
+            }
+            const blob = await response.blob();
+            const disposition = response.headers.get("Content-Disposition") || "";
+            const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+            const plainName = disposition.match(/filename="([^"]+)"/i);
+            const filename = encodedName ? decodeURIComponent(encodedName[1]) : plainName ? plainName[1] : "采购计划下单导入.xlsx";
+            objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            toast(`已生成 ${items.length} 项采购明细的 Excel 导入模板`);
+        } catch (err) { toast(err.message || "生成导入模板失败，请重试", "warn"); }
+        finally {
+            if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+            button.disabled = false;
+            button.textContent = "生成 Excel 导入模板";
+        }
+    }
+
+    async function confirmPurchasePlan() {
+        const selected = selectedPurchasePlanItems();
+        if (!selected) return;
         const btn = el.purchasePlanExport;
         const html = btn.innerHTML;
+        const statusBox = $("#purchasePlanStatus");
+        const started = Date.now();
+        let completed = false;
+        statusBox.hidden = false;
+        statusBox.dataset.tone = "pending";
+        const showProgress = () => { statusBox.textContent = `正在向赛狐创建采购计划，已等待 ${Math.floor((Date.now()-started)/1000)} 秒。请勿重复提交。`; };
+        showProgress();
+        const progress = setInterval(showProgress, 1000);
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 120000);
         btn.disabled = true;
         btn.classList.add("spinning");
-        btn.innerHTML = `${icon("refresh")} 导出中…`;
+        btn.innerHTML = `${icon("refresh")} 创建中…`;
         try {
-            const r = await fetch(CONF.purchasePlanUrl, {
-                method: "POST",
+            const r = await fetch(CONF.purchaseCreateUrl, {
+                method: "POST", signal: controller.signal,
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    items: selected.map(item => ({ index: item.index, quantity: item.quantity, sku: item.sku, store: item.store, operator: item.purchaser })),
+                    items: selected,
                 }),
             });
             if (!r.ok) {
@@ -2023,30 +2082,28 @@ const CONF = {
                 try { message = (await r.json()).message || message; } catch (parseErr) { /* 保留默认提示 */ }
                 throw new Error(message);
             }
-            const blob = await r.blob();
-            const disposition = r.headers.get("Content-Disposition") || "";
-            const matched = /filename\*=UTF-8''([^;]+)/i.exec(disposition) || /filename="?([^";]+)"?/i.exec(disposition);
-            let name = matched ? decodeURIComponent(matched[1]) : "";
-            if (!name) {
-                const now = new Date();
-                name = `${now.getMonth() + 1}.${now.getDate()}下单导入.xlsx`;
-            }
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = name;
-            a.click();
-            URL.revokeObjectURL(url);
-            const rows = r.headers.get("X-Purchase-Plan-Rows");
-            el.purchasePlanDialog.close();
-            await load();
-            toast(`已生成 ${name}${rows ? `，共 ${rows} 行` : ""}`);
+            const result = await r.json();
+            completed = true;
+            clearInterval(progress);
+            const resultText = `${result.message}，共 ${result.item_count} 项，创建人：${result.creator}。请到赛狐采购计划中查看。`;
+            statusBox.dataset.tone = "success";
+            statusBox.textContent = resultText;
+            toast(resultText);
+            void load();
         } catch (err) {
-            toast(err instanceof TypeError ? "服务连接中断，请稍后重试" : (err?.message || "生成采购计划失败"), "warn");
+            clearInterval(progress);
+            const message = err.name === "AbortError" || err instanceof TypeError
+                ? "等待赛狐回执超时或连接中断，创建结果未确认，请先到赛狐核对，勿重复创建。"
+                : (err?.message || "创建采购计划失败");
+            statusBox.dataset.tone = "error";
+            statusBox.textContent = message;
+            toast(message, "warn");
         } finally {
-            btn.disabled = false;
+            clearInterval(progress);
+            clearTimeout(timeout);
+            btn.disabled = completed;
             btn.classList.remove("spinning");
-            btn.innerHTML = html;
+            btn.innerHTML = completed ? "已创建" : html;
         }
     }
 
@@ -2248,6 +2305,7 @@ const CONF = {
     if (el.refresh) el.refresh.addEventListener("click", refresh);
     if (el.saveQuantities) el.saveQuantities.addEventListener("click", syncOrderQuantities);
     if (el.shippingPlan) el.shippingPlan.addEventListener("click", openPurchasePlanDialog);
+    $("#purchasePlanTemplate").addEventListener("click", downloadPurchasePlanTemplate);
     el.purchasePlanBody.addEventListener("change", e => {
         const row = e.target.closest("tr[data-purchase-index]");
         if (!row) return;
@@ -2394,6 +2452,7 @@ const CONF = {
     await restorePreferences();
 })();
 </script>
+{% include "运营部/shipping_p90_dialog.html" %}
 </body>
 </html>
 

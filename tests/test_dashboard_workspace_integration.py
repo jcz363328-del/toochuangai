@@ -88,7 +88,7 @@ class WorkspaceIntegrationTests(unittest.TestCase):
     def test_moved_features_have_one_entry_in_their_department_for_all_members(self):
         expected_targets = {
             '我开发的产品销售': ('/ai/developer-product-sales', 'operations'),
-            '智能补货中心-亚马逊': ('/ai/daily-replenishment-operation', 'operations'),
+            '智能补货中心': ('/ai/daily-replenishment-operation', 'operations'),
             '智能补货中心-Tiktok': ('/ai/daily-replenishment-tiktok', 'tk_project_group'),
         }
         for ai_member in (True, False):
@@ -102,14 +102,14 @@ class WorkspaceIntegrationTests(unittest.TestCase):
                     self.assertEqual(group_key, expected_group)
                     self.assertEqual(entry['menu'], menu)
                     self.assertEqual(entry['id'], menu + '::' + href)
-                    if menu == '智能补货中心-亚马逊':
+                    if menu == '智能补货中心':
                         self.assertEqual(entry['iconClass'], 'fas fa-warehouse')
 
     def test_operations_entries_keep_independent_permissions_without_ai_membership(self):
         required_permissions = {
             '经营分析': 'business_analysis',
             '我开发的产品销售': 'ai_dept',
-            '智能补货中心-亚马逊': 'daily_replenishment_operation',
+            '智能补货中心': 'daily_replenishment_operation',
         }
         for grants in ([], *[[permission] for permission in required_permissions.values()]):
             body = self.catalog(grants, ai_member=False)

@@ -1,0 +1,29 @@
+.shipping-p90-dialog { width:min(850px,calc(100vw - 24px)); max-height:calc(100dvh - 88px); margin:72px auto 16px; }
+.shipping-p90-dialog[open] { display:flex; flex-direction:column; }
+.shipping-p90-dialog .dlg-head { flex-shrink:0; }
+.shipping-p90-dialog .dlg-head .icon-btn { font-size:24px; }
+.shipping-p90-intro { padding:16px 20px 0; color:var(--ink-2); font-size:12px; line-height:1.7; }
+.shipping-p90-period { margin-top:6px; color:var(--muted); font-size:11px; }
+.shipping-p90-filters { display:flex; align-items:flex-end; flex-wrap:wrap; gap:12px; padding:16px 20px; }
+.shipping-p90-filters label { display:flex; flex-direction:column; gap:6px; color:var(--muted); font-size:11px; }
+.shipping-p90-filters input,.shipping-p90-filters select { height:34px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); font:inherit; font-size:12px; }
+.shipping-p90-search { flex:1; min-width:140px; }
+#shippingP90Count { padding-bottom:9px; color:var(--muted); font-size:11px; white-space:nowrap; }
+.shipping-p90-table-wrap { min-height:0; overflow:auto; border-block:1px solid var(--line); }
+.shipping-p90-table { width:100%; border-collapse:collapse; white-space:nowrap; font-size:12px; }
+.shipping-p90-table th { position:sticky; top:0; z-index:1; background:var(--surface-2); color:var(--muted); text-align:left; font-size:11px; font-weight:500; }
+.shipping-p90-table th,.shipping-p90-table td { padding:12px 20px; border-bottom:1px solid var(--line-2); }
+.shipping-p90-table tbody tr:last-child td { border-bottom:0; }
+.shipping-p90-table td:nth-child(3) { font-variant-numeric:tabular-nums; font-weight:650; }
+.shipping-p90-table td:nth-child(4) { font-variant-numeric:tabular-nums; }
+.shipping-p90-low { color:var(--muted); }
+.shipping-p90-badge { display:inline-block; padding:3px 7px; border-radius:5px; background:#eef5f1; color:#397055; font-size:11px; }
+.shipping-p90-low .shipping-p90-badge { background:#fff3d7; color:#936a1c; }
+.shipping-p90-empty { padding:30px 20px; text-align:center; color:var(--muted); font-size:12px; }
+.shipping-p90-foot { padding:14px 20px; color:var(--muted); font-size:11px; line-height:1.7; }
+@media(max-width:520px) {
+    .shipping-p90-dialog { max-height:calc(100dvh - 80px); margin-top:64px; }
+    .shipping-p90-intro,.shipping-p90-filters,.shipping-p90-foot { padding-inline:14px; }
+    .shipping-p90-table th,.shipping-p90-table td { padding:11px 12px; }
+    #shippingP90Count { width:100%; padding:0; }
+}

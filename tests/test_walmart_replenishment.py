@@ -36,7 +36,7 @@ class WalmartReplenishmentTests(unittest.TestCase):
             return self.categories
         if "FROM QingHuo" in sql:
             return self.clearance
-        if "FROM v_KuCun1" in sql:
+        if "FROM dbo.Walmart_WFS_KuCun" in sql:
             return self.inventory
         self.fail(f"Unexpected query: {sql}")
 
@@ -73,6 +73,21 @@ class WalmartReplenishmentTests(unittest.TestCase):
         self.assertEqual(10, row["effective_daily"])
         self.assertGreater(row["quantity"], 0)
         self.assertFalse(any("YunYing" in sql or "product_marks" in sql for sql in self.queries))
+
+    def test_wfs_sellable_stock_and_inbound_are_counted_once(self):
+        self.inventory = [("WM-B", 100.0, 50.0, date.today())]
+        self.categories = [("WM-B", "D")]
+        self.sales_history = [("WM-B", date.today() - timedelta(days=i), 10) for i in range(7, 0, -1)]
+        self.clearance = []
+        data = self.client.get('/data').get_json()
+        main = data['sheets']['日常补货']
+        self.assertEqual([100, 50, 10, 10, 15], main['rows'][0][4:9])
+        self.assertIn('不含在途', main['header_comments']['4'])
+        self.assertEqual('沃尔玛WFS库存', data['generation']['inventory_source'])
+        preview = self.client.post('/data', json={}).get_json()['rows'][0]
+        self.assertEqual((100, 50), (preview['stock'], preview['transit']))
+        self.assertEqual(preview['quantity'], main['rows'][0][9])
+        self.assertFalse(any('v_KuCun1' in sql for sql in self.queries))
 
     def test_classifications_include_walmart_order_store(self):
         self.categories = [("WM-A", " D "), ("WM-B", " C ")]

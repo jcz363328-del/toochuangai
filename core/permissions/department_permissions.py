@@ -231,7 +231,7 @@ PERMISSION_CONFIG = {
         'description': 'AI部独立Vue补货中心，按店铺权限查看库存和逐行动态销量走势'
     },
     'daily_replenishment_operation': {
-        'name': '智能补货中心-亚马逊',
+        'name': '智能补货中心',
         'allowed_departments': ['运营部', 'AI部', '总经办'],
         'description': '智能补货中心-亚马逊版多工作表刷新功能，运营人员按 v_PinPaiDianPu.YunYing 查看本人店铺'
     },

@@ -47,6 +47,23 @@ def empty_context(**overrides):
 
 
 class SmartReplenishmentTests(unittest.TestCase):
+    def test_legacy_context_fills_new_defaults_and_preserves_overrides(self):
+        legacy_params = dict(smart.DEFAULT_PARAMS, target_a=100, min_gap=80)
+        legacy_params.pop("target_unclassified")
+        context = empty_context(params=legacy_params)
+        rows = [make_row(available=60),
+                make_row(sku="UNKNOWN", category=None, available=20)]
+        results = smart.suggest(rows, context, params={"target_a": 120})
+        self.assertEqual(600, results["SKU-A"]["qty"])
+        self.assertEqual(300, results["UNKNOWN"]["qty"])
+        self.assertEqual(100, legacy_params["target_a"])
+        self.assertNotIn("target_unclassified", legacy_params)
+        self.assertEqual(80, smart.DEFAULT_PARAMS["target_a"])
+        # Cached rule values still apply after filling missing defaults.
+        blocked = smart.suggest([make_row(available=92.5)], context)["SKU-A"]
+        self.assertEqual(0, blocked["qty"])
+        self.assertIn("不足起补缺口80", blocked["no_order_reason"])
+
     def test_main_gap_uses_target_days_and_rounds_to_tier(self):
         rows = [make_row(available=60, daily=10)]
         result = smart.suggest(rows, empty_context())["SKU-A"]

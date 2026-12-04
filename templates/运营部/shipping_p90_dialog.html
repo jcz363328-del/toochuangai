@@ -1,0 +1,23 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/shipping-p90.css', v='20261203') }}">
+<dialog class="dlg shipping-p90-dialog" id="shippingP90Dialog" aria-labelledby="shippingP90Title" aria-describedby="shippingP90Description">
+    <header class="dlg-head">
+        <div><h3 id="shippingP90Title">物流 P90 运输时效</h3><p>按目的国家与物流方式查看历史运输参考</p></div>
+        <button class="icon-btn" id="shippingP90Close" type="button" aria-label="关闭物流时效">×</button>
+    </header>
+    <div class="shipping-p90-intro">
+        <p id="shippingP90Description">P90 表示历史样本中约 90% 的运输在该天数内完成。此处为至签收的运输参考，上架时间需另行核实。</p>
+        {% if shipping_p90_reference %}<p class="shipping-p90-period">统计区间：{{ shipping_p90_reference.start }} 至 {{ shipping_p90_reference.end }} · 更新于 {{ shipping_p90_reference.as_of }}</p>{% endif %}
+    </div>
+    <div class="shipping-p90-filters">
+        <label>目的国家<select id="shippingP90Country"><option value="">全部国家</option></select></label>
+        <label class="shipping-p90-search">物流方式<input id="shippingP90Search" type="search" placeholder="搜索物流方式" autocomplete="off"></label>
+        <span id="shippingP90Count" role="status" aria-live="polite"></span>
+    </div>
+    <div class="shipping-p90-table-wrap" tabindex="0" aria-label="物流时效列表，可滚动查看">
+        <table class="shipping-p90-table"><thead><tr><th scope="col">目的国家</th><th scope="col">物流方式</th><th scope="col">P90 时效</th><th scope="col">样本 / 票</th><th scope="col">参考状态</th></tr></thead><tbody id="shippingP90Rows"></tbody></table>
+        <p class="shipping-p90-empty" id="shippingP90Empty" hidden>没有匹配的物流线路，请调整筛选条件。</p>
+    </div>
+    <footer class="shipping-p90-foot">不足 5 票标记为“样本不足”，仅供参考。历史时效会随线路和运输情况变化。</footer>
+</dialog>
+<script type="application/json" id="shippingP90Data">{{ shipping_p90_reference|default(none)|tojson }}</script>
+<script defer src="{{ url_for('static', filename='js/shipping-p90.js', v='20261203') }}"></script>

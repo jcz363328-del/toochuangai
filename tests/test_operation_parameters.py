@@ -101,6 +101,27 @@ class OperationParametersTests(unittest.TestCase):
             self.assertEqual(200, default)
             self.assertEqual(400, custom)
 
+    def test_embedded_page_recalculates_legacy_shared_context(self):
+        dataset = build_sample_dataset()
+        dataset["rows"] = [make_row(store="12", available=60, daily=10)]
+        context = empty_context()
+        context["params"].pop("target_unclassified")
+        payload = operation._sheet_payload({"main": dataset, "sheets": {}})
+        payload["generation"]["shared_revision"] = "legacy-params"
+        payload["calculation_context"] = dict(context, ocean=[], clearance=[])
+        with app_module.app.app_context():
+            shared = operation.get_shared_snapshot_path()
+            operation.save_json_snapshot(shared, payload)
+            original = shared.read_bytes()
+        with patch.object(base, "sf_db", side_effect=AssertionError("Unexpected database query")):
+            response = self.client.get("/ai/daily-replenishment-operation?embedded=1")
+        self.assertEqual(200, response.status_code)
+        self.assertIn("/api/ai/daily-replenishment-operation/refresh", response.get_data(as_text=True))
+        with app_module.app.app_context():
+            personal = operation.load_snapshot(operation._parameter_snapshot_path("dev_PARAM_A"))
+        self.assertEqual(200, personal["sheets"][base.SHEET_NAME]["rows"][0][13])
+        self.assertEqual(original, shared.read_bytes())
+
     def test_saving_parameters_recalculates_only_quantities_in_private_snapshot(self):
         dataset = build_sample_dataset()
         dataset["rows"] = [make_row(store="12", available=60, daily=10)]

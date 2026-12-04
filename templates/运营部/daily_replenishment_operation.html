@@ -62,6 +62,7 @@
         </div>
             <div class="topbar-right">
                 <div class="head-actions">
+                    {% include "运营部/shipping_p90_button.html" %}
                     {% block platform_actions %}{% if can_write %}
                     <label class="btn" for="file" id="fileLabel">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V9m0 0 4 4m-4-4L8 13M5 4h14"/></svg>
@@ -2923,5 +2924,6 @@ const CONF = {
     await Promise.all([parametersReady, CONF.preferencesUrl ? restorePreferences() : null]);
 })();
 </script>
+{% include "运营部/shipping_p90_dialog.html" %}
 </body>
 </html>

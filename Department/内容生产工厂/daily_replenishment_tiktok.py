@@ -14,19 +14,24 @@ from threading import Lock
 from typing import Any
 
 from integrations import purchase_audit
+from integrations.sellfox import sellfox_purchase
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file, session
 from openpyxl import Workbook, load_workbook
 
 import daily_replenishment as base
 from daily_replenishment_operation import (
+    PURCHASE_PLAN_WAREHOUSE,
     _current_user_name,
     _normalized_store,
+    _purchase_plan_confirmed_rows,
+    _sellfox_purchase_payload,
     _snapshot_owner_key,
     get_store_permissions,
 )
 from department_permissions import require_permission
 from tools import escape_sql_literal
 from .tiktok_purchase_recommendation import normalize_params, recommend_purchase
+from Department.运营部.shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
 
 
 daily_replenishment_tiktok_bp = Blueprint("daily_replenishment_tiktok", __name__)
@@ -912,12 +917,10 @@ def _save_quantity_changes(snapshot: Path, access: dict[str, Any], changes: list
 @daily_replenishment_tiktok_bp.get("/ai/daily-replenishment-tiktok")
 @require_permission(PERMISSION_NAME)
 def page():
-    if request.args.get("embedded") != "1":
-        return render_template("运营部/replenishment_platform_workspace.html", active_platform="tiktok")
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     snapshot, shared = _resolve_snapshot_for_user(user_name)
-    return render_template("内容生产工厂/daily_replenishment_tiktok.html", snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared), initial_data=None, operator_stores=sorted(access["read_stores"]), can_write=bool(access["can_write"]))
+    return render_template("内容生产工厂/daily_replenishment_tiktok.html", snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared), initial_data=None, operator_stores=sorted(access["read_stores"]), can_write=bool(access["can_write"]), shipping_p90_reference=SHIPPING_P90_REFERENCE, platform_workspace=request.args.get("embedded") != "1")
 
 
 @daily_replenishment_tiktok_bp.post("/api/ai/daily-replenishment-tiktok/refresh")
@@ -1075,6 +1078,78 @@ def download():
     if snapshot is None:
         return jsonify({"success": False, "message": "今日快照尚未生成"}), 404
     return send_file(snapshot, as_attachment=True, download_name=snapshot.name)
+
+
+@daily_replenishment_tiktok_bp.post("/api/ai/daily-replenishment-tiktok/purchase-plan/create")
+@require_permission(PERMISSION_NAME)
+def create_sellfox_purchase_plan():
+    user_name = _current_user_name()
+    _, access = scoped_query_executor(user_name)
+    if not user_name or not access.get("can_write"):
+        return jsonify(success=False, message="当前用户没有创建采购计划的权限"), 403
+    body = request.get_json(silent=True)
+    confirmations = body.get("items") if isinstance(body, dict) else None
+    if not isinstance(confirmations, list) or not confirmations:
+        return jsonify(success=False, message="请先选择采购明细"), 400
+    try:
+        with _refresh_lock:
+            snapshot, shared = _resolve_snapshot_for_user(user_name)
+            if snapshot is None:
+                return jsonify(success=False, message="请先生成今日快照"), 404
+            payload = _scope_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
+            main = (payload.get("sheets") or {}).get(MAIN_SHEET) or {}
+            columns = main.get("columns") or []
+            if any(name not in columns for name in ("SKU", "店铺", "运营", "订货量")):
+                raise base.DailyReplenishmentError("快照缺少采购明细列，请重新生成")
+            source_rows = main.get("rows") or []
+            writable = {_normalized_store(value) for value in access.get("write_stores") or set()}
+            for raw in confirmations:
+                if not isinstance(raw, dict):
+                    raise base.DailyReplenishmentError("采购明细格式不正确")
+                index = raw.get("index")
+                if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(source_rows):
+                    raise base.DailyReplenishmentError("采购明细已变化，请刷新后重新确认")
+                row = source_rows[index]
+                if _normalized_store(row[columns.index("店铺")]) not in writable:
+                    return jsonify(success=False, message="所选商品含无写入权限的店铺"), 403
+                for key, column in (("sku", "SKU"), ("store", "店铺"), ("operator", "运营")):
+                    if key in raw and str(raw[key] or "").strip() != str(row[columns.index(column)] or "").strip():
+                        raise base.DailyReplenishmentError("快照内容已变化，请刷新后重新确认")
+                if isinstance(raw.get("quantity"), bool):
+                    raise base.DailyReplenishmentError("采购数量必须是大于 0 的整数")
+            # Share Amazon's SKU mapping, notes, quantity validation and draft format.
+            rows = _purchase_plan_confirmed_rows(main, confirmations)
+            api_payload = _sellfox_purchase_payload(rows, user_name)
+            api_payload["note"] = f"智能补货中心-TikTok · {user_name}"
+            sources = [source_rows[item["index"]][columns.index("SKU")] for item in confirmations]
+            if shared:
+                own = get_snapshot_path(user_name=user_name)
+                own.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(snapshot, own)
+                snapshot = own
+            _save_quantity_changes(snapshot, access, confirmations)
+        ledger = get_output_dir(create=True) / "_采购计划" / "sellfox_requests.sqlite"
+        with purchase_audit.trace(module="TK补货", action="赛狐创建采购计划",
+                                 user_id=str(session.get("feishu_user_id") or ""), user_name=user_name,
+                                 items=purchase_audit.template_items(rows, sources),
+                                 queue_dir=get_output_dir(create=True) / "_留痕补偿", snapshot=snapshot.name) as audit:
+            result, reused = sellfox_purchase.create_once(api_payload, ledger)
+            audit.result, audit.reused = result, reused
+        return jsonify(success=True, audit_id=audit.id, audit_pending=audit.pending,
+                       message="该采购计划已创建，请到赛狐查看" if reused else "已在赛狐保存采购计划",
+                       data=result, reused=reused, item_count=len(rows), creator=user_name,
+                       warehouse=PURCHASE_PLAN_WAREHOUSE)
+    except base.DailyReplenishmentError as exc:
+        return jsonify(success=False, message=str(exc)), 400
+    except purchase_audit.AuditUnavailable as exc:
+        return jsonify(success=False, message=str(exc)), 503
+    except sellfox_purchase.PurchaseRejected as exc:
+        return jsonify(success=False, message=str(exc)), 400
+    except sellfox_purchase.PurchaseUncertain as exc:
+        return jsonify(success=False, message=str(exc), uncertain=True), 409
+    except Exception:
+        current_app.logger.exception("Failed to create TikTok Sellfox purchase plan")
+        return jsonify(success=False, message="创建采购计划失败，请联系管理员检查赛狐连接"), 500
 
 
 @daily_replenishment_tiktok_bp.route("/api/ai/daily-replenishment-tiktok/purchase-plan", methods=("GET", "POST"))

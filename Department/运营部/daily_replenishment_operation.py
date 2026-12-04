@@ -26,6 +26,7 @@ from integrations import purchase_audit
 from department_permissions import require_permission, is_local_superadmin
 from bjc import dui_db
 from tools import escape_sql_literal
+from .shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
 
 
 daily_replenishment_operation_bp = Blueprint("daily_replenishment_operation", __name__)
@@ -1007,8 +1008,6 @@ def _attach_client_cache_meta(
 @daily_replenishment_operation_bp.get("/ai/daily-replenishment-operation")
 @require_permission(PERMISSION_NAME)
 def page():
-    if request.args.get("embedded") != "1":
-        return render_template("运营部/replenishment_platform_workspace.html", active_platform="amazon")
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     stores = set(access["read_stores"])
@@ -1025,6 +1024,8 @@ def page():
             initial_data=None,
             operator_stores=sorted(stores),
             can_write=bool(access["can_write"]),
+            shipping_p90_reference=SHIPPING_P90_REFERENCE,
+            platform_workspace=request.args.get("embedded") != "1",
         )
     )
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"

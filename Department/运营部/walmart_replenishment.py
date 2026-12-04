@@ -7,6 +7,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from core.database.bjc import sf_db
 from department_permissions import require_permission
+from .shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
 from Department.内容生产工厂.tiktok_purchase_recommendation import (
     adjusted_sales, get_sales_by_window, normalize_params, recommend_purchase, safe_float,
 )
@@ -23,10 +24,10 @@ PURCHASE_PARAMETER_KEYS = (
 @bp.get("/ai/walmart-replenishment")
 @require_permission(PERMISSION)
 def page():
-    if request.args.get("embedded") != "1":
-        return render_template("运营部/replenishment_platform_workspace.html", active_platform="walmart")
     return render_template("运营部/walmart_workspace.html", platform_name="沃尔玛", can_write=False,
-                           snapshot={"available": False}, operator_stores=[], purchase_defaults=normalize_params())
+                           snapshot={"available": False}, operator_stores=[], purchase_defaults=normalize_params(),
+                           shipping_p90_reference=SHIPPING_P90_REFERENCE,
+                           platform_workspace=request.args.get("embedded") != "1")
 
 
 @bp.get("/ai/walmart-replenishment/inputs")
@@ -50,12 +51,12 @@ def preview():
     # Share TikTok's defaults, trend adjustment, thresholds and purchase tiers.
     params = normalize_params({key: body[key] for key in PURCHASE_PARAMETER_KEYS if key in body})
     inventory = sf_db("""
-        SELECT SKU, SUM(CAST(ISNULL(ShuLiang,0) AS FLOAT)),
+        SELECT LTRIM(RTRIM(SKU)), SUM(CAST(ISNULL(WFSKeShou,0) AS FLOAT)),
                SUM(CAST(ISNULL(ZaiTu,0) AS FLOAT)), MAX(RiQi)
-        FROM v_KuCun1
-        WHERE BuMen=N'沃尔玛' AND NULLIF(LTRIM(RTRIM(SKU)), '') IS NOT NULL
-          AND RiQi=(SELECT MAX(RiQi) FROM v_KuCun1 WHERE BuMen=N'沃尔玛')
-        GROUP BY SKU ORDER BY SKU
+        FROM dbo.Walmart_WFS_KuCun
+        WHERE NULLIF(LTRIM(RTRIM(SKU)), '') IS NOT NULL
+          AND RiQi=(SELECT MAX(RiQi) FROM dbo.Walmart_WFS_KuCun)
+        GROUP BY LTRIM(RTRIM(SKU)) ORDER BY LTRIM(RTRIM(SKU))
     """) or []
     sales_history = defaultdict(list)
     start = date.today() - timedelta(days=15)
@@ -77,7 +78,9 @@ def preview():
     """) or []}
     clearance = {str(sku).strip() for sku in sf_db("""
         SELECT DISTINCT q.SKU FROM QingHuo q
-        WHERE EXISTS (SELECT 1 FROM v_KuCun1 i WHERE i.BuMen=N'沃尔玛' AND i.SKU=q.SKU)
+        WHERE EXISTS (SELECT 1 FROM dbo.Walmart_WFS_KuCun i
+                      WHERE i.RiQi=(SELECT MAX(RiQi) FROM dbo.Walmart_WFS_KuCun)
+                        AND LTRIM(RTRIM(i.SKU))=LTRIM(RTRIM(q.SKU)))
     """) or []}
     rows = []
     main_rows, trend_rows, comments, styles = [], [], {}, {}
@@ -102,8 +105,9 @@ def preview():
                 SELECT 'mark-new-local', ZhuSKU FROM v_到本地仓日期
                 WHERE MinRiQi>=DATEADD(day,-90,CAST(GETDATE() AS date))
             ) marks
-            WHERE EXISTS (SELECT 1 FROM v_KuCun1 i
-                          WHERE i.BuMen=N'沃尔玛' AND i.SKU=marks.SKU)
+            WHERE EXISTS (SELECT 1 FROM dbo.Walmart_WFS_KuCun i
+                          WHERE i.RiQi=(SELECT MAX(RiQi) FROM dbo.Walmart_WFS_KuCun)
+                            AND LTRIM(RTRIM(i.SKU))=LTRIM(RTRIM(marks.SKU)))
         """) or []:
             product_marks[str(sku).strip()].add(kind)
     end = date.today() - timedelta(days=1)
@@ -149,12 +153,15 @@ def preview():
     if workspace:
         response = jsonify(success=True, stores=[INVENTORY_STORE], generation={
             "sales_end": end.isoformat(), "sales_source": "沃尔玛订单",
+            "inventory_source": "沃尔玛WFS库存",
             "purchase_parameters": {key: params[key] for key in PURCHASE_PARAMETER_KEYS},
         }, snapshot={"available": bool(inventory), "modified_at": str(inventory[0][3]) if inventory else ""},
             sheets={
                 "日常补货": {"columns": ["运营", "店铺", "分类", "SKU", "总库存", "待到货", "日均销量",
                                         "不含待到货量的可售天数", "含待到货量的可售天数", "订货量", "订货后可售天数"],
-                             "rows": main_rows, "comments": comments, "styles": styles},
+                             "rows": main_rows, "comments": comments, "styles": styles,
+                             "header_comments": {"4": "WFS可售库存，按SKU汇总，不含在途库存。",
+                                                 "5": "WFS在途库存，单独计入含待到货量的可售天数。"}},
                 "近15天销量": {"columns": ["SKU", *(day.isoformat() for day in dates)], "rows": trend_rows},
             })
         china_day = (datetime.now(timezone.utc) + timedelta(hours=8)).date().isoformat()
