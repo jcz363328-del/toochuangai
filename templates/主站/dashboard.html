@@ -1,10 +1,10 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>图创AI系统 - 主控制台</title>
-    <link href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}" rel="preload" as="style" onload="this.onload=null;this.rel='stylesheet'">
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; font-family: 'Microsoft YaHei', Arial, sans-serif; background: #f7f9fc; color: #111827; min-height: 100vh; }
@@ -158,6 +158,7 @@
             .brand, .brand-title { font-size: 24px; }
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261204-entry">
 </head>
 <body>
 {% macro resolve_href(fname) -%}
@@ -310,6 +311,14 @@
         <button class="side-nav-item" type="button" data-department="support"><i class="fa-regular fa-user"></i><span>支持职能</span></button>
     </aside>
     <main class="dashboard-content" id="dashboard-overview">
+    {% if dashboard_deferred %}
+    <section class="dashboard-loading" aria-busy="true" aria-live="polite">
+        <h1 class="workspace-title">我的收藏</h1>
+        <p id="dashboardLoadingStatus">正在加载工作台…</p>
+        <div class="workspace-grid" aria-hidden="true">{% for index in range(6) %}<div class="workspace-card dashboard-placeholder"></div>{% endfor %}</div>
+        <button id="dashboardRetry" type="button" hidden>重新加载</button>
+    </section>
+    {% endif %}
     <div class="section-title"><i class="fa-regular fa-star"></i>我的收藏</div>
     <div class="quick-grid" id="quickFavorites">
         {% if user_id %}
@@ -507,8 +516,18 @@
     </div>
     <button onclick="document.getElementById('dev-panel').style.display='none'" style="position: absolute; top: 5px; right: 8px; background: none; border: none; font-size: 16px; cursor: pointer;">×</button>
 </div>
+<script id="dashboardClientConfig" type="application/json">{{ {
+    'deferred': dashboard_deferred|default(false),
+    'bootstrapUrl': url_for('dashboard_bootstrap'),
+    'userKey': permission_debug_user_name or user_id or user_name or 'guest',
+    'allowedFunctions': dashboard_allowed_functions or [],
+    'clearDebugUrl': url_for('permission_debug_clear')
+}|tojson }}</script>
+<script src="{{ url_for('static', filename='js/dashboard_bootstrap.js') }}?v=20261204-entry"></script>
 <script src="{{ url_for('static', filename='js/dashboard_favorites_store.js') }}?v=20261201-first-paint"></script>
 <script>
+window.dashboardControllerReady = (async function () {
+    const bootstrap = await window.dashboardBootstrapReady;
     function _logMenuClick(menu, href) {
         const payload = JSON.stringify({menu: menu || '', href: href || ''});
         try {
@@ -598,11 +617,11 @@
     async function initFavorites() {
         const grid = document.getElementById('quickFavorites');
         if (!grid) return;
-        const userKey = {{ (permission_debug_user_name or user_id or user_name or 'guest')|tojson }};
+        const userKey = bootstrap.userKey;
         // Feature-hub favorites are persisted in localStorage.  Keep their
         // permission key alongside the display label so a stale favorite
         // cannot bypass the current dashboard permission result.
-        const allowedFunctions = new Set({{ (dashboard_allowed_functions or [])|tojson }});
+        const allowedFunctions = new Set(bootstrap.allowedFunctions);
         const permissionByMenu = Object.freeze({
             '日常补货': 'daily_replenishment',
             '智能补货中心-AI版': 'replenishment_vben',
@@ -981,7 +1000,7 @@
             restoreBtn.addEventListener('click', function() {
                 restoreBtn.disabled = true;
                 restoreBtn.textContent = '恢复中…';
-                window.location.href = '{{ url_for("permission_debug_clear") }}';
+                window.location.href = bootstrap.clearDebugUrl;
             });
         }
         document.addEventListener('keydown', function(event) {
@@ -996,14 +1015,16 @@
         }
     });
 
+    window._logMenuClick = _logMenuClick;
     window.dashboardFavoritesReady = initFavorites();
     bindClickableElements();
     bindSearch();
     bindSideNavigation();
     bindIdentitySwitcher();
+})();
 </script>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261110-audit">
+
 <script id="workspaceCatalog" type="application/json">{{ (workspace_catalog or {})|tojson }}</script>
-<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261203-replenishment-default"></script>
+<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261204-entry"></script>
 </body>
 </html>

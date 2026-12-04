@@ -1,5 +1,6 @@
 (async function () {
     'use strict';
+    if (window.dashboardControllerReady) await window.dashboardControllerReady;
     const sidebar = document.querySelector('.side-nav');
     const content = document.querySelector('.dashboard-content');
     if (!sidebar || !content) return;
@@ -224,6 +225,7 @@
     });
     document.getElementById('featureSearch')?.addEventListener('input', event => applyWorkspaceSearch(event.target.value));
     render('favorites');
+    performance.mark('dashboard-content-ready');
     window.addEventListener('dashboard-favorites-updated', event => {
         if (event.detail?.userKey !== userKey) return;
         if (selected === 'favorites') render('favorites');

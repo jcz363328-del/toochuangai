@@ -166,6 +166,46 @@ class FeishuEntryPerformanceTests(unittest.TestCase):
         self.assertNotIn('ou_one', manager._user_info_cache)
         self.assertNotIn('secret', str(manager._authenticated_identity_cache))
 
+    def check_token_header(self, header_token, bound_app='app-one'):
+        dependencies = {name: Mock() for name in inspect.signature(session_identity.check_feishu_user).parameters}
+        manager = Mock()
+        manager.get_user_info_by_token.return_value = {'open_id': 'ou_one'}
+        bind, clear = Mock(), Mock()
+        sync = partial(session_identity._sync_feishu_identity_via_current_app,
+            FEISHU_CONFIG={'app_id': 'app-one'}, _bind_feishu_session=bind,
+            _clear_feishu_identity_session=clear, _debug_log_elapsed=Mock(),
+            _get_feishu_user_access_token=lambda: 'same-token', _safe_debug_print=Mock(),
+            permission_manager=manager, request=request, session=session, time=time)
+        tracked_sync = Mock(side_effect=sync)
+        dependencies.update(app=self.app, env=lambda *args: '0', is_local_superadmin=lambda: False,
+            request=request, session=session, time=time, jsonify=jsonify, redirect=redirect, url_for=url_for,
+            _get_feishu_user_access_token=lambda: 'same-token',
+            _sync_feishu_identity_via_current_app=tracked_sync)
+        with self.app.test_request_context('/dashboard', base_url='https://example.test',
+                headers={'X-Lark-User-Access-Token': header_token}):
+            session.update(feishu_user_id='ou_one', feishu_identity_app_id=bound_app)
+            session_identity.check_feishu_user(**dependencies)
+        return manager, bind, clear, tracked_sync
+
+    def test_unchanged_feishu_header_reuses_bound_identity_without_clearing_permissions(self):
+        manager, bind, clear, sync = self.check_token_header('same-token')
+        sync.assert_called_once_with(force_refresh=False)
+        manager.get_user_info_by_token.assert_not_called()
+        bind.assert_not_called()
+        clear.assert_not_called()
+
+    def test_different_header_token_is_still_verified_and_rebound(self):
+        manager, bind, clear, sync = self.check_token_header('different-token')
+        sync.assert_called_once_with(force_refresh=True)
+        manager.get_user_info_by_token.assert_called_once_with('different-token')
+        clear.assert_called_once_with()
+        bind.assert_called_once()
+
+    def test_same_token_from_different_app_still_requires_verification(self):
+        manager, bind, clear, sync = self.check_token_header('same-token', bound_app='other-app')
+        manager.get_user_info_by_token.assert_called_once_with('same-token')
+        bind.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()

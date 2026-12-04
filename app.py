@@ -16,7 +16,7 @@ import time
 from core.permissions.business_analysis_guard import require_business_analysis_access
 from core.service_processes import start_background_process, start_powershell_service
 from threading import Lock, Thread
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for, flash, send_from_directory, send_file, g, stream_with_context, abort
+from flask import Flask, render_template, request, jsonify, session, redirect, url_for, flash, send_from_directory, send_file, g, stream_with_context, abort, make_response
 from openai import OpenAI
 from datetime import datetime, timedelta, date
 import os
@@ -3304,11 +3304,11 @@ def _feishu_try_decrypt_callback_data(data):
 
 @app.route('/')
 def index():
-    """主页 - 默认跳转到主控制台"""
+    """桌面主页直接显示控制台，避免额外的页面重定向。"""
     force_desktop = str(request.args.get('desktop') or '').strip() in {'1', 'true', 'yes'}
     if (not force_desktop) and _is_mobile_request():
         return redirect(url_for('dashboard_mobile'))
-    return redirect(url_for('dashboard'))
+    return dashboard()
 
 
 def _build_dashboard_store_tier_index(snapshot):
@@ -3331,6 +3331,35 @@ def _get_dashboard_store_tiers(user_name):
 
 @app.route('/dashboard')
 def dashboard():
+    force_desktop = str(request.args.get('desktop') or '').strip() in {'1', 'true', 'yes'}
+    if (not _is_mobile_request() or force_desktop) and session.get('feishu_user_id'):
+        response = make_response(render_template('主站/dashboard.html',
+            dashboard_deferred=True, user_id=session['feishu_user_id'],
+            user_name=session.get('feishu_user_name', '用户'),
+            accessible_functions=[], dashboard_allowed_functions=[],
+            workspace_catalog={}, can_access_ai_workspace=False,
+            can_switch_identity=False, can_video_claw=False,
+            can_business_analysis=False, can_value_evaluation=False,
+            permission_debug_departments=[], permission_debug_user_name='',
+            dashboard_store_tiers=[]))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    return _render_dashboard()
+
+
+@app.route('/api/dashboard/bootstrap')
+def dashboard_bootstrap():
+    if not session.get('feishu_user_id'):
+        return jsonify(success=False, auth_url=url_for('feishu_auth', next=url_for('dashboard'))), 401
+    html = _render_dashboard()
+    if not isinstance(html, str):
+        return html
+    response = jsonify(success=True, html=html)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def _render_dashboard():
     return _dashboard_routes.dashboard(
         _can_access_ai_workspace=_can_access_ai_workspace,
         _can_dashboard_switch_identity=_can_dashboard_switch_identity,

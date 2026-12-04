@@ -606,12 +606,16 @@ def check_feishu_user(
 
         _safe_debug_print(f"🌐 尝试通过当前飞书应用获取用户信息...")
         identity_started_at = time.perf_counter()
-        user_info = _sync_feishu_identity_via_current_app(force_refresh=bool(request_token))
+        # Feishu may send the same token on every navigation. The identity
+        # helper still checks the app binding; an unchanged, valid token does
+        # not need another binding that clears this user's permission caches.
+        refresh_identity = bool(request_token and request_token != current_token)
+        user_info = _sync_feishu_identity_via_current_app(force_refresh=refresh_identity)
         _debug_log_elapsed(
             "before_request_identity_sync",
             identity_started_at,
             path=request.path,
-            force_refresh=bool(request_token),
+            force_refresh=refresh_identity,
             ok=bool(user_info),
             has_request_token=bool(request_token)
         )

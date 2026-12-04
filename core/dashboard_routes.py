@@ -110,7 +110,7 @@ def dashboard(
 ):
     """主控制台"""
     dashboard_started_at = time.perf_counter()
-    force_desktop = str(request.args.get('desktop') or '').strip() in {'1', 'true', 'yes'}
+    force_desktop = request.endpoint == 'dashboard_bootstrap' or str(request.args.get('desktop') or '').strip() in {'1', 'true', 'yes'}
     if (not force_desktop) and _is_mobile_request():
         _debug_log_elapsed("dashboard_redirect_mobile", dashboard_started_at, path=request.path)
         return redirect(url_for('dashboard_mobile'))
