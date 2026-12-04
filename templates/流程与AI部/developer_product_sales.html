@@ -3,6 +3,7 @@
 <title>我开发的产品销售</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f7fb;color:#172033;font-family:"Microsoft YaHei",Arial,sans-serif}header{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff}.bar,main{width:min(1400px,calc(100% - 28px));margin:auto}.bar{min-height:60px;display:flex;align-items:center;justify-content:space-between;gap:12px}.bar h1{font-size:19px;margin:0}.back{color:#fff;text-decoration:none;border:1px solid #ffffff66;border-radius:8px;padding:7px 12px}.filters,.metric,.panel{background:#fff;border:1px solid #e2e8f2;border-radius:14px;box-shadow:0 5px 20px #26365d0d}.identity{font-size:13px;opacity:.9}.filters{display:flex;flex-wrap:wrap;align-items:end;gap:14px;padding:18px;margin:18px 0}.field{display:grid;gap:6px}.field label,.status,.note{font-size:13px;color:#64748b}.field input{height:40px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit}.run{height:40px;border:0;border-radius:8px;padding:0 24px;color:#fff;background:#4f46e5;font-weight:700;cursor:pointer}.run:disabled{opacity:.55}.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}.metric{padding:16px}.metric span{display:block;color:#64748b;font-size:13px;margin-bottom:7px}.metric strong{font-size:24px;font-variant-numeric:tabular-nums}.progress{height:8px;background:#e9edf5;border-radius:999px;overflow:hidden;margin-top:10px}.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4f46e5,#8b5cf6);transition:width .25s}.panel{padding:18px;margin-bottom:22px}.panel h2{font-size:16px;margin:0 0 14px}.chart{height:260px;position:relative}.chart canvas{width:100%;height:100%}.table-wrap{overflow:auto;max-height:520px}table{width:100%;border-collapse:collapse;font-size:13px}th{position:sticky;top:0;background:#f8fafc;color:#475569;text-align:right}th:first-child,td:first-child{text-align:left}th,td{padding:10px 12px;border-bottom:1px solid #edf1f7;white-space:nowrap}td{text-align:right;font-variant-numeric:tabular-nums}.empty{text-align:center!important;color:#94a3b8;padding:32px!important}@media(max-width:850px){.summary{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.field,.field input,.run{width:100%}.summary{grid-template-columns:1fr}.bar{align-items:flex-start;padding:12px 0}.identity{display:block}}
+.chart-legend{display:flex;gap:20px;align-items:center;margin:-3px 0 10px;font-size:13px;color:#64748b}.chart-legend span{display:inline-flex;align-items:center;gap:6px}.chart-legend i{width:18px;height:3px;border-radius:2px;background:#4f46e5}.chart-legend .profit-key{background:#10b981}
 .field select{height:40px;min-width:180px;max-width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit;background:#fff}.field select:disabled{background:#f1f5f9;color:#64748b}
 </style></head><body>
 <header><div class="bar"><div><h1>我开发的产品销售</h1><span class="identity">当前开发人：<span id="currentDeveloper">{{ developer or '未识别' }}</span></span></div><a class="back" href="{{ url_for('dashboard') }}">返回首页</a></div></header>
@@ -15,7 +16,7 @@
 {% endif %}
 <div class="field"><label for="start">开始日期</label><input id="start" type="date" value="{{ default_start }}" max="{{ default_end }}"></div><div class="field"><label for="end">结束日期</label><input id="end" type="date" value="{{ default_end }}" max="{{ default_end }}"></div><button id="run" class="run" type="button" {% if can_select_developer %}disabled{% endif %}>查询</button><span id="status" class="status" role="status">{{ '正在加载开发人与店铺...' if can_select_developer else '请输入店铺号后查询' }}</span></section>
 <section class="summary"><div class="metric"><span>区间销售额</span><strong id="sales">--</strong></div><div class="metric"><span>区间毛利润</span><strong id="profit">--</strong></div><div class="metric"><span>区间毛利率</span><strong id="margin">--</strong></div><div class="metric"><span id="cumulativeLabel">累计销售额</span><strong id="cumulative">--</strong><div class="progress"><i id="progressBar"></i></div><div id="progressText" class="note"></div></div></section>
-<section class="panel"><h2>每日销售与毛利润</h2><div class="chart"><canvas id="chart"></canvas></div></section>
+<section class="panel"><h2>每日销售与毛利润</h2><div class="chart-legend"><span><i></i>销售额</span><span><i class="profit-key"></i>毛利润</span></div><div class="chart"><canvas id="chart" role="img" aria-label="每日销售额与毛利润趋势，包含负值"></canvas></div></section>
 <section class="panel"><h2>每日明细</h2><div class="table-wrap"><table><thead><tr><th>日期</th><th>销售额</th><th>毛利润</th><th>毛利率</th></tr></thead><tbody id="rows"><tr><td colspan="4" class="empty">请选择日期后查询</td></tr></tbody></table></div></section>
 </main><script>
 const $=id=>document.getElementById(id);let result=null;const money=n=>Number(n||0).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});const pct=n=>n==null?'--':(Number(n)*100).toFixed(2)+'%';
@@ -45,7 +46,36 @@ if(!json.stores.length){$('store').add(new Option(json.developer?'该开发人�
 else{$('store').disabled=false;$('run').disabled=false;$('status').textContent=`已匹配 ${json.stores.length} 个店铺，请选择日期后查询`;}
 }catch(error){if(error.name!=='AbortError'){$('store').replaceChildren(new Option('店铺加载失败',''));$('status').textContent=error.message;if(initial){$('developer').replaceChildren(new Option('加载失败，点击重试',''));$('developer').disabled=false;}}}
 }
-function draw(){if(!result)return;const c=$('chart'),box=c.parentElement,r=devicePixelRatio||1,w=box.clientWidth,h=box.clientHeight;c.width=w*r;c.height=h*r;const x=c.getContext('2d');x.scale(r,r);x.clearRect(0,0,w,h);const p={l:68,r:22,t:18,b:42},cw=w-p.l-p.r,ch=h-p.t-p.b,d=result.daily;if(!d.length){x.fillStyle='#94a3b8';x.fillText('当前时间段暂无数据',p.l,p.t+30);return}const max=Math.max(1,...d.flatMap(v=>[v.sales,Math.max(0,v.profit)]));x.font='12px Arial';for(let i=0;i<=4;i++){const y=p.t+ch*i/4;x.strokeStyle='#e7ebf3';x.beginPath();x.moveTo(p.l,y);x.lineTo(w-p.r,y);x.stroke();x.fillStyle='#64748b';x.fillText(money(max*(1-i/4)),2,y+4)}const px=i=>p.l+(d.length===1?cw/2:cw*i/(d.length-1)),py=v=>p.t+ch*(1-v/max);[['sales','#4f46e5'],['profit','#10b981']].forEach(([key,color])=>{x.beginPath();d.forEach((v,i)=>i?x.lineTo(px(i),py(v[key])):x.moveTo(px(i),py(v[key])));x.strokeStyle=color;x.lineWidth=2.2;x.stroke()});const ticks=Math.min(8,d.length);x.fillStyle='#64748b';x.textAlign='center';for(let i=0;i<ticks;i++){const j=Math.round(i*(d.length-1)/Math.max(1,ticks-1));x.fillText(d[j].date.slice(5),px(j),h-17)}x.textAlign='start'}
+function draw(){
+if(!result)return;
+const c=$('chart'),box=c.parentElement,r=devicePixelRatio||1,w=box.clientWidth,h=box.clientHeight;
+c.width=w*r;c.height=h*r;
+const x=c.getContext('2d');x.scale(r,r);x.clearRect(0,0,w,h);x.font='12px Arial';
+const d=result.daily;
+if(!d.length){x.fillStyle='#94a3b8';x.fillText('当前时间段暂无数据',68,48);return}
+const values=d.flatMap(v=>[Number(v.sales),Number(v.profit)]);
+const lower=Math.min(0,...values),upper=Math.max(0,...values),span=upper-lower||1;
+const min=lower<0?lower-span*.08:0,max=upper>0?upper+span*.08:(lower<0?0:1);
+const labels=Array.from({length:5},(_,i)=>money(max-(max-min)*i/4));
+const p={l:Math.ceil(Math.max(...labels.map(label=>x.measureText(label).width)))+12,r:22,t:18,b:42};
+const cw=w-p.l-p.r,ch=h-p.t-p.b;
+const px=i=>p.l+(d.length===1?cw/2:cw*i/(d.length-1)),py=v=>p.t+ch*(max-v)/(max-min);
+for(let i=0;i<=4;i++){
+const y=p.t+ch*i/4;x.strokeStyle='#e7ebf3';x.beginPath();x.moveTo(p.l,y);x.lineTo(w-p.r,y);x.stroke();
+x.fillStyle='#64748b';x.fillText(labels[i],2,y+4);
+}
+x.save();x.strokeStyle='#94a3b8';x.setLineDash([4,4]);x.beginPath();x.moveTo(p.l,py(0));x.lineTo(w-p.r,py(0));x.stroke();x.restore();
+x.save();x.beginPath();x.rect(p.l,p.t,cw,ch);x.clip();
+for(const [key,color] of [['sales','#4f46e5'],['profit','#10b981']]){
+x.beginPath();d.forEach((v,i)=>i?x.lineTo(px(i),py(v[key])):x.moveTo(px(i),py(v[key])));
+x.strokeStyle=color;x.lineWidth=2.2;x.stroke();
+if(d.length===1){x.beginPath();x.arc(px(0),py(d[0][key]),3,0,Math.PI*2);x.fillStyle=color;x.fill();}
+}
+x.restore();
+const ticks=Math.min(8,d.length);x.fillStyle='#64748b';x.textAlign='center';
+for(let i=0;i<ticks;i++){const j=Math.round(i*(d.length-1)/Math.max(1,ticks-1));x.fillText(d[j].date.slice(5),px(j),h-17)}
+x.textAlign='start';
+}
 async function load(){
 const store=$('store').value.trim(),start=$('start').value,end=$('end').value;
 if(canSelectDeveloper&&!$('developer').value){$('status').textContent='请选择开发人';return}

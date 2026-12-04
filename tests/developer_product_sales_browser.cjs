@@ -27,6 +27,7 @@ const html = JSON.parse(rendered.stdout);
         const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
         const errors = [], queries = [];
         let failOptions = false;
+        let dailyRows = [{ date: '2026-11-05', sales: 1200, profit: 240, margin: 0.2 }];
         page.on('pageerror', error => errors.push(error.message));
         await page.route('https://sales.test/**', async route => {
             const url = new URL(route.request().url());
@@ -45,11 +46,13 @@ const html = JSON.parse(rendered.stdout);
             }
             if (url.pathname === '/api/ai/developer-product-sales') {
                 queries.push(Object.fromEntries(url.searchParams));
+                const sales = dailyRows.reduce((total, row) => total + row.sales, 0);
+                const profit = dailyRows.reduce((total, row) => total + row.profit, 0);
                 return route.fulfill({ json: { success: true, data: {
                     developer: url.searchParams.get('developer') || '普通开发人', store: Number(url.searchParams.get('store')),
-                    sales: 1200, profit: 240, margin: 0.2, cumulative_start: '2024-06-01',
+                    sales, profit, margin: sales ? profit / sales : null, cumulative_start: '2024-06-01',
                     cumulative_sales: 650000, progress: 1.3,
-                    daily: [{ date: '2026-11-05', sales: 1200, profit: 240, margin: 0.2 }],
+                    daily: dailyRows,
                 } } });
             }
             return route.abort();
@@ -106,8 +109,60 @@ const html = JSON.parse(rendered.stdout);
         await page.waitForFunction(() => document.getElementById('sales').textContent === '1,200.00');
         assert.equal(queries.at(-1).developer, undefined);
         assert.equal(queries.at(-1).store, '82');
+
+        dailyRows = Array.from({ length: 30 }, (_, index) => ({
+            date: `2026-11-${String(index + 1).padStart(2, '0')}`,
+            sales: 730 + index * 30,
+            profit: -430 - (index % 8) * 110,
+            margin: -0.55,
+        }));
+        await page.setViewportSize({ width: 1440, height: 960 });
+        await page.click('#run');
+        await page.waitForFunction(() => document.querySelectorAll('#rows tr').length === 30);
+        assert.equal(await page.locator('.chart-legend').innerText(), '销售额\n毛利润');
+        const checkChart = async rows => {
+            const drawing = await page.evaluate(rows => {
+                const canvas = document.getElementById('chart'), context = canvas.getContext('2d');
+                const methods = {}, series = {};
+                let points = [];
+                for (const key of ['beginPath', 'moveTo', 'lineTo', 'stroke']) methods[key] = context[key];
+                context.beginPath = function(...args) { points = []; return methods.beginPath.apply(this, args); };
+                for (const key of ['moveTo', 'lineTo']) context[key] = function(x, y) {
+                    points.push({ x, y }); return methods[key].call(this, x, y);
+                };
+                context.stroke = function(...args) {
+                    if (['#4f46e5', '#10b981'].includes(this.strokeStyle)) series[this.strokeStyle] = [...points];
+                    return methods.stroke.apply(this, args);
+                };
+                try { result.daily = rows; draw(); }
+                finally { for (const [key, method] of Object.entries(methods)) context[key] = method; }
+                const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+                let greenPixels = 0;
+                for (let i = 0; i < pixels.length; i += 4) {
+                    if (pixels[i] < 60 && pixels[i + 1] > 110 && pixels[i + 2] > 60 && pixels[i + 2] < 170 && pixels[i + 3] > 100) greenPixels++;
+                }
+                return { series, greenPixels, height: canvas.parentElement.clientHeight };
+            }, rows);
+            for (const color of ['#4f46e5', '#10b981']) {
+                assert.equal(drawing.series[color].length, rows.length);
+                assert.ok(drawing.series[color].every(point => Number.isFinite(point.y) && point.y >= 18 && point.y <= drawing.height - 42), `${color} points must fit inside the plot`);
+            }
+            assert.ok(drawing.greenPixels > 0, 'Profit curve or single-day marker must be visible');
+        };
+        await checkChart(dailyRows);
+        await page.screenshot({ path: path.join(output, 'negative-profit-desktop.png'), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await checkChart(dailyRows);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.screenshot({ path: path.join(output, 'negative-profit-mobile.png'), fullPage: true });
+        for (const values of [
+            [[1200, 240]], [[0, 0]], [[-200, -400], [-500, -100]],
+            [[1200, -100000], [600, 500]], [[-1500, 120], [1000, -300]],
+        ]) {
+            await checkChart(values.map(([sales, profit], index) => ({ date: `2026-11-0${index + 1}`, sales, profit })));
+        }
         assert.deepEqual(errors, []);
-        console.log('Browser checks passed: developer/store selection, queries, empty state, retry, mobile layout, ordinary user.');
+        console.log('Browser checks passed: developer/store selection, queries, retry, mobile layout, negative values, zero values, single-day markers, full plot bounds.');
     } finally {
         await browser.close();
     }
