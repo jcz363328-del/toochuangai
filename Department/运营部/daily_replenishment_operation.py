@@ -232,23 +232,27 @@ def _existing_snapshot(path: Path) -> Path | None:
     return legacy if legacy.is_file() else None
 
 
-def save_json_snapshot(path: Path, payload: dict[str, Any]) -> None:
-    """Atomically persist only snapshot data, never response/user metadata."""
+def save_json_snapshot(path: Path, payload: dict[str, Any], *, copy_cache: bool = True) -> None:
+    """Atomically persist snapshot data, never response/user metadata.
+
+    copy_cache=False is reserved for private replacements of read-only cache
+    branches; ordinary callers retain defensive copying of mutable payloads.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                          suffix=".json", delete=False) as stream:
             temporary = Path(stream.name)
-            json.dump({"sheets": payload.get("sheets") or {},
-                       "generation": payload.get("generation") or {},
-                       **{key: payload[key] for key in _SNAPSHOT_INPUTS if key in payload}},
-                      stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=base._json_value)
+            stream.write(json.dumps({"sheets": payload.get("sheets") or {},
+                                     "generation": payload.get("generation") or {},
+                                     **{key: payload[key] for key in _SNAPSHOT_INPUTS if key in payload}},
+                                    ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=base._json_value))
         os.replace(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    cache_snapshot_payload(path, payload)
+    cache_snapshot_payload(path, payload, copy_payload=copy_cache)
 
 
 def _copy_snapshot(source: Path, destination: Path) -> None:
@@ -954,14 +958,15 @@ def load_snapshot_cached(path: Path, *, copy_payload: bool = True) -> dict[str, 
     return copy.deepcopy(payload) if copy_payload else payload
 
 
-def cache_snapshot_payload(path: Path, payload: dict[str, Any]) -> None:
+def cache_snapshot_payload(path: Path, payload: dict[str, Any], *, copy_payload: bool = True) -> None:
     cache_key = str(path.resolve())
     modified = path.stat().st_mtime_ns
-    cache_value = {
-        "sheets": copy.deepcopy(payload.get("sheets") or {}),
-        "generation": copy.deepcopy(payload.get("generation") or {}),
-        **{key: copy.deepcopy(payload[key]) for key in _SNAPSHOT_INPUTS if key in payload},
-    }
+    # A sheet update may reuse immutable data from the existing cache. Callers
+    # retaining mutable payloads keep the defensive copy used by all other saves.
+    snapshot = {"sheets": payload.get("sheets") or {},
+                "generation": payload.get("generation") or {},
+                **{key: payload[key] for key in _SNAPSHOT_INPUTS if key in payload}}
+    cache_value = copy.deepcopy(snapshot) if copy_payload else snapshot
     with _snapshot_cache_lock:
         _snapshot_cache[cache_key] = (modified, cache_value)
 
@@ -1231,8 +1236,8 @@ def _write_snapshot_sheet(path: Path, *, rows: list[list[Any]] | None = None, re
     The caller holds _refresh_lock so a refresh cannot replace this update.
     """
     if path.suffix.lower() == ".json":
-        payload = load_snapshot_cached(path)
-        sheets = payload["sheets"]
+        source = load_snapshot_cached(path, copy_payload=False)
+        sheets = dict(source["sheets"])
         if rows is None:
             if sheet_name not in sheets:
                 return False
@@ -1240,8 +1245,11 @@ def _write_snapshot_sheet(path: Path, *, rows: list[list[Any]] | None = None, re
             rows = [row for row in existing if row and str(row[0] or "").lstrip("@").strip() not in (removed_skus or set())]
             if len(rows) == len(existing):
                 return False
-        sheets[sheet_name] = {"columns": columns or ["SKU", "日均销量"], "rows": rows}
-        save_json_snapshot(path, payload)
+        sheets[sheet_name] = {"columns": list(columns or ["SKU", "日均销量"]),
+                              "rows": [list(row) for row in rows]}
+        # Only the replacement sheet is new; all other cached sheets remain
+        # read-only, avoiding two deep copies of the full shared snapshot.
+        save_json_snapshot(path, dict(source, sheets=sheets), copy_cache=False)
         return True
     workbook = load_workbook(path)
     temp_path = None
