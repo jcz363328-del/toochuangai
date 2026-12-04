@@ -103,6 +103,30 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         if not empty:
             expect(self.page.locator('#grid tbody tr[data-index]').first).to_be_visible()
 
+    def test_amazon_purchase_receipt_shows_plan_numbers_and_reused_result(self):
+        self.open_page('amazon')
+        page = self.page
+        endpoint = '**/api/daily_replenishment_operation.create_sellfox_purchase_plan'
+        for reused, numbers in ((False, ['PP-TEST-1', 'PP-TEST-2']), (True, ['PP-TEST-1'])):
+            with self.subTest(reused=reused):
+                page.locator('#shippingPlan').click()
+                page.route(endpoint, lambda route, request, reused=reused, numbers=numbers: route.fulfill(json={
+                    'success': True, 'message': '已在赛狐保存采购计划', 'data': numbers,
+                    'reused': reused, 'item_count': 1, 'creator': '测试运营', 'warehouse': '青岛仓'}))
+                page.locator('#purchasePlanExport').click()
+                result = page.locator('#purchasePlanStatus')
+                expect(result).to_contain_text('采购计划号：' + '、'.join(numbers))
+                expect(result).to_contain_text('仓库：青岛仓')
+                expect(result).to_contain_text('采购 → 采购计划')
+                if reused:
+                    expect(result).to_contain_text('复用已有计划，未新增单据')
+                else:
+                    expect(result).not_to_contain_text('复用已有计划')
+                expect(page.locator('#purchasePlanExport')).to_be_disabled()
+                page.locator('#purchasePlanClose').click()
+                page.unroute(endpoint)
+        self.assertEqual([], self.errors)
+
     def test_status_legend_matches_visible_labels_and_scrolls_on_mobile(self):
         for platform in ('amazon', 'walmart'):
             with self.subTest(platform=platform):

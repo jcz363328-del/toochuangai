@@ -2424,7 +2424,12 @@ const CONF = {
             const result = await r.json();
             completed = true;
             clearInterval(progress);
-            const resultText = `${result.message}，共 ${result.item_count} 项，创建人：${result.creator}。请到赛狐采购计划中查看。`;
+            const receipt = Array.isArray(result.data) ? result.data : [result.data?.planNo ?? result.data];
+            const planNumbers = receipt.filter(value => typeof value === "string" && value.trim());
+            const numberText = planNumbers.length ? `采购计划号：${planNumbers.join("、")}。` : "";
+            const reusedText = result.reused ? "本次复用已有计划，未新增单据。" : "";
+            const warehouseText = result.warehouse ? `，仓库：${result.warehouse}` : "";
+            const resultText = `${result.message}。${numberText}共 ${result.item_count} 项，创建人：${result.creator}${warehouseText}。${reusedText}请到赛狐【采购 → 采购计划】查看；如未显示，请清除店铺、日期和状态筛选，并核对仓库查看权限。`;
             statusBox.dataset.tone = "success";
             statusBox.textContent = resultText;
             toast(resultText);
