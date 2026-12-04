@@ -195,16 +195,10 @@
             <p>按当前智能补货表格说明状态标签、SKU 字体和销量走势颜色。</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
-            <button class="chip" id="toneToggle" type="button" title="在柔和配色与 Excel 原色之间切换">柔和配色</button>
             <button class="icon-btn" id="legendClose" type="button" title="关闭">
                 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
             </button>
         </div>
-    </div>
-    <div class="legend-intro">
-        <p>“状态”列显示所有命中的标签，每排最多三个，超过后换行；表头漏斗可筛选标签。断货、低库存和待下单根据当前行计算，其余商品标记来自快照。</p>
-        <p id="legendSnapshotContext">时间窗口以快照生成日为准。以下阈值为默认值，实际以快照生成配置及单元格批注为准。</p>
-        <p>配色切换只影响其他工作表的原始单元格标记；状态标签、SKU 字体和销量走势颜色保持各自口径。</p>
     </div>
     <div class="legend-list">
         <div class="legend-item" data-legend-key="stockout"><span class="legend-status status-cell"><span class="sku-status danger">断货</span></span><div><strong>断货</strong><span>日均销量 &gt; 0，且“总库存 + FBA可售量 + 待到货”合计为 0 时显示。</span></div></div>
@@ -2719,19 +2713,9 @@ const CONF = {
     });
 
     const legendDialog = $("#legendDialog");
-    $("#legendTopButton").addEventListener("click", () => {
-        const generated = state.generation.as_of_date;
-        $("#legendSnapshotContext").textContent = `${generated ? `当前快照生成日：${generated}。` : ""}时间窗口以快照生成日为准。以下阈值为默认值，实际以快照生成配置及单元格批注为准。`;
-        legendDialog.showModal();
-    });
+    $("#legendTopButton").addEventListener("click", () => legendDialog.showModal());
     $("#legendClose").addEventListener("click", () => legendDialog.close());
     legendDialog.addEventListener("click", e => { if (e.target === legendDialog) legendDialog.close(); });
-
-    const toneToggle = $("#toneToggle");
-    toneToggle.addEventListener("click", () => {
-        document.body.classList.toggle("raw");
-        toneToggle.textContent = document.body.classList.contains("raw") ? "Excel 原色" : "柔和配色";
-    });
 
     $("#dClose").addEventListener("click", closeRow);
     el.scrim.addEventListener("click", closeRow);

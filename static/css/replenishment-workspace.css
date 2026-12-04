@@ -1399,9 +1399,7 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
 .legend-item div span { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); line-height: 1.5; }
 #legendDialog {width:min(960px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:hidden;}
 #legendDialog[open] {display:flex;flex-direction:column;}
-#legendDialog .dlg-head,.legend-intro {flex:none;}
-.legend-intro {padding:12px 20px 0;color:var(--muted);font-size:12px;line-height:1.7;}
-.legend-intro p + p {margin-top:5px;}
+#legendDialog .dlg-head {flex:none;}
 #legendDialog .legend-list {min-height:0;max-height:none;overflow-y:auto;}
 #legendDialog .legend-item {grid-template-columns:104px minmax(0,1fr);align-items:start;}
 .legend-status {display:flex;align-items:center;min-width:0;padding-top:2px;}
@@ -1409,7 +1407,6 @@ table.calc tr.strong td:last-child { color: var(--accent-2); }
 @media(max-width:600px) {
     #legendDialog .dlg-head {gap:8px;padding:14px;}
     #legendDialog .dlg-head h3 {font-size:14px;}
-    .legend-intro {padding:10px 14px 0;font-size:11px;}
     #legendDialog .legend-list {padding:12px 14px;grid-template-columns:1fr;}
     #legendDialog .legend-item {grid-template-columns:84px minmax(0,1fr);gap:8px;}
 }

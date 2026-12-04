@@ -107,7 +107,6 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         for platform in ('amazon', 'walmart'):
             with self.subTest(platform=platform):
                 data = fixture()
-                data['generation']['as_of_date'] = '2026-12-04'
                 tags = ['mark-ocean', 'mark-new-local', 'mark-expedite']
                 if platform == 'amazon':
                     tags += ['mark-half-finished', 'mark-overdue', 'mark-reduced-order',
@@ -122,7 +121,7 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 self.page.locator('#legendTopButton').click()
                 dialog = self.page.locator('#legendDialog')
                 expect(dialog).to_be_visible()
-                expect(self.page.locator('#legendSnapshotContext')).to_contain_text('2026-12-04')
+                self.assertEqual(self.page.locator('#toneToggle, #legendSnapshotContext, .legend-intro').count(), 0)
                 for item in rendered:
                     sample = dialog.locator('.legend-status .sku-status').get_by_text(item['text'], exact=True)
                     # The sample itself can be selected without relying on a parent role.
@@ -140,10 +139,6 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                     self.assertEqual(dialog.locator('[data-legend-key="mark-recent-plan"]').count(), 0)
                     expect(dialog.locator('[data-legend-key="pending-arrival"]')).to_contain_text('数量 > 0')
                 dialog.screenshot(path=str(OUTPUT / f'legend-{platform}-desktop.png'))
-                sample = dialog.locator('.legend-status .sku-status').first
-                before = sample.evaluate('item => getComputedStyle(item).backgroundColor')
-                self.page.locator('#toneToggle').click()
-                self.assertEqual(before, sample.evaluate('item => getComputedStyle(item).backgroundColor'))
                 self.page.set_viewport_size({'width': 390, 'height': 844})
                 rect = dialog.bounding_box()
                 self.assertGreaterEqual(rect['x'], 0)
