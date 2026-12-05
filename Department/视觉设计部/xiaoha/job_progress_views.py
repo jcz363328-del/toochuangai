@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from textwrap import indent
 
-from Department.视觉设计部.xiaoha.waiting_animation import CUBE_LOADER_CSS, build_cube_loader_html
+from Department.视觉设计部.xiaoha.waiting_animation import WAITING_ANIMATION_CSS, build_waiting_animation_html
 
 
 def calculate_smooth_running_progress(
@@ -42,7 +42,7 @@ def build_running_job_spinner_html(
     safe_stage = html.escape(str(progress_stage or "正在处理中").strip() or "正在处理中")
     return f"""
     <style>
-{indent(CUBE_LOADER_CSS.strip(), '    ')}
+{indent(WAITING_ANIMATION_CSS.strip(), '    ')}
     .result-empty.xiaoha-result-loading {{min-height:350px;display:flex;flex-direction:column;
       align-items:center;justify-content:center;gap:16px;box-sizing:border-box;text-align:center;
       border:1px dashed #7165ac;border-radius:12px;background:#0a1326;padding:28px;}}
@@ -50,7 +50,7 @@ def build_running_job_spinner_html(
     .xiaoha-result-loading .empty-subtitle {{color:#aab5d1;}}
     </style>
     <div class="result-empty xiaoha-result-loading" role="status" aria-live="polite">
-      {build_cube_loader_html()}
+      {build_waiting_animation_html()}
       <div class="empty-title">{safe_stage}</div>
       <div class="empty-subtitle">完成后将在这里显示结果，可切换到其他功能</div>
     </div>
@@ -72,10 +72,10 @@ def build_queued_job_card_html(
     )
     return f"""
     <style>
-{indent(CUBE_LOADER_CSS.strip(), '    ')}
+{indent(WAITING_ANIMATION_CSS.strip(), '    ')}
     </style>
     <div class="xiaoha-task-spinner-card" role="status" aria-live="polite">
-      {build_cube_loader_html(compact=True)}
+      {build_waiting_animation_html(compact=True)}
       <div>
         <div class="xiaoha-task-spinner-stage">{feature_name} · 已加入任务队列</div>
         <div class="xiaoha-task-spinner-subtitle">{queue_text}{f' · {submitted_at}' if submitted_at else ''}</div>
