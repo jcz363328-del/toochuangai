@@ -30,6 +30,10 @@ def inject_app_styles(
     st.markdown(
         """
         <style>
+        #lashforge-paste-toast {
+            pointer-events: none !important;
+            bottom: calc(var(--xiaoha-dock-height, 0px) + 18px) !important;
+        }
         .xiaoha-task-spinner-card {
             display: flex;
             align-items: center;
@@ -2117,6 +2121,7 @@ def inject_clipboard_paste_support(*, components) -> None:
                 "right:18px",
                 "bottom:18px",
                 "z-index:999999",
+                "pointer-events:none",
                 "padding:10px 14px",
                 "border-radius:12px",
                 "background:rgba(10,18,36,0.92)",
