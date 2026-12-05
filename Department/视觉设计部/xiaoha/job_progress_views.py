@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from textwrap import indent
+
+from Department.视觉设计部.xiaoha.waiting_animation import CUBE_LOADER_CSS, build_cube_loader_html
+
 
 def calculate_smooth_running_progress(
     current_percent,
@@ -38,19 +42,15 @@ def build_running_job_spinner_html(
     safe_stage = html.escape(str(progress_stage or "正在处理中").strip() or "正在处理中")
     return f"""
     <style>
+{indent(CUBE_LOADER_CSS.strip(), '    ')}
     .result-empty.xiaoha-result-loading {{min-height:350px;display:flex;flex-direction:column;
       align-items:center;justify-content:center;gap:16px;box-sizing:border-box;text-align:center;
       border:1px dashed #7165ac;border-radius:12px;background:#0a1326;padding:28px;}}
-    .xiaoha-result-orbit {{width:46px;height:46px;flex-shrink:0;border:3px solid #30284e;
-      border-top-color:#a18aff;border-right-color:#58cbbf;border-radius:50%;
-      animation:xiaoha-result-turn .9s linear infinite;}}
     .xiaoha-result-loading .empty-title {{color:#e9e6ff;overflow-wrap:anywhere;}}
     .xiaoha-result-loading .empty-subtitle {{color:#aab5d1;}}
-    @keyframes xiaoha-result-turn {{to {{transform:rotate(360deg);}}}}
-    @media(prefers-reduced-motion:reduce) {{.xiaoha-result-orbit {{animation:none;}}}}
     </style>
     <div class="result-empty xiaoha-result-loading" role="status" aria-live="polite">
-      <div class="xiaoha-result-orbit" aria-hidden="true"></div>
+      {build_cube_loader_html()}
       <div class="empty-title">{safe_stage}</div>
       <div class="empty-subtitle">完成后将在这里显示结果，可切换到其他功能</div>
     </div>
@@ -71,11 +71,11 @@ def build_queued_job_card_html(
         else "前序任务即将结束，马上开始"
     )
     return f"""
+    <style>
+{indent(CUBE_LOADER_CSS.strip(), '    ')}
+    </style>
     <div class="xiaoha-task-spinner-card" role="status" aria-live="polite">
-      <div class="xiaoha-task-spinner-circle" aria-hidden="true">
-        <div class="xiaoha-task-spinner-orbit"></div>
-        <span class="xiaoha-task-spinner-value">排队</span>
-      </div>
+      {build_cube_loader_html(compact=True)}
       <div>
         <div class="xiaoha-task-spinner-stage">{feature_name} · 已加入任务队列</div>
         <div class="xiaoha-task-spinner-subtitle">{queue_text}{f' · {submitted_at}' if submitted_at else ''}</div>

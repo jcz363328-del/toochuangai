@@ -46,29 +46,6 @@ def inject_app_styles(
             border-radius: 14px;
             background: linear-gradient(135deg, rgba(126, 96, 255, 0.10), rgba(18, 31, 55, 0.44));
         }
-        .xiaoha-task-spinner-circle {
-            position: relative;
-            width: 48px;
-            height: 48px;
-            flex: 0 0 48px;
-            display: grid;
-            place-items: center;
-        }
-        .xiaoha-task-spinner-orbit {
-            position: absolute;
-            inset: 0;
-            box-sizing: border-box;
-            border: 4px solid rgba(126, 96, 255, 0.18);
-            border-top-color: #8d78ff;
-            border-right-color: #39d7c5;
-            border-radius: 50%;
-            animation: xiaoha-task-spinner-rotate 0.9s linear infinite;
-        }
-        .xiaoha-task-spinner-value {
-            color: #f5f7ff;
-            font-size: 11px;
-            font-weight: 800;
-        }
         .xiaoha-task-spinner-stage {
             color: #f5f7ff;
             font-size: 14px;
@@ -104,7 +81,6 @@ def inject_app_styles(
         }
         .xiaoha-queue-row.current { background: rgba(126, 96, 255, 0.12); }
         .xiaoha-queue-row strong { color: #a99bff; font-weight: 750; }
-        @keyframes xiaoha-task-spinner-rotate { to { transform: rotate(360deg); } }
         .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
             background:
                 radial-gradient(circle at top right, rgba(88, 64, 255, 0.20), transparent 28%),
