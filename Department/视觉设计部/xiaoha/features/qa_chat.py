@@ -37,7 +37,7 @@ body:has(.qa-page-title) section[data-testid="stMain"] .block-container {
 .st-key-qa_chat_nav button {justify-content:flex-start!important;border:1px solid transparent!important;border-radius:10px!important;min-height:42px!important;box-shadow:none!important;}
 .st-key-qa_chat_nav button p {font-size:14px!important;}
 .st-key-qa_new_chat button {justify-content:center!important;background:#7046f6!important;margin-bottom:12px!important;}
-.st-key-qa_chat_main {height:calc(100dvh - 112px)!important;min-height:560px;padding:12px 32px 0!important;gap:12px!important;transform:translateZ(0);}
+.st-key-qa_chat_main {height:calc(100dvh - 112px)!important;min-height:560px;padding:12px 32px 0!important;gap:12px!important;}
 .st-key-qa_chat_messages {height:calc(100dvh - 312px)!important;min-height:350px!important;max-width:960px!important;width:100%;margin:0 auto!important;overflow-x:hidden!important;border:0!important;padding:12px 8px!important;}
 .st-key-qa_chat_messages [data-testid="stChatMessage"] {background:transparent!important;border:0;padding:16px 8px!important;}
 .st-key-qa_chat_messages [data-testid="stChatMessage"] p {color:#e5e8f5!important;font-size:14px!important;line-height:1.75!important;}

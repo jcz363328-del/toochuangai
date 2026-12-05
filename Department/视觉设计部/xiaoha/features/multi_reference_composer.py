@@ -288,13 +288,12 @@ def render(api, feature: dict[str, Any]) -> None:
     stale = bool(state.get("composition_signature") and state["composition_signature"] != signature)
     if stale:
         st.info("参考选择或创作要求已变化，请点击“组合新提示词”更新后再生成。")
-    ratio_col, count_col = st.columns(2)
-    with ratio_col:
-        ratio = _widget(st, state, "selectbox", "画面比例", "aspect_ratio", options=ASPECT_RATIOS)
-    with count_col:
-        count = _widget(st, state, "number_input", "结果张数", "output_count", min_value=1, max_value=4, value=1, step=1)
-    from ..action_dock import generation_action_column
-    with generation_action_column(st, st.container(key="workbench_action_dock", border=True)):
+    from ..action_dock import create_action_dock
+    dock_parameters, action_dock = create_action_dock(st)
+    with dock_parameters:
+        ratio = _widget(st, state, "selectbox", "画面比例", "aspect_ratio", options=ASPECT_RATIOS, width=170)
+        count = _widget(st, state, "number_input", "结果张数", "output_count", min_value=1, max_value=4, value=1, step=1, width=150)
+    with action_dock:
         generate = st.button("生成底图", key="composer_generate", type="primary", use_container_width=True,
                              disabled=busy or stale or not prompt.strip())
     if generate:

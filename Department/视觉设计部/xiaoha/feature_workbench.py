@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .action_dock import generation_action_column
+from .action_dock import create_action_dock
 
 from types import SimpleNamespace
 from typing import Any
@@ -402,9 +402,7 @@ def render_openrouter_feature(
     if feature.get("key") == "hd_batch":
         active_batch_concurrency = min(active_batch_concurrency, HD_BATCH_MAX_API_CONCURRENCY)
 
-    shared_action_dock = None
-    if not supports_a_plus_first_screen_selling_points:
-        shared_action_dock = generation_action_column(st, st.container(key="workbench_action_dock", border=True))
+    dock_parameters, shared_action_dock = create_action_dock(st)
     column_ratio = [1.85, 1] if supports_a_plus_first_screen_selling_points else [1, 1]
     left_col, right_col = st.columns(column_ratio, gap="medium")
     with left_col:
@@ -425,7 +423,6 @@ def render_openrouter_feature(
             f'<div class="result-block-title">{left_panel_title}</div>',
             unsafe_allow_html=True,
         )
-        primary_action_slot = None
         skin_tone_reference_file = None
         pupil_color_reference_file = None
         eye_shape_reference_file = None
@@ -533,12 +530,11 @@ def render_openrouter_feature(
                 show_clear_button=not supports_outpaint,
             )
             if supports_remove_eyelashes:
-                preserve_basic_eyelashes = st.checkbox(
+                preserve_basic_eyelashes = dock_parameters.checkbox(
                     "保留基础原生睫毛",
                     value=True,
                     key=f"preserve_basic_eyelashes_{feature['key']}",
-                    help="默认仅去除假睫毛、嫁接感、过长和过密部分，保留贴近睑缘的短而自然基础睫毛；取消勾选则彻底去除全部睫毛。",
-                )
+                    help="默认仅去除假睫毛、嫁接感、过长和过密部分，保留贴近睑缘的短而自然基础睫毛；取消勾选则彻底去除全部睫毛。", width=190)
                 st.caption(
                     "已勾选：眼睛不会被处理成完全无睫毛状态；只削弱明显的假睫毛、浓密感和夸张长度。"
                     if preserve_basic_eyelashes
@@ -590,8 +586,6 @@ def render_openrouter_feature(
                 max_files=3,
             )
             st.markdown('<div class="panel-subtitle">文字要求</div>', unsafe_allow_html=True)
-            if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
-                primary_action_slot = st.empty()
             ai_qa_prompt = st.text_area(
                 "输入你的问答要求",
                 key=f"ai_qa_prompt_{feature['key']}",
@@ -614,8 +608,6 @@ def render_openrouter_feature(
             )
             st.info("优先保留目标模特原始姿势，自动补全缺失局部并匹配画面光影与透视；版式可灵活调整，固定输出 1464×1000 px。")
             st.markdown('<div class="panel-subtitle">补充要求（可选）</div>', unsafe_allow_html=True)
-            if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
-                primary_action_slot = st.empty()
             a_plus_style_model_replace_prompt = st.text_area(
                 "输入 A+ 换模补充要求",
                 key=f"a_plus_style_model_replace_prompt_{feature['key']}",
@@ -643,27 +635,22 @@ def render_openrouter_feature(
                 selling_point_files = render_first_screen_material_uploader(selling_points_upload_key)
             amazon_source_files = list(hero_source_files) + list(selling_point_files)
             with st.container(key="fusion_settings", border=True):
-                st.markdown('<div class="result-block-title">生成设置</div>', unsafe_allow_html=True)
-                selected_output_count = int(st.number_input(
+                selected_output_count = int(dock_parameters.number_input(
                     "生成数量", min_value=FEATURE_OUTPUT_COUNT_MIN, max_value=FEATURE_OUTPUT_COUNT_MAX,
                     value=default_output_count, step=1, disabled=bool(fixed_output_count),
-                    key=f"output_count_{feature['key']}",
-                ))
-                if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
-                    primary_action_slot = st.empty()
+                    key=f"output_count_{feature['key']}", width=190))
                 a_plus_first_screen_selling_points_prompt = st.text_area(
                     "补充要求（可选）", key=f"a_plus_first_screen_selling_points_prompt_{feature['key']}",
                     placeholder="例如：把卖点融入底稿中间的米色空白区域，保留上方模特和四周边框，配色与底稿协调。", height=220,
                 )
         elif supports_a_plus_reference_lab:
             main_image_a_plus_mode = MAIN_IMAGE_A_PLUS_MODE_FREE
-            a_plus_lab_style_key = st.selectbox(
+            a_plus_lab_style_key = dock_parameters.selectbox(
                 "选择商业视觉方向",
                 options=get_a_plus_reference_style_options(),
                 format_func=get_a_plus_reference_style_label,
                 key=f"a_plus_lab_style_{feature['key']}",
-                label_visibility="collapsed",
-            )
+                label_visibility="visible", width=190)
 
             st.markdown('<div class="panel-subtitle">商品素材（最多 8 张）</div>', unsafe_allow_html=True)
             amazon_source_files = render_multi_image_uploader(
@@ -674,60 +661,44 @@ def render_openrouter_feature(
                 allow_reorder=True,
             )
 
-            layout_col, count_col, model_col = st.columns([2.8, 0.9, 1.35], gap="small")
-            with layout_col:
-                st.markdown('<div class="panel-subtitle">生成规格</div>', unsafe_allow_html=True)
-                a_plus_size_options = [
-                    (layout_key, device, size)
-                    for layout_key in MAIN_IMAGE_A_PLUS_LAYOUTS
-                    for device, size in MAIN_IMAGE_A_PLUS_SIZE_OPTIONS
-                ]
-                a_plus_default_size = (MAIN_IMAGE_A_PLUS_DEFAULT_LAYOUT_KEY, "desktop", (1464, 2400))
-                a_plus_selected_option = st.selectbox(
-                    "选择 A+3.0 版式与尺寸",
-                    options=a_plus_size_options,
-                    index=a_plus_size_options.index(a_plus_default_size),
-                    format_func=lambda item: (
-                        f"{'电脑端' if item[1] == 'desktop' else '手机端'}｜"
-                        f"{item[2][0]}×{item[2][1]}｜"
-                        f"{MAIN_IMAGE_A_PLUS_LAYOUTS[item[0]]['label'].split('｜')[-1]}"
-                    ),
-                    key=f"main_image_a_plus_layout_size_{feature['key']}",
-                    label_visibility="collapsed",
-                )
-                main_image_a_plus_layout_key = a_plus_selected_option[0]
-                a_plus_selected_size = a_plus_selected_option[2]
-                a_plus_selected_layout = dict(get_main_image_a_plus_layout(main_image_a_plus_layout_key))
-                a_plus_selected_layout["target_size"] = tuple(a_plus_selected_size)
-                a_plus_selected_layout["section_heights"] = (
-                    (a_plus_selected_size[1] // (a_plus_selected_size[0] == 600 and 450 or 600),)
-                    * (a_plus_selected_size[1] // (a_plus_selected_size[0] == 600 and 450 or 600))
-                )
-                selected_a_plus_layout = a_plus_selected_layout
-            with count_col:
-                st.markdown('<div class="panel-subtitle">生成数量</div>', unsafe_allow_html=True)
-                selected_output_count = int(
-                    st.number_input(
-                        "生成数量",
-                        min_value=FEATURE_OUTPUT_COUNT_MIN,
-                        max_value=FEATURE_OUTPUT_COUNT_MAX,
-                        value=default_output_count,
-                        step=1,
-                        disabled=bool(fixed_output_count),
-                        key=f"output_count_{feature['key']}",
-                        label_visibility="collapsed",
-                    )
-                )
-            with model_col:
-                st.markdown('<div class="panel-subtitle">当前模型</div>', unsafe_allow_html=True)
-                st.markdown(
-                    '<div class="a-plus-inline-model-card">'
-                    f'{html.escape(get_model_display_name(default_model_for_feature))}</div>',
-                    unsafe_allow_html=True,
-                )
+            a_plus_size_options = [
+                (layout_key, device, size)
+                for layout_key in MAIN_IMAGE_A_PLUS_LAYOUTS
+                for device, size in MAIN_IMAGE_A_PLUS_SIZE_OPTIONS
+            ]
+            a_plus_default_size = (MAIN_IMAGE_A_PLUS_DEFAULT_LAYOUT_KEY, "desktop", (1464, 2400))
+            a_plus_selected_option = dock_parameters.selectbox(
+                "选择 A+3.0 版式与尺寸",
+                options=a_plus_size_options,
+                index=a_plus_size_options.index(a_plus_default_size),
+                format_func=lambda item: (
+                    f"{'电脑端' if item[1] == 'desktop' else '手机端'}｜"
+                    f"{item[2][0]}×{item[2][1]}｜"
+                    f"{MAIN_IMAGE_A_PLUS_LAYOUTS[item[0]]['label'].split('｜')[-1]}"
+                ),
+                key=f"main_image_a_plus_layout_size_{feature['key']}",
+                label_visibility="visible", width=190)
+            main_image_a_plus_layout_key = a_plus_selected_option[0]
+            a_plus_selected_size = a_plus_selected_option[2]
+            a_plus_selected_layout = dict(get_main_image_a_plus_layout(main_image_a_plus_layout_key))
+            a_plus_selected_layout["target_size"] = tuple(a_plus_selected_size)
+            a_plus_selected_layout["section_heights"] = (
+                (a_plus_selected_size[1] // (a_plus_selected_size[0] == 600 and 450 or 600),)
+                * (a_plus_selected_size[1] // (a_plus_selected_size[0] == 600 and 450 or 600))
+            )
+            selected_a_plus_layout = a_plus_selected_layout
+            selected_output_count = int(
+                dock_parameters.number_input(
+                    "生成数量",
+                    min_value=FEATURE_OUTPUT_COUNT_MIN,
+                    max_value=FEATURE_OUTPUT_COUNT_MAX,
+                    value=default_output_count,
+                    step=1,
+                    disabled=bool(fixed_output_count),
+                    key=f"output_count_{feature['key']}",
+                    label_visibility="visible", width=190)
+            )
             st.markdown('<div class="panel-subtitle">补充宣传要求（可选）</div>', unsafe_allow_html=True)
-            if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
-                primary_action_slot = st.empty()
             main_image_a_plus_prompt = st.text_area(
                 "输入 A+3.0 补充要求",
                 key=f"main_image_a_plus_prompt_{feature['key']}",
@@ -740,32 +711,26 @@ def render_openrouter_feature(
                 custom_prompt=main_image_a_plus_prompt,
             )
         elif supports_main_image_a_plus:
-            a_plus_layout_skill_context = render_a_plus_layout_skill_builder(
-                feature["key"],
-                str(st.session_state.get("auth_username") or "admin"),
-                get_main_image_a_plus_layout(
-                    str(
-                        st.session_state.get(
-                            f"main_image_a_plus_layout_{feature['key']}",
-                            MAIN_IMAGE_A_PLUS_DEFAULT_LAYOUT_KEY,
+            with dock_parameters.popover("版式设置", width=140):
+                a_plus_layout_skill_context = render_a_plus_layout_skill_builder(
+                    feature["key"],
+                    str(st.session_state.get("auth_username") or "admin"),
+                    get_main_image_a_plus_layout(
+                        str(
+                            st.session_state.get(
+                                f"main_image_a_plus_layout_{feature['key']}",
+                                MAIN_IMAGE_A_PLUS_DEFAULT_LAYOUT_KEY,
+                            )
                         )
-                    )
-                ),
-            )
-            st.markdown(
-                '<div class="a-plus-mode-selector-marker"></div>'
-                '<div class="panel-subtitle">生成方式</div>',
-                unsafe_allow_html=True,
-            )
-            main_image_a_plus_mode = st.radio(
+                    ),
+                )
+            main_image_a_plus_mode = dock_parameters.selectbox(
                 "选择主图生A+生成方式",
                 options=list(MAIN_IMAGE_A_PLUS_MODE_LABELS),
                 index=0,
                 format_func=lambda value: MAIN_IMAGE_A_PLUS_MODE_LABELS[value],
                 key=f"main_image_a_plus_mode_{feature['key']}",
-                horizontal=True,
-                label_visibility="collapsed",
-            )
+                label_visibility="visible", width=260)
             if main_image_a_plus_mode not in MAIN_IMAGE_A_PLUS_FREE_MODES:
                 a_plus_layout_skill_context = {}
             uses_finished_a_plus_template = (
@@ -1264,7 +1229,6 @@ def render_openrouter_feature(
                     unsafe_allow_html=True,
                 )
             if main_image_a_plus_mode in MAIN_IMAGE_A_PLUS_FREE_MODES or feature.get("key") == A_PLUS_REFERENCE_LAB_FEATURE_KEY:
-                st.markdown('<div class="panel-subtitle">选择成品规格</div>', unsafe_allow_html=True)
                 layout_keys = list(MAIN_IMAGE_A_PLUS_LAYOUTS)
                 size_options = [
                     (device, size)
@@ -1276,7 +1240,7 @@ def render_openrouter_feature(
                     for device, size in size_options
                 ]
                 default_option = (MAIN_IMAGE_A_PLUS_DEFAULT_LAYOUT_KEY, "desktop", (1464, 2400))
-                selected_option = st.selectbox(
+                selected_option = dock_parameters.selectbox(
                     "成品版式与尺寸",
                     options=combined_options,
                     index=combined_options.index(default_option),
@@ -1286,8 +1250,7 @@ def render_openrouter_feature(
                         f"{MAIN_IMAGE_A_PLUS_LAYOUTS[item[0]]['label'].split('｜')[-1]}"
                     ),
                     key=f"main_image_a_plus_layout_size_{feature['key']}",
-                    label_visibility="collapsed",
-                )
+                    label_visibility="visible", width=190)
                 main_image_a_plus_layout_key, _selected_device, selected_size = selected_option
                 selected_a_plus_layout = get_main_image_a_plus_layout(main_image_a_plus_layout_key)
                 selected_a_plus_layout = dict(selected_a_plus_layout)
@@ -1312,8 +1275,6 @@ def render_openrouter_feature(
                     )
                 )
             st.markdown('<div class="panel-subtitle">补充宣传要求（可选）</div>', unsafe_allow_html=True)
-            if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
-                primary_action_slot = st.empty()
             main_image_a_plus_prompt = st.text_area(
                 "输入主图生A+补充要求",
                 key=f"main_image_a_plus_prompt_{feature['key']}",
@@ -1322,18 +1283,19 @@ def render_openrouter_feature(
                 label_visibility="collapsed",
             )
         elif supports_amazon_a_plus:
-            a_plus_layout_skill_context = render_a_plus_layout_skill_builder(
-                feature["key"],
-                str(st.session_state.get("auth_username") or "admin"),
-                get_main_image_a_plus_layout(
-                    str(
-                        st.session_state.get(
-                            f"amazon_layout_{feature['key']}",
-                            MAIN_IMAGE_A_PLUS_DEFAULT_LAYOUT_KEY,
+            with dock_parameters.popover("版式设置", width=140):
+                a_plus_layout_skill_context = render_a_plus_layout_skill_builder(
+                    feature["key"],
+                    str(st.session_state.get("auth_username") or "admin"),
+                    get_main_image_a_plus_layout(
+                        str(
+                            st.session_state.get(
+                                f"amazon_layout_{feature['key']}",
+                                MAIN_IMAGE_A_PLUS_DEFAULT_LAYOUT_KEY,
+                            )
                         )
-                    )
-                ),
-            )
+                    ),
+                )
             st.markdown(
                 f'<div class="panel-subtitle">A+参考图（最多 {MAIN_IMAGE_A_PLUS_MAX_FILES} 张）</div>',
                 unsafe_allow_html=True,
@@ -1349,16 +1311,14 @@ def render_openrouter_feature(
                 allow_reorder=True,
             )
             st.markdown('<div class="slot-helper">请把最能代表商品与品牌的图片放在第一张；图片顺序即参考优先级</div>', unsafe_allow_html=True)
-            st.markdown('<div class="panel-subtitle">选择成品规格</div>', unsafe_allow_html=True)
             a_plus_psd_layout_keys = list(MAIN_IMAGE_A_PLUS_LAYOUTS)
-            a_plus_psd_layout_key = st.selectbox(
+            a_plus_psd_layout_key = dock_parameters.selectbox(
                 "选择自由创作 PSD 规格",
                 options=a_plus_psd_layout_keys,
                 index=a_plus_psd_layout_keys.index(MAIN_IMAGE_A_PLUS_DEFAULT_LAYOUT_KEY),
                 format_func=lambda value: str(MAIN_IMAGE_A_PLUS_LAYOUTS[value]["label"]),
                 key=f"amazon_layout_{feature['key']}",
-                label_visibility="collapsed",
-            )
+                label_visibility="visible", width=190)
             a_plus_psd_layout = get_main_image_a_plus_layout(a_plus_psd_layout_key)
             a_plus_layout_skill_context = resolve_a_plus_layout_skill_context_for_layout(
                 a_plus_layout_skill_context,
@@ -1371,8 +1331,6 @@ def render_openrouter_feature(
                 f"{a_plus_psd_width}×{a_plus_psd_height}px · 商业背景独立图层 · 商品/模特/文案/装饰自动拆层。"
             )
             st.markdown('<div class="panel-subtitle">补充宣传要求（可选）</div>', unsafe_allow_html=True)
-            if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
-                primary_action_slot = st.empty()
             amazon_a_plus_prompt = st.text_area(
                 "输入自由创作 PSD 补充要求",
                 key=f"amazon_prompt_{feature['key']}",
@@ -1389,14 +1347,13 @@ def render_openrouter_feature(
                 help_text="上传 JPG / PNG / WEBP。人物、商品和构图会保持不变，只编辑场景背景表面。",
             )
             st.markdown('<div class="panel-subtitle">选择背景质感（可多选）</div>', unsafe_allow_html=True)
-            background_texture_presets = st.multiselect(
+            background_texture_presets = dock_parameters.multiselect(
                 "背景质感预设",
                 options=list(BACKGROUND_TEXTURE_PRESETS),
                 default=["高级哑光"],
                 key=f"background_texture_presets_{feature['key']}",
                 placeholder="选择一种或多种质感",
-                label_visibility="collapsed",
-            )
+                label_visibility="visible", width=260)
             if background_texture_presets:
                 selected_texture_details = "；".join(
                     f"{name}：{BACKGROUND_TEXTURE_PRESETS[name]}"
@@ -1404,8 +1361,6 @@ def render_openrouter_feature(
                 )
                 st.caption(selected_texture_details)
             st.markdown('<div class="panel-subtitle">直接描述想要的质感（可选）</div>', unsafe_allow_html=True)
-            if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
-                primary_action_slot = st.empty()
             background_texture_prompt = st.text_area(
                 "输入背景质感描述",
                 key=f"background_texture_prompt_{feature['key']}",
@@ -1468,8 +1423,6 @@ def render_openrouter_feature(
             )
             if feature.get("key") == "product_retouch_local":
                 st.markdown('<div class="panel-subtitle">修复要求</div>', unsafe_allow_html=True)
-                if not supports_a_plus_first_screen_selling_points and primary_action_slot is None:
-                    primary_action_slot = st.empty()
                 local_retouch_prompt = st.text_area(
                     "输入要修复的区域和瑕疵",
                     key=f"local_retouch_prompt_{feature['key']}",
@@ -1482,41 +1435,35 @@ def render_openrouter_feature(
                 if uploaded_file is not None:
                     source_width, source_height = get_uploaded_input_dimensions(uploaded_file)
                     st.caption(f"原图 {source_width} × {source_height} px")
-                lock_ratio = st.checkbox(
+                lock_ratio = dock_parameters.checkbox(
                     "锁定原比例",
                     value=True,
-                    key=f"resize_lock_ratio_{feature['key']}",
+                    key=f"resize_lock_ratio_{feature['key']}", width=190)
+                resize_target_width = int(
+                    dock_parameters.number_input(
+                        "目标宽度",
+                        min_value=1,
+                        max_value=12000,
+                        value=max(source_width, 2000),
+                        step=100,
+                        key=f"resize_width_{feature['key']}", width=190)
                 )
-                width_col, height_col = st.columns(2, gap="small")
-                with width_col:
-                    resize_target_width = int(
-                        st.number_input(
-                            "目标宽度",
-                            min_value=1,
-                            max_value=12000,
-                            value=max(source_width, 2000),
-                            step=100,
-                            key=f"resize_width_{feature['key']}",
-                        )
-                    )
                 height_key = f"resize_height_{feature['key']}"
                 if lock_ratio:
                     st.session_state[height_key] = max(
                         1,
                         int(round(resize_target_width * source_height / max(source_width, 1))),
                     )
-                with height_col:
-                    resize_target_height = int(
-                        st.number_input(
-                            "目标高度",
-                            min_value=1,
-                            max_value=12000,
-                            value=max(source_height, 2000),
-                            step=100,
-                            key=height_key,
-                            disabled=lock_ratio,
-                        )
-                    )
+                resize_target_height = int(
+                    dock_parameters.number_input(
+                        "目标高度",
+                        min_value=1,
+                        max_value=12000,
+                        value=max(source_height, 2000),
+                        step=100,
+                        key=height_key,
+                        disabled=lock_ratio, width=190)
+                )
                 st.caption(f"输出 {resize_target_width} × {resize_target_height} px · PNG")
 
         process_button_label = (
@@ -1566,19 +1513,12 @@ def render_openrouter_feature(
         )
         process_button_disabled = is_element_review_pending
         if not supports_a_plus_first_screen_selling_points:
-            settings_parent = primary_action_slot.container() if primary_action_slot is not None else st.container()
-            with settings_parent, st.container(key="workbench_settings", border=True):
-                st.markdown('<div class="result-block-title">生成设置</div>', unsafe_allow_html=True)
-                count_col = st.container()
-                with count_col:
-                    if str(feature.get("output_mode") or "") == "image" and not supports_image_resize and not supports_a_plus_reference_lab:
-                        selected_output_count = int(st.number_input(
-                            "生成数量", min_value=FEATURE_OUTPUT_COUNT_MIN, max_value=FEATURE_OUTPUT_COUNT_MAX,
-                            value=default_output_count, step=1, disabled=bool(fixed_output_count),
-                            key=f"output_count_{feature['key']}",
-                        ))
-                    else:
-                        st.caption(f"结果数量：{selected_output_count}" if selected_output_count else "分析结果")
+            if str(feature.get("output_mode") or "") == "image" and not supports_image_resize and not supports_a_plus_reference_lab:
+                selected_output_count = int(dock_parameters.number_input(
+                    "生成数量", min_value=FEATURE_OUTPUT_COUNT_MIN, max_value=FEATURE_OUTPUT_COUNT_MAX,
+                    value=default_output_count, step=1, disabled=bool(fixed_output_count),
+                    key=f"output_count_{feature['key']}", width=150,
+                ))
             with shared_action_dock:
                 if supports_outpaint:
                     upload_key = f"batch_uploader_{feature['key']}"
@@ -1962,7 +1902,7 @@ def render_openrouter_feature(
                         st.rerun()
 
     if supports_a_plus_first_screen_selling_points:
-        with generation_action_column(st, st.container(key="fusion_action_dock", border=True)):
+        with shared_action_dock:
             ready = bool(hero_source_files and selling_point_files)
             submitted = st.button(
                 process_button_label, key=f"process_{feature['key']}", type="primary",

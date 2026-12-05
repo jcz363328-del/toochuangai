@@ -1,7 +1,7 @@
 """Fuse one primary poster with one to three ordered visual references."""
 from __future__ import annotations
 
-from ..action_dock import generation_action_column
+from ..action_dock import create_action_dock
 
 FEATURE_KEY = "poster_fusion"
 RATIOS = ("4:3", "1:1", "16:9", "4:5", "3:4", "9:16")
@@ -66,6 +66,7 @@ def render(api, feature):
     st = api.st
     api.render_image_workbench_header(feature, "Nano Banana 2.1 · 海报融合")
     st.caption("以第1张海报为主体，融合1～3张参考图的风格与辅助元素，生成一张连贯的完整画面。")
+    dock_parameters, action_dock = create_action_dock(st)
     files = []
     primary_present = False
     reference_count = 0
@@ -98,7 +99,7 @@ def render(api, feature):
                     else:
                         reference_count += 1
     notes = st.text_area("补充融合要求（选填）", placeholder="例如：保留主体布局，吸收第2张的金属质感、第3张的柔光和第4张的花卉，花卉自然环绕商品并产生接触阴影。", key="poster_fusion_notes")
-    ratio = st.selectbox("成品比例", RATIOS, key="poster_fusion_ratio")
+    ratio = dock_parameters.selectbox("成品比例", RATIOS, key="poster_fusion_ratio", width=170)
     st.caption("只生成1张成品；统一光影、透视与空间层次，避免简单拼贴。")
     busy = (st.session_state.get("background_jobs", {}).get(FEATURE_KEY) or {}).get("status") in {"queued", "running"}
     missing = []
@@ -106,7 +107,7 @@ def render(api, feature):
         missing.append("主体海报")
     if not reference_count:
         missing.append("至少1张风格参考图")
-    with generation_action_column(st, st.container(key="workbench_action_dock", border=True)):
+    with action_dock:
         st.caption(f"主体海报 {int(primary_present)} 张 · 风格参考 {reference_count} 张 · " + ("可以生成" if not missing else "待上传：" + "、".join(missing)))
         submitted = st.button("生成融合海报", key="poster_fusion_generate", type="primary", use_container_width=True, disabled=busy)
     if submitted:

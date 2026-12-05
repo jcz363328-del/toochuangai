@@ -515,7 +515,7 @@ class NaturalOutpaintTests(unittest.TestCase):
         self.assertNotIn('"应用目标尺寸"', render_source)
         self.assertIn("show_clear_button=not supports_outpaint", render_source)
         self.assertIn("with shared_action_dock:", render_source)
-        self.assertIn("generation_action_column(st, st.container", render_source)
+        self.assertIn("create_action_dock(st)", render_source)
         self.assertIn("clear_upload_cache(upload_key)", render_source)
         self.assertIn("reset_upload_widget(upload_key)", render_source)
         self.assertIn('"target_width": locked_target_width', render_source)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .action_dock import generation_action_column
+from .action_dock import create_action_dock
 
 
 def render_background_cutout_feature(
@@ -31,7 +31,7 @@ def render_background_cutout_feature(
 
     st.markdown('<div class="workspace-panel">', unsafe_allow_html=True)
     render_image_workbench_header(feature, "AI 抠图转透明")
-    action_dock = generation_action_column(st, st.container(key="workbench_action_dock", border=True))
+    dock_parameters, action_dock = create_action_dock(st)
     left_col, right_col = st.columns([0.86, 1.14], gap="medium")
     uploaded_file = None
     with left_col:
@@ -44,12 +44,11 @@ def render_background_cutout_feature(
         cutout_prompt = str(feature.get("default_prompt") or "").strip()
         st.caption("流程：AI 先输出只有睫毛托盘的纯绿背景图，再由代码把绿幕背景转成透明 PNG。")
         cutout_output_count = int(
-            st.select_slider(
+            dock_parameters.select_slider(
                 "生成结果张数",
                 options=list(range(FEATURE_OUTPUT_COUNT_MIN, FEATURE_OUTPUT_COUNT_MAX + 1)),
                 value=1,
-                key=f"output_count_{feature_key}",
-            )
+                key=f"output_count_{feature_key}", width=190)
         )
         cutout_action_label = "只抠睫毛商品区域"
         if str(job_info.get("status") or "").strip().lower() in {"queued", "running"}:
@@ -188,7 +187,7 @@ def render_a_plus_hero_style_reverse_feature(
         "提示词可直接修改，再批量生成同风格创意图，最后挑出最优方案做二次优化。"
     )
 
-    action_dock = generation_action_column(st, st.container(key="workbench_action_dock", border=True))
+    dock_parameters, action_dock = create_action_dock(st)
     left_col, right_col = st.columns([0.92, 1.08], gap="medium")
 
     with left_col:
@@ -277,39 +276,32 @@ def render_a_plus_hero_style_reverse_feature(
                         st.rerun()
 
         st.markdown('<div class="result-block-title">④ 批量生成</div>', unsafe_allow_html=True)
-        count_col, size_col_width, size_col_height = st.columns([1, 1, 1], gap="small")
-        with count_col:
-            output_count = int(
-                st.select_slider(
-                    "生成张数",
-                    options=list(range(1, HERO_STYLE_REVERSE_MAX_COUNT + 1)),
-                    value=2,
-                    key=count_key,
-                    on_change=save_hero_reverse_draft, args=("count", count_key),
-                )
-            )
+        output_count = int(
+            dock_parameters.select_slider(
+                "生成张数",
+                options=list(range(1, HERO_STYLE_REVERSE_MAX_COUNT + 1)),
+                value=2,
+                key=count_key,
+                on_change=save_hero_reverse_draft, args=("count", count_key), width=190)
+        )
         aspect_ratio = "4:3"
-        with size_col_width:
-            target_width = st.number_input(
-                "输出宽度（px）",
-                min_value=100,
-                max_value=8000,
-                value=1464,
-                step=1,
-                key=width_key,
-                on_change=save_hero_reverse_draft, args=("width", width_key),
-            )
-        with size_col_height:
-            target_height = st.number_input(
-                "输出高度（px，可留空）",
-                min_value=0,
-                max_value=9000,
-                value=None,
-                step=1,
-                key=height_key,
-                on_change=save_hero_reverse_draft, args=("height", height_key),
-                placeholder="留空则自动计算",
-            )
+        target_width = dock_parameters.number_input(
+            "输出宽度（px）",
+            min_value=100,
+            max_value=8000,
+            value=1464,
+            step=1,
+            key=width_key,
+            on_change=save_hero_reverse_draft, args=("width", width_key), width=190)
+        target_height = dock_parameters.number_input(
+            "输出高度（px，可留空）",
+            min_value=0,
+            max_value=9000,
+            value=None,
+            step=1,
+            key=height_key,
+            on_change=save_hero_reverse_draft, args=("height", height_key),
+            placeholder="留空则自动计算", width=190)
         if target_width and target_height:
             aspect_ratio = hero_style_reverse_nearest_aspect_ratio(
                 int(target_width),
@@ -318,12 +310,12 @@ def render_a_plus_hero_style_reverse_feature(
             st.caption(
                 f"已按目标尺寸 {int(target_width)}×{int(target_height)} 自动匹配画面比例 {aspect_ratio}。"
             )
-        use_reference = st.checkbox(
-            "把参考图作为风格参考一起提交（更贴近原图的质感与色调）",
+        use_reference = dock_parameters.checkbox(
+            "使用风格参考图",
             value=True,
             key=use_ref_key,
-            on_change=save_hero_reverse_draft, args=("use_ref", use_ref_key),
-        )
+            on_change=save_hero_reverse_draft, args=("use_ref", use_ref_key), width=190,
+            help="把参考图一起提交，让生成结果更贴近原图的质感与色调。")
         with action_dock:
             generate_clicked = st.button(
                 f"② 批量生成 {output_count} 张",
@@ -522,6 +514,7 @@ def render_infinite_canvas_feature(
 ) -> None:
     result = st.session_state.feature_results.get(feature["key"]) or {}
     job_info = st.session_state.background_jobs.get(feature["key"]) or {}
+    dock_parameters, action_dock = create_action_dock(st, include_generation=False)
     step_features = get_infinite_canvas_step_features()
     step_options = [str(item.get("key") or "") for item in step_features if item.get("key")]
     step_name_map = {str(item.get("key") or ""): str(item.get("name") or item.get("key") or "") for item in step_features}
@@ -603,26 +596,24 @@ def render_infinite_canvas_feature(
             selected_steps: list[str] = []
         else:
             step_count = int(
-                st.slider(
+                dock_parameters.slider(
                     "步骤数量",
                     min_value=1,
                     max_value=INFINITE_CANVAS_MAX_STEPS,
                     value=min(2, INFINITE_CANVAS_MAX_STEPS),
                     step=1,
-                    key="infinite_canvas_step_count",
-                )
+                    key="infinite_canvas_step_count", width=190)
             )
             selected_steps = []
             for step_index in range(step_count):
                 state_key = f"infinite_canvas_step_{step_index}"
                 if state_key not in st.session_state:
                     st.session_state[state_key] = step_options[min(step_index, len(step_options) - 1)]
-                selected_key = st.selectbox(
+                selected_key = dock_parameters.selectbox(
                     f"第 {step_index + 1} 步",
                     step_options,
                     key=state_key,
-                    format_func=lambda value: step_name_map.get(str(value), str(value)),
-                )
+                    format_func=lambda value: step_name_map.get(str(value), str(value)), width=190)
                 selected_steps.append(str(selected_key))
                 step_setting: dict[str, Any] = {}
                 if selected_key == "outpaint":
@@ -644,52 +635,42 @@ def render_infinite_canvas_feature(
                                 0,
                                 min(direction_limit, int(st.session_state[state_key] or 0)),
                             )
-                    step_top_col, step_bottom_col = st.columns(2, gap="small")
-                    with step_top_col:
-                        step_top_px = int(
-                            st.slider(
-                                "上方扩展像素",
-                                0,
-                                vertical_limit,
-                                get_outpaint_default_extension(vertical_limit),
-                                50 if vertical_limit >= 50 else 1,
-                                key=top_state_key,
-                            )
-                        )
-                    with step_bottom_col:
-                        step_bottom_px = int(
-                            st.slider(
-                                "下方扩展像素",
-                                0,
-                                vertical_limit,
-                                get_outpaint_default_extension(vertical_limit),
-                                50 if vertical_limit >= 50 else 1,
-                                key=bottom_state_key,
-                            )
-                        )
-                    step_left_col, step_right_col = st.columns(2, gap="small")
-                    with step_left_col:
-                        step_left_px = int(
-                            st.slider(
-                                "左侧扩展像素",
-                                0,
-                                horizontal_limit,
-                                get_outpaint_default_extension(horizontal_limit),
-                                50 if horizontal_limit >= 50 else 1,
-                                key=left_state_key,
-                            )
-                        )
-                    with step_right_col:
-                        step_right_px = int(
-                            st.slider(
-                                "右侧扩展像素",
-                                0,
-                                horizontal_limit,
-                                get_outpaint_default_extension(horizontal_limit),
-                                50 if horizontal_limit >= 50 else 1,
-                                key=right_state_key,
-                            )
-                        )
+                    step_top_px = int(
+                        dock_parameters.slider(
+                            "上方扩展像素",
+                            0,
+                            vertical_limit,
+                            get_outpaint_default_extension(vertical_limit),
+                            50 if vertical_limit >= 50 else 1,
+                            key=top_state_key, width=190)
+                    )
+                    step_bottom_px = int(
+                        dock_parameters.slider(
+                            "下方扩展像素",
+                            0,
+                            vertical_limit,
+                            get_outpaint_default_extension(vertical_limit),
+                            50 if vertical_limit >= 50 else 1,
+                            key=bottom_state_key, width=190)
+                    )
+                    step_left_px = int(
+                        dock_parameters.slider(
+                            "左侧扩展像素",
+                            0,
+                            horizontal_limit,
+                            get_outpaint_default_extension(horizontal_limit),
+                            50 if horizontal_limit >= 50 else 1,
+                            key=left_state_key, width=190)
+                    )
+                    step_right_px = int(
+                        dock_parameters.slider(
+                            "右侧扩展像素",
+                            0,
+                            horizontal_limit,
+                            get_outpaint_default_extension(horizontal_limit),
+                            50 if horizontal_limit >= 50 else 1,
+                            key=right_state_key, width=190)
+                    )
                     step_setting["outpaint"] = {
                         "top": step_top_px,
                         "bottom": step_bottom_px,
@@ -708,24 +689,18 @@ def render_infinite_canvas_feature(
         outpaint_right_px = int(first_outpaint_settings.get("right", OUTPAINT_DEFAULT_EXTENSION_PX) or 0)
         if False and "outpaint" in selected_steps:
             st.markdown('<div class="panel-subtitle">扩图参数</div>', unsafe_allow_html=True)
-            top_col, bottom_col = st.columns(2, gap="small")
-            with top_col:
-                outpaint_top_px = int(
-                    st.slider("上方扩展像素", 0, OUTPAINT_FALLBACK_MAX_EXTENSION_PX, OUTPAINT_DEFAULT_EXTENSION_PX, 50, key="infinite_canvas_outpaint_top")
-                )
-            with bottom_col:
-                outpaint_bottom_px = int(
-                    st.slider("下方扩展像素", 0, OUTPAINT_FALLBACK_MAX_EXTENSION_PX, OUTPAINT_DEFAULT_EXTENSION_PX, 50, key="infinite_canvas_outpaint_bottom")
-                )
-            left_px_col, right_px_col = st.columns(2, gap="small")
-            with left_px_col:
-                outpaint_left_px = int(
-                    st.slider("左侧扩展像素", 0, OUTPAINT_FALLBACK_MAX_EXTENSION_PX, OUTPAINT_DEFAULT_EXTENSION_PX, 50, key="infinite_canvas_outpaint_left")
-                )
-            with right_px_col:
-                outpaint_right_px = int(
-                    st.slider("右侧扩展像素", 0, OUTPAINT_FALLBACK_MAX_EXTENSION_PX, OUTPAINT_DEFAULT_EXTENSION_PX, 50, key="infinite_canvas_outpaint_right")
-                )
+            outpaint_top_px = int(
+                dock_parameters.slider("上方扩展像素", 0, OUTPAINT_FALLBACK_MAX_EXTENSION_PX, OUTPAINT_DEFAULT_EXTENSION_PX, 50, key="infinite_canvas_outpaint_top", width=190)
+            )
+            outpaint_bottom_px = int(
+                dock_parameters.slider("下方扩展像素", 0, OUTPAINT_FALLBACK_MAX_EXTENSION_PX, OUTPAINT_DEFAULT_EXTENSION_PX, 50, key="infinite_canvas_outpaint_bottom", width=190)
+            )
+            outpaint_left_px = int(
+                dock_parameters.slider("左侧扩展像素", 0, OUTPAINT_FALLBACK_MAX_EXTENSION_PX, OUTPAINT_DEFAULT_EXTENSION_PX, 50, key="infinite_canvas_outpaint_left", width=190)
+            )
+            outpaint_right_px = int(
+                dock_parameters.slider("右侧扩展像素", 0, OUTPAINT_FALLBACK_MAX_EXTENSION_PX, OUTPAINT_DEFAULT_EXTENSION_PX, 50, key="infinite_canvas_outpaint_right", width=190)
+            )
 
         hd_reference_file = None
         if False and "hd_batch" in selected_steps:
@@ -766,17 +741,13 @@ def render_infinite_canvas_feature(
             label_visibility="collapsed",
         )
 
-        selector_col, process_col = st.columns([1.15, 0.95], gap="small")
-        with selector_col:
-            active_model = st.selectbox(
-                "模型切换",
-                [NANO_BANANA_MODEL],
-                index=0,
-                format_func=get_model_display_name,
-                key="model_select_infinite_canvas",
-            )
-        with process_col:
-            st.markdown('<div class="panel-subtitle">&nbsp;</div>', unsafe_allow_html=True)
+        active_model = dock_parameters.selectbox(
+            "模型切换",
+            [NANO_BANANA_MODEL],
+            index=0,
+            format_func=get_model_display_name,
+            key="model_select_infinite_canvas", width=190)
+        with action_dock:
             infinite_canvas_action_label = "开始组合处理"
             if str(job_info.get("status") or "").strip().lower() in {"queued", "running"}:
                 infinite_canvas_action_label += "（加入队列）"
@@ -943,12 +914,12 @@ def render_prepress_check_feature(
         key="prepress_check_uploads",
         help="单个文件不超过 200MB；ZIP 解压后不超过 500MB。",
     )
-    material_type = st.selectbox(
+    dock_parameters, action_dock = create_action_dock(st, include_generation=False)
+    material_type = dock_parameters.selectbox(
         "物料类型",
         options=["自动识别 / 其他", "包装盒", "底卡", "信息贴"],
-        key="prepress_material_type",
-    )
-    with st.container(key="workbench_action_dock", border=True):
+        key="prepress_material_type", width=190)
+    with action_dock:
         run_clicked = st.button(
             "开始印前检查",
             type="primary",

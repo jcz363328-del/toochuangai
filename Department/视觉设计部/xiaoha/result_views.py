@@ -110,16 +110,14 @@ def render_image_workbench_header(
     body:has(.workbench-page-marker) [data-baseweb="textarea"] {border:1px solid #303958!important;border-radius:10px;background:#091325!important;}
     body:has(.workbench-page-marker) [data-testid="stPopoverButton"] {background:#101b31!important;color:#dce2f8!important;border:1px solid #303958!important;border-radius:9px!important;}
     .st-key-workbench_settings {background:#0c1529;border-color:#303958!important;}
-    .st-key-workbench_action_dock {position:fixed;bottom:0;left:0;right:0;z-index:1000;background:rgba(12,20,40,.98);border-radius:0!important;padding:12px 28px!important;border-top:1px solid #3c4169!important;}
     body:has(.workbench-page-marker) section[data-testid="stMain"] .block-container {padding-bottom:130px!important;}
-    body:has(.workbench-page-marker) div[data-testid="stVerticalBlock"]:has(> :is([data-testid="stElementContainer"], [data-testid="element-container"]) .feature-workbench-left-marker) {padding-bottom:130px!important;scroll-padding-bottom:130px;}
+    body:has(.workbench-page-marker) div[data-testid="stVerticalBlock"]:has(> :is([data-testid="stElementContainer"], [data-testid="element-container"]) .feature-workbench-left-marker) {padding-bottom:calc(var(--xiaoha-dock-height, 160px) + 24px)!important;scroll-padding-bottom:calc(var(--xiaoha-dock-height, 160px) + 24px);}
     div[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .workbench-right-marker) {height:100%;min-height:0;}
     [data-testid="stLayoutWrapper"]:has(> .st-key-workbench_results), .st-key-workbench_results {flex:1!important;min-height:420px;}
     .st-key-workbench_results > [data-testid="stElementContainer"]:has(.result-empty) {flex:1!important;height:100%;}
     .st-key-workbench_results :is([data-testid="stMarkdown"],[data-testid="stMarkdownContainer"]):has(.result-empty),
     .st-key-workbench_results [data-testid="stMarkdown"]:has(.result-empty) > div {height:100%;}
     .st-key-workbench_results .result-empty {height:100%;min-height:420px;box-sizing:border-box;margin:0;}
-    @media(max-width:900px){.st-key-workbench_action_dock{padding:8px 12px!important;}}
     </style><div class="workbench-page-marker"></div>""", unsafe_allow_html=True)
     title_col, history_col = st.columns([5, 1], vertical_alignment="center")
     with title_col:

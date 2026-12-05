@@ -175,7 +175,7 @@ class MainImageAPlusTests(unittest.TestCase):
         style_source = inspect.getsource(site._workbench_assets.inject_app_styles)
 
         self.assertIn("primary_action_slot = st.empty()", render_source)
-        self.assertIn('st.container(key="workbench_action_dock"', render_source)
+        self.assertIn("create_action_dock(st)", render_source)
         self.assertIn("a-plus-analysis-card-marker", render_source)
         self.assertIn("a-plus-auto-fill-card-marker", render_source)
         self.assertIn("disabled=True", render_source)

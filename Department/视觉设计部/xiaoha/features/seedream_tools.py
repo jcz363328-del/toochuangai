@@ -10,6 +10,7 @@ from uuid import uuid4
 import zipfile
 
 from PIL import Image, ImageDraw, ImageOps
+from ..action_dock import create_action_dock
 from ..generation_settings import SEEDREAM_DEFAULT_LAYER_IMAGES, SEEDREAM_MAX_LAYER_IMAGES
 
 FEATURES = (
@@ -238,7 +239,7 @@ def run_job(api, context):
         prompt, files, size=options.get("size", "auto" if mode == "seedream_layers" else "2K"), layer_decomposition=mode == "seedream_layers",
         layer_decomposition_options=options.get("layer_decomposition_options"),
         output_format=options.get("output_format", "png"), response_format=options.get("response_format", "url"),
-        watermark=options.get("watermark", False), optimize_prompt_mode=options.get("optimize_prompt_mode", "standard"),
+        watermark=False, optimize_prompt_mode=options.get("optimize_prompt_mode", "standard"),
         background=options.get("background"), interactive_edit=True,
     )
     return persist_result(api, context, result)
@@ -315,6 +316,7 @@ def render(api, feature):
     is_layers = key == "seedream_layers"
     api.sync_background_jobs()
     api.render_image_workbench_header(feature, "Seedream 5.5 · 字节官方")
+    dock_parameters, action_dock = create_action_dock(st, include_generation=False)
     st.caption(feature["description"])
     left, right = st.columns([1, 1], gap="large")
     with left:
@@ -341,7 +343,7 @@ def render(api, feature):
                 except ValueError as exc:
                     st.error(str(exc))
             if key == "seedream_coordinate_edit":
-                with st.expander("手动输入坐标"):
+                with dock_parameters.popover("手动坐标", width=140):
                     coordinate_type = st.selectbox("坐标类型", ["框选", "点选"], key=key+"_kind")
                     limit = 4 if coordinate_type == "框选" else 2
                     values = [st.number_input(label, min_value=0, max_value=999, value=default, step=1, key=f"{key}_{signature}_coord_{i}")
@@ -364,34 +366,33 @@ def render(api, feature):
         if not is_layers:
             with st.expander("添加辅助参考图"):
                 references = api.render_multi_image_uploader("辅助参考图", key+"_refs", max_files=8 if key == "seedream_mark_edit" else 9, preview_slot_count=3)
-        with st.expander("输出设置", expanded=True):
-            sizes = ["auto", "1K", "1.5K", "2K"] if is_layers else ["1K", "1.5K", "2K", "自定义像素"]
-            size = st.selectbox("分辨率", sizes, index=0 if is_layers else 2, format_func=lambda value: "自动（按原图比例适配）" if value == "auto" else value, key=key+"_size")
-            if size == "自定义像素":
-                width = st.number_input("输出宽度（像素）", min_value=1, value=2048, step=1, key=key+"_width")
-                height = st.number_input("输出高度（像素）", min_value=1, value=2048, step=1, key=key+"_height")
-                size = f"{int(width)}x{int(height)}"
-                st.caption("总像素 921600–8294400，宽高比 1:16–16:1，例如 3840×2160。")
-            output_format = st.selectbox("底图格式" if is_layers else "输出格式", ["png", "jpeg"], key=key+"_format")
-            st.caption("Seedream 5.5 使用标准生成模式。")
-            watermark = st.checkbox("添加 AI 生成水印", value=False, key=key+"_watermark")
-            response_format = st.selectbox("图片返回方式", ["url", "b64_json"], format_func=lambda value: "下载链接（自动保存）" if value == "url" else "直接返回图片数据", key=key+"_response")
-            background = None
-            layer_options = None
-            if is_layers:
-                max_images = st.number_input("最大输出图片数（含 1 张底图）", min_value=2, max_value=SEEDREAM_MAX_LAYER_IMAGES,
-                                             value=SEEDREAM_DEFAULT_LAYER_IMAGES, step=1, key=key+"_max_images")
-                text_recognition = st.checkbox("识别文字图层的内容、位置与样式", value=False, key=key+"_text_recognition")
-                layer_options = {"max_images": int(max_images), "text_recognition": text_recognition}
-                st.caption("默认最多 30 张，可设置到 100 张。上限包含底图，实际张数由画面决定；上限越高，占用的生成额度越多。")
-            else:
-                backgrounds = ["opaque", "auto", "transparent"] if output_format == "png" else ["opaque", "auto"]
-                background = st.selectbox("背景类型", backgrounds, key=key+"_background_"+output_format,
-                                          format_func=lambda value: {"opaque": "不透明（适合连续编辑）", "auto": "自动", "transparent": "透明（PNG 素材）"}[value])
-                if background == "transparent":
-                    st.caption("原图和参考图无需自带透明通道，结果直接输出透明 PNG。")
+        sizes = ["auto", "1K", "1.5K", "2K"] if is_layers else ["1K", "1.5K", "2K", "自定义像素"]
+        size = dock_parameters.selectbox("分辨率", sizes, index=0 if is_layers else 2,
+            format_func=lambda value: "自动（按原图比例）" if value == "auto" else value, key=key+"_size", width=180)
+        if size == "自定义像素":
+            width = dock_parameters.number_input("输出宽度", min_value=1, value=2048, step=1, key=key+"_width", width=130,
+                help="单位：像素。总像素 921600–8294400，宽高比 1:16–16:1，例如 3840×2160。")
+            height = dock_parameters.number_input("输出高度", min_value=1, value=2048, step=1, key=key+"_height", width=130)
+            size = f"{int(width)}x{int(height)}"
+        output_format = dock_parameters.selectbox("底图格式" if is_layers else "输出格式", ["png", "jpeg"], key=key+"_format", width=120)
+        response_format = dock_parameters.selectbox("图片返回方式", ["url", "b64_json"],
+            format_func=lambda value: "下载链接（自动保存）" if value == "url" else "直接返回图片数据", key=key+"_response", width=190)
+        background = None
+        layer_options = None
+        if is_layers:
+            max_images = dock_parameters.number_input("最大图片数（含底图）", min_value=2, max_value=SEEDREAM_MAX_LAYER_IMAGES,
+                value=SEEDREAM_DEFAULT_LAYER_IMAGES, step=1, key=key+"_max_images", width=180,
+                help="默认最多 30 张，最多 100 张，包含 1 张底图。实际张数由画面决定；按上限预占每分钟图片配额，完成后释放未用部分。")
+            text_recognition = dock_parameters.checkbox("识别图层文字", value=False, key=key+"_text_recognition", width=170,
+                help="保存文字图层的内容、位置与近似样式，随图层文件包一起下载。")
+            layer_options = {"max_images": int(max_images), "text_recognition": text_recognition}
+        else:
+            backgrounds = ["opaque", "auto", "transparent"] if output_format == "png" else ["opaque", "auto"]
+            background = dock_parameters.selectbox("背景类型", backgrounds, key=key+"_background_"+output_format, width=200,
+                format_func=lambda value: {"opaque": "不透明（连续编辑）", "auto": "自动", "transparent": "透明 PNG"}[value],
+                help="透明输出无需原图或参考图自带透明通道。")
         busy = (st.session_state.get("background_jobs", {}).get(key) or {}).get("status") in {"queued", "running"}
-        with st.container(key="workbench_action_dock", border=True):
+        with action_dock:
             action_feedback = st.empty()
             if busy:
                 st.caption("任务已提交，正在排队或处理，可以切换页面。")
@@ -405,7 +406,7 @@ def render(api, feature):
                     "uploaded_files": [api.prepare_uploaded_input(source), *[api.prepare_uploaded_input(ref) for ref in references]],
                     "seedream_marks": marks, "seedream_region_notes": region_notes,
                     "seedream_options": {"size": size, "output_format": output_format, "optimize_prompt_mode": "standard",
-                                         "watermark": watermark, "response_format": response_format,
+                                         "watermark": False, "response_format": response_format,
                                          "background": background, "layer_decomposition_options": layer_options},
                     "generation_settings": {"model": api.ARK_SEEDREAM_MODEL, "resolution": "2K" if size == "auto" else size},
                     "account_name": str(st.session_state.get("auth_username") or "admin")})
