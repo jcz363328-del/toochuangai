@@ -158,6 +158,8 @@ def format_user_facing_error_message(
     normalized_message = raw_message.lower()
     is_ark_seedream_error = "seedream 5.5" in normalized_message or "即梦 5 pro" in normalized_message or "火山方舟" in raw_message
     if is_ark_seedream_error:
+        if "not activated" in normalized_message or "尚未开通" in raw_message:
+            return "当前 API Key 所属的方舟账号尚未开通 Seedream 5.5。请管理员到火山方舟控制台开通该模型后，再提交任务。"
         if "ark_api_key" in normalized_message or "api key" in normalized_message and "未配置" in raw_message:
             return "Seedream 5.5 未配置 ARK_API_KEY，请联系管理员完成配置。"
         if "http 401" in normalized_message or "unauthorized" in normalized_message or "invalid api key" in normalized_message:

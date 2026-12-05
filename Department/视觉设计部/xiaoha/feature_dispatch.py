@@ -599,7 +599,7 @@ def run_queued_feature_job(
     def report_request_wait(group: str, position: int) -> None:
         if not job_id or group == "download":
             return
-        labels = {"omnia_image": "OmniaKey 生图", "omnia_text": "OmniaKey 分析", "ark": "即梦生图", "jimeng": "即梦超清"}
+        labels = {"omnia_image": "OmniaKey 生图", "omnia_text": "OmniaKey 分析", "ark": "Seedream 生图", "jimeng": "即梦超清"}
         label = labels.get(group, "模型")
         if group == "omnia_image" and str((job_context.get("feature") or {}).get("key") or "") == "hd_batch":
             label = "Nano Banana 2.1"

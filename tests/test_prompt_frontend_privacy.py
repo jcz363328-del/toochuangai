@@ -62,6 +62,23 @@ class PromptFrontendPrivacyTests(unittest.TestCase):
         self.assertIn("安全审核", message)
         self.assertNotIn("IMAGE_SAFETY", message)
 
+    def test_seedream_unactivated_model_explains_action_without_account_details(self) -> None:
+        message = site.format_user_facing_error_message(
+            "Seedream 5.5 请求失败（HTTP 404）：Your account private-account has not activated "
+            "the model doubao-seedream-5-5-261028. Please activate the model service in the Ark Console. "
+            "Request id: private-request"
+        )
+        self.assertIn("尚未开通 Seedream 5.5", message)
+        self.assertIn("API Key 所属", message)
+        self.assertNotIn("稍后重试", message)
+        self.assertNotIn("private-account", message)
+        self.assertNotIn("private-request", message)
+        self.assertEqual(site.format_user_facing_error_message(message), message)
+
+    def test_seedream_other_404_does_not_claim_model_activation_failure(self) -> None:
+        message = site.format_user_facing_error_message("Seedream 5.5 请求失败（HTTP 404）：endpoint not found")
+        self.assertNotIn("尚未开通", message)
+
 
 if __name__ == "__main__":
     unittest.main()
