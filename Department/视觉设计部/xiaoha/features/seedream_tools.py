@@ -235,7 +235,7 @@ def run_job(api, context):
     return persist_result(api, context, result)
 
 
-def render_results(api, result, key):
+def render_results(api, result, key, *, header_container=None, materials_container=None):
     st = api.st
     if not result:
         if key == "seedream_layers":
@@ -248,10 +248,14 @@ def render_results(api, result, key):
     if layers:
         from .seedream_layer_canvas import render_layer_canvas
         try:
-            render_layer_canvas(api, result, key)
+            render_layer_canvas(api, result, key, header_container=header_container)
         except (ValueError, OSError) as exc:
             st.warning(f"图层画布暂不可用，独立图层仍可下载：{exc}")
-        render_layer_materials(api, result, key)
+        if materials_container is not None:
+            with materials_container.container(key=key+"_materials"):
+                render_layer_materials(api, result, key)
+        else:
+            render_layer_materials(api, result, key)
         return
     images = list(result.get("images") or [])
     api.render_result_preview(images, show_title=False, max_width_percent=100, feature_key=key)
@@ -323,7 +327,9 @@ def render(api, feature):
         from .seedream_layer_layout import WORKBENCH_CSS
         st.markdown(WORKBENCH_CSS, unsafe_allow_html=True)
     workspace = st.container(key=key+"_workspace")
+    header_container = workspace.empty() if is_layers else None
     left, right = workspace.columns([1, 3.6] if is_layers else [1, 1], gap="medium" if is_layers else "large")
+    materials_container = workspace.empty() if is_layers else None
     with left, st.container(key=key+"_source_panel"):
         if is_layers:
             st.markdown('<div class="layer-section-label">原图与拆分要求</div>', unsafe_allow_html=True)
@@ -436,7 +442,7 @@ def render(api, feature):
                     result = selected_result(api, result)
                 except (ValueError, OSError, KeyError, TypeError):
                     st.warning("该历史项目暂时无法打开，请从历史记录中重新选择。")
-                render_results(api, result, key)
+                render_results(api, result, key, header_container=header_container, materials_container=materials_container)
                 return
             folder = result_directory(api, st.session_state.get("auth_username") or "admin")
             snapshots = sorted(folder.glob("*/result.json"), key=lambda path: path.stat().st_mtime, reverse=True)[:60] if folder.exists() else []

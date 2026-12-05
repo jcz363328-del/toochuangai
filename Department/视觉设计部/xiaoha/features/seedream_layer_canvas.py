@@ -136,7 +136,7 @@ def preview_url(source, modified_ns, byte_size, max_edge):
     return "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
 
 
-def render_layer_canvas(api, result, key):
+def render_layer_canvas(api, result, key, *, header_container=None):
     import streamlit.components.v1 as components
 
     st = api.st
@@ -150,7 +150,8 @@ def render_layer_canvas(api, result, key):
         document = initial
     signature = hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:24]
     saved_key = "layer_canvas_saved_" + signature
-    with st.container(key=key+"_export_bar", horizontal=True, vertical_alignment="center", gap="small"):
+    export_host = header_container if header_container is not None else st
+    with export_host.container(key=key+"_export_bar", horizontal=True, vertical_alignment="center", gap="small"):
         with st.container(width="stretch", gap="small"):
             label = html.escape(f"{len(layers)} 个图层 · " + str(result.get("project_name") or "编辑自动保存"))
             st.markdown('<div class="layer-project-heading"><strong>图层画布</strong><span>' + label + '</span></div>', unsafe_allow_html=True)
