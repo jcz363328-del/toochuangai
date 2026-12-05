@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 from functools import lru_cache
 import hashlib
+import html
 import io
 import json
 import math
@@ -149,6 +150,16 @@ def render_layer_canvas(api, result, key):
         document = initial
     signature = hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:24]
     saved_key = "layer_canvas_saved_" + signature
+    with st.container(key=key+"_export_bar", horizontal=True, vertical_alignment="center", gap="small"):
+        with st.container(width="stretch", gap="small"):
+            label = html.escape(f"{len(layers)} 个图层 · " + str(result.get("project_name") or "编辑自动保存"))
+            st.markdown('<div class="layer-project-heading"><strong>图层画布</strong><span>' + label + '</span></div>', unsafe_allow_html=True)
+        st.download_button("导出 PNG", data=lambda: png_bytes(layers, load_document(folder, initial)),
+                           file_name="layer-canvas.png", mime="image/png", key=key+"_canvas_png_"+signature,
+                           on_click="ignore", type="primary")
+        st.download_button("导出图层 ZIP", data=lambda: export_archive(layers, load_document(folder, initial)),
+                           file_name="layer-canvas.zip", mime="application/zip", key=key+"_canvas_zip_"+signature,
+                           on_click="ignore")
     editor = components.declare_component("seedream_layer_canvas", path=str(Path(__file__).with_name("seedream_layer_editor")))
     assets = []
     preview_edge = min(1200, int(math.sqrt(16000000 / len(layers))))
@@ -171,9 +182,3 @@ def render_layer_canvas(api, result, key):
             st.rerun()
         except (ValueError, OSError) as exc:
             st.error(f"画布未保存：{exc}")
-    st.caption("拖动元素调整位置，拖动四角等比缩放；右侧可调整层级、显示和锁定。编辑自动保存到当前任务。")
-    png_col, zip_col = st.columns(2)
-    png_col.download_button("下载当前合成图 PNG", data=lambda: png_bytes(layers, load_document(folder, initial)),
-                            file_name="layer-canvas.png", mime="image/png", key=key+"_canvas_png_"+signature)
-    zip_col.download_button("下载编辑后图层 ZIP", data=lambda: export_archive(layers, load_document(folder, initial)),
-                            file_name="layer-canvas.zip", mime="application/zip", key=key+"_canvas_zip_"+signature)

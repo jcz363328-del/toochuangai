@@ -238,47 +238,23 @@ def run_job(api, context):
 def render_results(api, result, key):
     st = api.st
     if not result:
-        st.info("处理完成后在这里查看结果。")
+        if key == "seedream_layers":
+            from .seedream_layer_layout import render_empty
+            render_empty(st)
+        else:
+            st.info("处理完成后在这里查看结果。")
         return
     layers = result.get("layers") or []
     if layers:
-        st.caption(f"底图 1 张 · 独立图层 {len(layers)-1} 张")
         from .seedream_layer_canvas import render_layer_canvas
         try:
             render_layer_canvas(api, result, key)
         except (ValueError, OSError) as exc:
             st.warning(f"图层画布暂不可用，独立图层仍可下载：{exc}")
-        with st.expander("原始图层信息"):
-            st.dataframe([{"层级": layer["z_index"], "名称": layer.get("name") or ("底图" if layer["z_index"] == 0 else "图层"),
-                       "说明": layer.get("description", ""), "尺寸": str(layer.get("size") or layer.get("pixel_size")),
-                       "位置": str((layer.get("bounding_box") or {}).get("absolute", "整张画布"))} for layer in layers], hide_index=True, width="stretch")
-        recognized = [{"层级": layer["z_index"], "文字识别": layer["text_recognition"]}
-                      for layer in layers if layer.get("text_recognition")]
-        if recognized:
-            with st.expander("文字识别结果（内容、位置与近似样式）"):
-                st.caption("完整识别信息已随图层保存在 ZIP 内的 manifest.json，可用于后续编辑。")
-                st.json(recognized)
+        render_layer_materials(api, result, key)
+        return
     images = list(result.get("images") or [])
-    if layers:
-        previews = []
-        for source in images:
-            with Image.open(source) as image:
-                thumb = image.convert("RGBA")
-                thumb.thumbnail((400, 400), Image.Resampling.LANCZOS)
-            background = Image.new("RGB", thumb.size, "#eeeeee")
-            draw = ImageDraw.Draw(background)
-            for y in range(0, thumb.height, 16):
-                for x in range(0, thumb.width, 16):
-                    if (x//16 + y//16) % 2:
-                        draw.rectangle((x, y, x+15, y+15), fill="#cccccc")
-            background.paste(thumb, mask=thumb.getchannel("A"))
-            output = io.BytesIO()
-            background.save(output, "JPEG", quality=80)
-            previews.append(api.image_bytes_to_data_url(output.getvalue(), "image/jpeg"))
-        api.render_zoomable_image_gallery(previews, columns=3, thumb_height=180, component_key=key+"_layers",
-                                          full_images=api.build_result_download_sources(images))
-    else:
-        api.render_result_preview(images, show_title=False, max_width_percent=100, feature_key=key)
+    api.render_result_preview(images, show_title=False, max_width_percent=100, feature_key=key)
     for index, source in enumerate(images):
         path = Path(source)
         if path.is_file():
@@ -293,6 +269,48 @@ def render_results(api, result, key):
         st.json({"模型": result.get("model"), "请求编号": result.get("request_id"), "用量": result.get("usage", {})})
 
 
+def render_layer_materials(api, result, key):
+    from .seedream_layer_canvas import preview_url
+    st = api.st
+    layers = result["layers"]
+    folder = Path(result["seedream_artifact_dir"])
+    with st.expander(f"图层素材与项目详情 · {len(layers)} 个图层", expanded=False):
+        index = st.selectbox("选择原始图层", list(range(len(layers))),
+            format_func=lambda i: f"{i + 1:02d} · " + str(layers[i].get("name") or ("底图" if i == 0 else f"图层 {i}")),
+            key=key+"_material_"+folder.name)
+        layer = layers[index]
+        path = Path(layer["source"])
+        preview, details = st.columns([1, 2], gap="medium")
+        if path.is_file():
+            stat = path.stat()
+            with preview:
+                st.image(preview_url(str(path), stat.st_mtime_ns, stat.st_size, 320), width=220)
+            with details:
+                st.caption(str(layer.get("description") or layer.get("name") or "原始底图"))
+                pixels = layer.get("pixel_size")
+                dimensions = f"{pixels[0]} × {pixels[1]}" if isinstance(pixels, list) and len(pixels) == 2 else str(layer.get("size") or "—")
+                st.caption("原始尺寸：" + dimensions)
+                st.download_button("下载该图层", data=lambda p=path: p.read_bytes(), file_name=path.name,
+                                   key=f"{key}_material_download_{index}_{folder.name}", on_click="ignore")
+                if (folder / "layers.zip").is_file():
+                    st.download_button("下载全部原始图层", data=lambda: (folder/"layers.zip").read_bytes(),
+                                       file_name="seedream-original-layers.zip", mime="application/zip",
+                                       key=key+"_original_zip_"+folder.name, on_click="ignore")
+        else:
+            st.warning("该图层文件暂不可用。")
+        with st.expander("图层位置与文字信息"):
+            st.dataframe([{"层级": item["z_index"], "名称": item.get("name") or "底图",
+                           "尺寸": str(item.get("size") or item.get("pixel_size")),
+                           "位置": str((item.get("bounding_box") or {}).get("absolute", "整张画布"))}
+                          for item in layers], hide_index=True, width="stretch")
+            recognized = [{"层级": item["z_index"], "文字识别": item["text_recognition"]}
+                          for item in layers if item.get("text_recognition")]
+            if recognized:
+                st.json(recognized)
+        with st.expander("任务详情与用量"):
+            st.json({"模型": result.get("model"), "请求编号": result.get("request_id"), "用量": result.get("usage", {})})
+
+
 def render(api, feature):
     st = api.st
     key = feature["key"]
@@ -301,8 +319,14 @@ def render(api, feature):
     api.render_image_workbench_header(feature, "Seedream 5.5 · 字节官方")
     dock_parameters, action_dock = create_action_dock(st, include_generation=False)
     st.caption(feature["description"])
-    left, right = st.columns([1, 1], gap="large")
-    with left:
+    if is_layers:
+        from .seedream_layer_layout import WORKBENCH_CSS
+        st.markdown(WORKBENCH_CSS, unsafe_allow_html=True)
+    workspace = st.container(key=key+"_workspace")
+    left, right = workspace.columns([1, 3.6] if is_layers else [1, 1], gap="medium" if is_layers else "large")
+    with left, st.container(key=key+"_source_panel"):
+        if is_layers:
+            st.markdown('<div class="layer-section-label">原图与拆分要求</div>', unsafe_allow_html=True)
         source = api.render_single_image_uploader("原图", key+"_source")
         marks = []
         region_notes = {}
@@ -396,8 +420,9 @@ def render(api, feature):
                 st.rerun()
             except Exception as exc:
                 action_feedback.error(getattr(api, "format_user_facing_error_message", str)(exc))
-    with right:
-        st.markdown("**处理结果**")
+    with right, st.container(key=key+"_editor_panel"):
+        if not is_layers:
+            st.markdown("**处理结果**")
         if busy:
             api.render_running_job_status(key, in_result=True)
         if not busy or (is_layers and st.session_state.get("seedream_layers_active_project")):
@@ -411,8 +436,6 @@ def render(api, feature):
                     result = selected_result(api, result)
                 except (ValueError, OSError, KeyError, TypeError):
                     st.warning("该历史项目暂时无法打开，请从历史记录中重新选择。")
-                if result:
-                    st.caption(result.get("project_name") or "图层项目")
                 render_results(api, result, key)
                 return
             folder = result_directory(api, st.session_state.get("auth_username") or "admin")

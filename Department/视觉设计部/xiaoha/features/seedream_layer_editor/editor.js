@@ -16,6 +16,7 @@
   function updateProperties() {
     const item = selectedItem();
     el('selection').textContent = item ? assets.get(item.id).name + (item.locked ? '（已锁定）' : '') : '请选择图层';
+    el('selection').title = item ? assets.get(item.id).name : '';
     for (const field of ['x', 'y', 'width', 'height']) {
       el(field).disabled = !item || item.locked || disabled || !loaded;
       el(field).value = item ? Math.round(item[field] * 100) / 100 : '';
@@ -109,6 +110,7 @@
     loaded = false; signature = args.signature; pendingToken = ''; selected = null;
     documentState = clone(args.document); original = clone(args.original);
     assets = new Map(args.assets.map(asset => [asset.id, asset]));
+    el('layer-count').textContent = args.assets.length;
     history = [clone(documentState)]; cursor = 0; nodes = new Map();
     stage?.destroy();
     stage = new Konva.Stage({container: 'stage', width: 300, height: 500});
