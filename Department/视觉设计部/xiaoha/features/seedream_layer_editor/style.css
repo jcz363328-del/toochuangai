@@ -12,6 +12,9 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 .toolbar .subtle {background:transparent;border-color:transparent;color:#aab9d2}
 .toolbar select {padding:6px 8px;min-width:74px}
 .workspace {display:grid;grid-template-columns:minmax(0,1fr) 246px}
+.stage-shell {position:relative;min-width:0}
+.layer-loading {position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#080f1de8;z-index:2}
+.layer-loading[hidden] {display:none}
 #stage {height:520px;overflow:auto;outline:none;touch-action:none;background:radial-gradient(#26324766 .7px,transparent .7px) 0 0/18px 18px,#080f1d}
 aside {border-left:1px solid #2c3952;display:flex;flex-direction:column;min-width:0;min-height:0;height:520px;background:#101b2e}
 .panel-title {padding:14px 14px 10px;font-size:13px;font-weight:600}

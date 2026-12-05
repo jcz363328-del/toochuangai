@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>小哈 - 图创AI系统</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/xiaoha-waiting.css') }}">
     <style>
         * { box-sizing: border-box; }
         body {
@@ -116,14 +117,7 @@
         .iframe-shell {
             position: relative;
         }
-        .spinner {
-            width: 26px;
-            height: 26px;
-            border: 3px solid rgba(132, 102, 255, 0.28);
-            border-top-color: #7652ff;
-            border-radius: 50%;
-            animation: spin 0.9s linear infinite;
-        }
+
         .loading-tip {
             color: #7f8db5;
             font-size: 12px;
@@ -140,10 +134,7 @@
         .retry-btn[hidden] {
             display: none;
         }
-        @keyframes spin {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
-        }
+
         .footer {
             display: none;
         }
@@ -179,7 +170,7 @@
             </div>
             <div class="iframe-shell">
                 <div class="iframe-loading" id="iframe-loading">
-                    <div class="spinner"></div>
+                    <div class="xiaoha-waiting-animation" aria-hidden="true"><div class="xiaoha-waiting-spinner"><div class="xiaoha-waiting-spinner-core"></div></div></div>
                     <div id="loading-text">正在打开小哈...</div>
                     <div class="loading-tip">首次进入如果飞书内核抖动，系统会自动重试一次</div>
                     <button type="button" class="retry-btn" id="retry-btn" hidden>重新加载</button>

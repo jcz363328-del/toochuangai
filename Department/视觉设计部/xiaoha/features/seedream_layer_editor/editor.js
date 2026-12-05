@@ -126,7 +126,7 @@
       boundBoxFunc: (before, after) => after.width < 2 || after.height < 2 ? before : after});
     layer.add(transformer);
     stage.on('click tap', event => { if (event.target === stage) select(null); });
-    updateProperties(); fit(); status('正在加载图层…');
+    updateProperties(); fit(); status('正在加载图层…'); el('layer-loading').hidden = false;
     try {
       const decoded = await Promise.all(args.assets.map(asset => new Promise((resolve, reject) => {
         const image = new Image(); image.onload = () => resolve([asset.id, image]);
@@ -146,6 +146,7 @@
       status(JSON.stringify(documentState) === JSON.stringify(original)
         ? '已按原图位置排列 · 底图默认锁定，可在图层列表解锁' : '已恢复保存的图层编辑');
     } catch (error) { status(error.message, true); }
+    finally { if (sequence === loadSequence) el('layer-loading').hidden = true; }
   }
   for (const [id, direction] of [['up', 1], ['down', -1], ['front', Infinity], ['back', -Infinity]]) {
     el(id).onclick = () => {
@@ -181,6 +182,10 @@
   window.addEventListener('message', event => {
     if (event.source !== window.parent || event.data.type !== 'streamlit:render') return;
     const args = event.data.args || {}; disabled = Boolean(event.data.disabled);
+    if (!el('waiting-style')) {
+      const style = document.createElement('style'); style.id = 'waiting-style'; style.textContent = args.waiting_css || ''; document.head.appendChild(style);
+      el('loading-animation').innerHTML = args.waiting_html || '';
+    }
     if (args.signature !== signature) { load(args); return; }
     if (pendingToken && args.saved_token === pendingToken) { pendingToken = ''; status('已自动保存'); }
     if (loaded) { for (const item of documentState.layers) nodes.get(item.id).draggable(!item.locked && !disabled); select(selected); }

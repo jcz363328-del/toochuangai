@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .waiting_animation import waiting_status
+
 from .action_dock import create_action_dock
 
 
@@ -215,7 +217,7 @@ def render_a_plus_hero_style_reverse_feature(
             if reference_file is None:
                 st.warning("请先上传 1 张参考图。")
             else:
-                with st.spinner("AI 正在识别主体、构图、色彩、光影、风格与细节…"):
+                with waiting_status(st, "AI 正在识别主体、构图、色彩、光影、风格与细节…"):
                     try:
                         analysis_result = analyze_hero_style_reverse_reference(
                             reference_file,
@@ -261,7 +263,7 @@ def render_a_plus_hero_style_reverse_feature(
             if not current_prompt:
                 st.warning("请先完成参考图分析或手动填写提示词。")
             else:
-                with st.spinner("正在优化提示词…"):
+                with waiting_status(st, "正在优化提示词…"):
                     try:
                         optimized_prompt = optimize_hero_style_reverse_prompt(
                             current_prompt,
@@ -930,7 +932,7 @@ def render_prepress_check_feature(
     if run_clicked:
         session_key = f"web-{uuid4().hex}"
         try:
-            with st.spinner("正在解析 AI/PDF 并生成逐项报告，请稍候…"):
+            with waiting_status(st, "正在解析 AI/PDF 并生成逐项报告，请稍候…"):
                 for uploaded in uploaded_files or []:
                     prepress_check_service.stage_file(
                         session_key,

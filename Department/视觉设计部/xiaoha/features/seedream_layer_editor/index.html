@@ -9,7 +9,10 @@
     <select id="zoom" aria-label="画布视图缩放"><option value="fit">适应</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option></select></div>
   </div>
   <div class="workspace">
-    <div id="stage" tabindex="0" role="application" aria-label="图层画布：选择元素后拖动，拖动四角缩放"></div>
+    <div class="stage-shell">
+      <div id="stage" tabindex="0" role="application" aria-label="图层画布：选择元素后拖动，拖动四角缩放"></div>
+      <div id="layer-loading" class="layer-loading" role="status" aria-live="polite"><div id="loading-animation"></div><span>正在加载图层…</span></div>
+    </div>
     <aside>
       <div class="panel-title"><div>图层 <span id="layer-count" class="count"></span></div><small>上方图层覆盖下方</small></div>
       <div id="layers" role="list" aria-label="图层列表"></div>

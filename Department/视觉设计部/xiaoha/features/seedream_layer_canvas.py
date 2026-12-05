@@ -13,6 +13,7 @@ from uuid import uuid4
 import zipfile
 
 from PIL import Image
+from ..waiting_animation import WAITING_ANIMATION_CSS, build_waiting_animation_html
 
 
 def initial_document(layers):
@@ -171,6 +172,7 @@ def render_layer_canvas(api, result, key, *, header_container=None):
                        "name": layer.get("name") or ("底图" if layer["z_index"] == 0 else f"图层 {layer['z_index']}"),
                        "image": preview_url(str(path), stat.st_mtime_ns, stat.st_size, preview_edge)})
     value = editor(signature=signature, document=document, original=initial, assets=assets,
+                   waiting_css=WAITING_ANIMATION_CSS, waiting_html=build_waiting_animation_html(),
                    saved_token=st.session_state.get(saved_key), key=key+"_canvas_"+signature, default=None)
     if isinstance(value, dict) and value.get("signature") == signature and value.get("token") != st.session_state.get(saved_key):
         try:

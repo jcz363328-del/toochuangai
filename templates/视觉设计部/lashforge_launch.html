@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>正在启动小哈 - 图创AI系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/xiaoha-waiting.css') }}">
     <style>
         * { box-sizing: border-box; }
         body {
@@ -25,15 +26,7 @@
             text-align: center;
             box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
         }
-        .spinner {
-            width: 30px;
-            height: 30px;
-            margin: 0 auto 16px;
-            border: 3px solid #dbeafe;
-            border-top-color: #5b7cff;
-            border-radius: 50%;
-            animation: spin 0.9s linear infinite;
-        }
+
         h1 {
             margin: 0 0 10px;
             font-size: 20px;
@@ -67,15 +60,12 @@
             border-color: #e2e8f0;
             color: #475569;
         }
-        @keyframes spin {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
-        }
+
     </style>
 </head>
 <body>
     <main class="launch-panel">
-        <div class="spinner" id="spinner"></div>
+        <div class="xiaoha-waiting-animation" id="spinner" aria-hidden="true" style="margin:0 auto"><div class="xiaoha-waiting-spinner"><div class="xiaoha-waiting-spinner-core"></div></div></div>
         <h1>正在启动小哈</h1>
         <p class="status" id="status">首次打开可能需要几十秒，准备好后会自动进入。</p>
         <div class="actions">

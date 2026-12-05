@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .waiting_animation import waiting_status
+
 from .action_dock import create_action_dock
 
 from types import SimpleNamespace
@@ -829,7 +831,7 @@ def render_openrouter_feature(
                         else:
                             st.info("模板已就绪，点击后会识别产品、品牌、模特、文案和细节元素。")
                     if analyze_elements_clicked:
-                        with st.spinner("正在分析整张 A+ 的产品、品牌、模特、文案和细节元素…"):
+                        with waiting_status(st, "正在分析整张 A+ 的产品、品牌、模特、文案和细节元素…"):
                             try:
                                 detected_elements = analyze_main_image_a_plus_elements(
                                     main_image_a_plus_template_file
@@ -1002,7 +1004,7 @@ def render_openrouter_feature(
                                 preview_slot_count=5,
                             )
                         if auto_match_clicked:
-                            with st.spinner("正在识别每张素材并匹配产品、模特、品牌、文案和细节编号…"):
+                            with waiting_status(st, "正在识别每张素材并匹配产品、模特、品牌、文案和细节编号…"):
                                 try:
                                     auto_matches = analyze_main_image_a_plus_replacement_matches(
                                         main_image_a_plus_template_file,

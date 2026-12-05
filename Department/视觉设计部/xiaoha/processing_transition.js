@@ -18,7 +18,7 @@
     pending = null;
   }
   function target() {
-    return d.querySelector('.st-key-workbench_results, .st-key-fusion_results, .st-key-composer_results, .st-key-poster_fusion_results')
+    return d.querySelector('.st-key-workbench_results, .st-key-fusion_results, .st-key-composer_results, .st-key-poster_fusion_results, .st-key-seedream_layers_editor_panel, .st-key-seedream_coordinate_edit_editor_panel, .st-key-seedream_mark_edit_editor_panel')
       || d.querySelector('.result-empty')?.closest('[data-testid="stElementContainer"]');
   }
   function refresh() {
@@ -43,7 +43,7 @@
   d.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
-    const widget = button.closest('[class*="st-key-process_"], .st-key-poster_fusion_generate, .st-key-composer_generate');
+    const widget = button.closest('[class*="st-key-process_"], [class*="st-key-refine_"], .st-key-poster_fusion_generate, .st-key-composer_generate, .st-key-seedream_layers_submit, .st-key-seedream_coordinate_edit_submit, .st-key-seedream_mark_edit_submit');
     if (!widget) return;
     const host = target();
     if (!host || host.querySelector('.xiaoha-result-loading')) return;

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..waiting_animation import WAITING_ANIMATION_CSS, build_waiting_animation_html, waiting_status
+
 from typing import Any
 
 
@@ -306,13 +308,14 @@ def render_main_image_a_plus_manual_element_picker(
     <head>
       <meta charset="utf-8" />
       <style>
+        {WAITING_ANIMATION_CSS}
         html, body {{ margin: 0; padding: 0; background: transparent; color: #eef3ff; font-family: Arial, sans-serif; }}
         .picker-shell {{ position: relative; height: 720px; overflow: auto; border-radius: 14px; border: 1px solid rgba(139, 156, 255, .26); background: rgba(5, 12, 27, .72); }}
         .picker-tip {{ position: sticky; top: 0; z-index: 3; padding: 10px 12px; background: rgba(9, 18, 39, .94); color: #dfe6ff; font-size: 13px; line-height: 1.5; border-bottom: 1px solid rgba(139, 156, 255, .18); }}
         .picker-image-wrap {{ display: flex; justify-content: center; padding: 12px; }}
         .picker-image {{ display: block; width: min(100%, 760px); height: auto; cursor: crosshair; border-radius: 8px; user-select: none; -webkit-user-drag: none; }}
         .picker-image:hover {{ box-shadow: 0 0 0 2px rgba(126, 96, 255, .85); }}
-        .picker-loading {{ position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(3, 8, 22, .72); z-index: 5; font-weight: 700; }}
+        .picker-loading {{ flex-direction: column; position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(3, 8, 22, .72); z-index: 5; font-weight: 700; }}
       </style>
     </head>
     <body>
@@ -320,7 +323,7 @@ def render_main_image_a_plus_manual_element_picker(
         <div class="picker-tip" id="picker-tip-{safe_component_key}">点击机器漏掉的元素主体，系统会按点击位置补充识别并生成一个新编号。已带彩色编号的区域无需重复点击。</div>
         <div class="picker-image-wrap"><img class="picker-image" id="picker-image-{safe_component_key}" alt="点击补漏" /></div>
       </div>
-      <div class="picker-loading" id="picker-loading-{safe_component_key}">正在定位元素，请稍候…</div>
+      <div class="picker-loading" id="picker-loading-{safe_component_key}" role="status">{build_waiting_animation_html()}<span>正在定位元素，请稍候…</span></div>
       <script>
         (() => {{
           const image = document.getElementById("picker-image-{safe_component_key}");
@@ -472,7 +475,7 @@ def render_main_image_a_plus_crop_downloads(
             preset = MAIN_IMAGE_A_PLUS_CROP_PRESETS[preset_key]
             with option_column:
                 try:
-                    with st.spinner(f"正在准备{preset['label']}文件…"):
+                    with waiting_status(st, f"正在准备{preset['label']}文件…"):
                         archive = build_main_image_a_plus_crop_archive_from_source(
                             image_source,
                             preset_key,
