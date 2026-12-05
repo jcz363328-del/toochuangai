@@ -193,26 +193,12 @@ def persist_result(api, context, result):
 
 
 def composite_layers(layers, visible=None):
-    base = layers[0]
-    with Image.open(base["source"]) as image:
-        canvas = image.convert("RGBA")
-    for layer in sorted(layers[1:], key=lambda item: int(item["z_index"])):
-        if visible is not None and layer["z_index"] not in visible:
-            continue
-        box = (layer.get("bounding_box") or {}).get("absolute")
-        if box is None:
-            normalized = (layer.get("bounding_box") or {}).get("normalized")
-            if normalized and len(normalized) == 4:
-                box = [round(normalized[0]*canvas.width/1000), round(normalized[1]*canvas.height/1000), round(normalized[2]*canvas.width/1000), round(normalized[3]*canvas.height/1000)]
-        if not isinstance(box, list) or len(box) != 4:
-            raise ValueError("图层缺少边界框，无法还原图层位置。")
-        left, top, right, bottom = map(int, box)
-        if right <= left or bottom <= top or max(right-left, bottom-top) > 16000:
-            raise ValueError("图层边界框无效。")
-        with Image.open(layer["source"]) as image:
-            positioned = image.convert("RGBA").resize((right-left, bottom-top), Image.Resampling.LANCZOS)
-        canvas.alpha_composite(positioned, (left, top))
-    return canvas
+    from .seedream_layer_canvas import initial_document, compose_document
+    document = initial_document(layers)
+    if visible is not None:
+        for item in document["layers"]:
+            item["visible"] = item["id"] == "layer-0" or int(item["id"].split("-")[1]) in visible
+    return compose_document(layers, document)
 
 
 def run_job(api, context):
@@ -253,20 +239,13 @@ def render_results(api, result, key):
     layers = result.get("layers") or []
     if layers:
         st.caption(f"底图 1 张 · 独立图层 {len(layers)-1} 张")
-        visible = st.multiselect("合成预览中显示的图层", [layer["z_index"] for layer in layers[1:]],
-                                 default=[layer["z_index"] for layer in layers[1:]],
-                                 format_func=lambda z: next(str(layer.get("name") or f"图层 {z}") for layer in layers if layer["z_index"] == z),
-                                 key=key+"_visible_"+Path(result["seedream_artifact_dir"]).name)
-        with st.expander("图层合成预览", expanded=True):
-            try:
-                output = io.BytesIO()
-                preview = composite_layers(layers, visible)
-                preview.thumbnail((900, 900), Image.Resampling.LANCZOS)
-                preview.save(output, "PNG")
-                st.image(output.getvalue(), width="stretch")
-            except (ValueError, OSError) as exc:
-                st.warning(f"合成预览暂不可用，独立图层仍可下载：{exc}")
-        st.dataframe([{"层级": layer["z_index"], "名称": layer.get("name") or ("底图" if layer["z_index"] == 0 else "图层"),
+        from .seedream_layer_canvas import render_layer_canvas
+        try:
+            render_layer_canvas(api, result, key)
+        except (ValueError, OSError) as exc:
+            st.warning(f"图层画布暂不可用，独立图层仍可下载：{exc}")
+        with st.expander("原始图层信息"):
+            st.dataframe([{"层级": layer["z_index"], "名称": layer.get("name") or ("底图" if layer["z_index"] == 0 else "图层"),
                        "说明": layer.get("description", ""), "尺寸": str(layer.get("size") or layer.get("pixel_size")),
                        "位置": str((layer.get("bounding_box") or {}).get("absolute", "整张画布"))} for layer in layers], hide_index=True, width="stretch")
         recognized = [{"层级": layer["z_index"], "文字识别": layer["text_recognition"]}

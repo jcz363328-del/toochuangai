@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css"></head><body>
+<div class="editor" aria-label="图层画布编辑器">
+  <div class="workspace">
+    <div id="stage" tabindex="0" role="application" aria-label="图层画布：选择元素后拖动，拖动四角缩放"></div>
+    <aside>
+      <div class="panel-title">图层 <span>上方图层覆盖下方</span></div>
+      <div id="layers" role="list" aria-label="图层列表"></div>
+      <div class="order">
+        <button id="up">上移一层</button><button id="down">下移一层</button>
+        <button id="front">置顶</button><button id="back">置底</button>
+      </div>
+    </aside>
+  </div>
+  <div class="toolbar">
+    <button id="undo" title="Ctrl+Z">撤销</button><button id="redo" title="Ctrl+Shift+Z">重做</button>
+    <button id="reset">恢复原始排列</button><button id="fit">适应画布</button>
+    <label>视图 <select id="zoom" aria-label="画布视图缩放"><option value="fit">适应</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option></select></label>
+  </div>
+  <div class="properties">
+    <strong id="selection">请选择图层</strong>
+    <label>X <input id="x" type="number" step="1" min="-32000" max="32000" aria-label="图层 X 坐标"></label>
+    <label>Y <input id="y" type="number" step="1" min="-32000" max="32000" aria-label="图层 Y 坐标"></label>
+    <label>宽 <input id="width" type="number" step="1" min="1" max="16000" aria-label="图层宽度"></label>
+    <label>高 <input id="height" type="number" step="1" min="1" max="16000" aria-label="图层高度"></label>
+    <span>等比缩放 · 像素</span>
+  </div>
+  <div id="status" role="status" aria-live="polite">正在加载图层…</div>
+</div>
+<script src="vendor/konva-10.13.0.min.js"></script><script src="editor.js"></script>
+</body></html>
