@@ -35,6 +35,14 @@ body .st-key-seedream_layers_source_panel.st-key-seedream_layers_source_panel te
 .layer-empty-icon {width:58px;height:58px;display:grid;place-items:center;color:#a990ff;background:#211d3e;border:1px solid #44356f;border-radius:16px;margin-bottom:18px;font-size:29px;}
 .layer-empty strong {font-size:17px;font-weight:600;}
 .layer-empty p {font-size:13px;color:#8a9bb8;line-height:1.9;max-width:300px;margin-top:10px;}
+@container layer-workbench (min-width:851px) {
+    /* Stretch through Streamlit's container wrapper to match the editor column. */
+    .st-key-seedream_layers_workspace [data-testid="stLayoutWrapper"]:has(> .st-key-seedream_layers_source_panel) {flex:1 1 auto!important;}
+    .st-key-seedream_layers_source_panel > .st-key-seedream_layers_prompt {flex:1 1 auto!important;display:flex!important;}
+    .st-key-seedream_layers_prompt [data-testid="stTextArea"] {flex:1 1 auto!important;}
+    .st-key-seedream_layers_prompt [data-testid="stTextAreaRootElement"] {flex:1 1 auto!important;display:flex!important;}
+    body .st-key-seedream_layers_source_panel.st-key-seedream_layers_source_panel textarea {height:auto!important;resize:none;}
+}
 @container layer-workbench (max-width:850px) {
     .st-key-seedream_layers_workspace [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-seedream_layers_source_panel) {flex-direction:column!important;}
     .st-key-seedream_layers_workspace [data-testid="stColumn"]:is(:has(.st-key-seedream_layers_source_panel),:has(.st-key-seedream_layers_editor_panel)) {width:100%!important;flex:1 1 100%!important;}
