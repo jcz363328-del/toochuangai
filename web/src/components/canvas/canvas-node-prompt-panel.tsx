@@ -1,8 +1,9 @@
+import { LoadingRing } from "@/components/loading-ring";
 import { WORKFLOW_START_ID } from "@/lib/canvas/workspace";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { saveAs } from "file-saver";
 import { useEffect, useState } from "react";
-import { ArrowUp, LoaderCircle, Settings2, Square } from "lucide-react";
+import { ArrowUp, Settings2, Square } from "lucide-react";
 import { Button, InputNumber, Popover, Select } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
@@ -265,7 +266,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     <span className="flex items-center gap-1.5">
                         {isRunning ? (
                             <>
-                                <LoaderCircle className="size-4 animate-spin" />
+                                <LoadingRing size={16} />
                                 <Square className="size-3.5 fill-current" />
                                 <span className="text-xs font-medium">停止</span>
                             </>

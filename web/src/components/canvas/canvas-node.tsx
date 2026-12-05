@@ -1,3 +1,4 @@
+import { LoadingRing } from "@/components/loading-ring";
 import { WORKFLOW_START_ID } from "@/lib/canvas/workspace";
 import { isAPlusFeature } from "@/services/api/xiaoha";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -473,7 +474,7 @@ function GroupNodeContent({ node, theme, groupChildCount }: NodeContentRendererP
 function LoadingContent({ theme }: Pick<NodeContentRendererProps, "theme">) {
     return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
-            <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: theme.node.activeStroke }} />
+            <LoadingRing size={100} />
             <span className="text-[10px] tracking-[0.2em]">生成中</span>
         </div>
     );

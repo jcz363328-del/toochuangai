@@ -1,0 +1,6 @@
+/* From Uiverse.io by xXJollyHAKERXx. */
+.xiaoha-loading-ring {display:inline-grid;place-items:center;flex:none;vertical-align:middle;pointer-events:none;animation:none!important}
+.xiaoha-loading-ring-spin {display:block;width:100%;height:100%;border-radius:50%;background-image:linear-gradient(rgb(186,66,255) 35%,rgb(0,225,255));filter:blur(.1em);box-shadow:0 -.5em 2em rgb(186,66,255),0 .5em 2em rgb(0,225,255);animation:xiaoha-ring-spin 1.7s linear infinite}
+.xiaoha-loading-ring-core {display:block;width:100%;height:100%;border-radius:inherit;background:var(--card);filter:blur(1em)}
+@keyframes xiaoha-ring-spin {to {transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce) {.xiaoha-loading-ring-spin {animation:none}}

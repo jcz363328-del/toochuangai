@@ -1,8 +1,9 @@
+import { LoadingRing } from "@/components/loading-ring";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { App, Button, Input, Segmented, Tooltip } from "antd";
 import copyToClipboard from "copy-to-clipboard";
-import { Copy, FolderOpen, History, KeyRound, Link2, LoaderCircle, PlugZap, Plus, RefreshCw, Square, Terminal, Trash2 } from "lucide-react";
+import { Copy, FolderOpen, History, KeyRound, Link2, PlugZap, Plus, RefreshCw, Square, Terminal, Trash2 } from "lucide-react";
 import { nanoid } from "nanoid";
 
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -743,7 +744,7 @@ function AgentHistoryView({ theme, threads, activeThreadId, workspacePath, loadi
                         {threads.length ? `${threads.length} 条历史` : connected ? "暂无历史" : "未连接"}
                     </div>
                     <div className="flex items-center gap-2">
-                        <Button size="small" icon={<RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />} disabled={!connected || loading} onClick={onRefresh}>
+                        <Button size="small" icon={loading ? <LoadingRing size={14} /> : <RefreshCw className="size-3.5" />} disabled={!connected || loading} onClick={onRefresh}>
                             刷新
                         </Button>
                         <Button size="small" type="primary" icon={<Plus className="size-3.5" />} disabled={!connected || loading} onClick={onNewThread}>

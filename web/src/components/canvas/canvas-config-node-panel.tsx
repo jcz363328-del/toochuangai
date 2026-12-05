@@ -1,5 +1,6 @@
+import { LoadingRing } from "@/components/loading-ring";
 import type { CSSProperties } from "react";
-import { Image as ImageIcon, LoaderCircle, MessageSquare, Music2, Play, Settings2, Sparkles, Square, Video } from "lucide-react";
+import { Image as ImageIcon, MessageSquare, Music2, Play, Settings2, Sparkles, Square, Video } from "lucide-react";
 import { Button, Segmented } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
@@ -125,7 +126,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 <span className="inline-flex items-center gap-1.5">
                     {isRunning ? (
                         <>
-                            <LoaderCircle className="size-4 animate-spin" />
+                            <LoadingRing size={16} />
                             <Square className="size-3.5 fill-current" />
                             <span>停止</span>
                         </>
