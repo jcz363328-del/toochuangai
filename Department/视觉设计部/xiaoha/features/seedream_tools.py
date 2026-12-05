@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import math
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 import zipfile
@@ -187,7 +188,10 @@ def persist_result(api, context, result):
         for path in folder.iterdir():
             if path.name != "layers.zip":
                 archive.write(path, path.name)
-    snapshot = {k: result[k] for k in ("images", "layers", "usage", "request_id", "model", "seedream_mode", "seedream_artifact_dir", "composite_source", "composite_error") if k in result}
+    created = datetime.now()
+    result.update(project_id=folder.name, created_at=created.isoformat(timespec="seconds"),
+                  project_name="图层项目 · " + created.strftime("%m-%d %H:%M:%S"))
+    snapshot = {k: result[k] for k in ("images", "layers", "usage", "request_id", "model", "seedream_mode", "seedream_artifact_dir", "composite_source", "composite_error", "project_id", "created_at", "project_name") if k in result}
     (folder / "result.json").write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
     return result
 
@@ -396,11 +400,21 @@ def render(api, feature):
         st.markdown("**处理结果**")
         if busy:
             api.render_running_job_status(key, in_result=True)
-        else:
+        if not busy or (is_layers and st.session_state.get("seedream_layers_active_project")):
             job = st.session_state.get("background_jobs", {}).get(key) or {}
-            if job.get("status") == "error":
+            if job.get("status") == "error" and not (is_layers and st.session_state.get("seedream_layers_active_project")):
                 st.error(str(job.get("error") or "处理失败，请查看任务详情。"))
             result = st.session_state.get("feature_results", {}).get(key) or {}
+            if is_layers:
+                from .seedream_project_history import selected_result
+                try:
+                    result = selected_result(api, result)
+                except (ValueError, OSError, KeyError, TypeError):
+                    st.warning("该历史项目暂时无法打开，请从历史记录中重新选择。")
+                if result:
+                    st.caption(result.get("project_name") or "图层项目")
+                render_results(api, result, key)
+                return
             folder = result_directory(api, st.session_state.get("auth_username") or "admin")
             snapshots = sorted(folder.glob("*/result.json"), key=lambda path: path.stat().st_mtime, reverse=True)[:60] if folder.exists() else []
             matching = []

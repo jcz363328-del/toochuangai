@@ -5791,6 +5791,9 @@ def render_history_toggle(feature: dict[str, Any]) -> None:
 
 
 def render_history_records(feature: dict[str, Any], *, show_toggle: bool = True) -> None:
+    if feature.get("key") == "seedream_layers":
+        from Department.视觉设计部.xiaoha.features.seedream_project_history import render_project_history
+        return render_project_history(SimpleNamespace(**globals()))
     return _xiaoha_history.render_history_records(
         feature,
         show_toggle,

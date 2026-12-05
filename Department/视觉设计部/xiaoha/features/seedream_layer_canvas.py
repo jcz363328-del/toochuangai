@@ -83,16 +83,17 @@ def save_document(folder, document):
         temporary.unlink(missing_ok=True)
 
 
-def compose_document(layers, document):
+def compose_document(layers, document, *, max_edge=None):
     initial = initial_document(layers)
     document = validate_document(document, initial["layers"], (initial["width"], initial["height"]))
     sources = {f"layer-{layer['z_index']}": layer["source"] for layer in layers}
-    canvas = Image.new("RGBA", (document["width"], document["height"]))
+    scale = min(1, max_edge / max(document["width"], document["height"])) if max_edge else 1
+    canvas = Image.new("RGBA", (max(1, round(document["width"] * scale)), max(1, round(document["height"] * scale))))
     for item in document["layers"]:
         if not item["visible"]:
             continue
-        x, y = round(item["x"]), round(item["y"])
-        width, height = max(1, round(item["width"])), max(1, round(item["height"]))
+        x, y = round(item["x"] * scale), round(item["y"] * scale)
+        width, height = max(1, round(item["width"] * scale)), max(1, round(item["height"] * scale))
         if x >= canvas.width or y >= canvas.height or x + width <= 0 or y + height <= 0:
             continue
         with Image.open(sources[item["id"]]) as image:

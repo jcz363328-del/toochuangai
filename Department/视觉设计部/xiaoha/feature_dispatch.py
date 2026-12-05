@@ -22,6 +22,14 @@ def finalize_feature_job_result(
     if job_id:
         set_task_progress(job_id, 88, "正在整理结果并返回页面")
     account_name = str(job_context.get("account_name") or "admin")
+    if job_context["feature"]["key"] == "seedream_layers" and result.get("layers") and result.get("seedream_artifact_dir"):
+        from .features.seedream_project_history import history_record
+        result.update(history_records=[history_record(result, account_name, job_context["feature"])],
+                      history_account_name=account_name, storage_pending=False,
+                      text="图层项目已保存，可从历史记录打开继续编辑和导出。")
+        if job_id:
+            set_task_progress(job_id, 100, "处理完成")
+        return result
     fallback_history_records = build_local_history_records(
         feature=dict(job_context["feature"]),
         model=str(job_context.get("model") or ""),
