@@ -359,7 +359,7 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         expect(page.locator('.trend-large canvas')).to_be_visible()
         expect(page.locator('.annotation-card')).to_have_count(4)
         page.locator('.annotation-extras summary').click()
-        expect(page.locator('.annotation-raw')).to_have_text('到货时效：6天，3次')
+        expect(page.locator('.annotation-raw')).to_have_text('到货时效：7天，3次')
         page.keyboard.press('Escape')
         expect(page.locator('#drawer')).to_be_hidden()
         page.locator('#paramsBtn').click()

@@ -419,6 +419,12 @@ const CONF = {
     };
     const availableStock = row => num(rawValue(row, "总库存")) + num(rawValue(row, "采购在途"));
     const stylesAt = index => (sheet().styles || {})[String(index)] || {};
+    const commentsAt = index => Object.fromEntries(
+        Object.entries((sheet().comments || {})[String(index)] || {}).map(([column, text]) => [column,
+            String(text ?? "").replace(/(到货时效[：:]\s*)(\d+(?:\.\d+)?)(\s*天)/g,
+                (match, prefix, days, suffix) => Number(days) < 7 ? `${prefix}7${suffix}` : match)
+        ])
+    );
 
     function toast(text, type) {
         el.toast.hidden = false;
@@ -964,6 +970,7 @@ const CONF = {
             if (state.selected && state.selected.sheet === state.active && state.selected.index === index) trCls += " is-active";
 
             let pin = 0;
+            const comments = commentsAt(index);
             const tds = visible.map(i => {
                 if (i === -2) return `<td class="status-cell">${skuStatusLabels(row, index) || '<span class="dim">—</span>'}</td>`;
                 if (i === -1) return `<td class="spark-cell">${salesSparkline(row, index)}</td>`;
@@ -975,7 +982,7 @@ const CONF = {
                 const pinIndex = pinned ? pin++ : -1;
                 const style = pinned ? `left:var(--p${pinIndex});` : "";
                 const pinCls = (pinned ? "pin" + (pinIndex === 3 ? " edge" : "") : "") + (i < 3 ? " identity-cell" : "");
-                const tip = ((sheet().comments || {})[String(index)] || {})[String(i)];
+                const tip = comments[String(i)];
                 return `<td data-col="${i}" class="${c.cls} ${c.align} ${pinCls}" style="${style}"
                         ${tip ? `data-tip="${esc(tip)}"` : ""}>${c.html}</td>`;
             }).join("");
@@ -1346,7 +1353,7 @@ const CONF = {
         state.selected = { sheet: state.active, index };
         el.dSku.textContent = String(row[0] ?? "—");
         el.dChips.innerHTML = `<span class="pill">${esc(state.active)}</span><span class="pill line">第 ${index + 1} 行</span>`;
-        const commentMap = (s.comments || {})[String(index)] || {};
+        const commentMap = commentsAt(index);
         el.dBody.innerHTML = `
             <section class="dsec"><h3>行明细 <span>${esc(state.active)}</span></h3>
                 <table class="kv">${(s.columns || []).map((c, i) => `<tr><td>${esc(String(c))}</td><td>${esc(row[i] ?? "")}</td></tr>`).join("")}</table>
@@ -1395,7 +1402,7 @@ const CONF = {
         if (!row) return;
         state.selected = { sheet: state.active, index };
         const d = rowInfo(row);
-        const commentMap = (s.comments || {})[String(index)] || {};
+        const commentMap = commentsAt(index);
         const v = verdictOf(d);
         const orderQtyIndex = (s.columns || []).findIndex(column => String(column) === "订货量");
         const orderReason = orderQtyIndex >= 0 ? String(commentMap[String(orderQtyIndex)] || "").trim() : "";
