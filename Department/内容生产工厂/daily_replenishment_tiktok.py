@@ -961,7 +961,7 @@ def _save_quantity_changes(snapshot: Path, access: dict[str, Any], changes: list
                 match = re.search(r"^补货计算日均销量：([0-9.]+)$", note, re.MULTILINE)
                 sales = float(match.group(1)) if match else _number(rows[index][daily])
                 supply = _number(rows[index][stock]) + _number(rows[index][transit])
-                days = round((supply + quantity) / sales, 1) if sales > 0 else (999 if supply > 0 else 0)
+                days = round((supply + quantity) / sales, 1) if sales > 0 else (999 if supply + quantity > 0 else 0)
                 sheet.cell(row=index + 2, column=after + 1).value = days
         workbook.save(temp_path)
         os.replace(temp_path, snapshot)

@@ -138,6 +138,56 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 self.assertEqual([], self.errors)
                 self.assertEqual([], self.writes)
 
+    def test_order_quantity_updates_coverage_while_typing_and_preserves_focus(self):
+        for platform, sales_basis in (('amazon', 10), ('tiktok', 10), ('tiktok', 20)):
+            with self.subTest(platform=platform, sales_basis=sales_basis):
+                data = fixture()
+                main = data['sheets']['日常补货']
+                main['columns'] = list(COLUMNS)
+                if platform == 'amazon':
+                    main['columns'][10] = '待到货'
+                    main['columns'].append('FBA可售量')
+                    for row in main['rows']:
+                        row.append(90)
+                if sales_basis == 20:
+                    main['comments']['0']['16'] += '\n补货计算日均销量：20.00000000'
+                main['rows'][0][17] = 400 / sales_basis
+                self.open_page(platform, data_override=data)
+                page = self.page
+                quantity = page.locator('[data-qty-row="0"]')
+                coverage = page.locator('#grid tr[data-index="0"] td[data-col="17"]')
+                quantity.fill('300')
+                expect(coverage).to_have_text(str(500 // sales_basis))
+                expect(quantity).to_be_focused()
+                expect(quantity).to_have_class('qty-input dirty')
+                quantity.fill('0')
+                expect(coverage).to_have_text(str(200 // sales_basis))
+                quantity.fill('-1')
+                expect(coverage).to_have_text(str(200 // sales_basis))
+                quantity.press('Tab')
+                expect(quantity).to_have_value('0')
+                quantity.fill('200')
+                expect(coverage).to_have_text(str(400 // sales_basis))
+                expect(quantity).to_have_class('qty-input')
+                page.locator('#grid .sku-code').first.click()
+                expect(page.locator('#dBody .calc tr').filter(has_text='订货后可售天数').locator('td').last).to_have_text(f'{400 // sales_basis} 天')
+                page.keyboard.press('Escape')
+                self.assertEqual([], self.errors)
+                self.assertEqual([], self.writes)
+
+    def test_order_quantity_with_no_sales_displays_unavailable_coverage(self):
+        for platform in ('amazon', 'tiktok'):
+            with self.subTest(platform=platform):
+                data = fixture()
+                main = data['sheets']['日常补货']
+                main['rows'][0][9:11] = [0, 0]
+                main['rows'][0][12] = 0
+                self.open_page(platform, data_override=data)
+                self.page.locator('[data-qty-row="0"]').fill('100')
+                expect(self.page.locator('#grid tr[data-index="0"] td[data-col="17"]')).to_have_text('—')
+                self.assertEqual([], self.errors)
+                self.assertEqual([], self.writes)
+
     def test_amazon_purchase_receipt_shows_plan_numbers_and_reused_result(self):
         self.open_page('amazon')
         page = self.page

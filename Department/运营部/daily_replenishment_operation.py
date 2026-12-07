@@ -412,14 +412,29 @@ def _save_snapshot_quantity_changes(
     if not resolved:
         return snapshot, 0
 
+    coverage_columns = ("总库存", "待到货", "日均销量", "订货后可售天数")
+    after_days = {}
+    if all(name in columns for name in coverage_columns):
+        stock_index, pending_index, daily_index, after_index = (columns.index(name) for name in coverage_columns)
+        after_days = {
+            index: base._available_days(
+                (base._as_number(rows[index][stock_index]) or 0)
+                + (base._as_number(rows[index][pending_index]) or 0) + quantity,
+                rows[index][daily_index],
+            )
+            for index, quantity in resolved.items()
+        }
     changed = {index: quantity for index, quantity in resolved.items()
-               if base._as_number(rows[index][quantity_index]) != quantity}
+               if base._as_number(rows[index][quantity_index]) != quantity
+               or (index in after_days and rows[index][after_index] != after_days[index])}
     if not changed:
         return snapshot, len(resolved)
     updated_rows = list(rows)
     for index, quantity in changed.items():
         updated_rows[index] = list(rows[index])
         updated_rows[index][quantity_index] = quantity
+        if index in after_days:
+            updated_rows[index][after_index] = after_days[index]
     updated_sheets = dict(payload["sheets"])
     updated_sheets[base.SHEET_NAME] = dict(main, rows=updated_rows)
     updated_payload = dict(payload, sheets=updated_sheets)
@@ -438,6 +453,8 @@ def _save_snapshot_quantity_changes(
         sheet = workbook[base.SHEET_NAME]
         for full_index, quantity in changed.items():
             sheet.cell(row=full_index + 2, column=quantity_column).value = quantity
+            if full_index in after_days:
+                sheet.cell(row=full_index + 2, column=after_index + 1).value = after_days[full_index]
         with tempfile.NamedTemporaryFile(dir=snapshot.parent, suffix=".xlsx", delete=False) as tmp:
             temp_path = Path(tmp.name)
         workbook.save(temp_path)

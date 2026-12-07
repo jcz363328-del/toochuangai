@@ -2,7 +2,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.comments import Comment
 
 import app as site
 import daily_replenishment_operation as amazon
@@ -82,6 +83,28 @@ class TikTokSellfoxPurchaseTests(unittest.TestCase):
         self.assertEqual(47.1, main['rows'][1][8])
         self.assertEqual(100, main['rows'][0][7])
         self.assertEqual('测试采购', response.get_json()['creator'])
+
+    def test_manual_quantity_uses_replenishment_sales_basis_and_handles_no_sales(self):
+        self.enterContext(site.app.app_context())
+        book = load_workbook(self.shared)
+        book[tiktok.MAIN_SHEET]['H3'].comment = Comment('补货计算日均销量：20.00000000', 'test')
+        book.save(self.shared)
+        book.close()
+        tiktok._save_quantity_changes(self.shared, self.access, [{'index': 0, 'quantity': 350}])
+        main = tiktok.load_snapshot(self.shared)['sheets'][tiktok.MAIN_SHEET]
+        self.assertEqual((350, 25), tuple(main['rows'][1][7:9]))
+
+        book = load_workbook(self.shared)
+        sheet = book[tiktok.MAIN_SHEET]
+        for column in ('E', 'F', 'G'):
+            sheet[f'{column}3'] = 0
+        sheet['H3'].comment = None
+        book.save(self.shared)
+        book.close()
+        for quantity, expected in ((100, 999), (0, 0)):
+            tiktok._save_quantity_changes(self.shared, self.access, [{'index': 0, 'quantity': quantity}])
+            main = tiktok.load_snapshot(self.shared)['sheets'][tiktok.MAIN_SHEET]
+            self.assertEqual(expected, main['rows'][1][8])
 
     def test_read_only_and_unwritable_store_cannot_create(self):
         for access, items in [

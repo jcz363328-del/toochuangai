@@ -175,6 +175,32 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
             self.assertEqual(403, self.client.get(url.replace('sku=A', 'sku=B')).status_code)
             self.assertEqual(405, self.client.post(url).status_code)
 
+    def test_order_quantity_recalculates_days_in_json_and_excel_snapshots(self):
+        self.enterContext(app_module.app.app_context())
+        access = {"read_stores": {"2"}}
+        for suffix in (".json", ".xlsx"):
+            with self.subTest(suffix=suffix):
+                dataset = build_sample_dataset()
+                row = dataset["rows"][0]["values"]
+                row[4:7] = [150, 90, 50]  # FBA is already included in total stock.
+                row[8], row[13], row[14] = 10, 200, 999
+                path = Path(self.temp_dir.name) / ("coverage" + suffix)
+                operation.save_operation_workbook({"main": dataset, "sheets": {}}, path)
+                for quantity, expected_days in ((200, 40), (300, 50), (0, 20), (205, 40), (215, 42)):
+                    previous = operation.load_snapshot_cached(path, copy_payload=False)
+                    original_row = list(previous["sheets"][base.SHEET_NAME]["rows"][0])
+                    operation._save_snapshot_quantity_changes(path, access, [{"index": 0, "quantity": quantity}])
+                    saved = operation.load_snapshot(path)["sheets"][base.SHEET_NAME]["rows"]
+                    self.assertEqual((quantity, expected_days), (saved[0][13], saved[0][14]))
+                    self.assertEqual(original_row, previous["sheets"][base.SHEET_NAME]["rows"][0])
+                    self.assertEqual(dataset["rows"][2]["values"], saved[2])
+                    self.assertEqual(saved, operation.load_snapshot_cached(path)["sheets"][base.SHEET_NAME]["rows"])
+
+                row[8] = 0
+                operation.save_operation_workbook({"main": dataset, "sheets": {}}, path)
+                operation._save_snapshot_quantity_changes(path, access, [{"index": 0, "quantity": 300}])
+                self.assertEqual(999, operation.load_snapshot(path)["sheets"][base.SHEET_NAME]["rows"][0][14])
+
     def test_fba_quantity_persists_to_own_snapshot_and_recalculates_days(self):
         columns = ['国','店','SKU','ASIN','MSKU','FBA库存','FBA在途','日均销量','发货量','发货后FBA可售天数']
         with app_module.app.app_context():

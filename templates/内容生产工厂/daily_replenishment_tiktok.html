@@ -930,6 +930,21 @@ const CONF = {
             return;
         }
         row[quantityIndex] = quantity;
+        const afterIndex = colIndex("订货后可售天数");
+        if (afterIndex >= 0) {
+            const note = commentsAt(rowIndex)[String(quantityIndex)] || "";
+            const basis = note.match(/^补货计算日均销量：([0-9.]+)\r?$/m);
+            const daily = basis ? Number(basis[1]) : num(cellOf(row, "日均销量"));
+            const supply = availableStock(row) + quantity;
+            const scaled = daily > 0 ? supply / daily * 10 : supply > 0 ? 9990 : 0;
+            const lower = Math.floor(scaled);
+            row[afterIndex] = (scaled - lower === 0.5 ? lower + Math.abs(lower % 2) : Math.round(scaled)) / 10;
+            const cell = input.closest("tr")?.querySelector(`td[data-col="${afterIndex}"]`);
+            if (cell) {
+                cell.innerHTML = cellRender("订货后可售天数", row[afterIndex], rowIndex, row).html;
+                cell.classList.toggle("zero", row[afterIndex] === 0);
+            }
+        }
         if (state.savedQuantities.get(rowIndex) === quantity) state.dirtyQuantities.delete(rowIndex);
         else state.dirtyQuantities.set(rowIndex, quantity);
         input.classList.toggle("dirty", state.dirtyQuantities.has(rowIndex));
@@ -2165,6 +2180,10 @@ const CONF = {
         if (tr) openRow(Number(tr.dataset.index));
     });
 
+    el.grid.addEventListener("input", e => {
+        const input = e.target.closest("[data-qty-row]");
+        if (input && input.value.trim() && input.validity.valid) updateQuantityFromInput(input);
+    });
     el.grid.addEventListener("change", e => {
         const input = e.target.closest("[data-qty-row]");
         if (input) updateQuantityFromInput(input);

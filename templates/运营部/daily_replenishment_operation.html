@@ -1153,11 +1153,23 @@ const CONF = {
             return;
         }
         row[quantityIndex] = quantity;
+        const afterIndex = colIndex("订货后可售天数");
+        if (afterIndex >= 0) {
+            const daily = num(cellOf(row, "日均销量"));
+            const supply = num(cellOf(row, "总库存")) + num(cellOf(row, "待到货"));
+            const days = daily > 0 ? (supply + quantity) / daily : 999;
+            // Keep the same integer rounding as the snapshot calculation.
+            const lower = Math.floor(days);
+            row[afterIndex] = days - lower === 0.5 ? lower + Math.abs(lower % 2) : Math.round(days);
+            const cell = input.closest("tr")?.querySelector(`td[data-col="${afterIndex}"]`);
+            if (cell) {
+                cell.innerHTML = cellRender("订货后可售天数", row[afterIndex], rowIndex, row).html;
+                cell.classList.toggle("zero", row[afterIndex] === 0);
+            }
+        }
         if (state.savedQuantities.get(rowIndex) === quantity) state.dirtyQuantities.delete(rowIndex);
         else state.dirtyQuantities.set(rowIndex, quantity);
         input.classList.toggle("dirty", state.dirtyQuantities.has(rowIndex));
-        const skuCell = el.grid.querySelector(`tr[data-index="${rowIndex}"] td[data-col="${colIndex("SKU")}"]`);
-        if (skuCell) skuCell.innerHTML = cellRender("SKU", cellOf(row, "SKU"), rowIndex, row).html;
         setQuantitySaveState();
         renderStats();
         renderChips();
@@ -2570,6 +2582,10 @@ const CONF = {
         finally { input.disabled = false; }
     }
     el.grid.addEventListener("keydown", e => { if (e.target.matches("[data-fba-qty]") && e.key === "Enter") e.target.blur(); });
+    el.grid.addEventListener("input", e => {
+        const input = e.target.closest("[data-qty-row]");
+        if (input && input.value.trim() && input.validity.valid) updateQuantityFromInput(input);
+    });
     el.grid.addEventListener("change", e => {
         const shipment = e.target.closest("[data-fba-qty]");
         if (shipment) { void saveFbaQuantity(shipment); return; }
