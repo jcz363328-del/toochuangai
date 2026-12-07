@@ -43,7 +43,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 
 body {
     margin: 0;
@@ -1881,7 +1881,7 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
     background: #f5f3ed;
 }
 /* Anchor the switch before scripts load as well as while changing platforms. */
-html:has(.workspace-platform-bar) { scrollbar-gutter: stable; }
+html:has(.workspace-platform-bar) { overflow-x: hidden; }
 .workspace-platform-bar {
     position: fixed;
     z-index: 50;
@@ -1894,7 +1894,8 @@ html:has(.workspace-platform-bar) { scrollbar-gutter: stable; }
 .replenishment-platform-workspace #workspace-platforms iframe {
     position: fixed;
     inset: 0;
-    width: 100%;
+    /* Include the outer gutter so the embedded page reserves it only once. */
+    width: 100vw;
     height: 100dvh;
     border: 0;
     background: var(--paper);

@@ -22,6 +22,51 @@ PLATFORMS = {
 
 
 class ReplenishmentNavigationBrowserTests(unittest.TestCase):
+    def test_slow_platform_stays_hidden_until_styled_and_cannot_override_latest_selection(self):
+        html = '''<nav class="replenishment-platform-switch" data-workspace="inline">
+          <a href="/amazon" aria-label="Amazon" aria-current="page">Amazon</a>
+          <a href="/tiktok" aria-label="TikTok">TikTok</a>
+          <a href="/walmart" aria-label="Walmart">Walmart</a>
+        </nav><main>Current inventory</main>'''
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.getenv('PLAYWRIGHT_CHANNEL', 'msedge'), headless=True)
+            try:
+                page = browser.new_page()
+                pending_styles = []
+
+                def handle(route):
+                    path = urlparse(route.request.url).path
+                    if path == '/delayed.css':
+                        pending_styles.append(route)
+                    elif path == '/amazon':
+                        route.fulfill(content_type='text/html', body=html)
+                    else:
+                        style = '<link rel="stylesheet" href="/delayed.css">' if path == '/tiktok' else ''
+                        route.fulfill(content_type='text/html', body=f'<head>{style}</head><body><main>{path}</main></body>')
+
+                page.route('**/*', handle)
+                page.goto('http://replenishment.test/amazon')
+                page.add_script_tag(path=ROOT / 'static/js/replenishment-platform-switch.js')
+                tiktok = page.get_by_role('link', name='TikTok', exact=True)
+                walmart = page.get_by_role('link', name='Walmart', exact=True)
+                tiktok.click()
+                expect(tiktok).to_have_attribute('aria-busy', 'true')
+                expect(page.locator('#workspace-initial')).to_be_visible()
+                expect(page.locator('iframe[title="TikTok"]')).to_be_hidden()
+                walmart.click()
+                expect(walmart).to_have_attribute('aria-current', 'page')
+                expect(page.locator('iframe[title="Walmart"]')).to_be_visible()
+                self.assertEqual(1, len(pending_styles))
+                pending_styles[0].fulfill(content_type='text/css', body='body { margin: 0; }')
+                expect(page.locator('iframe[title="TikTok"]')).to_have_attribute('data-loaded', 'true')
+                expect(walmart).to_have_attribute('aria-current', 'page')
+                expect(page.locator('iframe[title="TikTok"]')).to_be_hidden()
+                tiktok.click()
+                expect(tiktok).to_have_attribute('aria-current', 'page')
+                expect(page.locator('iframe[title="TikTok"]')).to_be_visible()
+            finally:
+                browser.close()
+
     def test_other_platforms_wait_for_initial_inventory_before_warming(self):
         html = '''<nav class="replenishment-platform-switch" data-workspace="inline">
           <a href="/amazon" aria-label="Amazon" aria-current="page">Amazon</a>
@@ -129,12 +174,17 @@ class ReplenishmentNavigationBrowserTests(unittest.TestCase):
                                 self.assertNotIn('/api/' + endpoint + '.data', data_requests)
                             page.locator('#workspace-initial #search').fill('TK-001')
                             initial_nav_bounds = page.locator('.replenishment-platform-switch').bounding_box()
+                            initial_page_bounds = page.locator('#workspace-initial .page').bounding_box()
                             other = next(key for key in PLATFORMS if key != initial)
                             label = {'amazon': 'Amazon', 'tiktok': 'TikTok', 'walmart': 'Walmart'}[other]
                             page.get_by_role('link', name=label, exact=True).click()
                             expect(page).to_have_url('http://replenishment.test' + pages[other])
                             expect(page.frame_locator('#workspace-platforms iframe:not([hidden])').locator('#grid tbody tr[data-index]').first).to_be_visible()
                             switched_nav_bounds = page.locator('.replenishment-platform-switch').bounding_box()
+                            switched_page_bounds = page.frame_locator('#workspace-platforms iframe:not([hidden])').locator('.page').bounding_box()
+                            for axis in ('x', 'width'):
+                                self.assertAlmostEqual(initial_page_bounds[axis], switched_page_bounds[axis], delta=0.5,
+                                                       msg=f'{initial}: content area moved on {axis}')
                             for axis in ('x', 'y', 'width', 'height'):
                                 self.assertAlmostEqual(initial_nav_bounds[axis], switched_nav_bounds[axis], delta=0.5,
                                                        msg=f'{initial}: platform switch moved on {axis}')
@@ -159,14 +209,43 @@ class ReplenishmentNavigationBrowserTests(unittest.TestCase):
                             for width in (1440, 800, 390):
                                 page.set_viewport_size({'width': width, 'height': 1000})
                                 bounds = page.locator('.replenishment-platform-switch').bounding_box()
+                                content_bounds = page.locator('#workspace-initial .page').bounding_box()
+                                page.evaluate('''() => {
+                                    window.platformSamples = [];
+                                    window.samplingPlatforms = true;
+                                    const sample = () => {
+                                        const nav = document.querySelector('.replenishment-platform-switch');
+                                        const iframe = document.querySelector('#workspace-platforms iframe:not([hidden])');
+                                        const content = iframe ? iframe.contentDocument?.querySelector('.page')
+                                            : document.querySelector('#workspace-initial:not([hidden]) .page');
+                                        if (content) {
+                                            const rect = content.getBoundingClientRect();
+                                            window.platformSamples.push({nav: nav.getBoundingClientRect().toJSON(),
+                                                content: {x: rect.x + (iframe?.getBoundingClientRect().x || 0), width: rect.width}});
+                                        }
+                                        if (window.samplingPlatforms) requestAnimationFrame(sample);
+                                    };
+                                    requestAnimationFrame(sample);
+                                }''')
                                 for target in (other, third, initial):
                                     label = {'amazon': 'Amazon', 'tiktok': 'TikTok', 'walmart': 'Walmart'}[target]
                                     page.get_by_role('link', name=label, exact=True).click()
                                     expect(page.get_by_role('link', name=label, exact=True)).to_have_attribute('aria-current', 'page')
+                                    page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
                                     after = page.locator('.replenishment-platform-switch').bounding_box()
                                     for axis in ('x', 'y', 'width', 'height'):
                                         self.assertAlmostEqual(bounds[axis], after[axis], delta=0.5,
                                                                msg=f'{initial} -> {target} at {width}px: moved on {axis}')
+                                samples = page.evaluate('() => { window.samplingPlatforms = false; return window.platformSamples; }')
+                                self.assertTrue(samples)
+                                for sample in samples:
+                                    for axis in ('x', 'y', 'width', 'height'):
+                                        self.assertAlmostEqual(bounds[axis], sample['nav'][axis], delta=0.5,
+                                                               msg=f'{initial} at {width}px: switch moved between frames on {axis}')
+                                    for axis in ('x', 'width'):
+                                        self.assertAlmostEqual(content_bounds[axis], sample['content'][axis], delta=0.5,
+                                                               msg=f'{initial} at {width}px: content moved between frames on {axis}')
+                                self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
                             self.assertEqual([], errors)
                         finally:
                             context.close()

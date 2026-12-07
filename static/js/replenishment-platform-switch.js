@@ -44,6 +44,7 @@ if (workspace) {
     const links = [...document.querySelectorAll(".replenishment-platform-switch a")];
     const frames = new Map();
     let initialScrollY = 0;
+    let navigationVersion = 0;
     const cacheDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     if (initialView) {
         initialView.dataset.day = cacheDay();
@@ -67,8 +68,17 @@ if (workspace) {
         workspace.append(frame);
         return frame;
     };
-    const show = link => {
+    const show = async link => {
         const active = prepare(link);
+        const version = ++navigationVersion;
+        for (const item of links) item.removeAttribute("aria-busy");
+        if (active.dataset.loaded !== "true") {
+            link.setAttribute("aria-busy", "true");
+            // Keep the current page visible until the next page's styles load.
+            await new Promise(resolve => active.addEventListener("load", resolve, { once: true }));
+        }
+        if (version !== navigationVersion) return;
+        link.removeAttribute("aria-busy");
         const returningToInitial = active === initialView && initialView.hidden;
         if (initialView && !initialView.hidden && active !== initialView) {
             initialScrollY = window.scrollY;
