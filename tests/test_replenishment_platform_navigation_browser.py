@@ -69,10 +69,11 @@ class ReplenishmentNavigationBrowserTests(unittest.TestCase):
             try:
                 for initial in PLATFORMS:
                     with self.subTest(initial=initial):
-                        context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+                        entry_width = {'amazon': 1440, 'tiktok': 800, 'walmart': 390}[initial]
+                        context = browser.new_context(viewport={'width': entry_width, 'height': 1000})
                         try:
                             page = context.new_page()
-                            errors, documents, data_requests = [], [], []
+                            errors, documents, data_requests, switch_scripts = [], [], [], []
                             page.on('pageerror', lambda error: errors.append(str(error)))
                             page.add_init_script('''
                                 localStorage.setItem('regression:v1:current', JSON.stringify({
@@ -96,6 +97,8 @@ class ReplenishmentNavigationBrowserTests(unittest.TestCase):
                                         shipping_p90_reference=REFERENCE,
                                         purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
                                     route.fulfill(content_type='text/html', body=html)
+                                elif url.path.endswith('/replenishment-platform-switch.js'):
+                                    switch_scripts.append(route)
                                 elif url.path.startswith('/static/'):
                                     route.fulfill(path=ROOT / url.path.lstrip('/'))
                                 elif url.path.endswith('.data'):
@@ -107,8 +110,18 @@ class ReplenishmentNavigationBrowserTests(unittest.TestCase):
                                     route.fulfill(json={'success': True, 'parameters': {}})
 
                             page.route('**/*', handle)
-                            page.goto('http://replenishment.test' + pages[initial])
+                            page.goto('http://replenishment.test' + pages[initial], wait_until='commit')
+                            expect(page.locator('#grid tbody tr[data-index]').first).to_be_visible()
+                            nav = page.locator('.replenishment-platform-switch')
+                            expect(nav).to_have_css('display', 'flex')
+                            first_paint_bounds = nav.bounding_box()
+                            self.assertEqual(1, len(switch_scripts))
+                            switch_scripts[0].fulfill(path=ROOT / 'static/js/replenishment-platform-switch.js')
                             expect(page.locator('#workspace-initial #grid tbody tr[data-index]').first).to_be_visible()
+                            ready_bounds = nav.bounding_box()
+                            for axis in ('x', 'y', 'width', 'height'):
+                                self.assertAlmostEqual(first_paint_bounds[axis], ready_bounds[axis], delta=0.1,
+                                                       msg=f'{initial}: platform switch moved during initialization on {axis}')
                             self.assertEqual(1, documents.count(pages[initial]))
                             self.assertEqual(0, page.locator('#workspace-platforms iframe:not([hidden])').count())
                             if initial != 'walmart':
@@ -143,7 +156,7 @@ class ReplenishmentNavigationBrowserTests(unittest.TestCase):
                             page.go_forward()
                             expect(page.locator('#workspace-initial #search')).to_have_value('TK-001')
                             third = next(key for key in PLATFORMS if key not in (initial, other))
-                            for width in (1440, 390):
+                            for width in (1440, 800, 390):
                                 page.set_viewport_size({'width': width, 'height': 1000})
                                 bounds = page.locator('.replenishment-platform-switch').bounding_box()
                                 for target in (other, third, initial):

@@ -1871,7 +1871,8 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
 .replenishment-platform-switch {
     margin-inline-start: auto;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
     justify-content: flex-end;
     gap: 3px;
     padding: 3px;
@@ -1879,9 +1880,9 @@ body.auxiliary-sheet .topbar .head-actions, body.auxiliary-sheet #stats { displa
     border-radius: 10px;
     background: #f5f3ed;
 }
-/* Keep viewport-anchored controls still when the initial page yields to an iframe. */
-html:has(body.replenishment-platform-workspace) { scrollbar-gutter: stable; }
-.replenishment-platform-workspace .workspace-platform-bar {
+/* Anchor the switch before scripts load as well as while changing platforms. */
+html:has(.workspace-platform-bar) { scrollbar-gutter: stable; }
+.workspace-platform-bar {
     position: fixed;
     z-index: 50;
     top: 0;
@@ -1901,9 +1902,9 @@ html:has(body.replenishment-platform-workspace) { scrollbar-gutter: stable; }
 .replenishment-platform-workspace #workspace-initial[hidden],
 .replenishment-platform-workspace #workspace-platforms iframe[hidden] { display: none; }
 @media (max-width: 600px) {
-    .replenishment-platform-workspace .workspace-platform-bar { right: 12px; min-height: 54px; }
-    .replenishment-platform-workspace .workspace-platform-bar .replenishment-platform-switch a { min-width: 0; padding-inline: 4px; }
-    .replenishment-platform-workspace .workspace-platform-bar .replenishment-platform-switch a span { display: none; }
+    .workspace-platform-bar { right: 12px; min-height: 54px; }
+    .workspace-platform-bar .replenishment-platform-switch a { min-width: 0; padding-inline: 4px; }
+    .workspace-platform-bar .replenishment-platform-switch a span { display: none; }
 }
 .replenishment-platform-switch a {
     position: relative;

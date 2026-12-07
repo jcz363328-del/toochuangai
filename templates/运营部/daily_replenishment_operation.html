@@ -4,9 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-{{ platform_name|default("亚马逊") }} - 图创AI系统</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261207-stable-platform-bar') }}">
 </head>
 <body>
+{% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
+{% set embedded_workspace = request.args.get("embedded") == "1" if request is defined else false %}
+{% if not embedded_workspace %}
+<header class="workspace-platform-bar">
+    {% include "运营部/replenishment_platform_switch.html" %}
+</header>
+{% endif %}
 
 <div class="app-shell">
     <aside class="sheet-sidebar app-sidebar" aria-label="工作表导航">
@@ -33,11 +40,7 @@
     </aside>
 
     <div class="app-main">
-        <header class="topbar">
-            {% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
-    {% set embedded_workspace = request.args.get("embedded") == "1" if request is defined else false %}
-    {% include "运营部/replenishment_platform_switch.html" %}
-    </header>
+        <header class="topbar" aria-hidden="true"></header>
 
 <main class="page">
     <section class="pagehead">

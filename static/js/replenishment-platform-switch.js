@@ -27,13 +27,13 @@ const inlineNav = document.querySelector('.replenishment-platform-switch[data-wo
 let initialView = null;
 if (!workspace && inlineNav) {
     // Keep the first page in this document so its data cache can render directly.
-    const bar = document.createElement("header");
+    const bar = inlineNav.closest(".workspace-platform-bar") || document.createElement("header");
     bar.className = "workspace-platform-bar";
     bar.append(inlineNav);
     initialView = document.createElement("div");
     initialView.id = "workspace-initial";
     for (const node of [...document.body.children]) {
-        if (node.tagName !== "SCRIPT" && node.tagName !== "LINK") initialView.append(node);
+        if (node !== bar && node.tagName !== "SCRIPT" && node.tagName !== "LINK") initialView.append(node);
     }
     workspace = document.createElement("main");
     workspace.id = "workspace-platforms";
