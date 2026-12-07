@@ -492,7 +492,7 @@ export function aggregateDepartments(
 }
 
 export const money = (value: number) =>
-  new Intl.NumberFormat("zh-CN", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
+  new Intl.NumberFormat("zh-CN", { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", maximumFractionDigits: 0 }).format(value);
 
 export const compactMoney = (value: number) => {
   return money(value);
