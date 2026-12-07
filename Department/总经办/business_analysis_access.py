@@ -441,6 +441,10 @@ def _sanitize_category_segments(data, period, scope, redact_amounts=True):
 
 def prepare_business_analysis_payload(payload, scope, period, category_fallback=None):
     result = copy.deepcopy(payload if isinstance(payload, dict) else {})
+    # Older daily snapshots mislabeled the existing dollar amounts as CNY.
+    for formula in result.get("formulas") or []:
+        if isinstance(formula, dict) and formula.get("unit") == "CNY":
+            formula["unit"] = "USD"
     data = result.get("data")
     if not isinstance(data, dict):
         return result
@@ -517,7 +521,7 @@ def prepare_business_analysis_payload(payload, scope, period, category_fallback=
         for formula in result.get("formulas") or []:
             if not isinstance(formula, dict):
                 continue
-            if formula.get("unit") == "CNY":
+            if formula.get("unit") == "USD":
                 formula["value"] = None
             for item in formula.get("inputs") or []:
                 if isinstance(item, dict) and not str(item.get("key") or "").startswith("days"):

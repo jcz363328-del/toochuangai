@@ -9,6 +9,26 @@ from business_analysis_access import (
 
 
 class BusinessAnalysisAccessTests(unittest.TestCase):
+    def test_dollar_formula_units_preserve_amount_permissions_and_cached_values(self):
+        for unit in ("CNY", "USD"):
+            with self.subTest(snapshot_unit=unit):
+                payload = {"data": {"meta": {}}, "formulas": [
+                    {"unit": unit, "value": 300, "inputs": [{"key": "salesCurrent", "value": 300}]},
+                    {"unit": "ratio", "value": 0.2, "inputs": []},
+                ]}
+                scope = {"role": "business_owner", "department": None, "operator": None,
+                         "userName": "负责人", "canViewAmounts": True}
+                owner = prepare_business_analysis_payload(payload, scope, "2026-12")
+                self.assertEqual(owner["formulas"][0]["unit"], "USD")
+                self.assertEqual(owner["formulas"][0]["value"], 300)
+                viewer = prepare_business_analysis_payload(payload, {**scope, "role": "ratio_viewer",
+                                                                     "canViewAmounts": False}, "2026-12")
+                self.assertIsNone(viewer["formulas"][0]["value"])
+                self.assertIsNone(viewer["formulas"][0]["inputs"][0]["value"])
+                self.assertEqual(viewer["formulas"][1]["value"], 0.2)
+                self.assertEqual(payload["formulas"][0]["unit"], unit)
+                self.assertEqual(payload["formulas"][0]["value"], 300)
+
     def test_snapshot_rows_can_use_leader_as_department_fallback(self):
         payload = {
             "data": {

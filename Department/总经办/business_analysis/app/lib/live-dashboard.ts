@@ -32,7 +32,7 @@ export interface FormulaTrace {
   label: string;
   expression: string;
   value: number | null;
-  unit: "CNY" | "count" | "ratio";
+  unit: "USD" | "count" | "ratio";
   status: "ok" | "missing-input" | "divide-by-zero" | "stale";
   inputs: FormulaTraceInput[];
   evaluatedAt: string;

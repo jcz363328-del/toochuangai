@@ -919,7 +919,7 @@ export default function DashboardClient({ data: initialData }: { data: WorkbookD
       },
       xAxis: {
         type: "value",
-        name: "结算销售额（元）",
+        name: "结算销售额（美元）",
         nameTextStyle: { color: colors.muted },
         axisLabel: { color: colors.muted },
         splitLine: { lineStyle: { color: colors.line, type: "dashed" } },
@@ -1272,6 +1272,7 @@ export default function DashboardClient({ data: initialData }: { data: WorkbookD
             <span><b>经营分析</b><small>BUSINESS ANALYTICS</small></span>
           </a>
           <div className="app-actions">
+            <span className="updated-at">金额：美元（USD）</span>
             {visibleTab === "home" ? (
               <span className="period-control fiscal-year-control"><span>财年</span><b>2026-2027</b></span>
             ) : (

@@ -30,7 +30,7 @@ COMPANY_MARKET_METRICS = (
     {
         "key": "categorySalesAmount",
         "label": "类目销售额",
-        "unit": "元",
+        "unit": "美元",
         "format": "money",
         "source": "类目销售额",
     },
@@ -44,7 +44,7 @@ COMPANY_MARKET_METRICS = (
     {
         "key": "companyOrderAmount",
         "label": "公司订单销售额",
-        "unit": "元",
+        "unit": "美元",
         "format": "money",
         "source": "公司订单销售额",
     },
@@ -58,7 +58,7 @@ COMPANY_MARKET_METRICS = (
     {
         "key": "companySettlementAmount",
         "label": "结算销售额",
-        "unit": "元",
+        "unit": "美元",
         "format": "money",
         "source": "公司结算销售额",
     },

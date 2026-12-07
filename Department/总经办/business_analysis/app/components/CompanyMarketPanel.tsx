@@ -3,6 +3,7 @@
 import type { EChartsOption } from "echarts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import EChart from "./EChart";
+import { money } from "../lib/dashboard";
 
 type MonthEntry = {
   month: string;
@@ -34,7 +35,6 @@ const ENDPOINT = "/api/ai/business-analysis/company-market";
 const ENTRY_ENDPOINT = `${ENDPOINT}/entry`;
 
 const integerFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
-const moneyFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 const decimalFormat = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const monthLabel = (month: string) => {
@@ -55,7 +55,7 @@ const formatColumnValue = (value: number | string | null | undefined, format: st
     case "ratio":
       return `${(value * 100).toFixed(2)}%`;
     case "money":
-      return `¥${moneyFormat.format(value)}`;
+      return money(value);
     case "integer":
       return integerFormat.format(value);
     case "decimal":
@@ -72,11 +72,11 @@ const unitHint = (format: string) => {
     case "ratio":
       return "%";
     case "money":
-      return "元";
+      return "美元";
     case "integer":
       return "件";
     case "decimal":
-      return "元";
+      return "美元";
     default:
       return "";
   }
@@ -340,7 +340,7 @@ export default function CompanyMarketPanel({ visible = true, theme = "light" }: 
     grid: { left: 56, right: 16, top: 38, bottom: 28 },
     tooltip: {
       trigger: "axis",
-      valueFormatter: (value: unknown) => tooltipValue(value, (number) => `¥${moneyFormat.format(number)}`),
+      valueFormatter: (value: unknown) => tooltipValue(value, (number) => money(number)),
     },
     xAxis: { type: "category", data: series.labels, ...baseAxis, axisLabel: { ...baseAxis.axisLabel, formatter: (value: string) => value.slice(2) } },
     yAxis: { type: "value", ...baseAxis, axisLabel: { ...baseAxis.axisLabel, formatter: (value: number) => compactMoney(value) } },
@@ -379,7 +379,7 @@ export default function CompanyMarketPanel({ visible = true, theme = "light" }: 
     color: [chartColors.market, chartColors.accent],
     legend: { top: 0, right: 8, itemWidth: 14, itemHeight: 6, textStyle: { color: chartColors.text, fontSize: 11 } },
     grid: { left: 52, right: 16, top: 38, bottom: 28 },
-    tooltip: { trigger: "axis", valueFormatter: (value: unknown) => tooltipValue(value, (number) => `${decimalFormat.format(number)} 元`) },
+    tooltip: { trigger: "axis", valueFormatter: (value: unknown) => tooltipValue(value, (number) => `${decimalFormat.format(number)} 美元`) },
     xAxis: { type: "category", data: series.labels, ...baseAxis, axisLabel: { ...baseAxis.axisLabel, formatter: (value: string) => value.slice(2) } },
     yAxis: { type: "value", ...baseAxis, scale: true, axisLabel: { ...baseAxis.axisLabel, formatter: (value: number) => `${value.toFixed(0)}` } },
     series: [

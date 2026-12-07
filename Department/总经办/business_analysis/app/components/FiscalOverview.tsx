@@ -635,12 +635,12 @@ export default function FiscalOverview({ visible, theme }: { visible: boolean; t
       <div className="fiscal-chart-grid">
         {canViewAmounts && data.monthly.length > 1 ? (
           <article className="fiscal-panel fiscal-panel-wide">
-            <div className="fiscal-panel-title"><div><h2>{data.filters.periodType === "annual" ? "财年" : "季度"}累计进度</h2><p>{cumulativePeriodLabel}；月末目标与截至当日进度目标分开展示</p></div><span>单位：人民币</span></div>
+            <div className="fiscal-panel-title"><div><h2>{data.filters.periodType === "annual" ? "财年" : "季度"}累计进度</h2><p>{cumulativePeriodLabel}；月末目标与截至当日进度目标分开展示</p></div><span>单位：美元（USD）</span></div>
             <EChart option={progressOption} theme={theme} height={286} ariaLabel={`${data.filters.periodLabel}累计目标与累计实绩折线图`} />
           </article>
         ) : canViewAmounts ? (
           <article className="fiscal-panel fiscal-panel-wide">
-            <div className="fiscal-panel-title"><div><h2>{isMonthView ? `${data.filters.periodLabel}完成进度` : `${data.filters.periodLabel}整体指标与完成`}</h2><p>{isMonthView ? `整月总指标 ${amountLabel(data.overall.periodTarget, true)} · 当月已完成 ${amountLabel(data.overall.actual, true)}` : data.period.targetProrated ? "完整月指标、截至数据日进度指标与实绩对照" : "完整月指标与月末实绩对照"}</p></div><span>{isMonthView ? `完成占比 ${percent(data.overall.periodCompletionRate, 1)}` : "单位：人民币"}</span></div>
+            <div className="fiscal-panel-title"><div><h2>{isMonthView ? `${data.filters.periodLabel}完成进度` : `${data.filters.periodLabel}整体指标与完成`}</h2><p>{isMonthView ? `整月总指标 ${amountLabel(data.overall.periodTarget, true)} · 当月已完成 ${amountLabel(data.overall.actual, true)}` : data.period.targetProrated ? "完整月指标、截至数据日进度指标与实绩对照" : "完整月指标与月末实绩对照"}</p></div><span>{isMonthView ? `完成占比 ${percent(data.overall.periodCompletionRate, 1)}` : "单位：美元（USD）"}</span></div>
             <EChart option={monthlyAmountOption} theme={theme} height={286} ariaLabel={isMonthView ? `${data.filters.periodLabel}整月指标与已完成金额对比柱状图` : `${data.filters.periodLabel}完整月指标、进度指标与实绩对照柱状图`} />
           </article>
         ) : (
