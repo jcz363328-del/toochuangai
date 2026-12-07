@@ -238,6 +238,60 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.assertEqual(4, UUID(submitted[2]['request_id']).version)
         self.assertEqual([], self.errors)
 
+    def test_status_filter_excludes_unchecked_clearance_even_with_other_matching_tags(self):
+        for platform in ('amazon', 'tiktok', 'walmart'):
+            with self.subTest(platform=platform):
+                data = fixture()
+                main = data['sheets']['日常补货']
+                base = main['rows'][0]
+                main['rows'] = [list(base) for _ in range(4)]
+                for index, row in enumerate(main['rows']):
+                    row[3] = f'SKU-{index}'
+                    if index >= 2:
+                        row[15], row[16] = 60, 0
+                main['styles'] = {
+                    '0': {'3': ['mark-clearance', 'mark-ocean']},
+                    '1': {'3': ['mark-ocean']},
+                    '2': {'3': ['mark-clearance']},
+                }
+                self.open_page(platform, data_override=data)
+                page = self.page
+                if platform != 'walmart':
+                    page.locator('#clearFilters').click()
+                rows = page.locator('#grid tbody tr[data-index]')
+                expect(rows).to_have_count(4)
+                status_filter = page.get_by_role('button', name='筛选状态', exact=True)
+                pop = page.locator('.filter-pop')
+
+                status_filter.click()
+                pop.locator('[data-select-all]').click()
+                pop.locator('input[value="清货"]').uncheck()
+                pop.locator('[data-apply]').click()
+                expect(rows).to_have_count(2)
+                self.assertEqual(['1', '3'], rows.evaluate_all('items => items.map(item => item.dataset.index)'))
+                expect(rows.locator('.sku-status').get_by_text('清货', exact=True)).to_have_count(0)
+
+                status_filter.click()
+                pop.locator('input[value="清货"]').check()
+                pop.locator('[data-apply]').click()
+                expect(rows).to_have_count(4)
+
+                # Other status selections still match multi-tag SKUs; selecting
+                # clearance itself must include both single- and multi-tag rows.
+                for label, expected in [('低库存', ['1']), ('清货', ['0', '2'])]:
+                    status_filter.click()
+                    pop.locator('[data-clear]').click()
+                    pop.locator(f'input[value="{label}"]').check()
+                    pop.locator('[data-apply]').click()
+                    expect(rows).to_have_count(len(expected))
+                    self.assertEqual(expected, rows.evaluate_all('items => items.map(item => item.dataset.index)'))
+
+                status_filter.click()
+                pop.locator('[data-clear]').click()
+                pop.locator('[data-apply]').click()
+                expect(rows).to_have_count(4)
+                self.assertEqual([], self.errors)
+
     def test_status_legend_matches_visible_labels_and_scrolls_on_mobile(self):
         for platform in ('amazon', 'walmart'):
             with self.subTest(platform=platform):

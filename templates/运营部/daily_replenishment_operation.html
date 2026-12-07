@@ -808,7 +808,7 @@ const CONF = {
     /* ------------------------------------------------------------- 列与渲染 */
     const FIELD_HELP = {
         "运营":"该商品所属店铺的运营负责人。", "店铺":"商品对应的店铺编号。", "分类":"商品在当前店铺中的分类。", "SKU":"商品唯一编码，蓝色表示海运商品，黑色粗体表示新品。",
-        "状态":"显示所有命中的商品标签，每排最多三个，超过后换行。", "近15天销量走势":"快照截止日前15天的逐日销量；红色表示上涨，绿色表示下降或持平。悬停可查看每日销量，各商品独立刻度。",
+        "状态":"显示所有命中的商品标签，每排最多三个，超过后换行。筛选支持多选；选择状态但未勾选清货时，排除所有清货 SKU，重置后不限状态。", "近15天销量走势":"快照截止日前15天的逐日销量；红色表示上涨，绿色表示下降或持平。悬停可查看每日销量，各商品独立刻度。",
         "总库存":"快照记录的商品总库存数量。", "FBA可售量":"FBA仓库中当前可供销售的数量。", "待到货":"已安排但尚未到货的数量。", "日均销量":"销量统计区间内平均每天的销售数量。", "K值":"用于补货判断的销量变化指标，正值表示增长，负值表示下降。",
         "可售量对应的可售天数":"FBA可售量按日均销量折算的可售天数。", "不含待到货量的可售天数":"不计待到货数量时，现有库存按日均销量折算的可售天数。", "含待到货量的可售天数":"计入待到货数量后，库存按日均销量折算的可售天数。",
         "订货量":"自动推荐为 0 或至少 100 件，并向上取整为 50 的倍数；手动修改不受此规则限制，修改后需同步保存。", "订货后可售天数":"计入本次订货量后，按日均销量折算的库存覆盖天数。", "到FBA仓日期":"快照记录的到FBA仓日期；特殊到货说明按原记录展示。",
@@ -994,7 +994,7 @@ const CONF = {
         const ths = visible.map(i => {
             if (i === -2) {
                 const selected = filtersOf()[columns.length] || [];
-                return `<th class="status-heading"><div class="th-top"><span class="th-name">状态</span>${helpButton("状态")}<button type="button" class="th-filter${selected.length ? " active" : ""}" data-filter="${columns.length}" aria-label="筛选状态" aria-pressed="${selected.length ? "true" : "false"}" title="筛选状态（多选任一匹配）">${icon("filter")}</button></div></th>`;
+                return `<th class="status-heading"><div class="th-top"><span class="th-name">状态</span>${helpButton("状态")}<button type="button" class="th-filter${selected.length ? " active" : ""}" data-filter="${columns.length}" aria-label="筛选状态" aria-pressed="${selected.length ? "true" : "false"}" title="筛选状态（多选）">${icon("filter")}</button></div></th>`;
             }
             if (i === -1) return `<th class="spark-heading"><div class="th-top"><span class="th-name">近15天销量走势</span>${helpButton("近15天销量走势")}</div></th>`;
             const name = String(columns[i]);
@@ -1261,6 +1261,8 @@ const CONF = {
             const selected = selectedAt(i);
             if (state.active === MAIN_SHEET && i === s.columns.length) {
                 const tags = statusEntries(x.row, x.index).map(item => item.text);
+                // Other matching tags must not bring excluded clearance SKUs back.
+                if (selected.length && tags.includes("清货") && !selected.includes("清货")) return false;
                 return !selected.length || selected.some(value => value === "无状态" ? !tags.length : tags.includes(value));
             }
             return !selected.length || selected.includes(String(x.row[i]??''));
@@ -1368,7 +1370,7 @@ const CONF = {
         el.pop.hidden = false;
         el.pop.innerHTML = `
             <div class="pop-head">
-                <span class="t">筛选 · ${esc(isStatus ? "状态（多选任一匹配）" : String(s.columns[i]))}</span>
+                <span class="t">筛选 · ${esc(isStatus ? "状态（多选）" : String(s.columns[i]))}</span>
                 <span class="spacer"></span>
                 <button class="icon-btn" data-close type="button" style="width:24px;height:24px">${icon("close", "sm")}</button>
             </div>
