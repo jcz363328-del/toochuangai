@@ -1206,12 +1206,12 @@ export default function DashboardClient({ data: initialData }: { data: WorkbookD
       label: "结算销售额",
       value: displayMoney(current.sales),
       expression: "结算销售额 = Σ 当前筛选店铺结算销售额",
-      note: "与 Excel 的 DBTORS 汇总口径一致；切换部门、运营或店铺后立即重算。",
+      note: "与首页使用同一份财务数据；切换部门、运营或店铺后立即重算。",
       inputs: [
-        { label: currentPeriod?.label ?? "本期销售明细", value: displayMoney(current.sales), source: "v_MaoLiLv.XiaoShouE" },
+        { label: currentPeriod?.label ?? "本期销售明细", value: displayMoney(current.sales), source: "LiRun.XiaoShouE" },
         { label: "纳入店铺", value: `${performanceStores.length} 家`, source: "当前筛选" },
       ],
-      sql: "SUM(v_MaoLiLv.XiaoShouE)\nWHERE RiQi >= @start AND RiQi < @end",
+      sql: "SUM(LiRun.XiaoShouE)\nWHERE RiQi >= @start AND RiQi < @end",
     },
     "profit.current": {
       id: "profit.current",
@@ -1242,7 +1242,7 @@ export default function DashboardClient({ data: initialData }: { data: WorkbookD
       label: "日均环比",
       value: growthLabel(dailyMom),
       expression: "日均环比 = (本期销售 ÷ 本期天数) ÷ (上期销售 ÷ 上期天数) − 1",
-      note: "天数来自所选自然月；数据库接口按所选期间重新读取三期明细。",
+      note: "本期与首页采用相同截止日期，环比按可比天数计算日均销售额。",
       inputs: [
         { label: `${currentPeriod?.label ?? "本期"}销售`, value: displayMoney(current.sales), source: "实时聚合" },
         { label: "本期天数", value: `${currentDays} 天`, source: "期间公式" },
@@ -1347,6 +1347,10 @@ export default function DashboardClient({ data: initialData }: { data: WorkbookD
           <span>{performanceStores.length}</span> 家业绩店
           <i />
           <span>{filteredStores.length}</span> 家数据店
+          {data.meta.financialSnapshot?.latestActualDate && <>
+            <i />
+            <span>财务数据截至 {data.meta.financialSnapshot.latestActualDate} · 与首页同步</span>
+          </>}
         </div>
       </section>
 
@@ -1495,7 +1499,7 @@ export default function DashboardClient({ data: initialData }: { data: WorkbookD
                     <b className={`trend-text ${trendTone(overallPerformance.marginMom)}`}>{pointMovementLabel(overallPerformance.marginMom)}</b>。
                   </p>
                 </div>
-                <p className="performance-method">结算销售额（v_MaoLiLv.XiaoShouE）与毛利率来自 v_MaoLiLv；日均按三期有效天数实时换算，毛利率按分子分母加权。</p>
+                <p className="performance-method">销售额、毛利率及数据截止日期与首页一致；日均按三期可比天数换算，毛利率按毛利润和对应分母汇总计算。</p>
               </aside>
             </div>
           </article>

@@ -65,6 +65,8 @@ class FiscalOverviewTests(unittest.TestCase):
         cursor.fetchall.side_effect = [
             [tuple(ROWS[0].values())],
             [("2026-06-01", Decimal("1.0"), Decimal("8"), Decimal("40"))],
+            [("2026-05-02", 1, Decimal("20"), Decimal("2"), Decimal("25")),
+             ("2025-06-03", 1, Decimal("30"), Decimal("3"), Decimal("35"))],
         ]
         connection = Mock()
         connection.cursor.return_value = cursor
@@ -74,6 +76,9 @@ class FiscalOverviewTests(unittest.TestCase):
         self.assertEqual(rows[0]["Actual"], 80)
         self.assertEqual(rows[0]["GrossProfit"], 8)
         self.assertEqual(rows[0]["MarginBase"], 40)
+        self.assertEqual(rows[0]["PreviousMonthDaily"], [
+            {"day": 2, "sales": 20, "grossProfit": 2, "marginBase": 25}])
+        self.assertEqual(rows[0]["YearAgoDaily"][0]["sales"], 30)
         connection.close.assert_called_once()
 
     def test_fiscal_actual_uses_lirun_sales(self):
@@ -370,11 +375,9 @@ class FiscalOverviewMonthlyCacheTests(unittest.TestCase):
             Path(self.temporary.name),
         )
         self.cache_directory_patch.start()
-        fiscal_module._raw_cache.clear()
         fiscal_module._refreshing_years.clear()
 
     def tearDown(self):
-        fiscal_module._raw_cache.clear()
         fiscal_module._refreshing_years.clear()
         self.cache_directory_patch.stop()
         self.temporary.cleanup()
@@ -402,6 +405,18 @@ class FiscalOverviewMonthlyCacheTests(unittest.TestCase):
              patch.object(fiscal_module, "_start_background_refresh") as refresh:
             self.assertEqual(fiscal_module._fetch_raw_rows("2026-2027"), rows)
         refresh.assert_called_once_with("2026-2027", "2026-09")
+
+    def test_same_month_external_refresh_is_visible_without_database_query(self):
+        rows = [{"PeriodStart": "2026-09-01", "Store": 25, "Actual": 100}]
+        fiscal_module._write_disk_cache("2026-2027", "2026-09", rows)
+        with patch.object(fiscal_module, "_cache_month", return_value="2026-09"), \
+             patch.object(fiscal_module, "_query_raw_rows", side_effect=AssertionError("Database query")):
+            first = fiscal_module._fetch_raw_rows("2026-2027")
+            rows[0]["Actual"] = 200
+            fiscal_module._write_disk_cache("2026-2027", "2026-09", rows)
+            second = fiscal_module._fetch_raw_rows("2026-2027")
+        self.assertEqual(first[0]["Actual"], 100)
+        self.assertEqual(second[0]["Actual"], 200)
 
     def test_stale_disk_cache_returns_immediately_and_starts_background_refresh(self):
         rows = [{"PeriodStart": "2026-06-01", "Store": 1, "Target": 100, "Actual": 80}]

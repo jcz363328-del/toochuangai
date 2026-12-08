@@ -5,6 +5,7 @@ export interface PeriodMetric {
   grossProfit: number;
   grossMarginBase: number;
   grossMargin: number | null;
+  marginComplete?: boolean;
 }
 
 export interface Filters {
@@ -128,6 +129,13 @@ export interface WorkbookData {
     sourceTotals: Record<string, number>;
     reconciliation: Record<string, { source: number; calculated: number; match: boolean }>;
     accessScope?: BusinessAnalysisAccessScope;
+    financialSnapshot?: {
+      fiscalYear: string;
+      period: string;
+      latestActualDate: string | null;
+      days: Record<PeriodKey, number>;
+      source: string;
+    };
     storeTier?: {
       effectiveDate: string | null;
       updatedAt: string | null;
@@ -156,6 +164,7 @@ export interface WorkbookData {
       ageYears: number | null;
       tier?: string | null;
       tierRank?: number | null;
+      currentLevelDays?: number | null;
     }>;
     periodRows: Array<{
       periodKey: PeriodKey;
@@ -169,6 +178,7 @@ export interface WorkbookData {
       sales: number;
       grossProfit: number | null;
       grossMargin: number | null;
+      marginBase?: number | null;
     }>;
   };
   slowMoving: Array<{
@@ -349,18 +359,21 @@ export function buildStoreViews(data: WorkbookData): StoreView[] {
       target.operator = row.operator ?? target.operator;
     }
     const grossProfit = row.grossProfit ?? 0;
-    const grossMarginBase = grossProfit && row.grossMargin ? grossProfit / row.grossMargin : 0;
+    const grossMarginBase = row.marginBase !== undefined
+      ? row.marginBase ?? 0
+      : grossProfit && row.grossMargin ? grossProfit / row.grossMargin : 0;
     target[key] = {
       sales: row.sales,
       grossProfit,
       grossMarginBase,
       grossMargin: grossMarginBase ? row.grossMargin : null,
+      marginComplete: !row.sales || (row.grossProfit !== null && row.marginBase !== null),
     };
   }
 
   for (const row of data.slowMoving) {
     const target = ensure(row.store);
-    if (row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
+    if (!target.hasPerformance && row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
     if (target.operator === "未分配" && row.operator) target.operator = row.operator;
     target.inventoryAmount = row.inventoryAmount;
     target.slowMovingAmount = row.slowMovingAmount;
@@ -370,7 +383,7 @@ export function buildStoreViews(data: WorkbookData): StoreView[] {
 
   for (const row of data.shipping) {
     const target = ensure(row.store);
-    if (row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
+    if (!target.hasPerformance && row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
     if (target.operator === "未分配" && row.operator) target.operator = row.operator;
     target.shippingUnits = row.totalUnits;
     target.oceanUnits = row.oceanUnits;
@@ -385,7 +398,7 @@ export function buildStoreViews(data: WorkbookData): StoreView[] {
 
   for (const row of data.unshipped) {
     const target = ensure(row.store);
-    if (row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
+    if (!target.hasPerformance && row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
     if (target.operator === "未分配" && row.operator) target.operator = row.operator;
     target.unshippedCount += row.skuCount;
     target.unshippedAmount += row.amount;
@@ -393,7 +406,7 @@ export function buildStoreViews(data: WorkbookData): StoreView[] {
 
   for (const row of data.newProductOrders) {
     const target = ensure(row.store);
-    if (row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
+    if (!target.hasPerformance && row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
     if (target.operator === "未分配" && row.operator) target.operator = row.operator;
   }
 
@@ -401,7 +414,7 @@ export function buildStoreViews(data: WorkbookData): StoreView[] {
   // still need to be visible in the store-level view.
   for (const row of data.storeTiers ?? []) {
     const target = ensure(row.store);
-    if (row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
+    if (!target.hasPerformance && row.department) target.department = normalizeDepartmentName(row.department) ?? target.department;
     if (row.operator && target.operator === "未分配") target.operator = row.operator;
     target.tier = row.tier ?? target.tier;
     target.tierRank = row.tierRank ?? target.tierRank ?? tierRankValue(row.tier);
@@ -430,7 +443,8 @@ export function aggregateMetric(rows: StoreView[], key: PeriodKey): PeriodMetric
     }),
     emptyMetric(),
   );
-  metric.grossMargin = ratio(metric.grossProfit, metric.grossMarginBase);
+  metric.grossMargin = rows.some((row) => row[key].marginComplete === false)
+    ? null : ratio(metric.grossProfit, metric.grossMarginBase);
   return metric;
 }
 

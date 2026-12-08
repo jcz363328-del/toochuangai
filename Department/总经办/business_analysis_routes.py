@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from .business_analysis_performance import (
+    FinancialSnapshotUnavailable, refresh_financial_formulas, synchronize_performance,
+)
+
 
 def business_analysis(
     *,
@@ -127,13 +131,23 @@ def business_analysis_dashboard_api(
 
     # The scheduled snapshot contains the current and previous month. Older
     # periods continue to the live dashboard service below.
+    def dashboard_response(envelope, period, **kwargs):
+        try:
+            unified = synchronize_performance(envelope, period)
+        except Exception as exc:
+            app.logger.exception('Business analysis homepage financial snapshot unavailable')
+            response = jsonify({'error': {
+                'code': 'FINANCIAL_SNAPSHOT_UNAVAILABLE',
+                'message': str(exc) if isinstance(exc, FinancialSnapshotUnavailable)
+                else '首页财务快照暂不可用，请稍后刷新。',
+            }})
+            response.status_code = 503
+            return response
+        prepared = prepare_business_analysis_payload(unified, scope, period, **kwargs)
+        return jsonify(refresh_financial_formulas(prepared))
+
     if isinstance(snapshot_payload, dict) and isinstance(snapshot_payload.get('data'), dict):
-        payload = prepare_business_analysis_payload(
-            snapshot_payload,
-            scope,
-            selected_period,
-        )
-        response = jsonify(payload)
+        response = dashboard_response(snapshot_payload, selected_period)
         response.headers['Cache-Control'] = 'private, no-store'
         response.headers['X-Business-Analysis-Source'] = 'daily-snapshot'
         response.headers['X-Business-Analysis-Period'] = selected_period
@@ -193,7 +207,7 @@ def business_analysis_dashboard_api(
             return None
 
         extracted_at = str((snapshot_data.get('meta') or {}).get('extractedAt') or '')
-        payload = prepare_business_analysis_payload({
+        response = dashboard_response({
             'data': snapshot_data,
             'formulas': [],
             'source': {
@@ -210,8 +224,7 @@ def business_analysis_dashboard_api(
                 },
             },
             'refreshAfterMs': 60_000,
-        }, scope, str(request.args.get('period') or ''))
-        response = jsonify(payload)
+        }, selected_period)
         response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Business-Analysis-Source'] = 'workbook-snapshot'
         return response
@@ -260,9 +273,8 @@ def business_analysis_dashboard_api(
         payload = None
     if 200 <= upstream.status_code < 300 and isinstance(payload, dict):
         selected_period = str(request.args.get('period') or '')
-        payload = prepare_business_analysis_payload(
+        response = dashboard_response(
             payload,
-            scope,
             selected_period,
             category_fallback=(
                 category_fallback_for_period(selected_period)
@@ -270,8 +282,6 @@ def business_analysis_dashboard_api(
                 else None
             ),
         )
-        response = jsonify(payload)
-        response.status_code = upstream.status_code
     elif upstream.status_code >= 500:
         fallback = snapshot_response('实时数据库查询失败，当前显示经营数据快照。')
         if fallback is not None:

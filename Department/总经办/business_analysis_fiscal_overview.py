@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import threading
+import tempfile
 from calendar import monthrange
 from collections import defaultdict
 from datetime import date, datetime
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 FISCAL_YEAR_PATTERN = re.compile(r"^(?P<start>\d{4})-(?P<end>\d{4})$")
 MONTH_PATTERN = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
 PERIOD_TYPES = {"annual", "quarter", "month"}
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 CACHE_DIRECTORY = Path(
     os.environ.get("BUSINESS_ANALYSIS_FISCAL_CACHE_DIR")
     or Path(__file__).resolve().parents[2] / "business_analysis" / "data"
@@ -102,7 +103,6 @@ ORDER BY t.PeriodStart, t.Department, t.Operator, t.Store
 """
 
 _cache_lock = threading.Lock()
-_raw_cache: dict[str, tuple[str, list[dict]]] = {}
 _refreshing_years: set[str] = set()
 
 FISCAL_MARGIN_SQL = """
@@ -129,6 +129,41 @@ WHERE ml.RiQi >= b.StartDate AND ml.RiQi < b.EndDate
         AND t.PeriodStart=DATEFROMPARTS(YEAR(ml.RiQi), MONTH(ml.RiQi), 1)
   )
 GROUP BY DATEFROMPARTS(YEAR(ml.RiQi), MONTH(ml.RiQi), 1), ml.Dian
+"""
+
+
+# Keep comparable-period daily amounts in the same snapshot as the homepage.
+# This avoids mixing today's homepage with yesterday's dashboard partition.
+FISCAL_COMPARISON_SQL = """
+WITH Targets AS (
+    SELECT CAST(RiQi AS date) AS PeriodStart, Dian AS Store
+    FROM dbo.v_ZhiBiao WHERE CaiNian=%s
+), Bounds AS (
+    SELECT DATEADD(year, -1, MIN(PeriodStart)) AS StartDate,
+           DATEADD(month, 1, MAX(PeriodStart)) AS EndDate FROM Targets
+), Sales AS (
+    SELECT CAST(ml.RiQi AS date) AS BusinessDate, ml.Dian AS Store,
+           SUM(CAST(ml.XiaoShouE AS decimal(28,4))) AS Sales
+    FROM dbo.LiRun ml CROSS JOIN Bounds b
+    WHERE ml.RiQi >= b.StartDate AND ml.RiQi < b.EndDate
+      AND ml.RiQi < DATEADD(day, 1, CAST(%s AS date))
+      AND EXISTS (SELECT 1 FROM Targets t WHERE t.Store=ml.Dian)
+    GROUP BY CAST(ml.RiQi AS date), ml.Dian
+), Margins AS (
+    SELECT CAST(ml.RiQi AS date) AS BusinessDate, ml.Dian AS Store,
+           SUM(CAST(ml.MaoLiRun AS decimal(28,4))) AS GrossProfit,
+           SUM(CAST(ml.MaoLiLvFenMu AS decimal(28,4))) AS MarginBase
+    FROM dbo.v_MaoLiLv ml CROSS JOIN Bounds b
+    WHERE ml.RiQi >= b.StartDate AND ml.RiQi < b.EndDate
+      AND ml.RiQi < DATEADD(day, 1, CAST(%s AS date))
+      AND EXISTS (SELECT 1 FROM Targets t WHERE t.Store=ml.Dian)
+    GROUP BY CAST(ml.RiQi AS date), ml.Dian
+)
+SELECT COALESCE(s.BusinessDate, m.BusinessDate), COALESCE(s.Store, m.Store),
+       COALESCE(s.Sales, 0), m.GrossProfit, m.MarginBase
+FROM Sales s FULL OUTER JOIN Margins m
+  ON s.BusinessDate=m.BusinessDate AND s.Store=m.Store
+ORDER BY 1, 2
 """
 
 
@@ -212,7 +247,7 @@ def _read_disk_cache(fiscal_year):
         return None
     if (
         not isinstance(payload, dict)
-        or payload.get("version") not in {1, CACHE_VERSION}
+        or payload.get("version") not in {1, 2, CACHE_VERSION}
         or payload.get("fiscalYear") != fiscal_year
         or not isinstance(payload.get("rows"), list)
     ):
@@ -225,7 +260,6 @@ def _read_disk_cache(fiscal_year):
 def _write_disk_cache(fiscal_year, cache_month, rows):
     path = _cache_path(fiscal_year)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(path.suffix + ".tmp")
     payload = {
         "version": CACHE_VERSION,
         "fiscalYear": fiscal_year,
@@ -233,9 +267,20 @@ def _write_disk_cache(fiscal_year, cache_month, rows):
         "refreshedAt": datetime.now().isoformat(timespec="seconds"),
         "rows": [_json_ready_row(row) for row in rows],
     }
-    with temporary_path.open("w", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
-    os.replace(temporary_path, path)
+    # Multiple web workers may upgrade an old snapshot concurrently.
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     prefix=path.stem + "-", suffix=".tmp", delete=False) as handle:
+        temporary_path = Path(handle.name)
+        try:
+            json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+        except Exception:
+            handle.close()
+            temporary_path.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(temporary_path, path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def _query_raw_rows(fiscal_year):
@@ -261,6 +306,21 @@ def _query_raw_rows(fiscal_year):
             )
             row["GrossProfit"] = float(profit) if profit is not None else None
             row["MarginBase"] = float(denominator) if denominator is not None else None
+        cursor.execute(FISCAL_COMPARISON_SQL, (fiscal_year, latest_date or None, latest_date or None))
+        daily = defaultdict(list)
+        for business_date, store, sales, profit, denominator in (cursor.fetchall() or []):
+            day = _iso_date(business_date)
+            daily[(day[:7], _display_store(store))].append({
+                "day": int(day[8:10]), "sales": _number(sales),
+                "grossProfit": float(profit) if profit is not None else None,
+                "marginBase": float(denominator) if denominator is not None else None,
+            })
+        for row in rows:
+            year, month = map(int, _month_key(row["PeriodStart"]).split("-"))
+            previous = f"{year if month > 1 else year - 1}-{month - 1 if month > 1 else 12:02d}"
+            store = _display_store(row["Store"])
+            row["PreviousMonthDaily"] = daily.get((previous, store), [])
+            row["YearAgoDaily"] = daily.get((f"{year - 1}-{month:02d}", store), [])
         return rows
     finally:
         connection.close()
@@ -270,8 +330,6 @@ def _refresh_month_cache(fiscal_year, cache_month):
     try:
         rows = _query_raw_rows(fiscal_year)
         _write_disk_cache(fiscal_year, cache_month, rows)
-        with _cache_lock:
-            _raw_cache[fiscal_year] = (cache_month, rows)
     except Exception:
         logger.exception("Failed to refresh fiscal overview monthly cache for %s", fiscal_year)
     finally:
@@ -296,16 +354,11 @@ def _start_background_refresh(fiscal_year, cache_month):
 def _fetch_raw_rows(fiscal_year, force=False):
     current_month = _cache_month()
     if not force:
-        with _cache_lock:
-            cached = _raw_cache.get(fiscal_year)
-        if cached and cached[0] == current_month:
-            return [dict(row) for row in cached[1]]
-
+        # The scheduler runs in a separate process. Read its atomically replaced
+        # file on every request so a same-month refresh is immediately visible.
         disk_cache = _read_disk_cache(fiscal_year)
         if disk_cache:
             cached_month, rows = disk_cache
-            with _cache_lock:
-                _raw_cache[fiscal_year] = (cached_month, rows)
             if cached_month != current_month:
                 _start_background_refresh(fiscal_year, current_month)
             return [dict(row) for row in rows]
@@ -314,8 +367,6 @@ def _fetch_raw_rows(fiscal_year, force=False):
     if force and not rows:
         raise ValueError(f"Fiscal overview query returned no rows for {fiscal_year}")
     _write_disk_cache(fiscal_year, current_month, rows)
-    with _cache_lock:
-        _raw_cache[fiscal_year] = (current_month, rows)
     return [dict(row) for row in rows]
 
 

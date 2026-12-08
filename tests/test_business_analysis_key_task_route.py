@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import app as app_module
 from business_analysis_key_tasks import KeyTaskStore
+from Department.总经办 import business_analysis_performance as performance_module
+from tests.test_business_analysis_performance import financial_rows
 
 
 class BusinessAnalysisKeyTaskRouteTests(unittest.TestCase):
@@ -21,6 +23,13 @@ class BusinessAnalysisKeyTaskRouteTests(unittest.TestCase):
         }
         app_module.app.config.update(TESTING=True)
         self.client = app_module.app.test_client()
+        with open(app_module._BUSINESS_ANALYSIS_DASHBOARD_SNAPSHOT_PATH, encoding="utf-8") as handle:
+            snapshot_period = json.load(handle)["period"]
+        year = int(snapshot_period[:4])
+        rows = [row for month in range(1, 13) for row in financial_rows(f"{year}-{month:02d}")]
+        self.financial_patch = patch.object(performance_module, "_fetch_raw_rows", return_value=rows)
+        self.financial_patch.start()
+        self.addCleanup(self.financial_patch.stop)
         with self.client.session_transaction() as flask_session:
             flask_session["feishu_user_id"] = "ou-zhou-juncheng"
             flask_session["feishu_open_id"] = "ou-zhou-juncheng"
@@ -112,6 +121,13 @@ class BusinessAnalysisKeyTaskRouteTests(unittest.TestCase):
             if row["key"] == "current"
         )
         self.assertEqual(current["label"], previous_period)
+
+    def test_dashboard_reports_financial_upgrade_instead_of_serving_old_totals(self):
+        with patch.object(app_module, "_get_business_analysis_scope", return_value=self.scope), \
+             patch.object(performance_module, "_fetch_raw_rows", return_value=[]):
+            response = self.client.get("/api/ai/business-analysis/dashboard")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json()["error"]["code"], "FINANCIAL_SNAPSHOT_UNAVAILABLE")
 
     def test_historical_period_is_forwarded_instead_of_returning_current_snapshot(self):
         with open(app_module._BUSINESS_ANALYSIS_DASHBOARD_SNAPSHOT_PATH, encoding="utf-8") as handle:

@@ -20,6 +20,30 @@ const data = JSON.parse(
   await readFile(new URL("../app/data/workbook-data.json", import.meta.url), "utf8"),
 );
 
+test("首页财务分母保留零毛利率，业绩和店铺层级共用同一组店铺金额", () => {
+  const fixture = structuredClone(data);
+  fixture.performance.periodRows = [
+    { periodKey: "current", store: 25, sales: 100, grossProfit: 0, grossMargin: 0, marginBase: 1000,
+      department: "运营一部", operator: "甲" },
+    { periodKey: "current", store: 26, sales: 200, grossProfit: 20, grossMargin: 0.1, marginBase: 200,
+      department: "运营一部", operator: "乙" },
+  ];
+  fixture.slowMoving = [{ store: 25, department: "运营二部", inventoryAmount: 1, slowMovingAmount: 0 }];
+  fixture.shipping = [];
+  fixture.unshipped = [];
+  fixture.newProductOrders = [];
+  fixture.storeTiers = [{ store: 25, tier: "金1", department: "运营三部" }];
+  const stores = buildStoreViews(fixture);
+  const store = stores.find((row) => row.store === 25);
+  assert.equal(store.current.grossMargin, 0);
+  assert.equal(store.current.grossMarginBase, 1000);
+  assert.equal(store.department, "运营一部");
+  assert.equal(store.tier, "金1");
+  assert.equal(aggregateMetric(stores, "current").grossMargin, 20 / 1200);
+  fixture.performance.periodRows[0].marginBase = null;
+  assert.equal(aggregateMetric(buildStoreViews(fixture), "current").grossMargin, null);
+});
+
 test("完整业绩店口径保留 58 号店", () => {
   const stores = buildStoreViews(data).filter((row) => row.hasPerformance);
   const current = aggregateMetric(stores, "current");
