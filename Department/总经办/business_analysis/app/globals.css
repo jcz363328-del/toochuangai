@@ -1755,11 +1755,12 @@ td small { margin-top: 1px; color: var(--muted); font-size: 8px; }
 .fiscal-rank-3 { color: #755c30; background: #f4e7cf; }
 
 .fiscal-person-table-label { min-height: 31px; }
-.fiscal-person-list { margin: 0 -17px -12px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.fiscal-person-list { margin: 0 -17px -12px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; overflow-x: auto; }
 .fiscal-person-head,
 .fiscal-person-list li {
   display: grid;
-  grid-template-columns: 52px minmax(260px, 340px) minmax(240px, 1fr) 110px 110px 100px 130px;
+  grid-template-columns: 44px minmax(220px, 300px) minmax(160px, 1fr) 100px 100px 72px 80px 110px;
+  min-width: 1020px;
   gap: 12px;
   align-items: center;
 }
@@ -1833,6 +1834,7 @@ td small { margin-top: 1px; color: var(--muted); font-size: 8px; }
 }
 .fiscal-person-list li > strong { color: var(--accent); font-size: 11px; text-align: right; }
 .fiscal-person-actual { color: var(--ink); font-size: 10px; font-weight: 750; text-align: right; white-space: nowrap; }
+.fiscal-person-margin { color: var(--ink); font-size: 11px; font-weight: 750; text-align: right; white-space: nowrap; }
 .fiscal-person-list li > span:last-child { font-size: 9px; text-align: right; }
 .fiscal-person-list .is-gap { color: var(--warning); }
 .fiscal-person-list .is-ahead { color: var(--positive); }
@@ -1900,7 +1902,7 @@ td small { margin-top: 1px; color: var(--muted); font-size: 8px; }
   .fiscal-department-content { grid-template-columns: 1fr; }
   .fiscal-ranking-chart { padding: 12px 0 0; border-top: 1px solid var(--line); border-left: 0; }
   .fiscal-person-head,
-  .fiscal-person-list li { grid-template-columns: 42px minmax(220px, 280px) minmax(150px, 1fr) 90px 90px 76px 98px; gap: 8px; }
+  .fiscal-person-list li { grid-template-columns: 42px minmax(190px, 250px) minmax(120px, 1fr) 90px 90px 64px 76px 98px; gap: 8px; min-width: 920px; }
 }
 
 @media (max-width: 680px) {
@@ -1962,7 +1964,7 @@ td small { margin-top: 1px; color: var(--muted); font-size: 8px; }
   .fiscal-person-list { margin: 2px -12px -10px; }
   .fiscal-detail-label { padding-inline: 1px; }
   .fiscal-person-head,
-  .fiscal-person-list li { grid-template-columns: 36px minmax(190px, 250px) minmax(90px, 1fr) 84px 84px 62px 86px; gap: 6px; }
+  .fiscal-person-list li { grid-template-columns: 36px minmax(160px, 220px) minmax(90px, 1fr) 84px 84px 62px 62px 86px; gap: 6px; min-width: 820px; }
 }
 
 @media (max-width: 720px) {
@@ -1997,7 +1999,7 @@ td small { margin-top: 1px; color: var(--muted); font-size: 8px; }
   .fiscal-person-head span:nth-child(3),
   .fiscal-person-progress { display: none; }
   .fiscal-person-head,
-  .fiscal-person-list li { grid-template-columns: 32px minmax(80px, 1fr) 70px 70px 58px 82px; gap: 5px; padding-inline: 8px; }
+  .fiscal-person-list li { grid-template-columns: 32px minmax(100px, 1fr) 78px 78px 62px 58px 82px; gap: 5px; padding-inline: 8px; min-width: 560px; }
   .fiscal-person-name { flex-wrap: wrap; gap: 2px 7px; }
   .fiscal-person-name b { width: 100%; }
 }

@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 FISCAL_YEAR_PATTERN = re.compile(r"^(?P<start>\d{4})-(?P<end>\d{4})$")
 MONTH_PATTERN = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
 PERIOD_TYPES = {"annual", "quarter", "month"}
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 CACHE_DIRECTORY = Path(
     os.environ.get("BUSINESS_ANALYSIS_FISCAL_CACHE_DIR")
     or Path(__file__).resolve().parents[2] / "business_analysis" / "data"
@@ -104,6 +104,32 @@ ORDER BY t.PeriodStart, t.Department, t.Operator, t.Store
 _cache_lock = threading.Lock()
 _raw_cache: dict[str, tuple[str, list[dict]]] = {}
 _refreshing_years: set[str] = set()
+
+FISCAL_MARGIN_SQL = """
+WITH TargetMonths AS (
+    SELECT DISTINCT CAST(RiQi AS date) AS PeriodStart, Dian AS Store
+    FROM dbo.v_ZhiBiao
+    WHERE CaiNian=%s
+), Bounds AS (
+    SELECT MIN(PeriodStart) AS StartDate, DATEADD(month, 1, MAX(PeriodStart)) AS EndDate
+    FROM TargetMonths
+)
+SELECT
+    DATEFROMPARTS(YEAR(ml.RiQi), MONTH(ml.RiQi), 1) AS PeriodStart,
+    ml.Dian AS Store,
+    SUM(CAST(ml.MaoLiRun AS decimal(28,4))) AS GrossProfit,
+    SUM(CAST(ml.MaoLiLvFenMu AS decimal(28,4))) AS MarginBase
+FROM dbo.v_MaoLiLv ml
+CROSS JOIN Bounds b
+WHERE ml.RiQi >= b.StartDate AND ml.RiQi < b.EndDate
+  AND ml.RiQi < DATEADD(day, 1, CAST(%s AS date))
+  AND EXISTS (
+      SELECT 1 FROM TargetMonths t
+      WHERE t.Store=ml.Dian
+        AND t.PeriodStart=DATEFROMPARTS(YEAR(ml.RiQi), MONTH(ml.RiQi), 1)
+  )
+GROUP BY DATEFROMPARTS(YEAR(ml.RiQi), MONTH(ml.RiQi), 1), ml.Dian
+"""
 
 
 def validate_fiscal_year(value):
@@ -186,12 +212,14 @@ def _read_disk_cache(fiscal_year):
         return None
     if (
         not isinstance(payload, dict)
-        or payload.get("version") != CACHE_VERSION
+        or payload.get("version") not in {1, CACHE_VERSION}
         or payload.get("fiscalYear") != fiscal_year
         or not isinstance(payload.get("rows"), list)
     ):
         return None
-    return str(payload.get("cacheMonth") or ""), [dict(row) for row in payload["rows"] if isinstance(row, dict)]
+    # Serve older snapshots immediately while upgrading them in the background.
+    cache_month = str(payload.get("cacheMonth") or "") if payload.get("version") == CACHE_VERSION else ""
+    return cache_month, [dict(row) for row in payload["rows"] if isinstance(row, dict)]
 
 
 def _write_disk_cache(fiscal_year, cache_month, rows):
@@ -218,7 +246,22 @@ def _query_raw_rows(fiscal_year):
         cursor = connection.cursor()
         cursor.execute(FISCAL_OVERVIEW_SQL, (fiscal_year,))
         columns = [column[0] for column in cursor.description]
-        return [_json_ready_row(dict(zip(columns, row))) for row in (cursor.fetchall() or [])]
+        rows = [_json_ready_row(dict(zip(columns, row))) for row in (cursor.fetchall() or [])]
+        if not rows:
+            return rows
+        latest_date = max(_iso_date(row.get("LatestActualDate")) for row in rows)
+        cursor.execute(FISCAL_MARGIN_SQL, (fiscal_year, latest_date or None))
+        margins = {
+            (_iso_date(period), _display_store(store)): (profit, denominator)
+            for period, store, profit, denominator in (cursor.fetchall() or [])
+        }
+        for row in rows:
+            profit, denominator = margins.get(
+                (_iso_date(row.get("PeriodStart")), _display_store(row.get("Store"))), (None, None)
+            )
+            row["GrossProfit"] = float(profit) if profit is not None else None
+            row["MarginBase"] = float(denominator) if denominator is not None else None
+        return rows
     finally:
         connection.close()
 
@@ -321,7 +364,10 @@ def _target_progress_factor(month, latest_date):
 
 def _summarize(rows, key_name, label_getter, selected_months, target_weights, amounts_visible, metric_stores):
     selected_months = set(selected_months)
-    groups = defaultdict(lambda: {"full_target": 0.0, "ytd_target": 0.0, "actual": 0.0, "stores": set()})
+    groups = defaultdict(lambda: {
+        "full_target": 0.0, "ytd_target": 0.0, "actual": 0.0, "stores": set(),
+        "gross_profit": 0.0, "margin_base": 0.0, "margin_complete": True,
+    })
     for row in rows:
         key = str(row.get(key_name) or "未分配").strip() or "未分配"
         group = groups[key]
@@ -332,6 +378,11 @@ def _summarize(rows, key_name, label_getter, selected_months, target_weights, am
         if row_month in selected_months:
             group["ytd_target"] += target * target_weights.get(row_month, 1.0)
             group["actual"] += actual
+            if row.get("GrossProfit") is not None and row.get("MarginBase") is not None:
+                group["gross_profit"] += _number(row["GrossProfit"])
+                group["margin_base"] += _number(row["MarginBase"])
+            elif actual:
+                group["margin_complete"] = False
         store = str(row.get("Store") or "").strip()
         if store and store in metric_stores:
             group["stores"].add(store)
@@ -352,6 +403,10 @@ def _summarize(rows, key_name, label_getter, selected_months, target_weights, am
             "fullYearTarget": values["full_target"] if amounts_visible else None,
             "ytdTarget": values["ytd_target"] if amounts_visible else None,
             "actual": values["actual"] if amounts_visible else None,
+            "grossMargin": (
+                values["gross_profit"] / values["margin_base"]
+                if values["margin_complete"] and values["margin_base"] else None
+            ),
             "achievementRate": achievement,
             "gap": (values["ytd_target"] - values["actual"]) if amounts_visible else None,
             "gapRate": gap_rate,
@@ -662,6 +717,7 @@ def shape_fiscal_overview(rows, fiscal_year, scope, filters=None):
         "source": {
             "target": "dbo.v_ZhiBiao.ZhiBiao",
             "actual": "dbo.LiRun.XiaoShouE",
+            "grossMargin": "SUM(dbo.v_MaoLiLv.MaoLiRun) / SUM(dbo.v_MaoLiLv.MaoLiLvFenMu)",
             "join": "Dian + calendar month",
             "fetchedAt": datetime.now().isoformat(timespec="seconds"),
         },

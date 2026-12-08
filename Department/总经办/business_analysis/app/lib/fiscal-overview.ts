@@ -9,6 +9,7 @@ export interface FiscalRankingRow {
   fullYearTarget: number | null;
   ytdTarget: number | null;
   actual: number | null;
+  grossMargin: number | null;
   achievementRate: number | null;
   gap: number | null;
   gapRate: number | null;
@@ -81,6 +82,7 @@ export interface FiscalOverviewPayload {
   source: {
     target: string;
     actual: string;
+    grossMargin: string;
     join: string;
     fetchedAt: string;
   };

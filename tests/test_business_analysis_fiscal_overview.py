@@ -1,7 +1,9 @@
+import json
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import business_analysis_fiscal_overview as fiscal_module
 from business_analysis_fiscal_overview import shape_fiscal_overview
@@ -18,6 +20,62 @@ ROWS = [
 
 
 class FiscalOverviewTests(unittest.TestCase):
+    def test_store_margin_uses_weighted_components_and_selected_period(self):
+        rows = [dict(row) for row in ROWS]
+        for row in rows:
+            row.update(GrossProfit=10 if row["PeriodStart"] == "2026-06-01" else 90,
+                       MarginBase=100 if row["PeriodStart"] == "2026-06-01" else 300)
+        scope = {"role": "business_owner", "canViewAmounts": True}
+        annual = shape_fiscal_overview(rows, "2026-2027", scope)
+        self.assertAlmostEqual(annual["stores"][0]["grossMargin"], 100 / 400)
+        july = shape_fiscal_overview(rows, "2026-2027", scope,
+                                     {"periodType": "month", "period": "2026-07"})
+        self.assertAlmostEqual(july["stores"][0]["grossMargin"], 90 / 300)
+        self.assertEqual(july["overall"]["actual"], 420)
+
+    def test_margin_respects_scope_and_does_not_expose_profit_amounts(self):
+        rows = [dict(row, GrossProfit=-10, MarginBase=100) for row in ROWS]
+        result = shape_fiscal_overview(rows, "2026-2027", {
+            "role": "member", "department": "运营一部", "operator": "甲", "canViewAmounts": False,
+        })
+        self.assertEqual([row["key"] for row in result["stores"]], ["1"])
+        store = result["stores"][0]
+        self.assertAlmostEqual(store["grossMargin"], -0.1)
+        self.assertIsNone(store["actual"])
+        self.assertNotIn("GrossProfit", store)
+        self.assertNotIn("MarginBase", store)
+
+    def test_margin_is_unknown_for_missing_components_or_zero_denominator(self):
+        for changes in ({}, {"GrossProfit": 0, "MarginBase": 0},
+                        {"GrossProfit": 10, "MarginBase": None}):
+            with self.subTest(changes=changes):
+                rows = [dict(row, **changes) for row in ROWS]
+                result = shape_fiscal_overview(rows, "2026-2027", {"role": "business_owner"})
+                self.assertTrue(all(row["grossMargin"] is None for row in result["stores"]))
+        rows = [dict(row, GrossProfit=0, MarginBase=100) for row in ROWS]
+        rows[0].pop("GrossProfit")
+        result = shape_fiscal_overview(rows, "2026-2027", {"role": "business_owner"})
+        by_store = {row["key"]: row for row in result["stores"]}
+        self.assertIsNone(by_store["1"]["grossMargin"])
+        self.assertEqual(by_store["2"]["grossMargin"], 0)
+
+    def test_database_margin_merge_preserves_lirun_actuals(self):
+        cursor = Mock()
+        cursor.description = [(key,) for key in ROWS[0]]
+        cursor.fetchall.side_effect = [
+            [tuple(ROWS[0].values())],
+            [("2026-06-01", Decimal("1.0"), Decimal("8"), Decimal("40"))],
+        ]
+        connection = Mock()
+        connection.cursor.return_value = cursor
+        with patch.object(fiscal_module.pytds, "connect", return_value=connection), \
+             patch.object(fiscal_module, "sql_server_config", return_value={}):
+            rows = fiscal_module._query_raw_rows("2026-2027")
+        self.assertEqual(rows[0]["Actual"], 80)
+        self.assertEqual(rows[0]["GrossProfit"], 8)
+        self.assertEqual(rows[0]["MarginBase"], 40)
+        connection.close.assert_called_once()
+
     def test_fiscal_actual_uses_lirun_sales(self):
         self.assertIn("FROM dbo.LiRun ml", fiscal_module.FISCAL_OVERVIEW_SQL)
         self.assertNotIn("FROM dbo.v_MaoLiLv ml", fiscal_module.FISCAL_OVERVIEW_SQL)
@@ -333,6 +391,17 @@ class FiscalOverviewMonthlyCacheTests(unittest.TestCase):
             result = fiscal_module._fetch_raw_rows("2026-2027")
 
         self.assertEqual(result, rows)
+
+    def test_legacy_snapshot_stays_available_while_margin_fields_refresh(self):
+        rows = [dict(ROWS[0])]
+        path = fiscal_module._cache_path("2026-2027")
+        path.write_text(json.dumps({"version": 1, "fiscalYear": "2026-2027",
+                                    "cacheMonth": "2026-09", "rows": rows}), encoding="utf-8")
+        with patch.object(fiscal_module, "_cache_month", return_value="2026-09"), \
+             patch.object(fiscal_module, "_query_raw_rows", side_effect=AssertionError("Blocking database query")), \
+             patch.object(fiscal_module, "_start_background_refresh") as refresh:
+            self.assertEqual(fiscal_module._fetch_raw_rows("2026-2027"), rows)
+        refresh.assert_called_once_with("2026-2027", "2026-09")
 
     def test_stale_disk_cache_returns_immediately_and_starts_background_refresh(self):
         rows = [{"PeriodStart": "2026-06-01", "Store": 1, "Target": 100, "Actual": 80}]
