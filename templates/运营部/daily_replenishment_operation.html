@@ -1797,7 +1797,7 @@ const CONF = {
                 data.bridge_total = data.countries.reduce((total, item) => total + item.bridge_qty, 0);
             }
             const dateLabel = value => value ? value.slice(5).replace("-", "/") : "—";
-            box.innerHTML = `<div class="shipping-reference-head"><strong>发货参考 · 优先海运</strong><small title="采用${esc(data.reference_date)}统计的国家、物流方式与P90；只用于此处参考，不修改订货量或发货计划。">P90 · ${esc(data.reference_date)}</small></div>` +
+            box.innerHTML = `<div class="shipping-reference-head"><strong>发货参考 · 优先海运</strong><small title="按${esc(data.reference_start)}至${esc(data.reference_end)}签收货件统计；只用于此处参考，不修改订货量或发货计划。">最近60天 P90 · ${esc(data.reference_date)}</small></div>` +
                 (data.countries || []).map(item => {
                     const method = item.method;
                     const sea = item.sea;
@@ -1808,7 +1808,7 @@ const CONF = {
                     else if (item.kind === "risk" && method) suggestion = `${modeText}，当前库存也可能撑不到；请核对在途并人工加急`;
                     else if (item.kind === "express_only") suggestion = `${modeText}；该国暂无足够海运样本，不套用其他国家时效`;
                     else suggestion = esc(item.message);
-                    const routeRank = r => r.samples < 5 ? 3 : r.method === "海运" ? 0 : method && r.method === method.method ? 1 : 2;
+                    const routeRank = r => r.samples < 5 ? 3 : r.method.includes("海运") ? 0 : method && r.method === method.method ? 1 : 2;
                     const routes = (item.all_routes || item.routes || []).slice().sort((a,b) => routeRank(a)-routeRank(b) || a.p90_days-b.p90_days || b.samples-a.samples);
                     const routeRows = routes.map(r => {
                         const low = r.samples < 5;

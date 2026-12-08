@@ -7,7 +7,7 @@ from uuid import UUID
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from playwright.sync_api import sync_playwright, expect
-from Department.运营部.shipping_reference import REFERENCE
+from tests.shipping_reference_fixture import REFERENCE
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'outputs' / 'replenishment-ui'
@@ -77,6 +77,8 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 route.fulfill(status=404, json={'success': False})
             elif path.endswith('.table_preferences'):
                 route.fulfill(json={'success': True, 'preferences': None})
+            elif path.endswith('.shipping_p90'):
+                route.fulfill(json={'success': True, 'reference': REFERENCE})
             elif path.endswith('.update_order_quantities'):
                 body = request.post_data_json
                 self.writes.append((path, body))
@@ -404,6 +406,33 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.assertEqual([], self.errors)
         self.assertEqual([], self.writes)
 
+    def test_shipping_p90_loads_on_open_and_retries_without_stale_data(self):
+        self.open_page('amazon')
+        page = self.page
+        pending = []
+        page.route('**/api/daily_replenishment_operation.shipping_p90', lambda route: pending.append(route))
+        dialog = page.locator('#shippingP90Dialog')
+        self.assertEqual([], pending)
+        page.locator('#shippingP90Button').click()
+        expect(dialog).to_contain_text('正在读取最近60天运输记录')
+        expect(page.locator('#shippingP90Country')).to_be_disabled()
+        self.assertEqual(1, len(pending))
+        pending.pop().fulfill(json={'success': True, 'reference': REFERENCE})
+        expect(page.locator('#shippingP90Rows tr')).to_have_count(len(REFERENCE['routes']))
+        page.locator('#shippingP90Close').click()
+        page.locator('#shippingP90Button').click()
+        expect(page.locator('#shippingP90Rows tr')).to_have_count(0)
+        pending.pop().fulfill(status=503, json={'success': False})
+        expect(dialog).to_contain_text('暂时无法读取')
+        expect(page.locator('#shippingP90Period')).to_have_text('')
+        page.locator('#shippingP90Close').click()
+        page.locator('#shippingP90Button').click()
+        empty = dict(REFERENCE, routes=[])
+        pending.pop().fulfill(json={'success': True, 'reference': empty})
+        expect(dialog).to_contain_text('最近60天暂无符合条件的已签收货件')
+        expect(page.locator('#shippingP90Country')).to_be_enabled()
+        self.assertEqual([], self.errors)
+
     def test_shipping_p90_reference_across_platforms(self):
         for platform in ('amazon', 'tiktok', 'walmart'):
             for writable in (True, False):
@@ -414,7 +443,8 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                     dialog = page.locator('#shippingP90Dialog')
                     expect(dialog).to_be_visible()
                     expect(page.locator('#shippingP90Rows tr')).to_have_count(len(REFERENCE['routes']))
-                    expect(dialog).to_contain_text('2025-11-27 至 2026-11-27')
+                    expect(dialog).to_contain_text('2026-10-10 至 2026-12-08')
+                    expect(dialog).to_contain_text('最近60天')
                     page.locator('#shippingP90Country').select_option('美国')
                     page.locator('#shippingP90Search').fill('海运')
                     expect(page.locator('#shippingP90Rows tr')).to_have_count(2)

@@ -12,6 +12,7 @@ import app as app_module
 import daily_replenishment as base
 import daily_replenishment_operation as operation
 from tests.test_daily_replenishment import build_sample_dataset
+from tests.shipping_reference_fixture import REFERENCE
 
 
 class DailyReplenishmentOperationTests(unittest.TestCase):
@@ -159,6 +160,7 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
         self.assertEqual(payload, self.request("GET", url).get_json()["preferences"])
 
     def test_shipping_reference_is_read_only_scoped_and_country_specific(self):
+        self.enterContext(patch.object(operation, 'get_shipping_reference', return_value=REFERENCE))
         url = "/api/ai/daily-replenishment-operation/shipping-reference?sku=A"
         def execute(sql):
             if 'shipping_reference_local' in sql:
@@ -170,10 +172,30 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
             self.assertEqual(200, response.status_code)
             body = response.get_json()
             self.assertEqual(500, body['local_stock'])
+            self.assertEqual(('2026-10-10', '2026-12-08', 60),
+                             (body['reference_start'], body['reference_end'], body['reference_window_days']))
             self.assertEqual(['美国', '英国'], [r['country'] for r in body['countries']])
             self.assertTrue(all(route['country'] == row['country'] for row in body['countries'] for route in row['routes']))
             self.assertEqual(403, self.client.get(url.replace('sku=A', 'sku=B')).status_code)
             self.assertEqual(405, self.client.post(url).status_code)
+
+    def test_shipping_p90_endpoints_use_shared_reference_and_platform_permissions(self):
+        from Department.运营部 import shipping_reference
+        for platform in ('daily-replenishment-operation', 'daily-replenishment-tiktok', 'walmart-replenishment'):
+            url = '/api/ai/' + platform + '/shipping-p90'
+            with self.subTest(platform=platform), \
+                    patch.object(app_module.permission_manager, 'check_user_permission', return_value=(True, 'test')), \
+                    patch.object(shipping_reference, 'get_reference', return_value=REFERENCE) as query:
+                response = self.client.get(url)
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(REFERENCE, response.get_json()['reference'])
+                self.assertEqual('private, no-store', response.headers['Cache-Control'])
+                query.assert_called_once_with()
+                self.assertEqual(405, self.client.post(url).status_code)
+            with patch.object(app_module.permission_manager, 'check_user_permission', return_value=(False, 'denied')), \
+                    patch.object(shipping_reference, 'get_reference') as query:
+                self.assertEqual(403, self.client.get(url).status_code)
+                query.assert_not_called()
 
     def test_order_quantity_recalculates_days_in_json_and_excel_snapshots(self):
         self.enterContext(app_module.app.app_context())

@@ -8,7 +8,7 @@ from flask import Blueprint, jsonify, render_template, request
 from core.database.bjc import sf_db
 from department_permissions import require_permission
 from core.replenishment_http import compress_replenishment_response
-from .shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
+from .shipping_reference import reference_response
 from Department.内容生产工厂.tiktok_purchase_recommendation import (
     adjusted_sales, get_sales_by_window, normalize_params, recommend_purchase, safe_float,
 )
@@ -28,8 +28,13 @@ PURCHASE_PARAMETER_KEYS = (
 def page():
     return render_template("运营部/walmart_workspace.html", platform_name="沃尔玛", can_write=False,
                            snapshot={"available": False}, operator_stores=[], purchase_defaults=normalize_params(),
-                           shipping_p90_reference=SHIPPING_P90_REFERENCE,
                            platform_workspace=request.args.get("embedded") != "1")
+
+
+@bp.get("/api/ai/walmart-replenishment/shipping-p90")
+@require_permission(PERMISSION)
+def shipping_p90():
+    return reference_response()
 
 
 @bp.get("/ai/walmart-replenishment/inputs")

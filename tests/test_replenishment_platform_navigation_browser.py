@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from playwright.sync_api import expect, sync_playwright
 
-from Department.运营部.shipping_reference import REFERENCE
+from tests.shipping_reference_fixture import REFERENCE
 from tests.replenishment_ui_browser import fixture
 
 

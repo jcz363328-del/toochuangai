@@ -32,7 +32,7 @@ from department_permissions import require_permission
 from tools import escape_sql_literal
 from core.replenishment_http import compress_replenishment_response
 from .tiktok_purchase_recommendation import normalize_params, recommend_purchase
-from Department.运营部.shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
+from Department.运营部.shipping_reference import reference_response
 
 
 daily_replenishment_tiktok_bp = Blueprint("daily_replenishment_tiktok", __name__)
@@ -977,7 +977,13 @@ def page():
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     snapshot, shared = _resolve_snapshot_for_user(user_name)
-    return render_template("内容生产工厂/daily_replenishment_tiktok.html", snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared), initial_data=None, operator_stores=sorted(access["read_stores"]), can_write=bool(access["can_write"]), purchase_targets=_purchase_targets(str(session.get("feishu_user_id") or "")), shipping_p90_reference=SHIPPING_P90_REFERENCE, platform_workspace=request.args.get("embedded") != "1")
+    return render_template("内容生产工厂/daily_replenishment_tiktok.html", snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared), initial_data=None, operator_stores=sorted(access["read_stores"]), can_write=bool(access["can_write"]), purchase_targets=_purchase_targets(str(session.get("feishu_user_id") or "")), platform_workspace=request.args.get("embedded") != "1")
+
+
+@daily_replenishment_tiktok_bp.get("/api/ai/daily-replenishment-tiktok/shipping-p90")
+@require_permission(PERMISSION_NAME)
+def shipping_p90():
+    return reference_response()
 
 
 @daily_replenishment_tiktok_bp.post("/api/ai/daily-replenishment-tiktok/refresh")

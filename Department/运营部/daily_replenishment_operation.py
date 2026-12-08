@@ -30,7 +30,7 @@ from bjc import dui_db
 from tools import escape_sql_literal
 from core.replenishment_http import compress_replenishment_response
 from core.replenishment_navigation import default_replenishment_platform
-from .shipping_reference import REFERENCE as SHIPPING_P90_REFERENCE
+from .shipping_reference import get_reference as get_shipping_reference, reference_response
 
 
 daily_replenishment_operation_bp = Blueprint("daily_replenishment_operation", __name__)
@@ -1081,7 +1081,6 @@ def page():
             initial_data=None,
             operator_stores=sorted(stores),
             can_write=bool(access["can_write"]),
-            shipping_p90_reference=SHIPPING_P90_REFERENCE,
             platform_workspace=request.args.get("embedded") != "1",
         )
     )
@@ -2228,11 +2227,17 @@ def table_preferences():
     return response
 
 
+@daily_replenishment_operation_bp.get("/api/ai/daily-replenishment-operation/shipping-p90")
+@require_permission(PERMISSION_NAME)
+def shipping_p90():
+    return reference_response()
+
+
 @daily_replenishment_operation_bp.get("/api/ai/daily-replenishment-operation/shipping-reference")
 @require_permission(PERMISSION_NAME)
 def shipping_reference():
     """Read current stock and per-country sales; never create shipping plans."""
-    from .shipping_reference import REFERENCE, recommend
+    from .shipping_reference import recommend
     sku = str(request.args.get("sku") or "").strip()
     if not sku or len(sku) > 150:
         return jsonify(success=False, message="请提供有效 SKU"), 400
@@ -2264,10 +2269,12 @@ SELECT SUM(CAST(ISNULL(ShuLiang,0) AS FLOAT)) FROM v_KuCun1 WHERE SKU=N'{safe_sk
         raw_local = local_rows[0] if local_rows else None
         raw_local = raw_local[0] if isinstance(raw_local, (tuple, list)) else raw_local
         local_stock = max(0, float(raw_local)) if raw_local is not None else None
-        countries = [recommend(str(r[0]).strip(), r[1] or 0, r[2] or 0) for r in rows]
+        reference = get_shipping_reference()
+        countries = [recommend(str(r[0]).strip(), r[1] or 0, r[2] or 0, reference=reference) for r in rows]
         response = jsonify(success=True, sku=sku, countries=countries, local_stock=local_stock,
                            bridge_total=sum(r['bridge_qty'] for r in countries),
-                           reference_date=REFERENCE['as_of'], sales_start=start.isoformat(), sales_end=end.isoformat())
+                           reference_date=reference['as_of'], reference_start=reference['start'], reference_end=reference['end'],
+                           reference_window_days=reference['window_days'], sales_start=start.isoformat(), sales_end=end.isoformat())
         response.headers['Cache-Control'] = 'no-store'
         return response
     except Exception:
