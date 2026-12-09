@@ -18,6 +18,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from department_permissions import permission_manager, require_permission
 from secret_settings import relocate_storage_path
 from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
+from .research_history import HistoryConflict, ResearchHistory
 from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, analyze, passages, safe_url
 
 research_agent_bp = Blueprint("research_agent", __name__)
@@ -94,6 +95,59 @@ def export_archive():
     return response
 
 
+def private_json(**data):
+    response = jsonify(data)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@research_agent_bp.route("/api/ai/user-research/conversations", methods=["GET"])
+@require_permission("user_research")
+def conversations():
+    try:
+        offset = int(request.args.get("offset", "0"))
+        if offset < 0 or offset > 1000000:
+            raise ValueError
+    except ValueError:
+        return jsonify(message="分页参数无效"), 400
+    return private_json(**ResearchHistory(store()).list(str(session["feishu_user_id"]), offset=offset,
+                                                       query=request.args.get("q", "")[:100]))
+
+
+@research_agent_bp.get("/api/ai/user-research/conversations/<conversation_id>")
+@require_permission("user_research")
+def conversation_detail(conversation_id):
+    try:
+        before = int(request.args.get("before", "0"))
+        if before < 0 or before > 9223372036854775807:
+            raise ValueError
+        return private_json(**ResearchHistory(store()).detail(str(session["feishu_user_id"]), conversation_id,
+                                                             before=before))
+    except ValueError:
+        return jsonify(message="分页参数无效"), 400
+    except KeyError:
+        return jsonify(message="会话不存在或已删除"), 404
+
+
+@research_agent_bp.route("/api/ai/user-research/conversations/<conversation_id>", methods=["PATCH", "DELETE"])
+@require_permission("user_research")
+@csrf_protected
+def change_conversation(conversation_id):
+    history, owner = ResearchHistory(store()), str(session["feishu_user_id"])
+    try:
+        if request.method == "DELETE":
+            history.delete(owner, conversation_id)
+        else:
+            data = request.get_json(silent=True)
+            title = data.get("title") if isinstance(data, dict) else None
+            if not isinstance(title, str) or not 1 <= len(title.strip()) <= 80:
+                return jsonify(message="会话名称需为 1–80 个字"), 400
+            history.rename(owner, conversation_id, title.strip())
+        return private_json(ok=True)
+    except KeyError:
+        return jsonify(message="会话不存在或已删除"), 404
+
+
 @research_agent_bp.post("/api/ai/user-research/analyze")
 @require_permission("user_research")
 @csrf_protected
@@ -109,12 +163,36 @@ def ask():
         return jsonify(message="资料类型无效"), 400
     if not isinstance(source_ids, list) or len(source_ids) > 100 or any(not isinstance(s, str) or len(s) > 64 for s in source_ids):
         return jsonify(message="资料范围无效"), 400
+    conversation_id, request_id = data.get("conversation_id"), data.get("request_id")
+    for value in (conversation_id, request_id):
+        if value is not None and (not isinstance(value, str) or not 1 <= len(value) <= 80):
+            return jsonify(message="会话或请求编号无效"), 400
     if not _analysis_slots.acquire(blocking=False):
         return jsonify(message="当前分析任务较多，请稍后重试"), 429
+    history, owner, turn = None, str(session["feishu_user_id"]), None
     try:
+        knowledge = store()
+        history = ResearchHistory(knowledge)
+        turn, created = history.begin(owner, question, {"kind": kind, "source_ids": source_ids}, conversation_id, request_id)
+        if not created:
+            if turn["status"] != "complete":
+                return jsonify(message="该请求尚未完成或已中断，请在历史会话中查看。",
+                               conversation_id=turn["conversation_id"]), 409
+            return private_json(**turn["answer"], conversation_id=turn["conversation_id"], turn_id=turn["id"])
         complete = current_app.extensions.get("research_chat_complete")
-        result = analyze(store(), question, complete, kind=kind, source_ids=source_ids)
-        return jsonify(result)
+        result = analyze(knowledge, question, complete, kind=kind, source_ids=source_ids)
+        if not history.finish(owner, turn["id"], answer=result):
+            return jsonify(message="该会话已在其他页面删除，本次结果未保存。"), 409
+        return private_json(**result, conversation_id=turn["conversation_id"], turn_id=turn["id"])
+    except KeyError:
+        return jsonify(message="会话不存在或已删除"), 404
+    except HistoryConflict as exc:
+        return jsonify(message=str(exc)), 409
+    except Exception:
+        current_app.logger.exception("Research analysis could not be saved")
+        if history and turn:
+            history.finish(owner, turn["id"], error="分析未完成，请重新提交问题。")
+        return jsonify(message="分析未完成，请稍后在历史会话中查看并重试。"), 500
     finally:
         _analysis_slots.release()
 

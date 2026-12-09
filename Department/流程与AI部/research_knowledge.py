@@ -95,6 +95,23 @@ class KnowledgeStore:
                 source_id TEXT PRIMARY KEY, status TEXT NOT NULL,
                 detail TEXT NOT NULL, checked_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS research_conversations (
+                id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS research_conversations_owner
+                ON research_conversations(owner_id, updated_at DESC);
+            CREATE TABLE IF NOT EXISTS research_turns (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+                conversation_id TEXT NOT NULL, owner_id TEXT NOT NULL,
+                request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+                question TEXT NOT NULL, scope TEXT NOT NULL, status TEXT NOT NULL,
+                answer TEXT, error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                UNIQUE(owner_id, request_id)
+            );
+            CREATE INDEX IF NOT EXISTS research_turns_conversation
+                ON research_turns(conversation_id, sequence);
             """)
             # Upgrade previously saved documents without another Feishu request.
             db.execute("BEGIN IMMEDIATE")
