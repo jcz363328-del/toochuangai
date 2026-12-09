@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 import re
 import sqlite3
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 import uuid
 
 DEFAULT_CATALOG = "https://b27g3ey2lx.feishu.cn/wiki/SqkwwGJS5i7SqokFFiGcg6onnzF"
@@ -20,6 +20,11 @@ KINDS = {"调研", "深访", "搜集"}
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def snapshot_url(source_id, digest, position=None):
+    url = f"/ai/user-research/sources/{quote(str(source_id), safe='')}?v={quote(str(digest), safe='')}"
+    return url + (f"#passage-{int(position)}" if position else "")
 
 
 def safe_url(value):
@@ -80,7 +85,24 @@ class KnowledgeStore:
                 total INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
                 started_at TEXT NOT NULL, updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS source_snapshots (
+                source_id TEXT NOT NULL, digest TEXT NOT NULL, title TEXT NOT NULL,
+                url TEXT NOT NULL, kind TEXT NOT NULL, topic TEXT NOT NULL, stage TEXT NOT NULL,
+                content TEXT NOT NULL, metadata TEXT NOT NULL, saved_at TEXT NOT NULL,
+                PRIMARY KEY (source_id, digest)
+            );
+            CREATE TABLE IF NOT EXISTS source_sync_state (
+                source_id TEXT PRIMARY KEY, status TEXT NOT NULL,
+                detail TEXT NOT NULL, checked_at TEXT NOT NULL
+            );
             """)
+            # Upgrade previously saved documents without another Feishu request.
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+                db.execute("""INSERT OR IGNORE INTO source_snapshots
+                    SELECT id,digest,title,url,kind,topic,stage,content,metadata,updated_at
+                    FROM sources WHERE content<>''""")
+                db.execute("PRAGMA user_version=1")
 
     @contextmanager
     def connect(self):
@@ -104,6 +126,16 @@ class KnowledgeStore:
         if status != "ready":
             content = ""
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""INSERT INTO source_sync_state VALUES (?,?,?,?) ON CONFLICT(source_id)
+                DO UPDATE SET status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at""",
+                (source_id, status, detail, now()))
+            previous = db.execute("SELECT length(content) chars FROM sources WHERE id=?", (source_id,)).fetchone()
+            if status != "ready" and previous and previous["chars"]:
+                # The user explicitly keeps authorized local copies independent of later Feishu access.
+                db.execute("UPDATE sources SET detail=? WHERE id=?",
+                           ("本次同步未更新，继续使用已保存原文。" + detail, source_id))
+                return source_id
             db.execute("""INSERT INTO sources VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title,url=excluded.url,kind=excluded.kind,
                 topic=excluded.topic,stage=excluded.stage,origin=excluded.origin,status=excluded.status,
@@ -114,31 +146,79 @@ class KnowledgeStore:
                  json.dumps(metadata or {}, ensure_ascii=False)))
             db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
             if status == "ready":
+                db.execute("""INSERT OR IGNORE INTO source_snapshots
+                    SELECT id,digest,title,url,kind,topic,stage,content,metadata,updated_at
+                    FROM sources WHERE id=?""", (source_id,))
                 db.executemany("INSERT INTO chunks VALUES (?,?,?)",
                                [(source_id, i + 1, part) for i, part in enumerate(passages(content))])
         return source_id
 
     def sources(self):
         with self.connect() as db:
-            rows = db.execute("""SELECT id,title,url,kind,topic,stage,origin,status,detail,updated_at,metadata,
-                length(content) chars FROM sources ORDER BY title,id""").fetchall()
+            rows = db.execute("""SELECT s.id,s.title,s.url,s.kind,s.topic,s.stage,s.origin,s.status,s.detail,
+                s.updated_at,s.metadata,s.digest,length(s.content) chars,a.saved_at,
+                t.status sync_status,t.detail sync_detail,t.checked_at
+                FROM sources s LEFT JOIN source_snapshots a ON a.source_id=s.id AND a.digest=s.digest
+                LEFT JOIN source_sync_state t ON t.source_id=s.id ORDER BY s.title,s.id""").fetchall()
         result = [dict(row) for row in rows]
         for row in result:
             row["metadata"] = json.loads(row["metadata"])
+            row["local_url"] = snapshot_url(row["id"], row["digest"]) if row["saved_at"] else ""
         return result
+
+    def snapshot(self, source_id, digest=None):
+        with self.connect() as db:
+            if digest:
+                row = db.execute("SELECT * FROM source_snapshots WHERE source_id=? AND digest=?",
+                                 (source_id, digest)).fetchone()
+            else:
+                row = db.execute("""SELECT a.* FROM source_snapshots a JOIN sources s
+                    ON s.id=a.source_id AND s.digest=a.digest WHERE s.id=?""", (source_id,)).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["metadata"] = json.loads(result["metadata"])
+        result["local_url"] = snapshot_url(source_id, result["digest"])
+        return result
+
+    def export_archive(self):
+        # One consistent read transaction: a concurrent sync cannot mix document versions.
+        with self.connect() as db:
+            db.execute("BEGIN")
+            rows = [dict(r) for r in db.execute("SELECT * FROM sources ORDER BY title,id")]
+            versions = [dict(r) for r in db.execute("SELECT * FROM source_snapshots ORDER BY source_id,saved_at,digest")]
+            sync_states = {r["source_id"]: dict(r) for r in db.execute("SELECT * FROM source_sync_state")}
+        by_source = {}
+        for version in versions:
+            version["metadata"] = json.loads(version["metadata"])
+            by_source.setdefault(version["source_id"], []).append(version)
+        for row in rows:
+            row.pop("content")  # Full text is stored once inside versions, not duplicated in the export.
+            row["metadata"] = json.loads(row["metadata"])
+            row["versions"] = by_source.get(row["id"], [])
+            row["sync"] = sync_states.get(row["id"])
+        return {"format": "tuchuang.research-archive", "schema_version": 1, "exported_at": now(),
+                "source_count": len(rows), "saved_source_count": sum(bool(r["versions"]) for r in rows),
+                "snapshot_count": len(versions), "sources": rows}
 
     def delete(self, source_id):
         with self.connect() as db:
             db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
+            db.execute("DELETE FROM source_snapshots WHERE source_id=?", (source_id,))
+            db.execute("DELETE FROM source_sync_state WHERE source_id=?", (source_id,))
             db.execute("DELETE FROM sources WHERE id=?", (source_id,))
 
     def retire_missing(self, origin, current_ids):
-        # A successful complete directory scan retires removed entries, never an incomplete scan.
+        # Missing catalog entries do not remove previously archived research.
         with self.connect() as db:
             ids = [r[0] for r in db.execute("SELECT id FROM sources WHERE origin=?", (origin,))]
             for source_id in set(ids) - set(current_ids):
-                db.execute("UPDATE sources SET status='removed',content='',detail='已从资料目录移除',updated_at=? WHERE id=?", (now(), source_id))
-                db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
+                detail = "已从飞书目录移除，已保存的原文继续保留"
+                db.execute("""UPDATE sources SET status=CASE WHEN content<>'' THEN 'ready' ELSE 'removed' END,
+                    detail=? WHERE id=?""", (detail, source_id))
+                db.execute("""INSERT INTO source_sync_state VALUES (?,'removed',?,?) ON CONFLICT(source_id)
+                    DO UPDATE SET status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at""",
+                    (source_id, detail, now()))
 
     def start_job(self):
         with self.connect() as db:
@@ -176,7 +256,7 @@ class KnowledgeStore:
         for term, english in expansions.items():
             if term in question:
                 query.update(tokens(english))
-        sql = """SELECT c.source_id,c.position,c.content,s.title,s.url,s.kind,s.topic,s.stage
+        sql = """SELECT c.source_id,c.position,c.content,s.title,s.url,s.kind,s.topic,s.stage,s.digest
                  FROM chunks c JOIN sources s ON s.id=c.source_id WHERE s.status='ready'"""
         args = []
         if kind:
@@ -214,6 +294,7 @@ class KnowledgeStore:
                 continue
             per_source[row["source_id"]] += 1
             row["evidence_id"] = f"E{len(result) + 1}"
+            row["local_url"] = snapshot_url(row["source_id"], row["digest"], row["position"])
             result.append(row)
             if len(result) >= limit:
                 break

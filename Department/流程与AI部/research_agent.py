@@ -3,20 +3,22 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
+from datetime import datetime, timedelta, timezone
 import hmac
+import json
 from io import BytesIO
 from pathlib import Path
 import threading
 from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 
-from flask import Blueprint, current_app, jsonify, render_template, request, session
+from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, session
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from department_permissions import permission_manager, require_permission
 from secret_settings import relocate_storage_path
 from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
-from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, analyze, safe_url
+from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, analyze, passages, safe_url
 
 research_agent_bp = Blueprint("research_agent", __name__)
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research-sync")
@@ -66,6 +68,30 @@ def page():
 def library():
     knowledge = store()
     return jsonify(sources=knowledge.sources(), job=knowledge.latest_job(), can_manage=can_manage())
+
+
+@research_agent_bp.get("/ai/user-research/sources/<source_id>")
+@require_permission("user_research")
+def saved_source(source_id):
+    snapshot = store().snapshot(source_id, request.args.get("v") or None)
+    if not snapshot:
+        abort(404, description="该资料尚未保存正文，或所选存档版本不存在")
+    saved_at = datetime.fromisoformat(snapshot["saved_at"]).astimezone(timezone(timedelta(hours=8)))
+    response = Response(render_template("流程与AI部/research_source.html", source=snapshot,
+                        saved_at=saved_at.strftime("%Y-%m-%d %H:%M（北京时间）"),
+                        paragraphs=list(passages(snapshot["content"]))))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@research_agent_bp.get("/api/ai/user-research/export")
+@require_permission("user_research_manage")
+def export_archive():
+    response = Response(json.dumps(store().export_archive(), ensure_ascii=False, indent=2),
+                        content_type="application/json; charset=utf-8")
+    response.headers["Content-Disposition"] = 'attachment; filename="research-archive.json"'
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @research_agent_bp.post("/api/ai/user-research/analyze")

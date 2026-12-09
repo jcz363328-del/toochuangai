@@ -210,15 +210,17 @@ def sync_catalog(store, reader, job_id):
                 if content.strip():
                     ready += 1
             except (SourceError, ValueError) as exc:
-                # Fail closed: remove previously indexed content when it cannot be read anymore.
+                # Keep an already authorized local snapshot when the remote resource cannot be read.
                 try:
                     store.save(**entry, status="unavailable", detail=str(exc), origin=origin)
                 except ValueError:
                     entry["url"] = DEFAULT_CATALOG
                     store.save(**entry, status="unavailable", detail="原文链接无效，请检查目录", origin=origin)
         store.retire_missing(origin, [e["source_id"] for e in entries])
+        catalog_ids = {e["source_id"] for e in entries}
+        available = sum(s["id"] in catalog_ids and s["status"] == "ready" for s in store.sources())
         store.update_job(job_id, state="done", progress=total, total=total,
-                         message=f"已检查 {total} 份资料，{ready} 份可用于分析，{total - ready} 份待补充或授权")
+                         message=f"已检查 {total} 份资料，本次读取成功 {ready} 份；本地 {available} 份可用于分析，{total - available} 份待补齐")
     except Exception as exc:
         store.update_job(job_id, state="failed", total=total,
                          message=str(exc) if isinstance(exc, SourceError) else "同步中断，请重新同步；未完成的资料不计入本次成功数")

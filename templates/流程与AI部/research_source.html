@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{{ source.title }} · 已保存原文</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/research_agent.css') }}?v=20261209-archive">
+</head>
+<body class="archive-page">
+  <header class="archive-toolbar">
+    <a href="{{ url_for('research_agent.page') }}">‹ 用研智能体</a>
+    <span class="archive-badge">本地存档</span>
+    <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer" class="archive-origin">飞书 / 来源页面 ↗</a>
+  </header>
+  <main class="archive-document">
+    <h1>{{ source.title }}</h1>
+    <div class="archive-meta"><span>{{ source.kind }}</span>{% if source.stage %}<span>{{ source.stage }}</span>{% endif %}<span>保存于 {{ saved_at }}</span></div>
+    <p class="archive-description">这里是已入库的文字原文，查看无需飞书文档权限。引用片段会高亮定位；可用浏览器查找搜索全文。</p>
+    {% if source.metadata.note %}<p class="archive-note">{{ source.metadata.note }}</p>{% endif %}
+    <article aria-label="已保存的原文全文">
+      {% for paragraph in paragraphs %}
+      <section id="passage-{{ loop.index }}" class="archive-passage" aria-label="原文片段 {{ loop.index }}"><a class="passage-label" href="#passage-{{ loop.index }}">片段 {{ loop.index }}</a><div>{{ paragraph }}</div></section>
+      {% endfor %}
+    </article>
+    <footer class="archive-note">文字来自保存时的资料版本。原始排版、图片和附件可通过上方来源链接查看。</footer>
+  </main>
+</body>
+</html>

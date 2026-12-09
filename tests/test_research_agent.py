@@ -23,14 +23,17 @@ def add(knowledge, **kwargs):
                           content="用户原话：棕毛更自然，但是希望佩戴更方便。", kind="深访", **kwargs)
 
 
-def test_sources_upsert_and_failure_removes_searchable_content(knowledge):
+def test_sources_upsert_and_failure_preserves_saved_content(knowledge):
     key = add(knowledge)
     assert knowledge.retrieve("棕毛")
     add(knowledge, status="unavailable", detail="无权读取")
-    assert not knowledge.retrieve("棕毛")
+    assert knowledge.retrieve("棕毛")
     assert len(knowledge.sources()) == 1
+    assert knowledge.sources()[0]["sync_status"] == "unavailable"
+    assert knowledge.snapshot(key)["content"]
     knowledge.delete(key)
     assert knowledge.sources() == []
+    assert knowledge.snapshot(key) is None
 
 
 def test_retrieval_scope_multilingual_and_retired_entries(knowledge):
@@ -41,7 +44,8 @@ def test_retrieval_scope_multilingual_and_retired_entries(knowledge):
     assert hits and all(h["source_id"] == second for h in hits)
     assert knowledge.retrieve("棕毛", kind="调研", source_ids=[first]) == []
     knowledge.retire_missing("catalog:test", [])
-    assert not knowledge.retrieve("棕毛", source_ids=[first])
+    assert knowledge.retrieve("棕毛", source_ids=[first])
+    assert knowledge.snapshot(first)
 
 
 def test_chunks_have_no_lost_text():
@@ -169,7 +173,7 @@ def test_sync_partial_failures_and_deleted_catalog_rows(knowledge):
     sync_catalog(knowledge, reader, job)
     statuses = {s["id"]: s["status"] for s in knowledge.sources()}
     assert statuses["one"] == "ready" and statuses["two"] == "unavailable"
-    assert "removed" in statuses.values()
+    assert any(s["sync_status"] == "removed" and s["status"] == "ready" for s in knowledge.sources())
     assert knowledge.latest_job()["state"] == "done"
     assert "1 份可用于分析" in knowledge.latest_job()["message"]
 

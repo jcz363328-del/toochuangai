@@ -13,7 +13,11 @@
   }
   function link(title, href, className) {
     const node = el('a', className, title);
-    try { const url = new URL(href); if (url.protocol === 'https:') node.href = url.href; } catch (_) { /* invalid sources stay text */ }
+    try {
+      const url = new URL(href, location.origin);
+      const localSnapshot = url.origin === location.origin && url.pathname.startsWith('/ai/user-research/sources/');
+      if (url.protocol === 'https:' || localSnapshot) node.href = url.href;
+    } catch (_) { /* invalid sources stay text */ }
     node.target = '_blank'; node.rel = 'noopener noreferrer';
     return node;
   }
@@ -43,10 +47,11 @@
       box.disabled = source.status !== 'ready' || state.busy; box.checked = state.selected.has(source.id);
       box.setAttribute('aria-label', `选择资料：${source.title}`);
       box.addEventListener('change', () => { if (box.checked) state.selected.add(source.id); else state.selected.delete(source.id); scope(); });
-      const body = el('div'); body.append(link(source.title, source.url));
+      const body = el('div'); body.append(link(source.title, source.local_url || source.url));
       const meta = el('div', 'source-meta');
       meta.append(el('span', 'source-kind', source.kind === '调研' ? '问卷' : source.kind));
       const ready = source.status === 'ready';
+      if (source.local_url) meta.append(el('span', 'source-state', '已存档'));
       meta.append(el('span', `source-state${ready ? '' : ' warning'}`, ready ? (source.stage || '可分析') : ({empty:'无正文',removed:'已移除'}[source.status] || '待补充 / 授权')));
       if (canManage && source.origin === 'manual') {
         const remove = el('button', 'remove-source', '移除'); remove.type = 'button';
@@ -57,7 +62,11 @@
         }); meta.append(remove);
       }
       body.append(meta);
-      if (!ready && source.detail) body.append(el('p', 'source-detail', source.detail));
+      if (source.local_url) {
+        const origin = link('来源页面 ↗', source.url, 'source-origin');
+        origin.title = '打开飞书等原始来源页面'; body.append(origin);
+      }
+      if (source.detail) body.append(el('p', 'source-detail', source.detail));
       item.append(box, body); list.append(item);
     }
     scope();
@@ -82,7 +91,7 @@
     $('evidence-count').textContent = sources.length; const list = $('evidence-list'); list.replaceChildren();
     for (const source of sources) {
       const card = el('article', 'evidence-card');
-      card.append(link(`[${source.evidence_id.slice(1)}] ${source.title} ↗`, source.url));
+      card.append(link(`[${source.evidence_id.slice(1)}] ${source.title} ↗`, source.local_url || source.url));
       card.append(el('p', 'muted', `${source.kind} · 原文片段 ${source.position}${source.stage ? ' · ' + source.stage : ''}`));
       const details = el('details'); details.append(el('summary', '', '展开原文片段'));
       details.append(el('blockquote', '', source.content)); card.append(details); list.append(card);
@@ -103,7 +112,7 @@
         const citations = el('div');
         for (const id of point.evidence_ids) {
           const source = references.get(id);
-          if (source) citations.append(link(`[${id.slice(1)}] ${source.title} ↗`, source.url, 'citation'));
+          if (source) citations.append(link(`[${id.slice(1)}] ${source.title} ↗`, source.local_url || source.url, 'citation'));
         }
         paragraph.append(citations); answer.append(paragraph);
       }
@@ -114,7 +123,7 @@
     }
     if (data.mode !== 'analysis' && data.sources.length) {
       answer.append(el('h3', '', '相关资料'));
-      data.sources.slice(0, 5).forEach(s => answer.append(link(`[${s.evidence_id.slice(1)}] ${s.title} ↗`, s.url, 'citation')));
+      data.sources.slice(0, 5).forEach(s => answer.append(link(`[${s.evidence_id.slice(1)}] ${s.title} ↗`, s.local_url || s.url, 'citation')));
     }
     return answer;
   }
