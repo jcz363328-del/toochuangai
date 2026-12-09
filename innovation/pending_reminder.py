@@ -321,8 +321,69 @@ def _format_elapsed(start_time, now_dt):
     return f"{days}天"
 
 
+_SCORE_GRADES = {"A+": 100, "A": 50, "B": 30, "C": 20, "D": 10, "E": 0}
+_SCORED_OPERATIONS = {"采纳，立即执行", "采纳，暂缓执行", "不采纳，不执行", "重复提案"}
+_SCORE_NOTE = re.compile(
+    r"(?:委员会打分|委员会评分|部门打分|部门评分|提案评分)[：:]\s*"
+    r"(?P<score>A\+|[A-E]|\d+(?:\.\d+)?)\s*(?:分|级)?(?=[\s;；，,。\[\]（）()]|$)",
+    re.IGNORECASE,
+)
+
+
+def _parse_recorded_score(value):
+    text = str(value if value is not None else "").strip().upper()
+    if text in _SCORE_GRADES:
+        return _SCORE_GRADES[text]
+    try:
+        score = float(text)
+    except (TypeError, ValueError):
+        return None
+    return score if 0 <= score <= 100 else None
+
+
+def _has_recorded_score(project_score, department_score, committee_score, handled_at, operation, notes, status=""):
+    # Project/department scores default to 0; committee scores default to -1.
+    # An explicit committee 0/E is therefore already a completed review.
+    if _parse_recorded_score(committee_score) is not None:
+        return True
+    total = _parse_recorded_score(project_score)
+    score = _parse_recorded_score(department_score)
+    if (total is not None and total > 0) or (score is not None and score > 0):
+        return True
+    if str(department_score or "").strip().upper() == "E":
+        return True
+    operation = str(operation or "").strip()
+    # Transfers also write 处理时间 while keeping the default score of 0.
+    # Require a review action/state, rather than a timestamp alone.
+    handled_review = _coerce_datetime(handled_at) is not None and (
+        operation == "处理" or str(status or "").strip() in {"已承接", "进行中", "已完成", "已拒绝"}
+    )
+    if score == 0 and (handled_review or operation in _SCORED_OPERATIONS):
+        return True
+    return any(_parse_recorded_score(match["score"]) is not None for match in _SCORE_NOTE.finditer(str(notes or "")))
+
+
+def _load_scored_project_ids(project_ids, query_fn):
+    if not project_ids:
+        return set()
+    id_sql = ",".join(str(value) for value in sorted({int(value) for value in project_ids}))
+    # Archived flows no longer create tasks, but their scoring evidence remains
+    # valid for the proposal. Do not apply active_flow_predicate to this query.
+    rows = query_fn(f"""/* innovation_pending_reminder:score_history */
+        SELECT flow.[项目编号], project.[得分], flow.[分数], flow.[委员会打分],
+               flow.[处理时间], flow.[操作类型], CAST(flow.[处理备注] AS NVARCHAR(MAX)), flow.[状态]
+        FROM chuangxin_liuzhuan1 flow
+        INNER JOIN chuangxin_tibao1 project ON project.[编号] = flow.[项目编号]
+        WHERE flow.[项目编号] IN ({id_sql})
+    """) or []
+    return {
+        str(row[0]).strip() for row in rows
+        if isinstance(row, (list, tuple)) and len(row) >= 7 and _has_recorded_score(*row[1:8])
+    }
+
+
 def load_overdue_pending_projects(now_dt=None, query_fn=sf_db):
-    """只返回全部待承接、全部委员会分为 -1 且已超过2天的项目。"""
+    """返回超时待承接提案，并排除当前及历史流转中已经评分的项目。"""
     now = now_dt if isinstance(now_dt, datetime) else datetime.now()
     cutoff = (now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")
     sql = f"""
@@ -371,9 +432,11 @@ def load_overdue_pending_projects(now_dt=None, query_fn=sf_db):
         ORDER BY overdue.[承接人], overdue.earliest_flow_time, overdue.[项目编号]
     """
     rows = query_fn(sql) or []
+    candidates = [row for row in rows if isinstance(row, (list, tuple)) and len(row) >= 5]
+    scored_ids = _load_scored_project_ids([row[0] for row in candidates], query_fn)
     projects = []
-    for row in rows:
-        if not isinstance(row, (list, tuple)) or len(row) < 5:
+    for row in candidates:
+        if str(row[0]).strip() in scored_ids:
             continue
         assignee = normalize_department_name(row[1])
         if not assignee:
@@ -494,7 +557,7 @@ class InnovationPendingReminder:
             "dry_run": not send_messages,
             "assignees": {},
         }
-        if not send_messages:
+        if not send_messages or not grouped:
             result["assignees"] = {name: len(items) for name, items in grouped.items()}
             self.last_result = result
             return result
