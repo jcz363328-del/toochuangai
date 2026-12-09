@@ -4,7 +4,7 @@ import json
 import sys
 import tempfile
 import threading
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
@@ -12,6 +12,7 @@ from flask import Flask, redirect, request, session
 from werkzeug.serving import make_server, WSGIRequestHandler
 from playwright.sync_api import sync_playwright, expect
 from Department.流程与AI部 import research_agent as routes
+from Department.流程与AI部.research_feishu import FeishuResearchReader
 from Department.流程与AI部.research_knowledge import KnowledgeStore
 
 
@@ -40,14 +41,28 @@ def run():
         def complete(messages):
             started.set()
             assert gate.wait(30)
-            return json.dumps({'findings': [{'text': '测试问卷提到自然感与佩戴方便。', 'kind': 'fact', 'evidence_ids': ['E1']}],
+            payload = json.loads(messages[1]['content'])
+            findings = [{'text': '测试问卷提到自然感与佩戴方便。', 'kind': 'fact', 'evidence_ids': ['E1']}]
+            if payload.get('statistics'):
+                stat = payload['statistics'][0]
+                findings.append({'text': '自然选项为3/4条回答记录，占75.0%，本题为多选。', 'kind': 'fact',
+                                 'evidence_ids': [stat['evidence_id']], 'statistic_ids': [stat['statistic_id']]})
+            return json.dumps({'findings': findings,
                                'actions': [{'text': '可以验证新手佩戴的操作步骤。', 'evidence_ids': ['E1']}],
                                'gaps': ['仅用于前端联调。']}, ensure_ascii=False)
 
         app.extensions['research_chat_complete'] = complete
         knowledge = KnowledgeStore(app.config['RESEARCH_KNOWLEDGE_PATH'])
-        sid = knowledge.save(title='棕毛用户调研（测试）', url='https://a.feishu.cn/docx/historyqa', kind='调研',
-                             content='棕毛用户反馈：希望自然，佩戴方便。新手希望减少操作步骤。')
+        reader = FeishuResearchReader(lambda: 'test')
+        reader.pages = Mock(side_effect=[
+            [{'table_id': 't1', 'name': '问卷'}],
+            [{'field_name': '棕毛特点重要性', 'type': 4}, {'field_name': '用户原话', 'type': 1}],
+            [{'fields': {'棕毛特点重要性': ['自然', '柔软'], '用户原话': '希望自然，佩戴方便'}},
+             {'fields': {'棕毛特点重要性': ['自然', '持久']}}, {'fields': {'棕毛特点重要性': ['自然', '佩戴方便']}},
+             {'fields': {'棕毛特点重要性': ['柔软']}}, {'fields': {}}],
+        ])
+        content, metadata = reader.read_base('test', 'https://a.feishu.cn/base/test')
+        sid = knowledge.save(title='棕毛用户调研（测试）', url='https://a.feishu.cn/docx/historyqa', kind='调研', content=content, metadata=metadata)
         knowledge.save(title='棕毛用户访谈（测试）', url='https://a.feishu.cn/docx/historyqa2', kind='深访',
                        content='棕毛用户访谈：喜欢自然的外观，关注佩戴的舒适度。')
         server = make_server('127.0.0.1', 0, app, threaded=True, request_handler=QuietHandler)
@@ -81,6 +96,14 @@ def run():
                 expect(page.locator('.history-label')).to_have_count(1)
                 expect(page.locator('.answer-content')).to_have_count(1)
                 expect(page.locator('.ant-bubble')).to_have_count(2)
+                expect(page.locator('.statistics-card')).to_have_count(1)
+                expect(page.locator('.statistics-sample')).to_contain_text('全表 5 条记录')
+                expect(page.locator('.statistics-sample')).to_contain_text('本题未回答 1 条')
+                expect(page.locator('.option-heading strong').first).to_have_text('75.0%')
+                expect(page.locator('.option-count').first).to_have_text('3 / 4 条回答记录')
+                page.get_by_role('button', name='查看全部 4 个选项').click()
+                expect(page.locator('.statistics-option')).to_have_count(4)
+                page.locator('.statistics-card').screenshot(path=str(output / 'research-statistics-card.png'), animations='disabled')
                 citation = page.locator('.citation').first.get_attribute('href')
                 assert page.locator('.citation').first.evaluate('(a)=>getComputedStyle(a).color') == 'rgb(36, 91, 219)'
                 page.locator('.citation').first.hover()
@@ -105,6 +128,7 @@ def run():
                 page.locator('.ant-sender textarea').fill('棕毛自然感有哪些反馈？')
                 page.get_by_role('button', name='开始分析', exact=True).click()
                 expect(page.locator('.answer-content')).to_have_count(2)
+                expect(page.locator('.statistics-card')).to_have_count(2)
                 expect(page.locator('.history-label')).to_have_count(2)
                 knowledge.save(source_id=sid, title='棕毛新版本', url='https://a.feishu.cn/docx/historyqa', kind='调研', content='棕毛新版本反馈：新的款式。')
                 page.reload()
@@ -116,7 +140,7 @@ def run():
                 source_page.close()
                 page.screenshot(animations='disabled', path=str(output / 'research-antx-answer.png'))
                 page.locator('.evidence-trigger').first.click()
-                expect(page.locator('.evidence-card')).to_have_count(1)
+                expect(page.locator('.evidence-card').first).to_be_visible()
                 page.locator('.ant-drawer:visible .ant-drawer-close').click()
                 page.locator('.knowledge-button').click()
                 expect(drawer.get_by_role('checkbox').first).to_be_checked()
@@ -178,7 +202,8 @@ def run():
                 assert not errors, errors
                 print(json.dumps({'ant_design_x_components': True, 'history_crud_refresh': True, 'pending_recovery': True,
                                   'blue_versioned_citations': True, 'hover_preview': True, 'attachments_import': True,
-                                  'scope_restored': True, 'mobile_history': True, 'read_only_permissions': True, 'browser_errors': errors}, ensure_ascii=False))
+                                  'scope_restored': True, 'mobile_history': True, 'read_only_permissions': True,
+                                  'statistics_counts_and_percentages': True, 'statistics_history': True, 'browser_errors': errors}, ensure_ascii=False))
                 browser.close()
         finally:
             gate.set()

@@ -8,8 +8,15 @@ export interface Evidence {
   evidence_id: string; source_id: string; title: string; url: string; local_url?: string;
   kind: string; stage: string; position: number; content: string; digest: string;
 }
-export interface Point { text: string; kind: string; evidence_ids: string[] }
-export interface Answer { mode: string; findings: Point[]; actions: Point[]; gaps: string[]; sources: Evidence[] }
+export interface SurveyStatistic {
+  statistic_id: string; evidence_id: string; source_id: string; title: string; table: string; question: string;
+  answered: number; total_records: number; missing: number; multiple: boolean;
+  options: { label: string; count: number; percent: number }[];
+  url: string; local_url: string; saved_at: string; digest: string; stage?: string;
+}
+export interface Point { text: string; kind: string; evidence_ids: string[]; statistic_ids?: string[] }
+export interface Answer { mode: string; findings: Point[]; actions: Point[]; gaps: string[]; sources: Evidence[];
+  statistics?: SurveyStatistic[]; coverage?: { sources: number; passages: number } }
 export interface Scope { kind: string; source_ids: string[] }
 export interface Turn {
   id: string; sequence: number; question: string; scope: Scope; created_at: string;

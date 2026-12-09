@@ -1,7 +1,6 @@
 """Read only the supplied research directory and its explicitly linked sources."""
 from __future__ import annotations
 
-from collections import Counter
 import hashlib
 import re
 import time
@@ -10,6 +9,7 @@ from urllib.parse import urlsplit, parse_qs
 import requests
 
 from .research_knowledge import DEFAULT_CATALOG, redact, safe_url
+from .research_statistics import distribution, statistic_text
 
 API = "https://open.feishu.cn/open-apis"
 PRIVATE_FIELD = re.compile(r"邮箱|邮件地址|手机号|电话号码|收货地址|密码|提交人|创建人|修改人|姓名|联系人|email|e-mail|phone|address|password|full.?name|first.?name|last.?name|instagram|tiktok.?handle", re.I)
@@ -147,7 +147,8 @@ class FeishuResearchReader:
             tables = [t for t in tables if t["table_id"] == table_filter]
         if not tables:
             raise SourceError("没有找到可读取的数据表")
-        sections, metadata = [], {"format": "bitable", "tables": [], "skipped_tables": [], "note": "已排除联系方式与人员字段；附件未转写"}
+        sections, metadata = [], {"format": "bitable", "tables": [], "skipped_tables": [], "statistics_version": 1,
+                                  "statistics": [], "note": "已排除联系方式与人员字段；附件未转写"}
         for table in tables:
             if re.search(r"中奖|抽奖|寄送|发奖|联系信息|shipping|winner", table.get("name", ""), re.I):
                 metadata["skipped_tables"].append(table.get("name", ""))
@@ -164,21 +165,12 @@ class FeishuResearchReader:
                 continue
             sections.append(f"数据表：{title}。全表统计：共 {len(records)} 条记录；记录条数不等于去重受访者人数。")
             for field in fields:
-                name = field["field_name"]
                 if field.get("type") not in {3, 4}:
                     continue
-                count, answered = Counter(), 0
-                for record in records:
-                    value = (record.get("fields") or {}).get(name)
-                    if value is None or value == "" or value == []:
-                        continue
-                    answered += 1
-                    values = value if isinstance(value, list) else [value]
-                    count.update(set(field_text(v) for v in values if field_text(v)))
-                if count:
-                    distribution = "；".join(f"{key}：{n} 条（{n / answered:.1%}）" for key, n in count.most_common())
-                    sections.append(f"【全表统计｜{title}】题目：{name}\n分母：该题非空回答 {answered} 条；全表 {len(records)} 条。"
-                                    f"{'多选题，每个选项按回答记录计数，比例之和可能超过100%。' if field['type'] == 4 else '单选题。'}\n{distribution}")
+                stat = distribution(table, field, records, field_text)
+                if stat:
+                    metadata["statistics"].append(stat)
+                    sections.append(statistic_text(stat))
             for index, record in enumerate(records, 1):
                 values = record.get("fields") or {}
                 pairs = []
