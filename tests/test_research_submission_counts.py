@@ -29,6 +29,15 @@ def test_multiple_result_tables_are_not_added_together():
     assert "不合并" in counts["note"]
 
 
+def test_verified_excel_questionnaire_keeps_file_count_and_refresh_scope(knowledge):
+    meta = {**metadata(("问卷回答", 3)), "format": "questionnaire_xlsx", "filename": "answers.xlsx"}
+    knowledge.save(title="导入问卷回答", url="https://a.feishu.cn/docx/research", kind="调研",
+                   content="已核对的三条问卷回答", metadata=meta)
+    counts = knowledge.sources()[0]["submissions"]
+    assert counts["count"] == 3 and counts["as_of"] and not counts["stale"]
+    assert "导入文件" in counts["note"] and "重新导入" in counts["note"]
+
+
 @pytest.mark.parametrize("value", [-1, True, "25", None])
 def test_invalid_metadata_never_becomes_a_submission_total(value):
     counts = questionnaire_submissions({"kind": "调研", "metadata": metadata(("问卷", value))})

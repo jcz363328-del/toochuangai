@@ -25,7 +25,7 @@ def questionnaire_submissions(source):
     result = {"count": None, "tables": [], "as_of": None, "stale": False,
               "note": "尚未接入可读取的问卷结果表"}
     metadata = source.get("metadata") or {}
-    if metadata.get("format") != "bitable":
+    if metadata.get("format") not in {"bitable", "questionnaire_xlsx"}:
         return result
     tables = metadata.get("tables")
     if not isinstance(tables, list):
@@ -42,6 +42,8 @@ def questionnaire_submissions(source):
                   as_of=source.get("updated_at"), stale=source.get("sync_status") not in {None, "ready"} and not fresh_empty)
     if len(candidates) == 1:
         result.update(count=candidates[0]["records"], note="按问卷结果表记录数统计，未去重或筛除测试、无效记录")
+        if metadata.get("format") == "questionnaire_xlsx":
+            result["note"] = "按导入文件回答记录统计，不等于去重人数；新增回答需重新导入文件"
     else:
         result["note"] = "存在多个问卷结果表，分别展示，不合并为提交总量"
     return result
