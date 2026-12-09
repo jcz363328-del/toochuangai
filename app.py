@@ -28,6 +28,7 @@ import hashlib
 import secrets
 import mimetypes
 import requests
+import httpx
 import importlib.util
 from integrations.feishu import video_messages as _feishu_video_messages
 from functools import partial
@@ -172,6 +173,7 @@ from Department.运营部.daily_replenishment_operation import daily_replenishme
 from Department.内容生产工厂.daily_replenishment_tiktok import daily_replenishment_tiktok_bp
 from Department.运营部.walmart_replenishment import bp as walmart_replenishment_bp
 from Department.流程与AI部.ai_group_performance import ai_group_performance_bp
+from Department.流程与AI部.research_agent import research_agent_bp
 from Department.运营部.historical_sales import historical_sales_bp
 from Department.流程与AI部.developer_product_sales import developer_product_sales_bp
 from Department.人力资源与行政部.value_evaluation import value_evaluation_bp
@@ -1657,6 +1659,7 @@ app.register_blueprint(daily_replenishment_operation_bp)
 app.register_blueprint(daily_replenishment_tiktok_bp)
 app.register_blueprint(walmart_replenishment_bp)
 app.register_blueprint(ai_group_performance_bp)
+app.register_blueprint(research_agent_bp)
 app.register_blueprint(historical_sales_bp)
 app.register_blueprint(developer_product_sales_bp)
 app.register_blueprint(value_evaluation_bp)
@@ -1836,6 +1839,24 @@ _OPENAI_VISION_MODEL_CANDIDATES = [
 
 
 _ai_chat_complete = partial(ai_chat_complete, client, stream=False)
+
+
+_research_ai_client = OpenAI(
+    api_key=OPENAI_API_KEY, base_url=API_BASE_URL,
+    http_client=httpx.Client(trust_env=False),
+    timeout=httpx.Timeout(35.0, connect=8.0), max_retries=1,
+)
+
+
+def _research_chat_complete(messages):
+    response = _research_ai_client.chat.completions.create(
+        model=_OPENAI_TEXT_MODEL, messages=messages, max_tokens=3200, temperature=0.1,
+        response_format={"type": "json_object"}, stream=False,
+    )
+    return response.choices[0].message.content or ""
+
+
+app.extensions['research_chat_complete'] = _research_chat_complete
 
 # 脚本缓存
 script_cache = {}

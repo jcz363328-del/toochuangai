@@ -452,6 +452,12 @@
             <h3 class="directory-heading"><i class="fas fa-layer-group"></i>功能模块</h3>
             <p class="directory-copy">按需选择功能，快速进入对应工作台</p>
         <div class="modules-grid">
+            <div class="module-card" data-permission="user_research" data-allowed="{{ 'true' if can_user_research else 'false' }}">
+                <div class="module-icon"><i class="fas fa-magnifying-glass-chart"></i></div>
+                <h3>用研智能体</h3>
+                <p>检索历史问卷与深访，分析用户需求，查看原文出处</p>
+                <div><a href="{{ url_for('research_agent.page') }}">进入用研智能体</a></div>
+            </div>
             <div class="module-card">
                 <div class="module-icon"><i class="fas fa-utensils"></i></div>
                 <h3>每日订餐推送</h3>

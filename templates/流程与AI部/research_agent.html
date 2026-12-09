@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="research-csrf" content="{{ csrf_token }}">
+  <title>用研智能体 · 图创 AI</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/research_agent.css') }}?v=20261209">
+  <script defer src="{{ url_for('static', filename='js/research_agent.js') }}?v=20261209"></script>
+</head>
+<body data-can-manage="{{ 'true' if can_manage else 'false' }}">
+  <header class="topbar">
+    <a class="back" href="{{ url_for('ai_modules') }}" aria-label="返回 AI 部功能">‹</a>
+    <span class="app-mark" aria-hidden="true">研</span>
+    <div><h1>用研智能体 <span class="pilot">试运行</span></h1><p>让每一个用户洞察，都有据可查</p></div>
+    <div class="header-actions"><a href="{{ catalog_url }}" target="_blank" rel="noopener noreferrer">飞书资料目录 ↗</a><button id="new-analysis" class="secondary">＋ 新分析</button></div>
+  </header>
+  <main class="workspace">
+    <aside class="library" aria-label="研究资料库">
+      <div class="section-title"><h2>研究资料库</h2><span id="source-count" class="count">0</span></div>
+      <p class="muted library-intro">把过去的调研，变成今天的依据。</p>
+      {% if can_manage %}<div class="library-actions"><button id="sync-library" class="secondary">↻ 同步飞书</button><button id="add-source" class="primary">＋ 添加资料</button></div>{% endif %}
+      <div id="sync-status" class="sync-status" role="status">正在加载资料…</div>
+      <label class="search"><span aria-hidden="true">⌕</span><input id="source-search" type="search" placeholder="搜索主题或资料名称" aria-label="搜索资料"></label>
+      <div class="type-tabs" role="group" aria-label="分析资料类型"><button data-kind="" class="selected" aria-pressed="true">全部</button><button data-kind="调研" aria-pressed="false">问卷</button><button data-kind="深访" aria-pressed="false">深访</button><button data-kind="搜集" aria-pressed="false">其他</button></div>
+      <div class="scope-line"><span id="scope-label">分析全部可用资料</span><button id="clear-selection" class="text-button" hidden>清除选择</button></div>
+      <div id="source-list" class="source-list"></div>
+      <div class="library-footer"><span class="status-dot"></span>来源保留原文链接 · 支持按资料筛选</div>
+    </aside>
+    <section class="analysis-pane" aria-label="需求分析">
+      <div class="pane-heading"><span>需求分析</span><span id="active-scope" class="muted">全部资料</span></div>
+      <div id="conversation" class="conversation" aria-live="polite">
+        <div id="welcome" class="welcome">
+          <div class="hero-icon" aria-hidden="true"><svg width="42" height="42" viewBox="0 0 48 48" fill="none"><rect x="8" y="5" width="28" height="35" rx="5" fill="white" stroke="currentColor" stroke-width="2"/><path d="M15 14h14M15 21h8M15 28h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="33" cy="32" r="8" fill="#eaf0ff" stroke="currentColor" stroke-width="2.5"/><path d="m39 38 5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></div>
+          <div class="eyebrow">USER RESEARCH, CONNECTED</div>
+          <h2>从用户的声音里，找到方向</h2>
+          <p>告诉我你想了解的用户需求。<br>我会查找历史问卷与深访，整理洞察，并附上原文出处。</p>
+          <div class="capabilities"><span>⌕ 检索历史研究</span><span>◇ 分析用户需求</span><span>↗ 回到原文核对</span></div>
+          <div class="suggestion-heading">从一个具体的问题开始 <span>试着问问</span></div>
+          <div class="suggestions">
+            <button data-question="根据已有问卷和深访，棕毛用户最关注哪些产品特点？有哪些证据和待验证的问题？"><span>产品方向</span><strong>棕毛用户最在意什么？</strong><i>↗</i></button>
+            <button data-question="弯弧梗睫毛的深访中，用户提到哪些佩戴体验和使用痛点？请区分原始反馈与推断。"><span>体验洞察</span><strong>弯弧梗的佩戴痛点有哪些？</strong><i>↗</i></button>
+            <button data-question="如果要优化睫毛胶水，现有调研支持优先解决哪些需求？请给出依据、建议与证据局限。"><span>需求判断</span><strong>胶水产品应该优先优化什么？</strong><i>↗</i></button>
+          </div>
+        </div>
+      </div>
+      <div id="page-notice" class="page-notice" role="status" hidden></div>
+      <form id="question-form" class="composer">
+        <label class="sr-only" for="question">描述用户需求</label>
+        <textarea id="question" rows="3" maxlength="3000" placeholder="描述你想分析的需求，例如：新手希望睫毛更容易佩戴，已有调研支持哪些改进方向？"></textarea>
+        <div class="composer-bottom"><span id="analysis-hint">基于已入库资料分析 · 每次问题独立分析</span><button type="submit" id="analyze" class="primary">开始分析 <span aria-hidden="true">↑</span></button></div>
+      </form>
+      <p class="composer-note">结论仅适用于当前研究样本；点击蓝色出处可查看原文。</p>
+    </section>
+    <aside id="evidence-pane" class="evidence-pane" aria-label="参考原文" hidden>
+      <div class="section-title"><h2>参考原文</h2><span id="evidence-count" class="count">0</span></div>
+      <p class="muted">以下片段来自资料原文，可展开核对。</p><div id="evidence-list"></div>
+    </aside>
+  </main>
+  {% if can_manage %}
+  <dialog id="import-dialog">
+    <form id="import-form">
+      <div class="dialog-heading"><div><h2>添加研究资料</h2><p>问卷结果、访谈纪要，都可以成为分析依据。</p></div><button type="button" id="close-import" class="close-button" aria-label="关闭">×</button></div>
+      <label>资料名称<input name="title" required maxlength="250" placeholder="例如：弯弧梗用户深访 · 12 月"></label>
+      <div class="form-row"><label>资料类型<select name="kind"><option value="调研">问卷调研</option><option value="深访">用户深访</option><option value="搜集">其他研究</option></select></label><label>添加方式<select id="import-mode" name="mode"><option value="feishu">读取飞书链接</option><option value="text">粘贴正文</option><option value="file">上传文件</option></select></label></div>
+      <label>原文链接<input name="url" type="url" required placeholder="https://…"></label><p class="field-help">回答中的蓝色出处会跳转到这里。飞书请提供问卷结果表或访谈文档链接。</p>
+      <label id="text-field" hidden>资料正文<textarea name="content" rows="7" maxlength="3000000" placeholder="粘贴实际问卷回答、研究总结或访谈内容"></textarea></label>
+      <label id="file-field" hidden>选择文件<input name="file" type="file" accept=".txt,.md,.csv,.docx,.xlsx,.pdf"><span class="field-help">最大 12 MB，支持文字版 PDF、Word、Excel、CSV、TXT、Markdown；图片和音视频需先转写。</span></label>
+      <p id="import-message" class="field-help" role="status">导入后，拥有用研智能体权限的同事可以检索该资料。</p>
+      <div class="dialog-actions"><button type="button" id="cancel-import" class="secondary">取消</button><button type="submit" id="confirm-import" class="primary">导入资料</button></div>
+    </form>
+  </dialog>
+  {% endif %}
+</body>
+</html>

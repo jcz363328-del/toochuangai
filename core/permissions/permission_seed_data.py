@@ -21,6 +21,8 @@ CORE_PARENT_MAP = {
     "video_claw": "ai_dept",
     "daily_replenishment": "ai_dept",
     "ai_group_performance": "ai_dept",
+    "user_research": "ai_dept",
+    "user_research_manage": "user_research",
     "tk_email_register": "tk_project_group",
     "tk_video_realtime": "tk_project_group",
     "tk_dashboard": "tk_project_group",

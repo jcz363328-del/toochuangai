@@ -250,6 +250,16 @@ PERMISSION_CONFIG = {
         'allowed_departments': ['AI部'],
         'description': '按月份和组别查询店铺及站点经营数据，仅允许 AI部访问'
     },
+    'user_research': {
+        'name': '用研智能体',
+        'allowed_departments': ['AI部'],
+        'description': '用研智能体试运行入口，检索研究资料并生成带原文出处的需求分析'
+    },
+    'user_research_manage': {
+        'name': '用研资料管理',
+        'allowed_departments': ['AI部'],
+        'description': '同步飞书研究目录、导入和移除资料；独立于分析权限'
+    },
     'video_claw': {
         'name': 'VideoClaw AI视频创作',
         'allowed_departments': ['AI部'],

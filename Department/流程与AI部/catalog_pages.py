@@ -40,6 +40,7 @@ def ai_modules(
         can_historical_sales=has_permission('historical_sales'),
         can_model_library=has_permission('model_library'),
         can_model_queue=has_permission('model_queue'),
+        can_user_research=has_permission('user_research'),
     )
 
 
