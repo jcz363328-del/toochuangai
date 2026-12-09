@@ -10,6 +10,10 @@ from Department.视觉设计部.xiaoha import openrouter_image_site as site
 class InfiniteCanvasImageFeatureTests(unittest.TestCase):
     def test_canvas_image_features_reuse_existing_xiaoha_features(self) -> None:
         expected = {
+            "poster_fusion",
+            "seedream_coordinate_edit",
+            "seedream_layers",
+            "seedream_mark_edit",
             site.A_PLUS_REFERENCE_LAB_FEATURE_KEY,
             site.A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY,
             site.AMAZON_A_PLUS_FEATURE_KEY,

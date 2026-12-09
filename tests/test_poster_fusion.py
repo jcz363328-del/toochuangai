@@ -68,7 +68,35 @@ class PosterFusionTests(unittest.TestCase):
         self.assertIn('第1张是主体海报', call.call_args.kwargs['prompt'])
         self.assertIn('花卉环绕商品', call.call_args.kwargs['prompt'])
         self.assertIn('禁止直接拼贴', call.call_args.kwargs['prompt'])
+        self.assertIn('第1张图参考80%；第2张起的所有参考图合计参考20%', call.call_args.kwargs['prompt'])
         self.assertEqual(result['images'], ['one'])
+
+    def test_reference_percent_and_fixed_rules_reach_provider_at_boundaries(self):
+        for percent in (0, 35, 100):
+            with self.subTest(percent=percent):
+                call = Mock(return_value={'images': ['result']})
+                api = SimpleNamespace(NANO_BANANA_MODEL='model', call_openrouter_images_api=call)
+                fusion.run_job(api, {
+                    'uploaded_files': [{}] * 4,
+                    'poster_fusion_primary_reference_percent': percent,
+                    'poster_fusion_notes': '只参考材质',
+                    'prompt': '旧提示词不能替代固定设计要求',
+                })
+                prompt = call.call_args.kwargs['prompt']
+                self.assertIn(f'第1张图参考{percent}%；第2张起的所有参考图合计参考{100 - percent}%', prompt)
+                for rule in ('主标题有且仅有一个', '仅设置一个主模特', '字体不超过3种',
+                             '装饰不超过3类', '不遮挡主标题和主模特', '6:3:1', '禁止滥用各种光效和闪光点'):
+                    self.assertIn(rule, prompt)
+                self.assertIn('优先于原图样式和补充要求', prompt)
+                self.assertIn('只参考材质', prompt)
+
+    def test_invalid_reference_percent_never_calls_provider(self):
+        call = Mock()
+        api = SimpleNamespace(NANO_BANANA_MODEL='model', call_openrouter_images_api=call)
+        for value in (-1, 101, 50.5, '80', None, True):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, '参考程度'):
+                fusion.run_job(api, {'uploaded_files': [{}] * 2, 'poster_fusion_primary_reference_percent': value})
+        call.assert_not_called()
 
     def test_two_and_three_images_reach_provider_without_padding(self):
         for count in (2, 3):
@@ -160,12 +188,20 @@ if current == '海报融合':
         self.assertFalse(list(app.exception))
         self.assertTrue(any(b.label == "历史记录" for b in app.button))
         self.assertFalse(next(b for b in app.button if b.key == "poster_fusion_generate").disabled)
+        self.assertEqual(app.slider(key='poster_fusion_primary_reference_percent').value, 80)
+        app.slider(key='poster_fusion_primary_reference_percent').set_value(65).run()
+        self.assertTrue(any('其余参考图合计 35%' in caption.value for caption in app.caption))
         next(b for b in app.button if b.key == "poster_fusion_generate").click().run()
         self.assertFalse(list(app.exception))
         submitted = app.session_state['submitted']
         self.assertEqual(len(submitted['uploaded_files']), 4)
         self.assertIn('primary', submitted['uploaded_files'][0]['name'])
         self.assertEqual(submitted['max_output_images'], 1)
+        self.assertEqual(submitted['poster_fusion_primary_reference_percent'], 65)
+        call = Mock(return_value={'images': ['result']})
+        fusion.run_job(SimpleNamespace(NANO_BANANA_MODEL='model', call_openrouter_images_api=call), submitted)
+        self.assertEqual(call.call_args.kwargs['prompt'], submitted['prompt'])
+        self.assertIn('第1张图参考65%；第2张起的所有参考图合计参考35%', submitted['prompt'])
         app.session_state['background_jobs'] = {'poster_fusion': {'status': 'running'}}
         app.run()
         self.assertTrue(next(b for b in app.button if b.key == "poster_fusion_generate").disabled)

@@ -1,6 +1,8 @@
 """A+ canvas nodes reuse the existing A+ job implementations and history storage."""
 FEATURE_KEYS = {
+    'poster_fusion',
     "seedream_coordinate_edit",
+    'seedream_layers', 'seedream_mark_edit',
     'main_image_a_plus', 'a_plus_reference_lab', 'a_plus_style_model_replace',
     'a_plus_first_screen_selling_points', 'amazon_to_walmart_a_plus',
     'a_plus_hero_style_reverse', 'amazon_a_plus',
@@ -11,8 +13,10 @@ def build_context(site, feature, files, prompt, username):
     key = feature['key']
     minimum = int(feature.get('min_images') or 1)
     maximum = int(feature.get('max_input_images') or 10)
-    if key == 'amazon_to_walmart_a_plus':
+    if key in {'amazon_to_walmart_a_plus', 'seedream_layers'}:
         maximum = 1
+    if key == 'seedream_mark_edit':
+        maximum = 9  # The worker inserts the annotated original as the second image.
     if not minimum <= len(files) <= maximum:
         raise ValueError(f"{feature['name']}需要连接{minimum}到{maximum}张图片，按连接顺序确定主体和参考。")
     layout = site.get_main_image_a_plus_layout()
@@ -39,10 +43,18 @@ def build_context(site, feature, files, prompt, username):
     return context
 
 
-def run_node(site, feature, files, prompt, username, method=None, font_boxes=None):
+def run_node(site, feature, files, prompt, username, method=None, font_boxes=None, primary_reference_percent=80, seedream_settings=None):
     if feature['key'] not in FEATURE_KEYS:
         raise ValueError('不支持的A+画布功能')
     context = build_context(site, feature, files, prompt, username)
+    if feature['key'] in {'seedream_layers', 'seedream_mark_edit'}:
+        context.update(build_seedream_settings(site, feature['key'], prompt, seedream_settings))
+    if feature['key'] == 'poster_fusion':
+        from .poster_fusion import build_prompt
+        context['poster_fusion_notes'] = prompt
+        context['poster_fusion_primary_reference_percent'] = primary_reference_percent
+        context['prompt'] = build_prompt(prompt, primary_reference_percent)
+        context['aspect_ratio'] = '4:3'
     if feature['key'] == 'seedream_coordinate_edit':
         from ..generation_settings import seedream_size_for_canvas
         from .seedream_tools import validate_marks
@@ -70,6 +82,40 @@ def run_node(site, feature, files, prompt, username, method=None, font_boxes=Non
     if not images:
         raise RuntimeError('A+功能未返回图片，请查看任务错误后重试。')
     return result
+
+
+def build_seedream_settings(site, key, prompt, settings):
+    from ..generation_settings import SEEDREAM_DEFAULT_LAYER_IMAGES, SEEDREAM_MAX_LAYER_IMAGES
+    from .seedream_tools import compose_edit_prompt, validate_marks
+    settings = {} if settings is None else settings
+    if not isinstance(settings, dict):
+        raise ValueError('Seedream 设置格式无效')
+    is_layers = key == 'seedream_layers'
+    size = settings.get('size', 'auto' if is_layers else '2K')
+    if size not in (['auto', '1K', '1.5K', '2K'] if is_layers else ['1K', '1.5K', '2K']):
+        raise ValueError('不支持的 Seedream 分辨率')
+    options = {'size': size, 'output_format': 'png', 'response_format': 'url'}
+    context = {'model': site.ARK_SEEDREAM_MODEL, 'prompt': prompt, 'seedream_options': options}
+    if is_layers:
+        maximum = settings.get('maxImages', SEEDREAM_DEFAULT_LAYER_IMAGES)
+        recognize = settings.get('textRecognition', False)
+        if type(maximum) is not int or not 2 <= maximum <= SEEDREAM_MAX_LAYER_IMAGES:
+            raise ValueError(f'最大图片数应在2–{SEEDREAM_MAX_LAYER_IMAGES}之间（含底图）')
+        if type(recognize) is not bool:
+            raise ValueError('识别图层文字设置无效')
+        options['layer_decomposition_options'] = {'max_images': maximum, 'text_recognition': recognize}
+    else:
+        marks = validate_marks(settings.get('marks', []))
+        notes = settings.get('regionNotes', {})
+        if not isinstance(notes, dict) or any(not isinstance(value, str) for value in notes.values()):
+            raise ValueError('标记区域要求格式无效')
+        compose_edit_prompt(key, prompt, marks, notes)
+        background = settings.get('background', 'opaque')
+        if background not in {'opaque', 'auto', 'transparent'}:
+            raise ValueError('背景类型无效')
+        options['background'] = background
+        context.update(seedream_marks=marks, seedream_region_notes=notes)
+    return context
 
 
 def prepare_psd_download(site, result, username):

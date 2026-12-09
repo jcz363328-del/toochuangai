@@ -634,12 +634,15 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                 if feature_key in CANVAS_A_PLUS_FEATURE_KEYS:
                     from Department.视觉设计部.xiaoha.canvas_a_plus import run_node, prepare_psd_download
                     result = run_node(SimpleNamespace(**get_runtime()), feature, source_inputs,
-                                      str(payload.get("prompt") or "").strip()[:10000], username, payload.get("method"), payload.get("fontBoxes"))
+                                      str(payload.get("prompt") or "").strip()[:10000], username, payload.get("method"), payload.get("fontBoxes"),
+                                      primary_reference_percent=payload.get("posterFusionPrimaryReferencePercent", 80),
+                                      seedream_settings=payload.get("seedream"))
                     images = []
                     for image_url in result.get("images") or []:
                         data, mime = load_image_bytes_from_url(str(image_url))
                         images.append(image_bytes_to_data_url(data, mime or "image/png"))
                     self.send_json({"success": True, "image": images[0], "images": images,
+                                    "layers": [{key: value for key, value in layer.items() if key != "source"} for layer in result.get("layers") or []],
                                     "featureName": feature["name"], "text": str(result.get("text") or ""),
                                     "psdUrl": prepare_psd_download(SimpleNamespace(**get_runtime()), result, username)})
                     return
