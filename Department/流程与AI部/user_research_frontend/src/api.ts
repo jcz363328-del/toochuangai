@@ -3,6 +3,8 @@ export const config: Config = JSON.parse(document.getElementById('research-confi
 export interface Source {
   id: string; title: string; url: string; local_url?: string; kind: string; topic: string;
   stage: string; origin: string; status: string; detail: string; updated_at: string;
+  submissions?: { count: number | null; tables: { name: string; records: number }[];
+    as_of: string | null; stale: boolean; note: string } | null;
 }
 export interface Evidence {
   evidence_id: string; source_id: string; title: string; url: string; local_url?: string;

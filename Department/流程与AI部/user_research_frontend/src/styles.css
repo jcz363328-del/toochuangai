@@ -155,6 +155,14 @@ button, input, textarea { font: inherit; }
 .saved-label { color: #76a08a; }
 .pending-label, .source-detail { color: #ba9658; }
 .source-detail { font-size: 11px; line-height: 1.7; margin: 7px 0; }
+.submission-sync-note { display: block; margin-top: 4px; }
+.source-submissions { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #f4f7fd; }
+.submission-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: #546984; }
+.submission-heading strong { color: #3569cc; font-size: 21px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.submission-heading small { font-size: 11px; font-weight: 400; }
+.submission-table { color: #7286a1; font-size: 11px; margin-top: 4px; overflow-wrap: anywhere; }
+.submission-method, .submission-time { font-size: 10px; line-height: 1.7; color: #8292aa; margin: 5px 0 0; }
+.submission-time > span { color: #ac813c; }
 .source-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 7px; font-size: 10px; }
 .source-actions button { font-size: 10px; }
 .library-note { display: block; margin-top: 20px; font-size: 11px; }

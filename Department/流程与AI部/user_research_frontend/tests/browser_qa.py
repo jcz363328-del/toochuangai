@@ -88,6 +88,13 @@ def run():
                 page.locator('.knowledge-button').click()
                 drawer = page.locator('.knowledge-drawer')
                 expect(drawer.locator('.source-card')).to_have_count(2)
+                expect(drawer.locator('.source-submissions')).to_have_count(1)
+                expect(drawer.locator('.submission-heading')).to_contain_text('已提交问卷')
+                expect(drawer.locator('.submission-heading strong')).to_have_text('5 条')
+                expect(drawer.locator('.submission-method')).to_contain_text('未去重或筛除测试、无效记录')
+                expect(drawer.locator('.submission-time')).to_contain_text('数量同步于')
+                expect(drawer).to_be_in_viewport(ratio=1)
+                drawer.screenshot(animations='disabled', path=str(output / 'research-submission-counts.png'))
                 drawer.get_by_text('问卷', exact=True).first.click()
                 drawer.get_by_role('checkbox').check()
                 drawer.locator('.ant-drawer-close').click()
@@ -145,6 +152,7 @@ def run():
                 page.locator('.knowledge-button').click()
                 expect(drawer.get_by_role('checkbox').first).to_be_checked()
                 expect(drawer.get_by_role('checkbox').first).to_be_enabled()
+                expect(drawer.locator('.submission-heading')).to_have_text('已提交数量待补充')
                 page.screenshot(animations='disabled', path=str(output / 'research-antx-library.png'))
                 drawer.locator('.ant-drawer-close').click()
                 # Upload through the real Attachments component and authenticated import endpoint.
@@ -203,7 +211,8 @@ def run():
                 print(json.dumps({'ant_design_x_components': True, 'history_crud_refresh': True, 'pending_recovery': True,
                                   'blue_versioned_citations': True, 'hover_preview': True, 'attachments_import': True,
                                   'scope_restored': True, 'mobile_history': True, 'read_only_permissions': True,
-                                  'statistics_counts_and_percentages': True, 'statistics_history': True, 'browser_errors': errors}, ensure_ascii=False))
+                                  'statistics_counts_and_percentages': True, 'statistics_history': True,
+                                  'submission_counts_and_unknown_state': True, 'browser_errors': errors}, ensure_ascii=False))
                 browser.close()
         finally:
             gate.set()

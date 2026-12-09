@@ -18,6 +18,35 @@ DEFAULT_CATALOG = "https://b27g3ey2lx.feishu.cn/wiki/SqkwwGJS5i7SqokFFiGcg6onnzF
 KINDS = {"调研", "深访", "搜集"}
 
 
+def questionnaire_submissions(source):
+    """Expose result-table row counts, never infer submissions from text or sum unrelated tables."""
+    if source.get("kind") != "调研":
+        return None
+    result = {"count": None, "tables": [], "as_of": None, "stale": False,
+              "note": "尚未接入可读取的问卷结果表"}
+    metadata = source.get("metadata") or {}
+    if metadata.get("format") != "bitable":
+        return result
+    tables = metadata.get("tables")
+    if not isinstance(tables, list):
+        return result
+    candidates = [table for table in tables if isinstance(table, dict)
+                  and re.search(r"问卷|作答|survey|questionnaire|responses?", str(table.get("name", "")), re.I)
+                  and not re.search(r"中奖|抽奖|寄送|发奖|联系信息|评论|模板|统计|汇总|shipping|winner|review|template|summary",
+                                    str(table.get("name", "")), re.I)]
+    if not candidates or any(type(table.get("records")) is not int or table["records"] < 0 for table in candidates):
+        result["note"] = "尚未确认完整的问卷结果表数量"
+        return result
+    fresh_empty = source.get("status") == "empty" and source.get("sync_status") == "empty"
+    result.update(tables=[{"name": table["name"], "records": table["records"]} for table in candidates],
+                  as_of=source.get("updated_at"), stale=source.get("sync_status") not in {None, "ready"} and not fresh_empty)
+    if len(candidates) == 1:
+        result.update(count=candidates[0]["records"], note="按问卷结果表记录数统计，未去重或筛除测试、无效记录")
+    else:
+        result["note"] = "存在多个问卷结果表，分别展示，不合并为提交总量"
+    return result
+
+
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -181,6 +210,7 @@ class KnowledgeStore:
         for row in result:
             row["metadata"] = json.loads(row["metadata"])
             row["local_url"] = snapshot_url(row["id"], row["digest"]) if row["saved_at"] else ""
+            row["submissions"] = questionnaire_submissions(row)
         return result
 
     def snapshot(self, source_id, digest=None):

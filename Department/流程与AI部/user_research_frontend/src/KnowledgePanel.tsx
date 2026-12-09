@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Button, Checkbox, Drawer, Empty, Form, Input, Modal, Popconfirm, Segmented, Select, Space, Spin, Tag, Typography, type UploadFile } from 'antd';
 import { Attachments } from '@ant-design/x';
 import { CloudSyncOutlined, FileTextOutlined, LinkOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
-import { api, config, errorText, safeHref, type Library, type Scope } from './api';
+import { api, config, errorText, safeHref, timeLabel, type Library, type Scope } from './api';
 
 export function ImportModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => Promise<unknown> }) {
   const [form] = Form.useForm();
@@ -77,7 +77,7 @@ export function KnowledgePanel({ open, onClose, library, loading, scope, setScop
   return <Drawer title={<Space><FileTextOutlined />研究资料<Tag color="blue">{ready} 份可分析</Tag></Space>} open={open} onClose={onClose} size={440} className="knowledge-drawer">
     <p className="drawer-intro">选用过往的研究，回答今天的问题。勾选资料可限定本次分析范围。</p>
     {config.canManage && <div className="library-actions"><Button icon={<CloudSyncOutlined />} loading={syncStarting || library.job?.state === 'running'} onClick={() => void sync()}>同步飞书</Button><Button type="primary" icon={<PlusOutlined />} onClick={onImport}>添加资料</Button></div>}
-    <div className="library-status" role="status">{library.job?.state === 'running' ? `${library.job.progress}/${library.job.total || '…'} · ${library.job.message}` : library.job?.message || `${library.sources.length} 份资料 · ${ready} 份已保存正文`}</div>
+    <div className="library-status" role="status">{library.job?.state === 'running' ? `${library.job.progress}/${library.job.total || '…'} · ${library.job.message}` : `${library.sources.length} 份资料 · ${ready} 份已保存正文`}{library.job?.state === 'failed' && <span> · {library.job.message}</span>}<span className="submission-sync-note">同步飞书时更新问卷提交数量；以各资料标注的同步时间为准。</span></div>
     <Input allowClear value={search} onChange={event => setSearch(event.target.value)} prefix={<SearchOutlined />} placeholder="搜索主题或资料名称" aria-label="搜索资料" />
     <Segmented block className="kind-filter" value={scope.kind} disabled={locked} onChange={value => setScope({ kind: String(value), source_ids: [] })}
       options={[{ label: '全部', value: '' }, { label: '问卷', value: '调研' }, { label: '深访', value: '深访' }, { label: '其他', value: '搜集' }]} />
@@ -90,6 +90,12 @@ export function KnowledgePanel({ open, onClose, library, loading, scope, setScop
         <div className="source-content">
           <a href={safeHref(source.local_url || source.url)} target="_blank" rel="noopener noreferrer" className="source-title">{source.title}</a>
           <div className="source-meta"><Tag bordered={false}>{source.kind === '调研' ? '问卷' : source.kind}</Tag><span className={source.status === 'ready' ? 'saved-label' : 'pending-label'}>{source.status === 'ready' ? '已存档' : '待补充 / 授权'}</span>{source.stage && <span>{source.stage}</span>}</div>
+          {source.submissions && <div className="source-submissions">
+            <div className="submission-heading">{source.submissions.count !== null ? <><span>已提交问卷</span><strong>{source.submissions.count.toLocaleString('zh-CN')}<small> 条</small></strong></> : <span>{source.submissions.tables.length ? '问卷结果表记录' : '已提交数量待补充'}</span>}</div>
+            {source.submissions.tables.map(table => <div className="submission-table" key={table.name}>{table.name}{source.submissions!.tables.length > 1 && `：${table.records.toLocaleString('zh-CN')} 条`}</div>)}
+            <p className="submission-method">{source.submissions.note}</p>
+            {source.submissions.as_of && <div className="submission-time">数量同步于 {timeLabel(source.submissions.as_of)}{source.submissions.stale && <span> · 本次未更新，保留上次数量</span>}</div>}
+          </div>}
           {source.detail && <p className="source-detail">{source.detail}</p>}
           <div className="source-actions"><a href={safeHref(source.url)} target="_blank" rel="noopener noreferrer">来源页面 ↗</a>
             {config.canManage && source.origin === 'manual' && <Popconfirm title="移除这份本地资料？" description="会同时删除本地全文版本，已保存的回答摘录仍保留。" onConfirm={() => remove(source.id)} okText="移除" cancelText="取消"><Button type="text" size="small" danger loading={removing === source.id} disabled={locked}>移除</Button></Popconfirm>}

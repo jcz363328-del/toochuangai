@@ -4,7 +4,7 @@
     "name": "rolldown-runtime"
   },
   "src/KnowledgePanel.tsx": {
-    "file": "assets/KnowledgePanel-DyPeRaOT.js",
+    "file": "assets/KnowledgePanel-4fcyz5K9.js",
     "name": "KnowledgePanel",
     "src": "src/KnowledgePanel.tsx",
     "isDynamicEntry": true,
@@ -14,7 +14,7 @@
     ]
   },
   "src/main.tsx": {
-    "file": "assets/main-BZ-rIZYB.js",
+    "file": "assets/main-CN-EeYmd.js",
     "name": "main",
     "src": "src/main.tsx",
     "isEntry": true,
@@ -25,7 +25,7 @@
       "src/KnowledgePanel.tsx"
     ],
     "css": [
-      "assets/main-Bpnbw0aP.css"
+      "assets/main-C7ani7g8.css"
     ]
   }
 }
