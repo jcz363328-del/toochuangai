@@ -39,7 +39,7 @@ export default function ResearchApp() {
     });
   }
   const sidebar = <div className="sidebar-inner">
-    <a className="brand" href={config.backUrl} title="返回 AI 部功能"><span className="brand-mark">研</span><span><strong>用研智能体</strong><small>图创 · 用户研究</small></span></a>
+    <a className="brand" href={config.backUrl} title="返回 AI 部功能"><img className="brand-mark" src="/static/branding/replenishment-mark.png" alt="" width={44} height={44} /><span><strong>用研智能体</strong><small>图创 · 用户研究</small></span></a>
     <div className="sidebar-new"><Conversations items={[]} creation={{ label: '新会话', icon: <PlusOutlined />, onClick: fresh, disabled: workspace.locked }} /></div>
     <Input className="history-search" aria-label="搜索历史会话" prefix={<SearchOutlined />} value={workspace.query} onChange={event => workspace.setQuery(event.target.value)} placeholder="搜索会话" allowClear maxLength={100} />
     <div className="history-caption"><span>历史会话</span><Tooltip title="刷新历史记录"><Button aria-label="刷新历史记录" type="text" size="small" loading={workspace.historyLoading} icon={<ReloadOutlined />} onClick={() => void workspace.loadHistory()} /></Tooltip></div>
