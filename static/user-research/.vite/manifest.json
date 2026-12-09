@@ -1,0 +1,31 @@
+{
+  "_rolldown-runtime-K-lb0aDH.js": {
+    "file": "assets/rolldown-runtime-K-lb0aDH.js",
+    "name": "rolldown-runtime"
+  },
+  "src/KnowledgePanel.tsx": {
+    "file": "assets/KnowledgePanel-ClH2K10m.js",
+    "name": "KnowledgePanel",
+    "src": "src/KnowledgePanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-K-lb0aDH.js",
+      "src/main.tsx"
+    ]
+  },
+  "src/main.tsx": {
+    "file": "assets/main-86xShZLA.js",
+    "name": "main",
+    "src": "src/main.tsx",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-K-lb0aDH.js"
+    ],
+    "dynamicImports": [
+      "src/KnowledgePanel.tsx"
+    ],
+    "css": [
+      "assets/main-D-afXBkI.css"
+    ]
+  }
+}

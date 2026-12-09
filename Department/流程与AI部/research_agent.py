@@ -60,8 +60,15 @@ def can_manage():
 @research_agent_bp.get("/ai/user-research")
 @require_permission("user_research")
 def page():
-    return render_template("流程与AI部/research_agent.html", can_manage=can_manage(),
-                           csrf_token=csrf_signer().dumps(str(session["feishu_user_id"])), catalog_url=DEFAULT_CATALOG)
+    manifest_path = Path(__file__).resolve().parents[2] / "static/user-research/.vite/manifest.json"
+    if not manifest_path.is_file():
+        abort(503, description="用研页面资源暂不可用，请联系管理员完成前端构建。")
+    frontend = json.loads(manifest_path.read_text(encoding="utf-8"))["src/main.tsx"]
+    response = Response(render_template("流程与AI部/research_agent.html", can_manage=can_manage(),
+                        csrf_token=csrf_signer().dumps(str(session["feishu_user_id"])),
+                        catalog_url=DEFAULT_CATALOG, frontend=frontend))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @research_agent_bp.get("/api/ai/user-research/library")

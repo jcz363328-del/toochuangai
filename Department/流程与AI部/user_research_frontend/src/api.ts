@@ -1,0 +1,46 @@
+export interface Config { csrf: string; canManage: boolean; catalogUrl: string; backUrl: string }
+export const config: Config = JSON.parse(document.getElementById('research-config')!.textContent!);
+export interface Source {
+  id: string; title: string; url: string; local_url?: string; kind: string; topic: string;
+  stage: string; origin: string; status: string; detail: string; updated_at: string;
+}
+export interface Evidence {
+  evidence_id: string; source_id: string; title: string; url: string; local_url?: string;
+  kind: string; stage: string; position: number; content: string; digest: string;
+}
+export interface Point { text: string; kind: string; evidence_ids: string[] }
+export interface Answer { mode: string; findings: Point[]; actions: Point[]; gaps: string[]; sources: Evidence[] }
+export interface Scope { kind: string; source_ids: string[] }
+export interface Turn {
+  id: string; sequence: number; question: string; scope: Scope; created_at: string;
+  status: string; answer: Answer | null; error: string;
+}
+export interface Conversation { id: string; title: string; updated_at: string; turn_count: number; running: boolean }
+export interface Detail { conversation: Conversation; turns: Turn[]; has_more: boolean }
+export interface HistoryPage { conversations: Conversation[]; has_more: boolean }
+export interface Library { sources: Source[]; job?: { state: string; message: string; progress: number; total: number } }
+export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  headers.set('X-Research-CSRF', config.csrf);
+  if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
+  const response = await fetch('/api/ai/user-research' + path, { ...options, headers, cache: 'no-store' });
+  let data;
+  try { data = await response.json(); }
+  catch { throw new ApiError('登录状态失效或服务暂不可用，请刷新页面重试。', response.status); }
+  if (!response.ok) throw new ApiError(data.message || '操作失败，请稍后重试。', response.status);
+  return data;
+}
+export function safeHref(value?: string): string | undefined {
+  if (!value) return;
+  try {
+    const url = new URL(value, location.origin);
+    const local = url.origin === location.origin && url.pathname.startsWith('/ai/user-research/sources/');
+    if ((url.protocol === 'https:' || local) && !url.username && !url.password) return url.href;
+  } catch { /* Untrusted source URLs remain plain text. */ }
+}
+export const timeLabel = (value: string) => new Date(value).toLocaleString('zh-CN', {
+  timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+export const scopeLabel = (scope: Scope) => `${scope.kind || '全部类型'} · ${scope.source_ids.length ? scope.source_ids.length + ' 份指定资料' : '全部可用资料'}`;
+export const errorText = (error: unknown) => error instanceof Error ? error.message : '操作失败，请稍后重试。';
