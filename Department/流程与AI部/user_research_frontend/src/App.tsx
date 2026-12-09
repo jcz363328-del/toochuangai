@@ -104,7 +104,7 @@ export default function ResearchApp() {
             {workspace.turns.map(turn => <article className="research-turn" key={turn.id} data-turn-id={turn.id}>
               <Bubble placement="end" shape="corner" content={turn.question} rootClassName="question-bubble"
                 footer={<span className="turn-meta">{timeLabel(turn.created_at)} · {scopeLabel(turn.scope)}</span>} />
-              <Bubble placement="start" variant="borderless" rootClassName="answer-bubble" avatar={<Avatar className="answer-avatar">研</Avatar>}
+              <Bubble placement="start" variant="borderless" rootClassName="answer-bubble" avatar={<Avatar className="answer-avatar" src="/static/branding/research-owl.png" alt="用研助手" />}
                 header={<span className="answer-author">用研智能体 <span>{turn.status === 'running' ? '正在分析' : '研究助手'}</span></span>}
                 loading={turn.status === 'running'} loadingRender={() => <div className="analysis-loading"><Spin size="small" /><span>正在检索研究资料，整理需求与原文依据…<small>完成后会自动保存到历史会话</small></span></div>}
                 content={turn.answer ? <AnswerView answer={turn.answer} onEvidence={setEvidence} /> : turn.status === 'failed' ? <div className="failed-answer"><Alert type="warning" showIcon title={turn.error || '分析未完成，请重新提交问题。'} /><Button type="link" disabled={workspace.locked} onClick={() => { workspace.setQuestion(turn.question); senderRef.current?.focus(); }}>重新填写此问题</Button></div> : null} />

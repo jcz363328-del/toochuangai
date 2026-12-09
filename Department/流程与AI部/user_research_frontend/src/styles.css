@@ -73,7 +73,7 @@ button, input, textarea { font: inherit; }
 .turn-meta { font-size: 10px; color: #9ca6b6; }
 .answer-bubble .ant-bubble-body { min-width: 0; flex: 1; }
 .answer-bubble .ant-bubble-content { padding: 0; width: 100%; }
-.answer-avatar { background: #edf2ff; color: #3569ed; font-size: 15px; border-radius: 9px; border: 1px solid #dfe9ff; }
+.answer-avatar { background: #d4f5f4; border-radius: 9px; border: 1px solid #b6e6e3; }
 .answer-author { font-size: 13px; font-weight: 600; display: inline-flex; gap: 9px; align-items: center; margin: 5px 0 10px; }
 .answer-author > span { font-size: 10px; color: #a1aaba; font-weight: 400; }
 .answer-content { font-size: 13px; line-height: 1.95; overflow-wrap: anywhere; }
