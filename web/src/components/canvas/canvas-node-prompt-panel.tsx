@@ -40,13 +40,14 @@ type CanvasNodePromptPanelProps = {
     onConfigChange: (nodeId: string, patch: Partial<CanvasNodeData["metadata"]>) => void;
     onGenerate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => void;
     onStop: (nodeId: string) => void;
+    onEditLayers: (nodeId: string) => void;
     mentionReferences?: CanvasResourceReference[];
     onRemoveSlotImage: (imageId: string, isBase: boolean) => void;
     onSlotUpload: (role: "base" | "selling", files: File[]) => void;
     onImageSettingsOpenChange?: (open: boolean) => void;
 };
 
-export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfigChange, onGenerate, onStop, onSlotUpload, onRemoveSlotImage, mentionReferences = [] }: CanvasNodePromptPanelProps) {
+export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfigChange, onGenerate, onStop, onEditLayers, onSlotUpload, onRemoveSlotImage, mentionReferences = [] }: CanvasNodePromptPanelProps) {
     const [selectedImage, setSelectedImage] = useState<string | null>(null);
     const globalConfig = useEffectiveConfig();
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
@@ -179,10 +180,10 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 const url = await resolveMediaUrl(node.metadata?.psdFile?.storageKey);
                 if (url) saveAs(await (await fetch(url)).blob(), `${node.title || "A-plus"}.psd`);
             }}>下载分层PSD</Button> : null}
-            {node.metadata?.seedreamLayerArchive ? <Button className="mb-2" onClick={async () => {
-                const url = await resolveMediaUrl(node.metadata?.seedreamLayerArchive?.storageKey);
-                if (url) saveAs(await (await fetch(url)).blob(), "图层分离素材.zip");
-            }}>下载全部图层及位置信息</Button> : null}
+            {node.metadata?.seedreamLayerProject ? <div className="mb-3">
+                <Button type="primary" disabled={isRunning} onClick={() => onEditLayers(node.id)}>编辑图层 · {node.metadata.seedreamLayerProject.assets.length} 层</Button>
+                <p className="mt-2 text-xs opacity-70">调整层级、位置、大小和显隐，保存合成图后连入下一节点。</p>
+            </div> : null}
             {sellingSlots && <div className={replaceSlots ? "mb-3 grid grid-cols-2 gap-2" : "mb-3 grid gap-2"}>
                 {(["base", "selling"] as const).map(role => {
                     const isBase = role === "base";

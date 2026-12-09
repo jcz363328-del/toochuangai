@@ -1,6 +1,6 @@
 import { isAPlusWorkspace } from "@/lib/canvas/workspace";
 import { imageToDataUrl } from "@/services/image-storage";
-import type { CanvasModelHdMethod, CanvasSeedreamSettings, CanvasXiaohaImageFeature, SeedreamLayer } from "@/types/canvas";
+import type { CanvasModelHdMethod, CanvasSeedreamSettings, CanvasXiaohaImageFeature, SeedreamLayer, SeedreamLayerDocument } from "@/types/canvas";
 import type { ReferenceImage } from "@/types/image";
 
 export const DEFAULT_MODEL_HD_METHOD: CanvasModelHdMethod = "nano-banana-2";
@@ -41,7 +41,7 @@ export const isAPlusFeature = (value: string) => A_PLUS_IMAGE_FEATURE_OPTIONS.so
 
 export function getAPlusImageInputRule(feature: CanvasXiaohaImageFeature) {
     if (!isAPlusFeature(feature)) return undefined;
-    if (feature === "seedream_layers") return { min: 1, max: 1, hint: "连接1张原图，拆分要求可留空；底图与透明图层会分别返回为图片节点。" };
+    if (feature === "seedream_layers") return { min: 1, max: 1, hint: "连接1张原图，拆分要求可留空；在同一个图层编辑器中调整层级、大小和显隐，保存合成图后连入下一节点。" };
     if (feature === "seedream_mark_edit") return { min: 1, max: 9, hint: "第1张为待编辑原图，可添加最多8张辅助参考；在原图上绘制标记并填写编辑要求，也可使用已有标记的图片。" };
     if (feature === "poster_fusion") return { min: 2, max: 4, hint: "第 1 张为主体海报，第 2–4 张仅作风格参考；按下方顺序确定首图，后续参考图共享剩余比例。" };
     if (feature === "reference_compose") return { min: 0, max: 0, hint: "连接逆向文案节点，按已选文字组合生图，不上传图片。" };
@@ -92,6 +92,7 @@ type ModelHdResponse = {
     image?: string;
     images?: string[];
     layers?: SeedreamLayer[];
+    layerDocument?: SeedreamLayerDocument;
     psdUrl?: string;
     message?: string;
     featureName?: string;
@@ -181,7 +182,7 @@ export async function requestXiaohaAPlusFeature(references: ReferenceImage[], fe
     });
     const payload = (await response.json().catch(() => ({}))) as ModelHdResponse;
     if (!response.ok || !payload.success || !payload.images?.length) throw new Error(payload.message || `A+处理失败（HTTP ${response.status}）`);
-    return { images: payload.images, psdUrl: payload.psdUrl, layers: payload.layers };
+    return { images: payload.images, psdUrl: payload.psdUrl, layers: payload.layers, layerDocument: payload.layerDocument };
 }
 
 export async function requestXiaohaReferenceNode(action: "analyze" | "generate", references: ReferenceImage[], prompt: string, signal?: AbortSignal) {

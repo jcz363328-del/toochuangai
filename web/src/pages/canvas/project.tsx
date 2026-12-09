@@ -34,7 +34,9 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-image-data";
 import { fitNodeSize, nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
-import { hasSeedreamEditInstructions, seedreamSettingsForSource, storeSeedreamLayerNodes } from "@/lib/canvas/seedream-tools";
+import { hasSeedreamEditInstructions, seedreamSettingsForSource } from "@/lib/canvas/seedream-tools";
+import { storeSeedreamLayerNode } from "@/lib/canvas/seedream-layer-project";
+import { CanvasSeedreamLayerEditor } from "@/components/canvas/canvas-seedream-layer-editor";
 import { App, Button, Dropdown, Modal } from "antd";
 import { NODE_DEFAULT_SIZE, getNodeSpec } from "@/constant/canvas";
 import { ActiveConnectionPath, ConnectionPath } from "@/components/canvas/canvas-connections";
@@ -355,6 +357,8 @@ function InfiniteCanvasPage() {
     const [cropNodeId, setCropNodeId] = useState<string | null>(null);
     const [maskEditNodeId, setMaskEditNodeId] = useState<string | null>(null);
     const [splitNodeId, setSplitNodeId] = useState<string | null>(null);
+    const [layerEditorNodeId, setLayerEditorNodeId] = useState<string | null>(null);
+    const layerEditorNode = nodes.find((node) => node.id === layerEditorNodeId);
     const [upscaleNodeId, setUpscaleNodeId] = useState<string | null>(null);
     const [superResolveNodeId, setSuperResolveNodeId] = useState<string | null>(null);
     const [angleNodeId, setAngleNodeId] = useState<string | null>(null);
@@ -1627,6 +1631,7 @@ function InfiniteCanvasPage() {
 
     useEffect(() => {
         const handlePaste = (event: ClipboardEvent) => {
+            if (layerEditorNodeId) return;
             const target = event.target instanceof Element ? event.target : null;
             if (target?.closest("input, textarea, select, [contenteditable='true'], [data-canvas-no-zoom]")) return;
 
@@ -1653,6 +1658,7 @@ function InfiniteCanvasPage() {
         };
 
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (layerEditorNodeId) return;
             const target = event.target instanceof Element ? event.target : null;
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || target?.closest("[contenteditable='true'],[data-canvas-no-zoom]")) return;
 
@@ -1727,7 +1733,7 @@ function InfiniteCanvasPage() {
             window.removeEventListener("paste", handlePaste);
             window.removeEventListener("keydown", handleKeyDown);
         };
-    }, [copySelectedNodes, createTextNodeFromClipboard, deleteConnection, deleteNodes, getCanvasCenter, importAPlusImages, message, pasteCopiedNodes, pasteImageFile, redoCanvas, selectedConnectionId, setConnecting, undoCanvas]);
+    }, [copySelectedNodes, createTextNodeFromClipboard, deleteConnection, deleteNodes, getCanvasCenter, importAPlusImages, layerEditorNodeId, message, pasteCopiedNodes, pasteImageFile, redoCanvas, selectedConnectionId, setConnecting, undoCanvas]);
 
     const handleConnectStart = useCallback(
         (event: ReactMouseEvent, nodeId: string, handleType: "source" | "target") => {
@@ -2495,10 +2501,10 @@ function InfiniteCanvasPage() {
                     try {
                         const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(xiaohaSourceImages, imageFeature, featurePrompt, controller.signal, modelHdMethod, sourceNode?.metadata?.fontBoxes, posterFusionPrimaryReferencePercent, seedreamSettings) : null;
                         if (imageFeature === "seedream_layers" && aPlusResult) {
-                            const layers = await storeSeedreamLayerNodes(aPlusResult, outputNode, controller.signal);
-                            setNodes((prev) => [...prev.map((node) => node.id === outputId ? layers[0] : node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node), ...layers.slice(1)]);
-                            setConnections((prev) => [...prev, ...layers.slice(1).map((layer) => ({ id: nanoid(), fromNodeId: nodeId, toNodeId: layer.id }))]);
-                            message.success(`图层分离完成，共 ${layers.length} 张（含底图）`);
+                            const layerNode = await storeSeedreamLayerNode(aPlusResult, outputNode, controller.signal);
+                            setNodes((prev) => prev.map((node) => node.id === outputId ? layerNode : node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node));
+                            setLayerEditorNodeId(outputId);
+                            message.success("图层分离完成，可在图层画布中调整并保存");
                             return;
                         }
                         const outputImages = aPlusResult?.images || [await requestXiaohaImageFeature(
@@ -2908,9 +2914,9 @@ function InfiniteCanvasPage() {
                 if (retryAPlusFeature || retryXiaohaFeature) {
                     const aPlusResult = retryAPlusFeature ? await requestXiaohaAPlusFeature(retryImages, retryAPlusFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, undefined, savedImageMetadata?.posterFusionPrimaryReferencePercent, savedImageMetadata?.seedream) : null;
                     if (retryAPlusFeature === "seedream_layers" && aPlusResult) {
-                        const layers = await storeSeedreamLayerNodes(aPlusResult, { ...node, metadata: savedImageMetadata }, controller.signal);
-                        setNodes((prev) => [...prev.map((item) => item.id === node.id ? layers[0] : item), ...layers.slice(1)]);
-                        setConnections((prev) => [...prev, ...layers.slice(1).map((layer) => ({ id: nanoid(), fromNodeId: sourceNode.id, toNodeId: layer.id }))]);
+                        const layerNode = await storeSeedreamLayerNode(aPlusResult, { ...node, metadata: savedImageMetadata }, controller.signal);
+                        setNodes((prev) => prev.map((item) => item.id === node.id ? layerNode : item));
+                        setLayerEditorNodeId(node.id);
                         return;
                     }
                     const resultImage = retryXiaohaFeature
@@ -3214,6 +3220,7 @@ function InfiniteCanvasPage() {
                                         onConfigChange={handleConfigNodeChange}
                                         onGenerate={handleGenerateNode}
                                         onStop={confirmStopGeneration}
+                                        onEditLayers={setLayerEditorNodeId}
                                         onRemoveSlotImage={(imageId, isBase) => {
                                             setConnections(prev => prev.filter(edge => !(edge.fromNodeId === imageId && edge.toNodeId === panelNode.id)));
                                             setNodes(prev => prev.filter(item => item.id !== imageId || !internalInputs.has(imageId) || connectionsRef.current.some(edge => edge.fromNodeId === imageId && edge.toNodeId !== panelNode.id)).map(item => {
@@ -3442,6 +3449,12 @@ function InfiniteCanvasPage() {
                     <p className="text-sm opacity-60">这会删除当前画布上的所有节点和连线。</p>
                 </Modal>
 
+                {layerEditorNode?.metadata?.seedreamLayerProject ? <CanvasSeedreamLayerEditor
+                    key={layerEditorNode.id} nodeId={layerEditorNode.id} project={layerEditorNode.metadata.seedreamLayerProject}
+                    onClose={() => setLayerEditorNodeId(null)}
+                    onSave={(image, project) => setNodes((prev) => prev.map((node) => node.id === layerEditorNode.id
+                        ? { ...node, metadata: { ...node.metadata, ...imageMetadata(image), seedreamLayerProject: project } } : node))}
+                /> : null}
                 <AssetPickerModal open={assetPickerOpen} onInsert={handleAssetInsert} onClose={() => setAssetPickerOpen(false)} />
             </section>
         </main>

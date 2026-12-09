@@ -78,8 +78,7 @@ export type SeedreamLayer = {
 
 export type CanvasNodeMetadata = {
     seedream?: CanvasSeedreamSettings;
-    seedreamLayer?: SeedreamLayer;
-    seedreamLayerArchive?: { storageKey: string };
+    seedreamLayerProject?: SeedreamLayerProject;
     posterFusionPrimaryReferencePercent?: number;
     fontBoxes?: number[][];
     referenceAnalysis?: Record<string, string>;
@@ -130,6 +129,20 @@ export type CanvasNodeMetadata = {
     bytes?: number;
     durationMs?: number;
     groupId?: string;
+};
+
+export type SeedreamLayerDocument = {
+    version: 1;
+    width: number;
+    height: number;
+    // Bottom to top, matching the shared layer editor.
+    layers: { id: string; x: number; y: number; width: number; height: number; visible: boolean; locked: boolean }[];
+};
+
+export type SeedreamLayerProject = {
+    assets: { id: string; name: string; storageKey: string; layer: SeedreamLayer }[];
+    original: SeedreamLayerDocument;
+    document: SeedreamLayerDocument;
 };
 
 export type CanvasNodeData = {
