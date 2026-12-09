@@ -4,11 +4,12 @@ import { resolveMediaUrl } from "@/services/file-storage";
 import { saveAs } from "file-saver";
 import { useEffect, useState } from "react";
 import { ArrowUp, Settings2, Square } from "lucide-react";
-import { Button, InputNumber, Popover, Select } from "antd";
+import { Button, Checkbox, InputNumber, Popover, Select, Slider } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
 import {
     DEFAULT_MODEL_HD_METHOD,
+    DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT,
     DEFAULT_XIAOHA_IMAGE_FEATURE,
     getXiaohaImageFeatureOption,
     IMAGE_PROCESSING_MODEL_OPTIONS,
@@ -22,10 +23,12 @@ import { defaultConfig, modelAvailableForCapability, useConfigStore, useEffectiv
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasPromptLibrary } from "./canvas-prompt-library";
+import { CanvasSeedreamMarkEditor } from "./canvas-seedream-mark-editor";
+import { hasSeedreamEditInstructions, seedreamSettingsForSource } from "@/lib/canvas/seedream-tools";
 import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
-import { CanvasNodeType, type CanvasGenerationMode, type CanvasModelHdMethod, type CanvasNodeData, type CanvasXiaohaImageFeature } from "@/types/canvas";
+import { CanvasNodeType, type CanvasGenerationMode, type CanvasModelHdMethod, type CanvasNodeData, type CanvasSeedreamSettings, type CanvasXiaohaImageFeature } from "@/types/canvas";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 
 export type CanvasNodeGenerationMode = CanvasGenerationMode;
@@ -59,6 +62,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
             : DEFAULT_XIAOHA_IMAGE_FEATURE;
     const imageFeatureOption = getXiaohaImageFeatureOption(imageFeature);
     const isModelHd = imageFeature === "modelHd";
+    const primaryReferencePercent = node.metadata?.posterFusionPrimaryReferencePercent ?? DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT;
     const modelHdMethod = node.metadata?.modelHdMethod || DEFAULT_MODEL_HD_METHOD;
     const connectedImageCount = mentionReferences.filter((reference) => reference.kind === "image" && reference.nodeId !== node.id).length;
     const inputImageCount = connectedImageCount + Number(hasImageContent);
@@ -74,6 +78,10 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const replaceSlots = fontSlot || imageFeature === "a_plus_style_model_replace" && !node.metadata?.generationType;
     const sellingSlots = replaceSlots || node.id === WORKFLOW_START_ID && imageFeature === "a_plus_first_screen_selling_points";
     const images = mentionReferences.filter(ref => ref.kind === "image" && ref.nodeId !== node.id);
+    const markSource = hasImageContent ? { nodeId: node.id, previewUrl: node.metadata?.content, storageKey: node.metadata?.storageKey } : images[0];
+    const seedreamSettings = seedreamSettingsForSource(node.metadata?.seedream, markSource?.nodeId || "", markSource?.storageKey);
+    const isSeedreamTool = imageFeature === "seedream_layers" || imageFeature === "seedream_mark_edit";
+    const updateSeedreamSettings = (patch: Partial<CanvasSeedreamSettings>) => onConfigChange(node.id, { seedream: { ...seedreamSettings, ...patch } });
     const base = hasImageContent ? { nodeId: node.id, previewUrl: node.metadata?.content, title: "首屏底稿" }
         : node.metadata?.sellingBaseId === undefined ? images[0] : images.find(ref => ref.nodeId === node.metadata?.sellingBaseId);
     const materials = images.filter(ref => ref.nodeId !== base?.nodeId);
@@ -85,6 +93,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
         Number(node.metadata?.outpaintRight ?? 100);
     const isEditingExistingContent = hasTextContent || hasImageContent;
     const [prompt, setPrompt] = useState(isEditingExistingContent ? "" : node.metadata?.prompt || "");
+    const hasMarkInstructions = imageFeature !== "seedream_mark_edit" || hasSeedreamEditInstructions(prompt, seedreamSettings);
 
     useEffect(() => {
         setPrompt(isEditingExistingContent ? "" : node.metadata?.prompt || "");
@@ -99,6 +108,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
         const text = prompt.trim();
         if (
             isRunning ||
+            !hasMarkInstructions ||
             (isXiaohaImage && (!hasInputImage || !hasRequiredReference || (imageFeatureOption.promptRequired && !text) || (imageFeature === "outpaint" && outpaintTotal <= 0))) ||
             (!isXiaohaImage && !text)
         ) return;
@@ -106,7 +116,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
         setPrompt("");
     };
     const canSubmit = isXiaohaImage
-        ? hasInputImage && hasRequiredReference && (!imageFeatureOption.promptRequired || Boolean(prompt.trim())) && (imageFeature !== "outpaint" || outpaintTotal > 0)
+        ? hasInputImage && hasRequiredReference && hasMarkInstructions && (!imageFeatureOption.promptRequired || Boolean(prompt.trim())) && (imageFeature !== "outpaint" || outpaintTotal > 0)
         : Boolean(prompt.trim());
 
     if (node.metadata?.referenceAnalysis && node.type === CanvasNodeType.Text) {
@@ -129,7 +139,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
 
     return (
         <div
-            className="rounded-2xl border p-3 shadow-2xl backdrop-blur"
+            className={`rounded-2xl border p-3 shadow-2xl backdrop-blur ${isSeedreamTool ? "max-h-[75vh] overflow-y-auto" : ""}`}
             style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
@@ -145,7 +155,9 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                             label: `${option.label}${option.requiresReference ? " · 需参考图" : ""}`,
                         }))}
                         popupMatchSelectWidth={240}
-                        onChange={(value) => onConfigChange(node.id, { imageFunction: value as CanvasXiaohaImageFeature })}
+                        onChange={(value) => onConfigChange(node.id, { imageFunction: value as CanvasXiaohaImageFeature,
+                            ...(value === "seedream_mark_edit" && node.metadata?.seedream?.size === "auto" ? { seedream: { ...node.metadata.seedream, size: "2K" } } : {}),
+                        })}
                     />}
                     {!imageFeatureOption.fixedEngine ? (
                         <ModelPicker
@@ -167,6 +179,10 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 const url = await resolveMediaUrl(node.metadata?.psdFile?.storageKey);
                 if (url) saveAs(await (await fetch(url)).blob(), `${node.title || "A-plus"}.psd`);
             }}>下载分层PSD</Button> : null}
+            {node.metadata?.seedreamLayerArchive ? <Button className="mb-2" onClick={async () => {
+                const url = await resolveMediaUrl(node.metadata?.seedreamLayerArchive?.storageKey);
+                if (url) saveAs(await (await fetch(url)).blob(), "图层分离素材.zip");
+            }}>下载全部图层及位置信息</Button> : null}
             {sellingSlots && <div className={replaceSlots ? "mb-3 grid grid-cols-2 gap-2" : "mb-3 grid gap-2"}>
                 {(["base", "selling"] as const).map(role => {
                     const isBase = role === "base";
@@ -206,6 +222,45 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 {hasImageContent ? <span>1. 当前节点图片</span> : null}
                 {mentionReferences.filter((reference) => reference.kind === "image" && reference.nodeId !== node.id).map((reference, index) => <span key={reference.nodeId} className="truncate" title={reference.title}>{index + 1 + Number(hasImageContent)}. {reference.title}</span>)}
             </div> : null}
+            {isXiaohaImage && isSeedreamTool ? <div className="mb-3 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                    <span>分辨率</span>
+                    <Select size="small" aria-label="Seedream 分辨率" disabled={isRunning} className="min-w-28"
+                        value={seedreamSettings.size || (imageFeature === "seedream_layers" ? "auto" : "2K")}
+                        options={(imageFeature === "seedream_layers" ? ["auto", "1K", "1.5K", "2K"] : ["1K", "1.5K", "2K"]).map(value => ({ value, label: value === "auto" ? "自动" : value }))}
+                        onChange={(size) => updateSeedreamSettings({ size: size as CanvasSeedreamSettings["size"] })} />
+                    {imageFeature === "seedream_layers" ? <>
+                        <span>最多图片数（含底图）</span>
+                        <InputNumber size="small" aria-label="最多图片数（含底图）" min={2} max={100} step={1} precision={0} value={seedreamSettings.maxImages ?? 30} disabled={isRunning}
+                            onChange={(value) => updateSeedreamSettings({ maxImages: value ?? 30 })} />
+                        <Checkbox checked={seedreamSettings.textRecognition ?? false} disabled={isRunning} onChange={(event) => updateSeedreamSettings({ textRecognition: event.target.checked })}>识别图层文字</Checkbox>
+                    </> : <Select size="small" aria-label="编辑结果背景" className="min-w-28" disabled={isRunning} value={seedreamSettings.background || "opaque"}
+                        options={[{ value: "opaque", label: "不透明背景" }, { value: "auto", label: "自动背景" }, { value: "transparent", label: "透明 PNG" }]}
+                        onChange={(background) => updateSeedreamSettings({ background: background as CanvasSeedreamSettings["background"] })} />}
+                </div>
+                {imageFeature === "seedream_mark_edit" && markSource?.previewUrl ? <CanvasSeedreamMarkEditor key={seedreamSettings.markSource} dataUrl={markSource.previewUrl}
+                    settings={seedreamSettings} disabled={isRunning} onChange={(seedream) => onConfigChange(node.id, { seedream })} /> : null}
+            </div> : null}
+            {isXiaohaImage && imageFeature === "poster_fusion" ? <div className="mb-3 text-xs">
+                <div className="flex flex-wrap justify-between gap-1">
+                    <span>第1张图参考 {primaryReferencePercent}%</span>
+                    <span>其余参考图合计 {100 - primaryReferencePercent}%</span>
+                </div>
+                <Slider min={0} max={100} step={1} value={primaryReferencePercent} disabled={isRunning}
+                    ariaLabelForHandle="第1张图参考程度" tooltip={{ formatter: (value) => `${value}%` }}
+                    onChange={(value) => onConfigChange(node.id, { posterFusionPrimaryReferencePercent: value })} />
+                <p className="mb-2 opacity-65">比例调节构图与风格；主体、品牌和核心文案始终来自第1张图。</p>
+                <details>
+                    <summary className="cursor-pointer">固定设计要求（每次生成自动应用）</summary>
+                    <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 opacity-75">
+                        <li>仅一个主标题，字号最大，其余为副标题、小字或花体装饰。</li>
+                        <li>有模特时仅一个主模特作为焦点，其他模特只作装饰或填充。</li>
+                        <li>减少冗余文字；字体不超过3种，装饰不超过3类，不遮挡主标题和主模特。</li>
+                        <li>主色：辅助色：点缀色约为6:3:1。</li>
+                        <li>禁止滥用光效、光晕、炫光和闪光点。</li>
+                    </ol>
+                </details>
+            </div> : null}
             {fontSlot && base?.previewUrl && <div className="mb-2 max-h-80 overflow-auto">
                 <p>在原图上拖动框选文字，可多选</p>
                 <div className="relative touch-none select-none" onPointerDown={e=>{
@@ -233,7 +288,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 onSubmit={submit}
                 className="thin-scrollbar h-24 w-full resize-none rounded-xl border px-3 py-2 text-sm leading-5 outline-none"
                 style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}
-                placeholder={promptPlaceholder(mode, hasInputImage, hasTextContent, imageFeature, imageFeatureOption.label, hasRequiredReference)}
+                placeholder={imageFeature === "seedream_layers" ? "拆分要求（选填）：例如将商品、标题和装饰分别拆成独立图层" : imageFeature === "seedream_mark_edit" ? "编辑要求：例如将箭头指向的商品改为蓝色；已逐项填写时可留空" : promptPlaceholder(mode, hasInputImage, hasTextContent, imageFeature, imageFeatureOption.label, hasRequiredReference)}
             />
 
             <div className="mt-2 flex min-w-0 items-center justify-between gap-2">
@@ -241,7 +296,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     {!isXiaohaImage ? <CanvasPromptLibrary onSelect={updatePrompt} /> : (
                         <span className="truncate text-xs opacity-60">{hasRequiredReference ? imageFeatureOption.label : "请先连接参考图"}</span>
                     )}
-                    {isXiaohaImage && isAPlusFeature(imageFeature) ? imageFeature === "a_plus_first_screen_selling_points" ? null : <span className="text-xs opacity-60">{fontSlot ? "Seedream 5.5" : isReferenceReverse ? "视觉反推" : "Nano Banana 2.1"}</span> : mode === "video" ? (
+                    {isXiaohaImage && isAPlusFeature(imageFeature) ? imageFeature === "a_plus_first_screen_selling_points" ? null : <span className="text-xs opacity-60">{fontSlot || isSeedreamTool ? "Seedream 5.5" : isReferenceReverse ? "视觉反推" : "Nano Banana 2.1"}</span> : mode === "video" ? (
                         <>
                             <ModelPicker config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability="video" onMissingConfig={() => openConfigDialog(true)} />
                             <CanvasVideoSettingsPopover config={config} buttonClassName="!h-10 !max-w-[170px] !justify-start !rounded-full !px-3" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />

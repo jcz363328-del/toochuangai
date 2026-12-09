@@ -145,7 +145,7 @@ export function CanvasToolbar({
             </div>
 
             {modulesOpen ? (
-                <div className="pointer-events-auto absolute bottom-[72px] z-30 w-[286px] -translate-x-1/2 rounded-xl border p-2.5 shadow-xl backdrop-blur" style={{ left: "50%", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}>
+                <div className="pointer-events-auto absolute bottom-[72px] z-30 max-h-[70vh] w-[286px] -translate-x-1/2 overflow-y-auto rounded-xl border p-2.5 shadow-xl backdrop-blur" style={{ left: "50%", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}>
                     <div className="px-1 pb-2 text-sm font-medium opacity-65">功能模块</div>
                     {A_PLUS_IMAGE_FEATURE_OPTIONS.map((option) => (
                         <button key={option.value} type="button" className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm"

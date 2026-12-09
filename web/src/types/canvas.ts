@@ -41,8 +41,11 @@ export type CanvasXiaohaImageFeature =
     | "main_image_a_plus"
     | "a_plus_reference_lab"
     | "seedream_coordinate_edit"
+    | "seedream_layers"
+    | "seedream_mark_edit"
     | "a_plus_style_model_replace"
     | "a_plus_first_screen_selling_points"
+    | "poster_fusion"
     | "amazon_to_walmart_a_plus"
     | "a_plus_hero_style_reverse"
     | "amazon_a_plus"
@@ -51,7 +54,33 @@ export type CanvasXiaohaImageFeature =
 export type CanvasImageFunction = "generate" | CanvasXiaohaImageFeature;
 export type CanvasModelHdMethod = "nano-banana-2" | "seedream-5-5";
 
+export type SeedreamMark = {
+    type: "point" | "rect" | "arrow" | "ellipse" | "brush";
+    points: [number, number][];
+};
+
+export type CanvasSeedreamSettings = {
+    size?: "auto" | "1K" | "1.5K" | "2K";
+    maxImages?: number;
+    textRecognition?: boolean;
+    background?: "opaque" | "auto" | "transparent";
+    marks?: SeedreamMark[];
+    regionNotes?: Record<string, string>;
+    markSource?: string;
+};
+
+export type SeedreamLayer = {
+    z_index: number;
+    name?: string;
+    bounding_box?: { absolute?: number[]; normalized?: number[] };
+    [key: string]: unknown;
+};
+
 export type CanvasNodeMetadata = {
+    seedream?: CanvasSeedreamSettings;
+    seedreamLayer?: SeedreamLayer;
+    seedreamLayerArchive?: { storageKey: string };
+    posterFusionPrimaryReferencePercent?: number;
     fontBoxes?: number[][];
     referenceAnalysis?: Record<string, string>;
     referenceFields?: string[];

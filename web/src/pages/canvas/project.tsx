@@ -8,6 +8,7 @@ import { saveAs } from "file-saver";
 import { requestEdit, requestGeneration, requestImageQuestion } from "@/services/api/image";
 import {
     DEFAULT_MODEL_HD_METHOD,
+    DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT,
     isAPlusFeature,
     getAPlusImageInputRule,
     requestXiaohaAPlusFeature,
@@ -33,6 +34,7 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-image-data";
 import { fitNodeSize, nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
+import { hasSeedreamEditInstructions, seedreamSettingsForSource, storeSeedreamLayerNodes } from "@/lib/canvas/seedream-tools";
 import { App, Button, Dropdown, Modal } from "antd";
 import { NODE_DEFAULT_SIZE, getNodeSpec } from "@/constant/canvas";
 import { ActiveConnectionPath, ConnectionPath } from "@/components/canvas/canvas-connections";
@@ -2319,7 +2321,9 @@ function InfiniteCanvasPage() {
                   : DEFAULT_XIAOHA_IMAGE_FEATURE;
             const isReferenceNode = imageFeature === "reference_reverse" || imageFeature === "reference_compose";
             const imageFeatureOption = getXiaohaImageFeatureOption(imageFeature);
-            const modelHdMethod = sourceNode?.metadata?.modelHdMethod || DEFAULT_MODEL_HD_METHOD;
+            const isSeedreamTool = imageFeature === "seedream_layers" || imageFeature === "seedream_mark_edit";
+            const modelHdMethod = isSeedreamTool ? "seedream-5-5" : imageFeature === "poster_fusion" ? DEFAULT_MODEL_HD_METHOD : sourceNode?.metadata?.modelHdMethod || DEFAULT_MODEL_HD_METHOD;
+            const posterFusionPrimaryReferencePercent = sourceNode?.metadata?.posterFusionPrimaryReferencePercent ?? DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT;
             const sourceImage: ReferenceImage | undefined = isXiaohaImage && sourceNode?.metadata?.content
                 ? {
                       id: sourceNode.id,
@@ -2337,6 +2341,7 @@ function InfiniteCanvasPage() {
                 : sourceImage
                   ? [sourceImage, ...connectedSourceImages.filter((image) => image.id !== sourceImage.id)]
                   : isAPlusFeature(imageFeature) ? connectedSourceImages : [];
+            const seedreamSettings = isSeedreamTool ? seedreamSettingsForSource(sourceNode?.metadata?.seedream, xiaohaSourceImages[0]?.id || "", xiaohaSourceImages[0]?.storageKey) : undefined;
             if ((imageFeature === "seedream_coordinate_edit" || imageFeature === "a_plus_style_model_replace" || nodeId === WORKFLOW_START_ID && imageFeature === "a_plus_first_screen_selling_points") && !sourceImage && sourceNode?.metadata?.sellingBaseId !== undefined) {
                 const baseIndex = xiaohaSourceImages.findIndex(image => image.id === sourceNode.metadata?.sellingBaseId);
                 if (baseIndex < 0) { message.warning(imageFeature === "a_plus_style_model_replace" ? "请先上传首屏风格参考" : "请先上传首屏底稿"); return; }
@@ -2437,6 +2442,7 @@ function InfiniteCanvasPage() {
                     const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                     const parentPosition = sourceNode?.position || { x: 0, y: 0 };
                     const featurePrompt = isModelHdModule ? (sourceNode?.metadata?.composerContent ?? sourceNode?.metadata?.prompt ?? "").trim() : isAPlusFeature(imageFeature) ? effectivePrompt : prompt.trim();
+                    if (imageFeature === "seedream_mark_edit" && !hasSeedreamEditInstructions(featurePrompt, seedreamSettings!)) throw new Error("请填写整体编辑要求，或填写每个标记的要求");
                     const modelLabel = (imageFeature === "modelHd" ? MODEL_HD_METHOD_OPTIONS : IMAGE_PROCESSING_MODEL_OPTIONS).find((option) => option.value === modelHdMethod)?.label;
                     const actionLabel = imageFeatureOption.fixedEngine || !modelLabel ? imageFeatureOption.label : `${imageFeatureOption.label} · ${modelLabel}`;
                     const outpaintSettings = {
@@ -2448,46 +2454,53 @@ function InfiniteCanvasPage() {
                     pendingChildIds = [outputId];
                     const sourceTitleNode = nodesRef.current.find((item) => item.id === xiaohaSourceImages[0]?.id) || sourceNode;
                     const sourceTitle = sourceTitleNode?.metadata?.sourceTitle || sourceTitleNode?.title || "";
-                    setNodes((prev) => [
-                        ...prev,
-                        {
-                            id: outputId,
-                            type: CanvasNodeType.Image,
-                            title: `${imageFeatureOption.label}结果`,
-                            position: { x: parentPosition.x + (sourceNode?.width || imageConfig.width) + 96, y: parentPosition.y },
-                            width: imageConfig.width,
-                            height: imageConfig.height,
-                            metadata: {
-                                prompt: featurePrompt || imageFeatureOption.label,
-                                status: NODE_STATUS_LOADING,
-                                generationType: "edit",
-                                imageFunction: imageFeature,
-                                sourceTitle,
-                                modelHdMethod,
-                                model:
-                                    imageFeature === "jimeng_hd_upscale"
-                                        ? "即梦智能超清 8K"
-                                        : imageFeature === "background_cutout"
-                                          ? "智能抠图专用接口"
-                                          : modelHdMethod === "seedream-5-5"
-                                            ? "doubao-seedream-5-5-261028"
-                                            : "gemini-nano-banana-2.1",
-                                size: imageFeature === "modelHd" ? "原图尺寸" : imageFeature === "jimeng_hd_upscale" ? "8K" : imageFeature === "outpaint" ? "扩展画布" : "自动",
-                                count: 1,
-                                references: xiaohaSourceImages.map(referenceUrl).filter((value): value is string => Boolean(value)),
-                                outpaintTop: imageFeature === "outpaint" ? outpaintSettings.top : undefined,
-                                outpaintBottom: imageFeature === "outpaint" ? outpaintSettings.bottom : undefined,
-                                outpaintLeft: imageFeature === "outpaint" ? outpaintSettings.left : undefined,
-                                outpaintRight: imageFeature === "outpaint" ? outpaintSettings.right : undefined,
-                            },
+                    const outputNode: CanvasNodeData = {
+                        id: outputId,
+                        type: CanvasNodeType.Image,
+                        title: `${imageFeatureOption.label}结果`,
+                        position: { x: parentPosition.x + (sourceNode?.width || imageConfig.width) + 96, y: parentPosition.y },
+                        width: imageConfig.width,
+                        height: imageConfig.height,
+                        metadata: {
+                            prompt: isSeedreamTool ? featurePrompt : featurePrompt || imageFeatureOption.label,
+                            status: NODE_STATUS_LOADING,
+                            generationType: "edit",
+                            imageFunction: imageFeature,
+                            seedream: seedreamSettings,
+                            posterFusionPrimaryReferencePercent: imageFeature === "poster_fusion" ? posterFusionPrimaryReferencePercent : undefined,
+                            sourceTitle,
+                            modelHdMethod,
+                            model:
+                                imageFeature === "jimeng_hd_upscale"
+                                    ? "即梦智能超清 8K"
+                                    : imageFeature === "background_cutout"
+                                      ? "智能抠图专用接口"
+                                      : modelHdMethod === "seedream-5-5"
+                                        ? "doubao-seedream-5-5-261028"
+                                        : "gemini-nano-banana-2.1",
+                            size: imageFeature === "modelHd" ? "原图尺寸" : imageFeature === "jimeng_hd_upscale" ? "8K" : imageFeature === "outpaint" ? "扩展画布" : "自动",
+                            count: 1,
+                            references: xiaohaSourceImages.map(referenceUrl).filter((value): value is string => Boolean(value)),
+                            outpaintTop: imageFeature === "outpaint" ? outpaintSettings.top : undefined,
+                            outpaintBottom: imageFeature === "outpaint" ? outpaintSettings.bottom : undefined,
+                            outpaintLeft: imageFeature === "outpaint" ? outpaintSettings.left : undefined,
+                            outpaintRight: imageFeature === "outpaint" ? outpaintSettings.right : undefined,
                         },
-                    ]);
+                    };
+                    setNodes((prev) => [...prev, outputNode]);
                     setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: outputId }]);
                     setSelectedNodeIds(new Set([outputId]));
                     setSelectedConnectionId(null);
                     const controller = startGenerationRequest(outputId, nodeId, nodeId, runController);
                     try {
-                        const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(xiaohaSourceImages, imageFeature, featurePrompt, controller.signal, modelHdMethod, sourceNode?.metadata?.fontBoxes) : null;
+                        const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(xiaohaSourceImages, imageFeature, featurePrompt, controller.signal, modelHdMethod, sourceNode?.metadata?.fontBoxes, posterFusionPrimaryReferencePercent, seedreamSettings) : null;
+                        if (imageFeature === "seedream_layers" && aPlusResult) {
+                            const layers = await storeSeedreamLayerNodes(aPlusResult, outputNode, controller.signal);
+                            setNodes((prev) => [...prev.map((node) => node.id === outputId ? layers[0] : node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node), ...layers.slice(1)]);
+                            setConnections((prev) => [...prev, ...layers.slice(1).map((layer) => ({ id: nanoid(), fromNodeId: nodeId, toNodeId: layer.id }))]);
+                            message.success(`图层分离完成，共 ${layers.length} 张（含底图）`);
+                            return;
+                        }
                         const outputImages = aPlusResult?.images || [await requestXiaohaImageFeature(
                             xiaohaSourceImages,
                             imageFeature,
@@ -2850,15 +2863,16 @@ function InfiniteCanvasPage() {
                       }
                     : { ...buildGenerationConfig(effectiveConfig, sourceNode, node.type === CanvasNodeType.Text ? "text" : node.type === CanvasNodeType.Video ? "video" : node.type === CanvasNodeType.Audio ? "audio" : "image"), count: "1" };
             const retrySellingPoints = savedImageMetadata?.generationType === "edit" && savedImageMetadata.imageFunction === "a_plus_first_screen_selling_points";
+            const retryAPlusFeature = savedImageMetadata?.generationType === "edit" && (savedImageMetadata.imageFunction === "a_plus_first_screen_selling_points" || savedImageMetadata.imageFunction === "poster_fusion" || savedImageMetadata.imageFunction === "seedream_layers" || savedImageMetadata.imageFunction === "seedream_mark_edit") ? savedImageMetadata.imageFunction : undefined;
             const retryXiaohaFeature = savedImageMetadata?.generationType === "edit" && savedImageMetadata.imageFunction && savedImageMetadata.imageFunction !== "generate" && !isAPlusFeature(savedImageMetadata.imageFunction) ? savedImageMetadata.imageFunction : undefined;
-            if (!retrySellingPoints && !retryXiaohaFeature && !isAiConfigReady(generationConfig, generationConfig.model)) {
+            if (!retryAPlusFeature && !retryXiaohaFeature && !isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true);
                 return;
             }
 
             const context = hasSavedImageMetadata ? null : await hydrateNodeGenerationContext(buildNodeGenerationContext(sourceNode.id, nodesRef.current, connectionsRef.current, sourceNode.metadata?.prompt || node.metadata?.prompt || ""));
             const prompt = (savedImageMetadata?.prompt || context?.prompt || "").trim();
-            if (!prompt) {
+            if (!prompt && retryAPlusFeature !== "seedream_layers" && !(retryAPlusFeature === "seedream_mark_edit" && hasSeedreamEditInstructions(prompt, savedImageMetadata?.seedream || {}))) {
                 message.warning("找不到提示词，无法重试");
                 return;
             }
@@ -2891,7 +2905,14 @@ function InfiniteCanvasPage() {
             const controller = startGenerationRequest(node.id, sourceNode.id, node.id);
 
             try {
-                if (retrySellingPoints || retryXiaohaFeature) {
+                if (retryAPlusFeature || retryXiaohaFeature) {
+                    const aPlusResult = retryAPlusFeature ? await requestXiaohaAPlusFeature(retryImages, retryAPlusFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, undefined, savedImageMetadata?.posterFusionPrimaryReferencePercent, savedImageMetadata?.seedream) : null;
+                    if (retryAPlusFeature === "seedream_layers" && aPlusResult) {
+                        const layers = await storeSeedreamLayerNodes(aPlusResult, { ...node, metadata: savedImageMetadata }, controller.signal);
+                        setNodes((prev) => [...prev.map((item) => item.id === node.id ? layers[0] : item), ...layers.slice(1)]);
+                        setConnections((prev) => [...prev, ...layers.slice(1).map((layer) => ({ id: nanoid(), fromNodeId: sourceNode.id, toNodeId: layer.id }))]);
+                        return;
+                    }
                     const resultImage = retryXiaohaFeature
                         ? await requestXiaohaImageFeature(retryImages, retryXiaohaFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, {
                               top: savedImageMetadata?.outpaintTop ?? 0,
@@ -2899,7 +2920,7 @@ function InfiniteCanvasPage() {
                               left: savedImageMetadata?.outpaintLeft ?? 0,
                               right: savedImageMetadata?.outpaintRight ?? 0,
                           })
-                        : (await requestXiaohaAPlusFeature(retryImages, "a_plus_first_screen_selling_points", prompt, controller.signal, savedImageMetadata?.modelHdMethod)).images[0];
+                        : aPlusResult!.images[0];
                     const uploaded = await uploadImage(resultImage);
                     const dimensions = fitNodeSize(uploaded.width, uploaded.height, node.width, node.height);
                     setNodes(prev => prev.map(item => item.id === node.id
