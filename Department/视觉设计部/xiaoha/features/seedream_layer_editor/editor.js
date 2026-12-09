@@ -2,8 +2,11 @@
   const el = id => document.getElementById(id);
   const clone = value => JSON.parse(JSON.stringify(value));
   const send = (type, data = {}) => window.parent.postMessage({isStreamlitMessage: true, type, ...data}, '*');
+  const canvasHost = new URLSearchParams(window.location.search).get('host') === 'canvas';
+  const sendCanvas = (type, data = {}) => window.parent.postMessage({type: 'xiaoha-layer:' + type, ...data}, window.location.origin);
   let lastFrameHeight = 0;
   const frameHeight = () => {
+    if (canvasHost) return;
     const height = Math.ceil(document.body.getBoundingClientRect().height);
     if (height !== lastFrameHeight) { lastFrameHeight = height; send('streamlit:setFrameHeight', {height}); }
   };
@@ -67,6 +70,11 @@
     renderList(); select(selected); layer.batchDraw();
   }
   function publish() {
+    if (canvasHost) {
+      sendCanvas('change', {signature, document: clone(documentState)});
+      status('有未保存的修改 · 点击“保存到画布”应用');
+      return;
+    }
     pendingToken = Date.now().toString(36) + '-' + (++revision);
     status('正在保存…');
     send('streamlit:setComponentValue', {value: {signature, token: pendingToken, document: clone(documentState)}, dataType: 'json'});
@@ -143,9 +151,13 @@
         node.on('mouseleave', () => { el('stage').style.cursor = 'default'; });
       }
       loaded = true; apply(); fit();
+      if (canvasHost) sendCanvas('loaded', {signature});
       status(JSON.stringify(documentState) === JSON.stringify(original)
         ? '已按原图位置排列 · 底图默认锁定，可在图层列表解锁' : '已恢复保存的图层编辑');
-    } catch (error) { status(error.message, true); }
+    } catch (error) {
+      status(error.message, true);
+      if (canvasHost) sendCanvas('error', {signature, message: error.message});
+    }
     finally { if (sequence === loadSequence) el('layer-loading').hidden = true; }
   }
   for (const [id, direction] of [['up', 1], ['down', -1], ['front', Infinity], ['back', -Infinity]]) {
@@ -180,17 +192,23 @@
     }
   });
   window.addEventListener('message', event => {
-    if (event.source !== window.parent || event.data.type !== 'streamlit:render') return;
+    if (event.source !== window.parent || !event.data) return;
+    if (canvasHost ? event.origin !== window.location.origin || event.data.type !== 'xiaoha-layer:render' : event.data.type !== 'streamlit:render') return;
     const args = event.data.args || {}; disabled = Boolean(event.data.disabled);
+    if (canvasHost) {
+      document.body.classList.add('canvas-host');
+      for (const [name, color] of Object.entries(args.theme || {})) document.body.style.setProperty('--' + name, color);
+    }
     if (!el('waiting-style')) {
       const style = document.createElement('style'); style.id = 'waiting-style'; style.textContent = args.waiting_css || ''; document.head.appendChild(style);
       el('loading-animation').innerHTML = args.waiting_html || '';
     }
     if (args.signature !== signature) { load(args); return; }
     if (pendingToken && args.saved_token === pendingToken) { pendingToken = ''; status('已自动保存'); }
-    if (loaded) { for (const item of documentState.layers) nodes.get(item.id).draggable(!item.locked && !disabled); select(selected); }
+    if (loaded) apply();
   });
   new ResizeObserver(fit).observe(el('stage'));
   new ResizeObserver(frameHeight).observe(document.body);
-  send('streamlit:componentReady', {apiVersion: 1}); frameHeight();
+  if (canvasHost) sendCanvas('ready');
+  else { send('streamlit:componentReady', {apiVersion: 1}); frameHeight(); }
 })();

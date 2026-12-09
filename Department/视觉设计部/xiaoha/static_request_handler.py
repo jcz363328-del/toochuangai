@@ -52,6 +52,23 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
 
             request_url = urllib.parse.urlsplit(self.path)
             request_path = urllib.parse.unquote(request_url.path or "/").rstrip("/")
+            editor_prefix = f"{INFINITE_CANVAS_STATIC_ROUTE_PREFIX}/api/layer-editor/"
+            if request_path.startswith(editor_prefix):
+                # Only the shared editor's public assets are exposed, never task files.
+                asset = request_path[len(editor_prefix):]
+                content_types = {"index.html": "text/html", "editor.js": "text/javascript", "style.css": "text/css",
+                                 "vendor/konva-10.13.0.min.js": "text/javascript"}
+                if asset not in content_types:
+                    self.send_error(404)
+                    return
+                data = (Path(__file__).parent / "features" / "seedream_layer_editor" / asset).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", content_types[asset] + "; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if request_path == "/_xiaoha_static_health":
                 self.send_json({"service": "xiaoha-static", "canvas_ready": (Path(self.canvas_directory) / "index.html").exists()})
                 return
@@ -637,12 +654,17 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                                       str(payload.get("prompt") or "").strip()[:10000], username, payload.get("method"), payload.get("fontBoxes"),
                                       primary_reference_percent=payload.get("posterFusionPrimaryReferencePercent", 80),
                                       seedream_settings=payload.get("seedream"))
+                    layer_document = None
+                    if feature_key == "seedream_layers":
+                        from Department.视觉设计部.xiaoha.features.seedream_layer_canvas import initial_document
+                        layer_document = initial_document(result["layers"])
                     images = []
                     for image_url in result.get("images") or []:
                         data, mime = load_image_bytes_from_url(str(image_url))
                         images.append(image_bytes_to_data_url(data, mime or "image/png"))
                     self.send_json({"success": True, "image": images[0], "images": images,
                                     "layers": [{key: value for key, value in layer.items() if key != "source"} for layer in result.get("layers") or []],
+                                    "layerDocument": layer_document,
                                     "featureName": feature["name"], "text": str(result.get("text") or ""),
                                     "psdUrl": prepare_psd_download(SimpleNamespace(**get_runtime()), result, username)})
                     return

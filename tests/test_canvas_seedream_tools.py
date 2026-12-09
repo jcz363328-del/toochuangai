@@ -22,6 +22,29 @@ def handle(payload):
 
 
 class CanvasSeedreamToolsTests(unittest.TestCase):
+    def test_shared_layer_editor_assets_are_whitelisted(self):
+        handler = site.JimengStaticRequestHandler.__new__(site.JimengStaticRequestHandler)
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.send_error = Mock()
+        prefix = site.INFINITE_CANVAS_STATIC_ROUTE_PREFIX + '/api/layer-editor/'
+        for asset, mime in [('index.html', 'text/html'), ('editor.js', 'text/javascript'),
+                            ('style.css', 'text/css'), ('vendor/konva-10.13.0.min.js', 'text/javascript')]:
+            with self.subTest(asset=asset):
+                handler.path = prefix + asset + '?host=canvas'
+                handler.wfile = io.BytesIO()
+                handler.do_GET()
+                handler.send_response.assert_called_with(200)
+                handler.send_header.assert_any_call('Content-Type', mime + '; charset=utf-8')
+                self.assertGreater(len(handler.wfile.getvalue()), 100)
+        for asset in ['../seedream_tools.py', '%2e%2e/seedream_tools.py', 'vendor/../../seedream_tools.py', 'result.json']:
+            handler.path = prefix + asset
+            handler.wfile = io.BytesIO()
+            handler.do_GET()
+            handler.send_error.assert_called_with(404)
+            self.assertEqual(handler.wfile.getvalue(), b'')
+
     def test_layer_endpoint_preserves_order_alpha_geometry_and_recognized_text(self):
         assets = {'base': png(), 'layer': png((80, 60), (255, 0, 0, 128), 'RGBA')}
         layer = {'source': 'layer', 'z_index': 1, 'name': '商品',
@@ -40,6 +63,9 @@ class CanvasSeedreamToolsTests(unittest.TestCase):
         self.assertNotIn('source', response['layers'][1])
         self.assertEqual(response['layers'][1]['bounding_box'], layer['bounding_box'])
         self.assertEqual(response['layers'][1]['text_recognition'], {'text': '新品'})
+        self.assertEqual(response['layerDocument']['layers'][1], {
+            'id': 'layer-1', 'x': 100, 'y': 100, 'width': 80, 'height': 60, 'visible': True, 'locked': False})
+        self.assertTrue(response['layerDocument']['layers'][0]['locked'])
         raw, _ = site.decode_data_url(response['images'][1])
         self.assertEqual(raw, assets['layer'])
         with Image.open(io.BytesIO(raw)) as image:

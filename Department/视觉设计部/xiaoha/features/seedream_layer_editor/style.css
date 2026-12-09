@@ -42,6 +42,21 @@ aside {border-left:1px solid #2c3952;display:flex;flex-direction:column;min-widt
 .statusbar>span {white-space:nowrap;color:#637794}
 #status:not(.error)::before {content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:#70b7a0;margin-right:7px;vertical-align:middle}
 .error {color:#ffb4b4!important}
+body.canvas-host {color:var(--text);height:100vh;background:var(--panel)}
+.canvas-host .editor {height:100%;display:flex;flex-direction:column;border-color:var(--border);background:var(--panel)}
+.canvas-host .workspace {flex:1;min-height:0}
+.canvas-host #stage,.canvas-host aside {height:100%}
+.canvas-host #stage {background:var(--background)}
+.canvas-host aside,.canvas-host .statusbar {background:var(--panel)}
+.canvas-host button,.canvas-host input,.canvas-host select {background:var(--panel);border-color:var(--border);color:var(--text)}
+.canvas-host button:hover:not(:disabled),.canvas-host .layer-row:hover {background:var(--hover)}
+.canvas-host .layer-row.selected {background:var(--selected);border-color:var(--accent)}
+.canvas-host .toolbar,.canvas-host aside,.canvas-host .order,.canvas-host .properties,.canvas-host .statusbar {border-color:var(--border)}
+.canvas-host .toolbar .subtle,.canvas-host .panel-title small,.canvas-host .properties label,.canvas-host .properties>span,.canvas-host .statusbar,.canvas-host .statusbar>span {color:var(--muted)}
+.canvas-host .properties strong {color:var(--text)}
+.canvas-host .count {background:var(--hover);color:var(--muted)}
+.canvas-host .layer-loading {background:var(--panel)}
+.canvas-host .layer-select,.canvas-host .icon {background:transparent}
 @media(min-width:1300px) {#stage,aside {height:580px}}
 @media(max-width:760px) {
  .workspace {grid-template-columns:minmax(0,1fr) 195px}
