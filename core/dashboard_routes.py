@@ -266,6 +266,7 @@ def dashboard(
     )
     permission_debug_state = _permission_debug_session_state()
     can_video_claw = _current_user_has_permission('video_claw', user_id)
+    can_user_research = _current_user_has_permission('user_research', user_id)
     can_business_analysis = _current_user_has_permission('business_analysis', user_id)
     can_value_evaluation = _current_user_has_permission('value_evaluation', user_id)
     tier_identity_name = permission_debug_state['current_user_name'] or user_name
@@ -282,6 +283,7 @@ def dashboard(
                            user_department=user_department,
                            accessible_functions=accessible_functions,
                            can_video_claw=can_video_claw,
+                           can_user_research=can_user_research,
                            can_business_analysis=can_business_analysis,
                            can_value_evaluation=can_value_evaluation,
                            can_switch_identity=_can_dashboard_switch_identity(),

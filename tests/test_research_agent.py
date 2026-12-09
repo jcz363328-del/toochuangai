@@ -145,7 +145,7 @@ def test_questionnaire_stats_exclude_missing_and_contact_fields():
 def test_catalog_does_not_ingest_link_caption_credentials():
     reader = FeishuResearchReader(lambda: "test")
     reader.resolve = Mock(return_value=("bitable", "app1", "研究目录"))
-    reader.pages = Mock(side_effect=[[{"table_id": "t1"}], [{"record_id": "r1", "fields": {
+    reader.pages = Mock(side_effect=[[{"table_id": "t1"}], [{"field_name": "项目组"}], [{"record_id": "r1", "fields": {
         "用研主题": "访谈", "用研类型": "深访", "问卷链接": {"link": "https://a.feishu.cn/docx/test", "text": "密码 never-ingest-this"}}}]])
     entries = reader.catalog()
     assert "never-ingest-this" not in json.dumps(entries)
@@ -187,6 +187,7 @@ def web_client(tmp_path):
     app.add_url_rule("/ai_modules", "ai_modules", lambda: "AI")
     app.add_url_rule("/login", "feishu_auth", lambda: "login")
     app.extensions["research_chat_complete"] = Mock(return_value='{}')
+    app.extensions["research_access_identity"] = lambda owner: {"user_id": owner, "name": "测试管理员", "department_names": ["流程与AI部"]}
     client = app.test_client()
     with client.session_transaction() as sess:
         sess["feishu_user_id"] = "research-user"

@@ -61,6 +61,9 @@ def _build_mobile_function_cards(
         elif function_name == 'business_analysis':
             href = url_for('business_analysis')
             icon = 'fa-solid fa-chart-line'
+        elif function_name == 'user_research':
+            href = '/ai/user-research'
+            icon = 'fa-solid fa-book-open'
         elif function_name == 'amazon_reply_agent':
             href = url_for('amazon_reply_agent')
             display_name = '亚马逊站内信回复智能体'
@@ -127,6 +130,8 @@ def _build_mobile_function_cards(
             'icon': 'fa-solid fa-clapperboard',
             'available': True,
         })
+    if 'user_research' not in seen and _current_user_has_permission('user_research'):
+        cards.append({'name': '用研智能体', 'href': '/ai/user-research', 'icon': 'fa-solid fa-book-open', 'available': True})
     return cards
 
 

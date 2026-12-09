@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright, expect
 from Department.流程与AI部 import research_agent as routes
 from Department.流程与AI部.research_feishu import FeishuResearchReader
 from Department.流程与AI部.research_knowledge import KnowledgeStore
+from Department.流程与AI部.research_access import ResearchAccess
 
 
 class QuietHandler(WSGIRequestHandler):
@@ -52,6 +53,8 @@ def run():
                                'gaps': ['仅用于前端联调。']}, ensure_ascii=False)
 
         app.extensions['research_chat_complete'] = complete
+        app.extensions['research_access_identity'] = lambda owner: {'user_id': owner, 'name': owner,
+            'department_names': ['流程与AI部'] if owner == 'qa-research-user' else ['研发部']}
         knowledge = KnowledgeStore(app.config['RESEARCH_KNOWLEDGE_PATH'])
         reader = FeishuResearchReader(lambda: 'test')
         reader.pages = Mock(side_effect=[
@@ -65,6 +68,7 @@ def run():
         sid = knowledge.save(title='棕毛用户调研（测试）', url='https://a.feishu.cn/docx/historyqa', kind='调研', content=content, metadata=metadata)
         knowledge.save(title='棕毛用户访谈（测试）', url='https://a.feishu.cn/docx/historyqa2', kind='深访',
                        content='棕毛用户访谈：喜欢自然的外观，关注佩戴的舒适度。')
+        ResearchAccess(knowledge).sync_groups([{'source_id': row['id'], 'project_group': 'COMMON'} for row in knowledge.sources()])
         server = make_server('127.0.0.1', 0, app, threaded=True, request_handler=QuietHandler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()

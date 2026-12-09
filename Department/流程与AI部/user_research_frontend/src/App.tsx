@@ -1,14 +1,15 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, App as AntApp, Avatar, Button, Drawer, Dropdown, Empty, Grid, Input, Modal, Space, Spin, Tag, Tooltip } from 'antd';
 import { Bubble, Conversations, Prompts, Sender, Welcome } from '@ant-design/x';
 import type { SenderRef } from '@ant-design/x/es/sender';
 import { ArrowLeftOutlined, ArrowUpOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { config, errorText, scopeLabel, timeLabel, type Conversation, type Evidence } from './api';
+import { api, config, errorText, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence } from './api';
 import { useWorkspace } from './useWorkspace';
 import { AnswerView, EvidenceDrawer } from './AnswerView';
 
 const KnowledgePanel = lazy(() => import('./KnowledgePanel').then(module => ({ default: module.KnowledgePanel })));
 const ImportModal = lazy(() => import('./KnowledgePanel').then(module => ({ default: module.ImportModal })));
+const AccessConsole = lazy(() => import('./AccessConsole'));
 
 const prompts = [
   { key: 'product', icon: <BulbOutlined />, label: '发现产品机会', description: '棕毛用户最在意什么？', question: '根据已有问卷和深访，棕毛用户最关注哪些产品特点？有哪些证据和待验证的问题？' },
@@ -24,12 +25,24 @@ export default function ResearchApp() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [rename, setRename] = useState<Conversation | null>(null);
   const [name, setName] = useState('');
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState('');
   const ready = workspace.library.sources.filter(source => source.status === 'ready').length;
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const { access } = await api<{ access: AccessProfile }>('/access/me');
+        if (access.group !== config.access.group || (access.group !== 'LKK' && access.revision !== config.access.revision)) location.reload();
+      } catch { /* Data endpoints still enforce the current policy on every request. */ }
+    };
+    const timer = setInterval(() => void check(), 30000);
+    window.addEventListener('focus', check);
+    return () => { clearInterval(timer); window.removeEventListener('focus', check); };
+  }, []);
   function fresh() { workspace.newConversation(); setHistoryOpen(false); senderRef.current?.focus(); }
   function renameDialog(row: Conversation) { setRename(row); setName(row.title); setRenameError(''); }
   function deleteDialog(row: Conversation) {
@@ -39,7 +52,7 @@ export default function ResearchApp() {
     });
   }
   const sidebar = <div className="sidebar-inner">
-    <a className="brand" href={config.backUrl} title="返回 AI 部功能"><img className="brand-mark" src="/static/branding/replenishment-mark.png" alt="" width={44} height={44} /><span><strong>用研智能体</strong><small>图创 · 用户研究</small></span></a>
+    <a className="brand" href={config.backUrl} title="返回工作台"><img className="brand-mark" src="/static/branding/replenishment-mark.png" alt="" width={44} height={44} /><span><strong>用研智能体</strong><small>图创 · 用户研究</small></span></a>
     <div className="sidebar-new"><Conversations items={[]} creation={{ label: '新会话', icon: <PlusOutlined />, onClick: fresh, disabled: workspace.locked }} /></div>
     <Input className="history-search" aria-label="搜索历史会话" prefix={<SearchOutlined />} value={workspace.query} onChange={event => workspace.setQuery(event.target.value)} placeholder="搜索会话" allowClear maxLength={100} />
     <div className="history-caption"><span>历史会话</span><Tooltip title="刷新历史记录"><Button aria-label="刷新历史记录" type="text" size="small" loading={workspace.historyLoading} icon={<ReloadOutlined />} onClick={() => void workspace.loadHistory()} /></Tooltip></div>
@@ -54,7 +67,7 @@ export default function ResearchApp() {
       {!workspace.conversations.length && (workspace.historyLoading ? <div className="sidebar-loading"><Spin size="small" /></div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={workspace.query ? '没有匹配的会话' : <span>还没有历史会话<br />开始提问后会自动保存</span>} />)}
       {workspace.historyMore && <Button block type="text" loading={workspace.historyLoading} onClick={() => void workspace.loadHistory(true)}>加载更多会话</Button>}
     </div>
-    <div className="sidebar-bottom"><span><CheckCircleFilled /> 自动保存 · 仅自己可见</span><a href={config.backUrl}><ArrowLeftOutlined /> 返回 AI 部功能</a></div>
+    <div className="sidebar-bottom"><span><CheckCircleFilled /> 自动保存 · 仅自己可见</span><a href={config.backUrl}><ArrowLeftOutlined /> 返回工作台</a></div>
   </div>;
 
   return <div className="research-app">
@@ -67,7 +80,8 @@ export default function ResearchApp() {
           <Button className="knowledge-button" icon={<BookOutlined />} onClick={() => setKnowledgeOpen(true)}>研究资料 <span className="source-total">{ready}</span></Button>
           {mobile && <Button type="text" icon={<PlusOutlined />} aria-label="新会话" disabled={workspace.locked} onClick={fresh} />}
           <Dropdown trigger={['click']} menu={{ items: [
-            { key: 'source', label: <a href={config.catalogUrl} target="_blank" rel="noopener noreferrer">飞书资料目录</a>, icon: <LinkOutlined /> },
+            ...(config.catalogUrl ? [{ key: 'source', label: <a href={config.catalogUrl} target="_blank" rel="noopener noreferrer">飞书资料目录</a>, icon: <LinkOutlined /> }] : []),
+            ...(config.canAdminAccess ? [{ key: 'access', label: '权限控制台', onClick: () => setAccessOpen(true) }] : []),
             ...(config.canManage ? [{ key: 'export', label: <a href="/api/ai/user-research/export">导出资料 JSON</a>, icon: <DownloadOutlined /> }] : []),
           ] }}><Button type="text" icon={<MoreOutlined />} aria-label="更多操作" /></Dropdown>
         </div>
@@ -113,7 +127,8 @@ export default function ResearchApp() {
     </main>
     <Suspense fallback={null}>{knowledgeOpen && <KnowledgePanel open={knowledgeOpen} onClose={() => setKnowledgeOpen(false)} library={workspace.library} loading={workspace.libraryLoading}
       scope={workspace.scope} setScope={workspace.setScope} locked={workspace.locked} reload={workspace.loadLibrary} onImport={() => setImportOpen(true)} onNotice={text => void message.warning(text)} />}
-    {config.canManage && importOpen && <ImportModal open={importOpen} onClose={() => setImportOpen(false)} onSaved={async () => { await workspace.loadLibrary(); void message.success('资料已加入研究库，可以开始分析。'); }} />}</Suspense>
+    {config.canManage && importOpen && <ImportModal open={importOpen} onClose={() => setImportOpen(false)} onSaved={async () => { await workspace.loadLibrary(); void message.success('资料已加入研究库，可以开始分析。'); }} />}
+    {config.canAdminAccess && accessOpen && <AccessConsole open={accessOpen} onClose={() => setAccessOpen(false)} onChanged={workspace.loadLibrary} />}</Suspense>
     <EvidenceDrawer sources={evidence} onClose={() => setEvidence(null)} />
     <Modal title="重命名会话" open={!!rename} onCancel={() => !renaming && setRename(null)} okText="保存名称" cancelText="取消" confirmLoading={renaming} okButtonProps={{ disabled: !name.trim() }}
       onOk={async () => { if (!rename || !name.trim()) return; setRenaming(true); try { await workspace.rename(rename.id, name.trim()); setRename(null); } catch (error) { setRenameError(errorText(error)); } finally { setRenaming(false); } }}>

@@ -18,7 +18,7 @@ export function ImportModal({ open, onClose, onSaved }: { open: boolean; onClose
       let body: string | FormData;
       if (mode === 'file') {
         body = new FormData();
-        for (const name of ['title', 'url', 'kind', 'mode']) body.append(name, values[name]);
+        for (const name of ['title', 'url', 'kind', 'mode', 'project_group']) body.append(name, values[name]);
         body.append('file', files[0].originFileObj!);
       } else body = JSON.stringify(values);
       await api('/import', { method: 'POST', body });
@@ -28,12 +28,13 @@ export function ImportModal({ open, onClose, onSaved }: { open: boolean; onClose
   }
   return <Modal title="添加研究资料" open={open} onCancel={() => !saving && onClose()} footer={null} maskClosable={!saving} closable={!saving} keyboard={!saving} width={560}>
     <p className="dialog-intro">把问卷结果与访谈纪要加入共享资料库，供有用研权限的同事检索。</p>
-    <Form form={form} layout="vertical" initialValues={{ kind: '调研', mode: 'feishu' }} onFinish={submit} disabled={saving}>
+    <Form form={form} layout="vertical" initialValues={{ kind: '调研', mode: 'feishu', project_group: 'LKK' }} onFinish={submit} disabled={saving}>
       <Form.Item name="title" label="资料名称" rules={[{ required: true, whitespace: true, message: '请输入资料名称' }]}><Input maxLength={250} placeholder="例如：弯弧梗用户深访 · 12 月" /></Form.Item>
       <div className="form-columns">
         <Form.Item name="kind" label="资料类型"><Select options={[{ value: '调研', label: '问卷调研' }, { value: '深访', label: '用户深访' }, { value: '搜集', label: '其他研究' }]} /></Form.Item>
         <Form.Item name="mode" label="添加方式"><Select options={[{ value: 'feishu', label: '读取飞书链接' }, { value: 'text', label: '粘贴正文' }, { value: 'file', label: '上传文件' }]} /></Form.Item>
       </div>
+      <Form.Item name="project_group" label="资料项目组" extra="新资料默认仅 LKK 可见；同来源副本会继承较严格的分组。"><Select options={[{ value: 'LKK', label: 'LKK · 仅 LKK 成员' }, { value: 'TK', label: 'TK · LKK 与 TK 成员' }, { value: 'COMMON', label: '普通组 · 所有用研用户' }]} /></Form.Item>
       <Form.Item name="url" label="原文链接" rules={[{ required: true, message: '请填写原文链接' }, { pattern: /^https:\/\//, message: '请填写完整的 HTTPS 链接' }]} extra="保留资料出处，导入成功后可直接查看本地全文。"><Input placeholder="https://…" prefix={<LinkOutlined />} /></Form.Item>
       {mode === 'text' && <Form.Item name="content" label="资料正文" rules={[{ required: true, whitespace: true, message: '请粘贴资料正文' }]}><Input.TextArea rows={6} maxLength={3000000} placeholder="粘贴实际问卷回答、研究总结或访谈内容" /></Form.Item>}
       {mode === 'file' && <Form.Item label="选择文件" required extra="最大 12 MB。支持 TXT、Markdown、CSV、DOCX、XLSX 和文字版 PDF。">
@@ -76,6 +77,7 @@ export function KnowledgePanel({ open, onClose, library, loading, scope, setScop
   }
   return <Drawer title={<Space><FileTextOutlined />研究资料<Tag color="blue">{ready} 份可分析</Tag></Space>} open={open} onClose={onClose} size={440} className="knowledge-drawer">
     <p className="drawer-intro">选用过往的研究，回答今天的问题。勾选资料可限定本次分析范围。</p>
+    {library.access && <p className="access-scope">当前：{library.access.label} · {library.access.group === 'LKK' ? '可查看全部资料' : library.access.group === 'TK' ? '可查看 TK 与普通组资料' : '仅可查看项目组为空的资料'}</p>}
     {config.canManage && <div className="library-actions"><Button icon={<CloudSyncOutlined />} loading={syncStarting || library.job?.state === 'running'} onClick={() => void sync()}>同步飞书</Button><Button type="primary" icon={<PlusOutlined />} onClick={onImport}>添加资料</Button></div>}
     <div className="library-status" role="status">{library.job?.state === 'running' ? `${library.job.progress}/${library.job.total || '…'} · ${library.job.message}` : `${library.sources.length} 份资料 · ${ready} 份已保存正文`}{library.job?.state === 'failed' && <span> · {library.job.message}</span>}<span className="submission-sync-note">同步飞书时更新问卷提交数量；以各资料标注的同步时间为准。</span></div>
     <Input allowClear value={search} onChange={event => setSearch(event.target.value)} prefix={<SearchOutlined />} placeholder="搜索主题或资料名称" aria-label="搜索资料" />
@@ -90,6 +92,7 @@ export function KnowledgePanel({ open, onClose, library, loading, scope, setScop
         <div className="source-content">
           <a href={safeHref(source.local_url || source.url)} target="_blank" rel="noopener noreferrer" className="source-title">{source.title}</a>
           <div className="source-meta"><Tag bordered={false}>{source.kind === '调研' ? '问卷' : source.kind}</Tag><span className={source.status === 'ready' ? 'saved-label' : 'pending-label'}>{source.status === 'ready' ? '已存档' : '待补充 / 授权'}</span>{source.stage && <span>{source.stage}</span>}</div>
+          {source.project_group && <Tag className="source-project-group" color={source.project_group === 'LKK' ? 'purple' : source.project_group === 'TK' ? 'blue' : 'default'}>{({ COMMON: '普通组', LKK: 'LKK', TK: 'TK', UNCLASSIFIED: '待分组 · 仅 LKK' } as Record<string, string>)[source.project_group]}</Tag>}
           {source.submissions && <div className="source-submissions">
             <div className="submission-heading">{source.submissions.count !== null ? <><span>已提交问卷</span><strong>{source.submissions.count.toLocaleString('zh-CN')}<small> 条</small></strong></> : <span>{source.submissions.tables.length ? '问卷结果表记录' : '已提交数量待补充'}</span>}</div>
             {source.submissions.tables.map(table => <div className="submission-table" key={table.name}>{table.name}{source.submissions!.tables.length > 1 && `：${table.records.toLocaleString('zh-CN')} 条`}</div>)}

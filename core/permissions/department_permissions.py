@@ -252,8 +252,8 @@ PERMISSION_CONFIG = {
     },
     'user_research': {
         'name': '用研智能体',
-        'allowed_departments': ['AI部'],
-        'description': '用研智能体试运行入口，检索研究资料并生成带原文出处的需求分析'
+        'allowed_departments': 'all',
+        'description': '按 LKK、TK、普通项目组权限检索研究资料并生成带原文出处的需求分析'
     },
     'user_research_manage': {
         'name': '用研资料管理',

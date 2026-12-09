@@ -429,6 +429,10 @@
                     <div class="nav-left"><i class="fa-solid fa-clapperboard"></i><span class="nav-name">VideoClaw AI视频创作</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                 </div>
+                <div class="nav-item available" data-allowed="{{ 'true' if can_user_research else 'false' }}" data-overview-visible="true" data-menu="用研智能体" data-href="/ai/user-research" data-search="用研智能体 用户研究 问卷 深访 项目组">
+                    <div class="nav-left"><i class="fa-solid fa-book-open"></i><span class="nav-name">用研智能体</span></div>
+                    <div class="nav-right"><i class="fas fa-angle-right"></i></div>
+                </div>
                 <div class="nav-item available" data-overview-visible="true" data-menu="年会精彩瞬间" data-href="{{ url_for('annual_moments') }}" data-search="年会精彩瞬间 年会 图片 视频 相册">
                     <div class="nav-left"><i class="fa-solid fa-images"></i><span class="nav-name">年会精彩瞬间</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
@@ -631,6 +635,7 @@ window.dashboardControllerReady = (async function () {
             '智能补货中心-Tiktok': 'daily_replenishment_tiktok',
             '组别经营数据': 'ai_group_performance',
             'VideoClaw AI视频创作': 'video_claw',
+            '用研智能体': 'user_research',
             'MAGIC AD 广告监控': 'ads_monitor',
             '历史销售数据曲线': 'historical_sales',
             '360价值评价': 'value_evaluation',

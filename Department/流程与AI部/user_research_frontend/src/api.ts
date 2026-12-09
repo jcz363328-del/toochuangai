@@ -1,8 +1,10 @@
-export interface Config { csrf: string; canManage: boolean; catalogUrl: string; backUrl: string }
+export interface AccessProfile { user_id: string; name: string; group: 'LKK' | 'TK' | 'COMMON'; label: string; reason: string; department_names: string[]; revision: number }
+export interface Config { csrf: string; canManage: boolean; canAdminAccess: boolean; access: AccessProfile; catalogUrl: string; backUrl: string }
 export const config: Config = JSON.parse(document.getElementById('research-config')!.textContent!);
 export interface Source {
   id: string; title: string; url: string; local_url?: string; kind: string; topic: string;
   stage: string; origin: string; status: string; detail: string; updated_at: string;
+  project_group?: string;
   submissions?: { count: number | null; tables: { name: string; records: number }[];
     as_of: string | null; stale: boolean; note: string } | null;
 }
@@ -27,7 +29,7 @@ export interface Turn {
 export interface Conversation { id: string; title: string; updated_at: string; turn_count: number; running: boolean }
 export interface Detail { conversation: Conversation; turns: Turn[]; has_more: boolean }
 export interface HistoryPage { conversations: Conversation[]; has_more: boolean }
-export interface Library { sources: Source[]; job?: { state: string; message: string; progress: number; total: number } }
+export interface Library { sources: Source[]; access?: AccessProfile; can_admin_access?: boolean; job?: { state: string; message: string; progress: number; total: number } }
 export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);

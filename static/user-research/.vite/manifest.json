@@ -1,20 +1,40 @@
 {
-  "_rolldown-runtime-K-lb0aDH.js": {
-    "file": "assets/rolldown-runtime-K-lb0aDH.js",
-    "name": "rolldown-runtime"
-  },
-  "src/KnowledgePanel.tsx": {
-    "file": "assets/KnowledgePanel-4fcyz5K9.js",
-    "name": "KnowledgePanel",
-    "src": "src/KnowledgePanel.tsx",
-    "isDynamicEntry": true,
+  "_FileOutlined-PZyx_pR8.js": {
+    "file": "assets/FileOutlined-PZyx_pR8.js",
+    "name": "FileOutlined",
     "imports": [
       "_rolldown-runtime-K-lb0aDH.js",
       "src/main.tsx"
     ]
   },
+  "_rolldown-runtime-K-lb0aDH.js": {
+    "file": "assets/rolldown-runtime-K-lb0aDH.js",
+    "name": "rolldown-runtime"
+  },
+  "src/AccessConsole.tsx": {
+    "file": "assets/AccessConsole-R9nkEOt1.js",
+    "name": "AccessConsole",
+    "src": "src/AccessConsole.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-K-lb0aDH.js",
+      "src/main.tsx",
+      "_FileOutlined-PZyx_pR8.js"
+    ]
+  },
+  "src/KnowledgePanel.tsx": {
+    "file": "assets/KnowledgePanel-C7lyBwBE.js",
+    "name": "KnowledgePanel",
+    "src": "src/KnowledgePanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-K-lb0aDH.js",
+      "src/main.tsx",
+      "_FileOutlined-PZyx_pR8.js"
+    ]
+  },
   "src/main.tsx": {
-    "file": "assets/main-CN-EeYmd.js",
+    "file": "assets/main-D8warwph.js",
     "name": "main",
     "src": "src/main.tsx",
     "isEntry": true,
@@ -22,10 +42,11 @@
       "_rolldown-runtime-K-lb0aDH.js"
     ],
     "dynamicImports": [
-      "src/KnowledgePanel.tsx"
+      "src/KnowledgePanel.tsx",
+      "src/AccessConsole.tsx"
     ],
     "css": [
-      "assets/main-C7ani7g8.css"
+      "assets/main-BLFqwkAT.css"
     ]
   }
 }

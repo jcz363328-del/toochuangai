@@ -1,0 +1,241 @@
+"""Server-side project-group policy for every research data access path."""
+from __future__ import annotations
+
+import hashlib
+import json
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from .research_knowledge import now
+
+GROUPS = {"COMMON", "TK", "LKK"}
+RANK = {"COMMON": 0, "TK": 1, "LKK": 2}
+LABELS = {"COMMON": "普通组", "TK": "TK", "LKK": "LKK"}
+DEFAULT_DEPARTMENTS = {
+    "董事会": "LKK", "用户体验与运营部": "LKK", "流程与AI部": "LKK",
+    "新业务拓展部": "TK", "内容生产工厂": "TK", "TK运营部": "TK",
+}
+DEFAULT_PEOPLE = {"孙洁": "LKK", "侯梁": "LKK", "王奕宁": "LKK", "宋亚倩": "TK", "张莉": "TK"}
+
+
+def catalog_group(value):
+    text = str(value or "").strip().upper().replace(" ", "")
+    if not text:
+        return "COMMON"
+    if text in {"LKK", "LKK项目", "LKK项目组"}:
+        return "LKK"
+    if text in {"TK", "TK项目", "TK项目组"}:
+        return "TK"
+    # An unrecognised value must never silently publish a restricted document.
+    return "UNCLASSIFIED"
+
+
+def canonical_url(value):
+    parsed = urlsplit(value or "")
+    query = urlencode(sorted((key, value) for key, value in parse_qsl(parsed.query) if key == "table"))
+    return urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), parsed.path.rstrip("/"), query, ""))
+
+
+class ResearchAccess:
+    def __init__(self, knowledge):
+        self.knowledge = knowledge
+        with knowledge.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS research_access_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS research_access_rules (
+                    id TEXT PRIMARY KEY,subject_type TEXT NOT NULL,subject_key TEXT NOT NULL,
+                    name TEXT NOT NULL,access_group TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL,
+                    UNIQUE(subject_type,subject_key));
+                CREATE TABLE IF NOT EXISTS research_source_groups (
+                    source_id TEXT PRIMARY KEY,catalog_group TEXT NOT NULL DEFAULT 'UNCLASSIFIED',
+                    override_group TEXT,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS research_access_audit (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,action TEXT NOT NULL,
+                    target TEXT NOT NULL,before_value TEXT,after_value TEXT,created_at TEXT NOT NULL);
+            """)
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM research_access_settings WHERE key='initialised'").fetchone():
+                for name, group in DEFAULT_DEPARTMENTS.items():
+                    rule_id = hashlib.sha256(('department:' + name).encode()).hexdigest()[:24]
+                    db.execute("INSERT OR IGNORE INTO research_access_rules VALUES (?,?,?,?,?,?,?)",
+                               (rule_id, "department", name, name, group, now(), "initial-policy"))
+                db.execute("INSERT INTO research_access_settings VALUES ('initialised','1')")
+                db.execute("INSERT INTO research_access_settings VALUES ('revision','1')")
+
+    @staticmethod
+    def _audit(db, actor, action, target, before, after):
+        db.execute("INSERT INTO research_access_audit(actor,action,target,before_value,after_value,created_at) VALUES (?,?,?,?,?,?)",
+                   (actor, action, target, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False), now()))
+        db.execute("UPDATE research_access_settings SET value=CAST(value AS INTEGER)+1 WHERE key='revision'")
+
+    def revision(self):
+        with self.knowledge.connect() as db:
+            return int(db.execute("SELECT value FROM research_access_settings WHERE key='revision'").fetchone()[0])
+
+    def rules(self):
+        with self.knowledge.connect() as db:
+            return [dict(row) for row in db.execute("SELECT * FROM research_access_rules ORDER BY subject_type,name,id")]
+
+    def set_rule(self, subject_type, subject_key, name, group, actor, *, rule_id=None):
+        if not isinstance(subject_type, str) or subject_type not in {"user", "department"} or not isinstance(group, str) or group not in GROUPS:
+            raise ValueError("请选择有效的人员、部门和项目组")
+        if not isinstance(subject_key, str) or not 1 <= len(subject_key.strip()) <= 120:
+            raise ValueError("请指定人员账号或部门名称")
+        subject_key, name = subject_key.strip(), str(name or subject_key).strip()[:120]
+        expected_id = hashlib.sha256((subject_type + ':' + subject_key).encode()).hexdigest()[:24]
+        if rule_id and rule_id != expected_id:
+            raise ValueError("规则对象不能修改，请删除后重新添加")
+        with self.knowledge.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute("SELECT * FROM research_access_rules WHERE id=?", (expected_id,)).fetchone()
+            db.execute("""INSERT INTO research_access_rules VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                       name=excluded.name,access_group=excluded.access_group,updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
+                       (expected_id, subject_type, subject_key, name, group, now(), actor))
+            self._audit(db, actor, "set_rule", expected_id, dict(old) if old else None,
+                        {"subject_type": subject_type, "subject_key": subject_key, "name": name, "access_group": group})
+        return expected_id
+
+    def delete_rule(self, rule_id, actor):
+        with self.knowledge.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute("SELECT * FROM research_access_rules WHERE id=?", (rule_id,)).fetchone()
+            if not old:
+                raise KeyError(rule_id)
+            db.execute("DELETE FROM research_access_rules WHERE id=?", (rule_id,))
+            self._audit(db, actor, "delete_rule", rule_id, dict(old), None)
+
+    def principal(self, identity, department_matches=None):
+        rules = self.rules()
+        user_id = str(identity.get("user_id") or "")
+        personal = [rule for rule in rules if rule["subject_type"] == "user" and rule["subject_key"] == user_id]
+        matches = personal
+        if not matches:
+            aliases = {"AI部": "流程与AI部"}
+            departments = {aliases.get(name, name) for name in identity.get("department_names", [])}
+            matches = [rule for rule in rules if rule["subject_type"] == "department" and
+                       (rule["subject_key"] in departments or (department_matches and department_matches(rule["subject_key"])))]
+        group = max((rule["access_group"] for rule in matches), key=RANK.get, default="COMMON")
+        return {"user_id": user_id, "name": identity.get("name") or user_id, "group": group,
+                "label": LABELS[group], "reason": "个人指定" if personal else "部门规则" if matches else "未单独指定，使用普通组",
+                "matched_rules": [{"name": rule["name"], "group": rule["access_group"]} for rule in matches],
+                "department_names": identity.get("department_names", []), "revision": self.revision()}
+
+    def sync_groups(self, entries, actor="feishu-sync"):
+        with self.knowledge.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for entry in entries:
+                key, group = entry["source_id"], entry.get("project_group", "UNCLASSIFIED")
+                if group not in GROUPS | {"UNCLASSIFIED"}:
+                    raise ValueError("资料分组格式无效")
+                old = db.execute("SELECT * FROM research_source_groups WHERE source_id=?", (key,)).fetchone()
+                db.execute("""INSERT INTO research_source_groups(source_id,catalog_group,updated_at,updated_by) VALUES (?,?,?,?)
+                           ON CONFLICT(source_id) DO UPDATE SET catalog_group=excluded.catalog_group,
+                           updated_at=excluded.updated_at,updated_by=excluded.updated_by""", (key, group, now(), actor))
+                if not old or old["catalog_group"] != group:
+                    self._audit(db, actor, "sync_source_group", key, dict(old) if old else None, {"catalog_group": group})
+
+    def override_source(self, source_id, group, actor):
+        if group is not None and (not isinstance(group, str) or group not in GROUPS):
+            raise ValueError("资料分组格式无效")
+        with self.knowledge.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM sources WHERE id=?", (source_id,)).fetchone():
+                raise KeyError(source_id)
+            old = db.execute("SELECT * FROM research_source_groups WHERE source_id=?", (source_id,)).fetchone()
+            db.execute("""INSERT INTO research_source_groups(source_id,override_group,updated_at,updated_by) VALUES (?,?,?,?)
+                       ON CONFLICT(source_id) DO UPDATE SET override_group=excluded.override_group,
+                       updated_at=excluded.updated_at,updated_by=excluded.updated_by""", (source_id, group, now(), actor))
+            self._audit(db, actor, "override_source_group", source_id, dict(old) if old else None, {"override_group": group})
+
+    def source_groups(self):
+        sources = {source["id"]: source for source in self.knowledge.sources()}
+        with self.knowledge.connect() as db:
+            stored = {row["source_id"]: dict(row) for row in db.execute("SELECT * FROM research_source_groups")}
+        by_url = {}
+        for source in sources.values():
+            if source["origin"].startswith("catalog:"):
+                by_url.setdefault(canonical_url(source["url"]), []).append(source["id"])
+        resolved = {}
+
+        def resolve(key, trail):
+            if key in resolved:
+                return resolved[key]
+            if key in trail:
+                return {"group": "UNCLASSIFIED", "inherited_from": []}
+            source, saved = sources.get(key, {}), stored.get(key, {})
+            own = saved.get("override_group") or saved.get("catalog_group", "UNCLASSIFIED")
+            parents = []
+            if source and not source.get("origin", "").startswith("catalog:"):
+                related = (source.get("metadata") or {}).get("related_source_id")
+                parents = ([related] if related else []) + by_url.get(canonical_url(source.get("url")), [])
+                parents = sorted({parent for parent in parents if parent != key})
+            inherited = [resolve(parent, trail | {key})["group"] for parent in parents]
+            groups = inherited + ([own] if own != "UNCLASSIFIED" or not inherited else [])
+            if source.get("origin", "").startswith("catalog:"):
+                # Duplicate directory entries for the same resource cannot bypass its stricter classification.
+                groups += [stored.get(peer, {}).get("override_group") or stored.get(peer, {}).get("catalog_group", "UNCLASSIFIED")
+                           for peer in by_url.get(canonical_url(source.get("url")), []) if peer != key]
+            group = max(groups, key=lambda item: RANK.get(item, 2), default="UNCLASSIFIED")
+            resolved[key] = {"group": group, "catalog_group": saved.get("catalog_group", "UNCLASSIFIED"),
+                             "override_group": saved.get("override_group"), "inherited_from": parents}
+            return resolved[key]
+
+        for key in set(sources) | set(stored):
+            resolve(key, set())
+        return resolved
+
+    def audit(self):
+        with self.knowledge.connect() as db:
+            rows = [dict(row) for row in db.execute("SELECT * FROM research_access_audit ORDER BY sequence DESC LIMIT 100")]
+        for row in rows:
+            for field in ("before_value", "after_value"):
+                row[field] = json.loads(row[field]) if row[field] else None
+        return rows
+
+
+class ScopedResearchStore:
+    def __init__(self, knowledge, principal, policy=None):
+        self.knowledge, self.principal = knowledge, principal
+        self.policy = policy or ResearchAccess(knowledge)
+        self.groups = self.policy.source_groups()
+
+    def can_read(self, source_id):
+        group = self.groups.get(source_id, {}).get("group", "UNCLASSIFIED")
+        return RANK[self.principal["group"]] >= RANK.get(group, 2)
+
+    def sources(self):
+        return [dict(source, project_group=self.groups.get(source["id"], {}).get("group", "UNCLASSIFIED"))
+                for source in self.knowledge.sources() if self.can_read(source["id"])]
+
+    def snapshot(self, source_id, digest=None):
+        return self.knowledge.snapshot(source_id, digest) if self.can_read(source_id) else None
+
+    def retrieve(self, question, *, kind="", source_ids=None, limit=14):
+        visible = [source["id"] for source in self.sources() if source["status"] == "ready"]
+        if source_ids:
+            visible = [key for key in visible if key in source_ids]
+        if not visible:
+            return []  # Empty must not fall through to KnowledgeStore's unrestricted default.
+        return self.knowledge.retrieve(question, kind=kind, source_ids=visible, limit=limit)
+
+    def export_archive(self):
+        archive = self.knowledge.export_archive()
+        archive["sources"] = [source for source in archive["sources"] if self.can_read(source["id"])]
+        archive["source_count"] = len(archive["sources"])
+        archive["saved_source_count"] = sum(bool(source["versions"]) for source in archive["sources"])
+        archive["snapshot_count"] = sum(len(source["versions"]) for source in archive["sources"])
+        return archive
+
+    def sanitize_answer(self, answer):
+        if answer is None:
+            return None
+        referenced = [item.get("source_id") for key in ("sources", "statistics") for item in answer.get(key, [])]
+        if any(not key or not self.can_read(key) for key in referenced):
+            return {"mode": "access_changed", "sources": [], "statistics": [], "findings": [], "actions": [],
+                    "gaps": ["此回答引用的资料权限已变化，当前账号无法查看；请按当前可见资料重新分析。"]}
+        return answer
+
+    def sanitize_detail(self, detail):
+        for turn in detail["turns"]:
+            turn["answer"] = self.sanitize_answer(turn["answer"])
+            # Preserve the explicit scope so a retry cannot silently expand it to all visible sources.
+        return detail

@@ -8,6 +8,8 @@ React + TypeScript + Ant Design X 2.10.0，入口仍为 Flask 的 `/ai/user-rese
 
 研究资料卡片显示问卷提交数量、结果表名称及同步时间，随「同步飞书」更新。数量按结果表记录统计，未知时显示待补充，多表分别展示，更新失败注明保留上次数量；不把评论表、中奖表计入问卷提交量。
 
+研究资料按 LKK / TK / 普通组展示当前可见范围。LKK 资料管理员可从「更多操作 → 权限控制台」管理人员、部门、资料分组，预览指定账号权限并查看变更记录。控制台按需加载，所有数据过滤和授权判断均由后端执行；浏览器检查权限修订并刷新旧页面。
+
 ## 构建
 
 需要 Node.js 22.12+。在本目录执行：
@@ -28,9 +30,12 @@ npm run build
 ```powershell
 $env:TC_BACKGROUND_JOBS='0'
 .venv/Scripts/python.exe Department/流程与AI部/user_research_frontend/tests/browser_qa.py
+.venv/Scripts/python.exe Department/流程与AI部/user_research_frontend/tests/access_browser_qa.py
 ```
 
 测试使用临时数据库、临时本地服务和测试模型，不访问飞书、不调用真实 AI、不写入实际研究库。覆盖历史创建/切换/搜索/重命名/删除、刷新及分析中恢复、资料筛选、引用版本与悬浮预览、附件导入、手机会话抽屉、只读权限，以及统计计数/占比/选项展开、历史保存和问卷提交数量/待补充状态。截图仅保存在被 Git 忽略的 `outputs/`。
+
+权限控制台联调另外覆盖个人账号绑定、预览可见资料、修改资料分组、审计记录、桌面与手机布局，以及普通阅读账号无法访问控制台、导出或受限原文。
 
 ## 依赖说明
 

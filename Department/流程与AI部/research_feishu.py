@@ -10,6 +10,7 @@ import requests
 
 from .research_knowledge import DEFAULT_CATALOG, redact, safe_url
 from .research_statistics import distribution, statistic_text
+from .research_access import ResearchAccess, catalog_group
 
 API = "https://open.feishu.cn/open-apis"
 PRIVATE_FIELD = re.compile(r"邮箱|邮件地址|手机号|电话号码|收货地址|密码|提交人|创建人|修改人|姓名|联系人|email|e-mail|phone|address|password|full.?name|first.?name|last.?name|instagram|tiktok.?handle", re.I)
@@ -112,6 +113,9 @@ class FeishuResearchReader:
         base = f"/bitable/v1/apps/{token}"
         entries = []
         for table in self.pages(base + "/tables", limit=100):
+            table_fields = self.pages(base + f"/tables/{table['table_id']}/fields", limit=300)
+            if not any(field.get("field_name") == "项目组" for field in table_fields):
+                raise SourceError("研究目录缺少“项目组”列，未更新资料权限，请恢复该列后重试")
             for record in self.pages(base + f"/tables/{table['table_id']}/records", limit=1000):
                 fields = record.get("fields") or {}
                 title = field_text(fields.get("用研主题"))
@@ -125,6 +129,7 @@ class FeishuResearchReader:
                     "title": title, "url": link or f"{url}?table={table['table_id']}&record={record_id}",
                     "linked": bool(link), "kind": field_text(fields.get("用研类型")),
                     "topic": field_text(fields.get("主主题")), "stage": field_text(fields.get("状态")),
+                    "project_group": catalog_group(field_text(fields.get("项目组"))),
                 })
         if not entries:
             raise SourceError("没有找到“用研主题”目录记录，请检查目录结构")
@@ -189,11 +194,13 @@ def sync_catalog(store, reader, job_id):
     total = 0
     try:
         entries = reader.catalog()
+        ResearchAccess(store).sync_groups(entries)
         total = len(entries)
         ready = 0
         for index, entry in enumerate(entries):
             store.update_job(job_id, progress=index, total=total, message="正在读取：" + entry["title"])
             linked = entry.pop("linked")
+            entry.pop("project_group", None)
             try:
                 if not linked:
                     raise SourceError("尚未填写原文链接，补充后可重新同步")

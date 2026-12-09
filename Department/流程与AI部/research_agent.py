@@ -19,6 +19,7 @@ from department_permissions import permission_manager, require_permission
 from secret_settings import relocate_storage_path
 from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
 from .research_history import HistoryConflict, ResearchHistory
+from .research_access import ResearchAccess, ScopedResearchStore, GROUPS
 from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, analyze, passages, safe_url
 
 research_agent_bp = Blueprint("research_agent", __name__)
@@ -57,16 +58,39 @@ def can_manage():
     return bool(permission_manager.check_user_permission(session.get("feishu_user_id"), "user_research_manage")[0])
 
 
+def scoped_store(knowledge=None, *, user_id=None):
+    knowledge = knowledge or store()
+    policy = ResearchAccess(knowledge)
+    owner = str(user_id or session["feishu_user_id"])
+    resolver = current_app.extensions.get("research_access_identity")
+    if resolver:
+        identity = resolver(owner)
+        principal = policy.principal(identity)
+    else:
+        context = permission_manager._permission_context(owner)
+        identity = {"user_id": owner, "name": session.get("feishu_user_name", owner) if owner == session.get("feishu_user_id") else owner,
+                    "department_names": context["valid_departments"]}
+        principal = policy.principal(identity, lambda root: permission_manager._user_in_department_tree(
+            context["user_departments"], root, include_excluded=True))
+    return ScopedResearchStore(knowledge, principal, policy)
+
+
+def can_admin_access(scoped=None):
+    return can_manage() and (scoped or scoped_store()).principal["group"] == "LKK"
+
+
 @research_agent_bp.get("/ai/user-research")
 @require_permission("user_research")
 def page():
+    scoped = scoped_store()
     manifest_path = Path(__file__).resolve().parents[2] / "static/user-research/.vite/manifest.json"
     if not manifest_path.is_file():
         abort(503, description="用研页面资源暂不可用，请联系管理员完成前端构建。")
     frontend = json.loads(manifest_path.read_text(encoding="utf-8"))["src/main.tsx"]
-    response = Response(render_template("流程与AI部/research_agent.html", can_manage=can_manage(),
+    response = Response(render_template("流程与AI部/research_agent.html", can_manage=can_admin_access(scoped),
                         csrf_token=csrf_signer().dumps(str(session["feishu_user_id"])),
-                        catalog_url=DEFAULT_CATALOG, frontend=frontend))
+                        catalog_url=DEFAULT_CATALOG if can_admin_access(scoped) else "", frontend=frontend,
+                        access=scoped.principal, can_admin_access=can_admin_access(scoped)))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -75,13 +99,15 @@ def page():
 @require_permission("user_research")
 def library():
     knowledge = store()
-    return jsonify(sources=knowledge.sources(), job=knowledge.latest_job(), can_manage=can_manage())
+    scoped = scoped_store(knowledge)
+    return private_json(sources=scoped.sources(), job=knowledge.latest_job() if can_admin_access(scoped) else None,
+                        can_manage=can_admin_access(scoped), can_admin_access=can_admin_access(scoped), access=scoped.principal)
 
 
 @research_agent_bp.get("/ai/user-research/sources/<source_id>")
 @require_permission("user_research")
 def saved_source(source_id):
-    snapshot = store().snapshot(source_id, request.args.get("v") or None)
+    snapshot = scoped_store().snapshot(source_id, request.args.get("v") or None)
     if not snapshot:
         abort(404, description="该资料尚未保存正文，或所选存档版本不存在")
     saved_at = datetime.fromisoformat(snapshot["saved_at"]).astimezone(timezone(timedelta(hours=8)))
@@ -95,7 +121,7 @@ def saved_source(source_id):
 @research_agent_bp.get("/api/ai/user-research/export")
 @require_permission("user_research_manage")
 def export_archive():
-    response = Response(json.dumps(store().export_archive(), ensure_ascii=False, indent=2),
+    response = Response(json.dumps(scoped_store().export_archive(), ensure_ascii=False, indent=2),
                         content_type="application/json; charset=utf-8")
     response.headers["Content-Disposition"] = 'attachment; filename="research-archive.json"'
     response.headers["Cache-Control"] = "private, no-store"
@@ -128,8 +154,9 @@ def conversation_detail(conversation_id):
         before = int(request.args.get("before", "0"))
         if before < 0 or before > 9223372036854775807:
             raise ValueError
-        return private_json(**ResearchHistory(store()).detail(str(session["feishu_user_id"]), conversation_id,
-                                                             before=before))
+        knowledge = store()
+        detail = ResearchHistory(knowledge).detail(str(session["feishu_user_id"]), conversation_id, before=before)
+        return private_json(**scoped_store(knowledge).sanitize_detail(detail))
     except ValueError:
         return jsonify(message="分页参数无效"), 400
     except KeyError:
@@ -179,18 +206,22 @@ def ask():
     history, owner, turn = None, str(session["feishu_user_id"]), None
     try:
         knowledge = store()
+        scoped = scoped_store(knowledge)
+        visible_ids = {source["id"] for source in scoped.sources()}
+        if any(key not in visible_ids for key in source_ids):
+            return jsonify(message="所选资料不存在或当前账号无权访问，请调整资料范围。"), 403
         history = ResearchHistory(knowledge)
         turn, created = history.begin(owner, question, {"kind": kind, "source_ids": source_ids}, conversation_id, request_id)
         if not created:
             if turn["status"] != "complete":
                 return jsonify(message="该请求尚未完成或已中断，请在历史会话中查看。",
                                conversation_id=turn["conversation_id"]), 409
-            return private_json(**turn["answer"], conversation_id=turn["conversation_id"], turn_id=turn["id"])
+            return private_json(**scoped.sanitize_answer(turn["answer"]), conversation_id=turn["conversation_id"], turn_id=turn["id"])
         complete = current_app.extensions.get("research_chat_complete")
-        result = analyze(knowledge, question, complete, kind=kind, source_ids=source_ids)
+        result = analyze(scoped, question, complete, kind=kind, source_ids=source_ids)
         if not history.finish(owner, turn["id"], answer=result):
             return jsonify(message="该会话已在其他页面删除，本次结果未保存。"), 409
-        return private_json(**result, conversation_id=turn["conversation_id"], turn_id=turn["id"])
+        return private_json(**scoped_store(knowledge).sanitize_answer(result), conversation_id=turn["conversation_id"], turn_id=turn["id"])
     except KeyError:
         return jsonify(message="会话不存在或已删除"), 404
     except HistoryConflict as exc:
@@ -208,6 +239,8 @@ def ask():
 @require_permission("user_research_manage")
 @csrf_protected
 def sync():
+    if not can_admin_access():
+        return jsonify(message="仅 LKK 组资料管理员可以同步目录。"), 403
     knowledge = store()
     job_id, created = knowledge.start_job()
     if created:
@@ -261,6 +294,8 @@ def file_text(file):
 @require_permission("user_research_manage")
 @csrf_protected
 def import_source():
+    if not can_admin_access():
+        return jsonify(message="仅 LKK 组资料管理员可以导入资料。"), 403
     if request.content_length and request.content_length > 13 * 1024 * 1024:
         return jsonify(message="上传内容过大，文件不能超过 12 MB"), 413
     data = request.form if request.files else request.get_json(silent=True) or {}
@@ -270,6 +305,9 @@ def import_source():
         url = safe_url(data.get("url"))
         title = str(data.get("title") or "").strip()
         kind = data.get("kind", "搜集")
+        project_group = data.get("project_group", "LKK")
+        if not isinstance(project_group, str) or project_group not in GROUPS:
+            raise ValueError("请选择资料所属项目组")
         if not title or len(title) > 250 or not isinstance(kind, str) or kind not in KINDS:
             raise ValueError("请填写资料标题并选择资料类型")
         metadata = {}
@@ -282,7 +320,9 @@ def import_source():
             content = str(data.get("content") or "").strip()
         if not content.strip():
             raise ValueError("没有可读取的文字，请补充访谈正文或问卷结果；扫描件需要先转成文字")
-        source_id = store().save(title=title, url=url, kind=kind, content=content, metadata=metadata)
+        knowledge = store()
+        source_id = knowledge.save(title=title, url=url, kind=kind, content=content, metadata=metadata)
+        ResearchAccess(knowledge).override_source(source_id, project_group, str(session["feishu_user_id"]))
         return jsonify(source_id=source_id), 201
     except (ValueError, SourceError) as exc:
         return jsonify(message=str(exc)), 400
@@ -295,5 +335,148 @@ def import_source():
 @require_permission("user_research_manage")
 @csrf_protected
 def delete_source(source_id):
+    if not scoped_store().can_read(source_id):
+        return jsonify(message="资料不存在或当前账号无权访问"), 404
     store().delete(source_id)
     return jsonify(success=True)
+
+
+def access_admin_required(fn):
+    @wraps(fn)
+    def decorated(*args, **kwargs):
+        if not can_admin_access():
+            return jsonify(message="仅 LKK 组资料管理员可使用权限控制台。"), 403
+        return fn(*args, **kwargs)
+    return decorated
+
+
+def lookup_people(query):
+    """Resolve exact names to stable account IDs, retaining duplicate-name candidates."""
+    import pytds
+    from secret_settings import sql_server_config
+    query = str(query or "").strip()
+    if not 1 <= len(query) <= 120:
+        raise ValueError("请输入完整姓名或飞书账号 ID")
+    with pytds.connect(**sql_server_config()) as db:
+        cursor = db.cursor()
+        cursor.execute("""SELECT DISTINCT TOP 20 LTRIM(RTRIM(FeiShu_ID)),LTRIM(RTRIM(YONGHU))
+            FROM dbo.feishu_id WHERE (LTRIM(RTRIM(YONGHU))=%s OR LTRIM(RTRIM(FeiShu_ID))=%s)
+            AND LEFT(LTRIM(FeiShu_ID),3) IN (N'ou_',N'ou-') ORDER BY 2,1""", (query, query))
+        return [{"user_id": row[0], "name": row[1]} for row in cursor.fetchall()]
+
+
+@research_agent_bp.get("/api/ai/user-research/access/me")
+@require_permission("user_research")
+def access_me():
+    scoped = scoped_store()
+    return private_json(access=scoped.principal, can_admin_access=can_admin_access(scoped))
+
+
+@research_agent_bp.get("/api/ai/user-research/access")
+@require_permission("user_research_manage")
+@access_admin_required
+def access_overview():
+    scoped = scoped_store()
+    return private_json(access=scoped.principal, rules=scoped.policy.rules(), audit=scoped.policy.audit(),
+                        sources=[{"id": source["id"], "title": source["title"], "kind": source["kind"],
+                                  "origin": source["origin"], **scoped.groups.get(source["id"], {"group": "UNCLASSIFIED"})}
+                                 for source in scoped.knowledge.sources()])
+
+
+@research_agent_bp.get("/api/ai/user-research/access/people")
+@require_permission("user_research_manage")
+@access_admin_required
+def access_people():
+    try:
+        return private_json(people=lookup_people(request.args.get("q")))
+    except ValueError as exc:
+        return jsonify(message=str(exc)), 400
+    except Exception:
+        current_app.logger.exception("Research permission directory lookup failed")
+        return jsonify(message="人员目录暂不可用，请稍后重试。"), 503
+
+
+@research_agent_bp.get("/api/ai/user-research/access/preview")
+@require_permission("user_research_manage")
+@access_admin_required
+def access_preview():
+    try:
+        people = lookup_people(request.args.get("user_id"))
+    except ValueError as exc:
+        return jsonify(message=str(exc)), 400
+    except Exception:
+        current_app.logger.exception("Research permission preview lookup failed")
+        return jsonify(message="人员目录暂不可用，请稍后重试。"), 503
+    if len(people) != 1:
+        return jsonify(message="请先查找并选择一个明确的人员账号。"), 400
+    scoped = scoped_store(user_id=people[0]["user_id"])
+    return private_json(access=dict(scoped.principal, name=people[0]["name"]),
+                        sources=[{"id": row["id"], "title": row["title"], "project_group": row["project_group"]} for row in scoped.sources()])
+
+
+@research_agent_bp.post("/api/ai/user-research/access/rules")
+@research_agent_bp.patch("/api/ai/user-research/access/rules/<rule_id>")
+@require_permission("user_research_manage")
+@csrf_protected
+@access_admin_required
+def access_rule_save(rule_id=None):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(message="权限规则格式无效"), 400
+    try:
+        kind, key = data.get("subject_type"), data.get("subject_key")
+        name = key
+        if kind == "user":
+            matches = lookup_people(key)
+            if len(matches) != 1 or matches[0]["user_id"] != key:
+                raise ValueError("请查找并选择明确的飞书人员账号，同名人员不会自动合并授权")
+            name = matches[0]["name"]
+        policy = ResearchAccess(store())
+        if rule_id and not any(rule["id"] == rule_id for rule in policy.rules()):
+            return jsonify(message="规则不存在"), 404
+        key = policy.set_rule(kind, key, name, data.get("access_group"), str(session["feishu_user_id"]), rule_id=rule_id)
+        return private_json(id=key)
+    except ValueError as exc:
+        return jsonify(message=str(exc)), 400
+
+
+@research_agent_bp.delete("/api/ai/user-research/access/rules/<rule_id>")
+@require_permission("user_research_manage")
+@csrf_protected
+@access_admin_required
+def access_rule_delete(rule_id):
+    try:
+        ResearchAccess(store()).delete_rule(rule_id, str(session["feishu_user_id"]))
+        return private_json(ok=True)
+    except KeyError:
+        return jsonify(message="规则不存在"), 404
+
+
+@research_agent_bp.patch("/api/ai/user-research/access/sources/<source_id>")
+@require_permission("user_research_manage")
+@csrf_protected
+@access_admin_required
+def access_source_save(source_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "group" not in data:
+        return jsonify(message="请指定分组或恢复跟随飞书"), 400
+    try:
+        ResearchAccess(store()).override_source(source_id, data["group"], str(session["feishu_user_id"]))
+        return private_json(ok=True)
+    except ValueError as exc:
+        return jsonify(message=str(exc)), 400
+    except KeyError:
+        return jsonify(message="资料不存在"), 404
+
+
+@research_agent_bp.post("/api/ai/user-research/access/sync")
+@require_permission("user_research_manage")
+@csrf_protected
+@access_admin_required
+def access_sync():
+    try:
+        entries = reader().catalog()
+        ResearchAccess(store()).sync_groups(entries, str(session["feishu_user_id"]))
+        return private_json(updated=len(entries))
+    except (ValueError, SourceError) as exc:
+        return jsonify(message=str(exc)), 400

@@ -10,7 +10,7 @@
   <script type="module" src="{{ url_for('static', filename='user-research/' + frontend.file) }}"></script>
 </head>
 <body>
-  <script type="application/json" id="research-config">{{ {'csrf': csrf_token, 'canManage': can_manage, 'catalogUrl': catalog_url, 'backUrl': url_for('ai_modules')} | tojson }}</script>
+  <script type="application/json" id="research-config">{{ {'csrf': csrf_token, 'canManage': can_manage, 'canAdminAccess': can_admin_access, 'access': access, 'catalogUrl': catalog_url, 'backUrl': '/'} | tojson }}</script>
   <div id="research-root"><p style="padding:40px;color:#8390a4;font-family:sans-serif">正在打开用研智能体…</p></div>
   <noscript>请启用 JavaScript 以使用用研智能体。</noscript>
 </body>
