@@ -46,7 +46,7 @@
 }
 @keyframes meetingDrawShimmer { to { background-position-x: -220%; } }
 </style>
-<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261110-responsive" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261209-actions" rel="stylesheet">
 <div class="row">
     <div class="col-12">
         <div class="card innovation-management-surface">
@@ -199,6 +199,7 @@
     </div>
 </div>
                             <!-- 筛选器 -->
+                            <div class="innovation-filter-panel" role="group" aria-label="提案筛选">
                             <div class="row mb-3 innovation-filter-grid innovation-filter-primary">
                                 <div class="col-md-2">
                                     <label class="form-label" for="statusFilter">提案状态</label>
@@ -301,6 +302,7 @@
                                             onclick="refreshInnovations()">刷新数据</button>
                                 </div>
                             </div>
+                            </div>
 
                             <!-- 提案列表 -->
                             <div id="innovationsList">
@@ -356,6 +358,17 @@
                                         <i class="bi bi-arrow-clockwise"></i> 刷新
                                     </button>
                                 </div>
+                            </div>
+                            <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+                                <label for="rewardManageCategory" class="small text-muted">礼品分类</label>
+                                <select id="rewardManageCategory" class="form-select form-select-sm w-auto" onchange="filterRewardsManage()">
+                                    <option value="">全部分类</option>
+                                    {% for category in reward_categories %}
+                                    <option value="{{ category }}">{{ category }}</option>
+                                    {% endfor %}
+                                    <option value="未分类">未分类</option>
+                                </select>
+                                <span class="small text-muted">历史礼品可通过「编辑」补充分类</span>
                             </div>
                             <div id="rewardsManageList">
                                 <!-- 动态加载奖品管理列表 -->
@@ -666,11 +679,11 @@
                 <form id="addRewardForm" enctype="multipart/form-data">
                     <div class="mb-3">
                         <label class="form-label">奖品名称 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="rewardName" required>
+                        <input type="text" class="form-control" id="rewardName" maxlength="100" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">奖品描述</label>
-                        <textarea class="form-control" id="rewardDescription" rows="3"></textarea>
+                        <textarea class="form-control" id="rewardDescription" maxlength="500" rows="3"></textarea>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">所需积分 <span class="text-danger">*</span></label>
@@ -678,27 +691,18 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label">库存数量</label>
-                        <input type="number" class="form-control" id="rewardStock" value="-1">
+                        <input type="number" class="form-control" id="rewardStock" min="-1" step="1" required value="-1">
                         <small class="text-muted">-1 表示无限库存</small>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">分类</label>
-                        <select class="form-control" id="rewardCategory">
-                            <option value="办公耗材">办公耗材</option>
-                            <option value="速食饮品">速食饮品</option>
-                            <option value="有趣生活">有趣生活</option>
-                            <option value="便捷生活">便捷生活</option>
-                            <option value="舒适生活">舒适生活</option>
-                            <option value="健康关怀">健康关怀</option>
-                            <option value="数码小件">数码小件</option>
-                            <option value="睡眠改善">睡眠改善</option>
-                            <option value="生活电器">生活电器</option>
-                            <option value="数码装备">数码装备</option>
-                            <option value="健康管理">健康管理</option>
-                            <option value="智能设备">智能设备</option>
-                            <option value="品牌穿戴">品牌穿戴</option>
-                            <option value="体验消费">体验消费</option>
+                        <label class="form-label" for="rewardCategory">礼品分类 <span class="text-danger">*</span></label>
+                        <select class="form-select" id="rewardCategory" required>
+                            <option value="" disabled selected>请选择礼品分类</option>
+                            {% for category in reward_categories %}
+                            <option value="{{ category }}">{{ category }}</option>
+                            {% endfor %}
                         </select>
+                        <small class="text-muted">用于积分商城的分类筛选</small>
                     </div>
                     <!-- 新增图片上传功能 -->
                     <div class="mb-3">
@@ -761,11 +765,11 @@
                     <input type="hidden" id="editRewardId">
                     <div class="mb-3">
                         <label class="form-label">奖品名称 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="editRewardName" required>
+                        <input type="text" class="form-control" id="editRewardName" maxlength="100" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">奖品描述</label>
-                        <textarea class="form-control" id="editRewardDescription" rows="3"></textarea>
+                        <textarea class="form-control" id="editRewardDescription" maxlength="500" rows="3"></textarea>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">所需积分 <span class="text-danger">*</span></label>
@@ -773,21 +777,18 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label">库存数量</label>
-                        <input type="number" class="form-control" id="editRewardStock">
+                        <input type="number" class="form-control" id="editRewardStock" min="-1" step="1" required>
                         <small class="text-muted">-1 表示无限库存</small>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">分类</label>
-                        <select class="form-control" id="editRewardCategory">
-                            <option value="饮品">饮品</option>
-                            <option value="购物卡">购物卡</option>
-                            <option value="数码产品">数码产品</option>
-                            <option value="活动">活动</option>
-                            <option value="假期">假期</option>
-                            <option value="健身">健身</option>
-                            <option value="学习">学习</option>
-                            <option value="其他">其他</option>
+                        <label class="form-label" for="editRewardCategory">礼品分类 <span class="text-danger">*</span></label>
+                        <select class="form-select" id="editRewardCategory" required>
+                            <option value="" disabled selected>请选择礼品分类</option>
+                            {% for category in reward_categories %}
+                            <option value="{{ category }}">{{ category }}</option>
+                            {% endfor %}
                         </select>
+                        <small class="text-muted">用于积分商城的分类筛选</small>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">状态</label>
@@ -1597,7 +1598,7 @@ function renderInnovations() {
                             </div>
                             ` : ''}
 
-                            <div class="mb-2">
+                            <div class="mb-2 innovation-department-status">
                                 <small class="text-muted d-block mb-1">承接部门状态：</small>
                                 ${departmentStatusHtml}
                             </div>
@@ -1658,7 +1659,7 @@ function renderInnovations() {
                                 <div class="mt-2">
                                     <button class="btn btn-outline-secondary btn-sm" id="comment-toggle-${String(innovation.id).replace(/[^0-9]/g,'')}" onclick="toggleComments(${String(innovation.id).replace(/[^0-9]/g,'')})"><i class="bi bi-chat"></i> 折叠评论</button>
                                 </div>
-                                <div id="comments-panel-${String(innovation.id).replace(/[^0-9]/g,'')}" class="mt-2 innovation-comment-panel" style="display:block;border:1px solid #e9ecef;border-radius:8px;padding:10px;">
+                                <div id="comments-panel-${String(innovation.id).replace(/[^0-9]/g,'')}" class="mt-2 innovation-comment-panel" style="display:block;">
                                     <div id="comments-${String(innovation.id).replace(/[^0-9]/g,'')}"></div>
                                     <div class="mt-2">
                                         <div class="input-group input-group-sm">
@@ -2992,7 +2993,7 @@ function loadRewardsManage() {
             console.log('奖品数据加载成功:', response.data);
             if (response.data.success) {
                 allRewards = response.data.data || [];
-                displayRewardsManage(allRewards);
+                filterRewardsManage();
             } else {
                 console.error('获取奖品失败:', response.data.message);
                 document.getElementById('rewardsManageList').innerHTML =
@@ -3005,12 +3006,18 @@ function loadRewardsManage() {
                 '<div class="alert alert-danger">加载奖品失败，请重试</div>';
         });
 }
+function filterRewardsManage() {
+    const category = document.getElementById('rewardManageCategory').value;
+    displayRewardsManage(category ? allRewards.filter(reward => reward.category === category) : allRewards);
+}
+
 // 显示奖品管理列表
 function displayRewardsManage(rewards) {
     const container = document.getElementById('rewardsManageList');
+    const escapeAttribute = value => escapeHtml(String(value || '')).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
     if (rewards.length === 0) {
-        container.innerHTML = '<p class="text-muted">暂无奖品</p>';
+        container.innerHTML = '<p class="text-muted">暂无符合条件的奖品</p>';
         return;
     }
 
@@ -3018,7 +3025,7 @@ function displayRewardsManage(rewards) {
 
     rewards.forEach(reward => {
         const imageHtml = reward.image_path ?
-            `<img src="${reward.image_path}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px;" alt="${reward.name}">` :
+            `<img src="${escapeAttribute(reward.image_path)}" style="width: 50px; height: 50px; object-fit: contain; border-radius: 4px;" alt="${escapeAttribute(reward.name)}">` :
             '<i class="bi bi-image text-muted" style="font-size: 2rem;"></i>';
 
         const statusBadge = reward.is_active ?
@@ -3028,11 +3035,11 @@ function displayRewardsManage(rewards) {
         html += `
             <tr>
                 <td class="text-center">${imageHtml}</td>
-                <td>${reward.name}</td>
-                <td>${reward.description || '-'}</td>
+                <td>${escapeHtml(reward.name)}</td>
+                <td>${escapeHtml(reward.description || '-')}</td>
                 <td>${reward.points_required}</td>
                 <td>${reward.stock === -1 ? '无限' : reward.stock}</td>
-                <td>${reward.category}</td>
+                <td>${escapeHtml(reward.category)}</td>
                 <td>${statusBadge}</td>
                 <td>
                     <div class="btn-group" role="group">
@@ -3078,6 +3085,7 @@ document.getElementById('rewardImage').addEventListener('change', function(e) {
 
 // 修改后的添加奖品函数
 function addReward() {
+    if (!document.getElementById('addRewardForm').reportValidity()) return;
     const name = document.getElementById('rewardName').value.trim();
     const description = document.getElementById('rewardDescription').value.trim();
     const points = parseInt(document.getElementById('rewardPoints').value);
@@ -3192,7 +3200,7 @@ function showEditModal(rewardId) {
     document.getElementById('editRewardDescription').value = reward.description || '';
     document.getElementById('editRewardPoints').value = reward.points_required;
     document.getElementById('editRewardStock').value = reward.stock;
-    document.getElementById('editRewardCategory').value = reward.category;
+    document.getElementById('editRewardCategory').value = reward.category === '未分类' ? '' : reward.category;
     document.getElementById('editRewardStatus').value = reward.is_active ? '1' : '0';
 
     new bootstrap.Modal(document.getElementById('editRewardModal')).show();
@@ -3200,6 +3208,7 @@ function showEditModal(rewardId) {
 
 // 更新奖品
 function updateReward() {
+    if (!document.getElementById('editRewardForm').reportValidity()) return;
     const rewardId = document.getElementById('editRewardId').value;
     const name = document.getElementById('editRewardName').value.trim();
     const description = document.getElementById('editRewardDescription').value.trim();

@@ -3,6 +3,7 @@ from pathlib import Path
 
 from flask import Flask, render_template
 from jinja2 import FileSystemLoader
+from innovation.reward_catalog import REWARD_CATEGORIES
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,7 @@ class InnovationSidebarTests(unittest.TestCase):
         self.app = Flask(__name__)
         self.app.secret_key = 'test-only'
         self.app.jinja_loader = FileSystemLoader(ROOT / 'innovation/templates')
+        self.app.jinja_env.globals['reward_categories'] = REWARD_CATEGORIES
         for endpoint, path in (
             ('index', '/'), ('reauth', '/reauth'), ('api_menu_click', '/api/menu_click'),
             ('innovation.innovation_index', '/innovation/'),
@@ -52,8 +54,9 @@ class InnovationSidebarTests(unittest.TestCase):
         with self.app.test_request_context('/innovation/points'):
             rendered = render_template('points.html', feishu_user_name='测试人员')
         self.assertNotIn('积分中心</h3>', rendered)
-        self.assertIn('object-fit: contain;', rendered)
-        self.assertNotIn('object-fit: cover;', rendered)
+        script = (ROOT / 'innovation/static/js/points.js').read_text(encoding='utf-8')
+        self.assertIn('object-fit: contain;', script)
+        self.assertNotIn('object-fit: cover;', script)
         self.assertIn('个人积分与奖励', rendered)
         self.assertIn('loadUserPoints(); loadRewards();', rendered)
 

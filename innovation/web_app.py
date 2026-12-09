@@ -1,7 +1,12 @@
 from secret_settings import relocate_storage_path
 from innovation.leaderboard import load_points_leaderboard
+from innovation.reward_catalog import (
+    REWARD_CATEGORIES, UNCATEGORIZED, normalize_reward_category,
+    reward_integer, validate_reward_fields, load_popular_rewards,
+)
 from werkzeug.utils import secure_filename  # 用于安全处理上传文件名
 from bjc import sf_db, dui_db  # 导入数据库相关操作
+from core.database.bjc import dui_db as write_reward
 from datetime import datetime  # 处理日期和时间
 import pandas as pd  # 处理数据库中导出的相关数据
 from innovation.message_service import MessageService  # 导入统一消息发送服务
@@ -1169,6 +1174,7 @@ def manage():
                            is_admin=True,
                            feishu_user_name=feishu_user_name,
                            feishu_user_id=feishu_user_id,
+                           reward_categories=REWARD_CATEGORIES,
                            is_committee_member=is_committee_member)  # 渲染创新管理页面，传递用户信息和权限
 
 
@@ -3811,14 +3817,14 @@ def get_rewards():
         sql = """
               SELECT id,
                      奖品                 as name,
-                     ''                   as description,
+                     ISNULL(商品描述, '') as description,
                      奖品对应积分         as points_required,
                      库存                 as stock,
                      ISNULL(奖励图片, '') as image_path,
-                     '默认'               as category,
+                     商品分类             as category,
                      1                    as is_active
               FROM 创新_奖品表
-              ORDER BY 奖品对应积分 ASC
+              ORDER BY 奖品对应积分 ASC, id ASC
               """
 
         rewards_data = sf_db(sql)
@@ -3828,10 +3834,8 @@ def get_rewards():
 
             # 处理图片路径
             image_path = row[5] or ''
-            if image_path and not image_path.startswith('/uploads/'):
-                # 如果图片路径不是以/uploads/开头，添加前缀
-                if not image_path.startswith('http'):
-                    image_path = f'/uploads/{image_path}'
+            if image_path and not image_path.startswith(('/', 'http://', 'https://')):
+                image_path = f'/uploads/{image_path}'
 
             reward_dict = {
                 'id': row[0],
@@ -3840,14 +3844,26 @@ def get_rewards():
                 'points_required': row[3],
                 'stock': row[4],
                 'image_path': image_path,
-                'category': row[6],
-                'available': True  # 移除库存检查，因为有些奖品可能没有库存字段
+                'category': normalize_reward_category(row[6]),
+                'available': row[4] != 0
             }
             if manage_mode:
                 reward_dict['is_active'] = row[7] if len(row) > 7 else 1
             rewards.append(reward_dict)
-        # 获取所有分类（暂时返回默认分类）
-        categories = ['默认']
+        categories = list(REWARD_CATEGORIES)
+        if any(reward['category'] == UNCATEGORIZED for reward in rewards):
+            categories.append(UNCATEGORIZED)
+        popular_rewards = []
+        popular_rewards_available = True
+        if not manage_mode:
+            try:
+                popular_rewards = load_popular_rewards(rewards, sf_db)
+            except Exception as error:
+                # A ranking outage must not prevent browsing or exchanging gifts.
+                popular_rewards_available = False
+                _safe_print(f'[WARNING] 热门兑换统计失败: {error}')
+        if category:
+            rewards = [reward for reward in rewards if reward['category'] == category]
 
         # 根据manage_mode返回不同格式的数据
         if manage_mode:
@@ -3860,7 +3876,9 @@ def get_rewards():
                 'success': True,
                 'data': {
                     'rewards': rewards,
-                    'categories': categories
+                    'categories': categories,
+                    'popular_rewards': popular_rewards,
+                    'popular_rewards_available': popular_rewards_available,
                 }
             }
 
@@ -4649,31 +4667,24 @@ def export_data():
 def add_reward():
     """添加新奖品API - 所有用户可访问"""
     try:
-        data = request.get_json()
-        name = data.get('name')
-        description = data.get('description', '')
-        points_required = data.get('points_required')
-        stock = data.get('stock', -1)
-        category = data.get('category', '其他')
-
-        if not name or not points_required:
-            return jsonify({'success': False, 'message': '奖品名称和积分要求不能为空'}), 400
+        data = validate_reward_fields(request.get_json() or {})
 
         # 使用中文字段名的SQL语句
-        sql = f"""
+        sql = """
             INSERT INTO 创新_奖品表 (奖品, 商品描述, 奖品对应积分, 库存, 商品分类)
-            VALUES ('{name}', '{description}', {points_required}, {stock}, '{category}')
+            VALUES (%s, %s, %s, %s, %s)
         """
 
-        dui_db(sql)
+        write_reward(sql, params=(data['name'], data['description'], data['points_required'], data['stock'], data['category']))
 
         return jsonify({
             'success': True,
             'message': '奖品添加成功'
         })
 
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
     except Exception as e:
-
         return jsonify({
             'success': False,
             'message': f'添加奖品失败: {str(e)}'
@@ -4729,35 +4740,27 @@ def upload_reward_image():
 def update_reward():
     """更新奖品API - 所有用户可访问"""
     try:
-        data = request.get_json()
-        reward_id = data.get('reward_id')
-        name = data.get('name')
-        description = data.get('description', '')
-        points_required = data.get('points_required')
-        stock = data.get('stock', -1)
-        category = data.get('category', '其他')
-        is_active = data.get('is_active', True)
-
-        if not reward_id or not name or not points_required:
-            return jsonify({'success': False, 'message': '缺少必要参数'}), 400
+        payload = request.get_json() or {}
+        reward_id = reward_integer(payload.get('reward_id'), '奖品ID', 1)
+        data = validate_reward_fields(payload)
 
         # 使用中文字段名的SQL语句
-        sql = f"""
+        sql = """
             UPDATE 创新_奖品表 
-            SET 奖品 = '{name}', 商品描述 = '{description}', 奖品对应积分 = {points_required}, 
-                库存 = {stock}, 商品分类 = '{category}'
-            WHERE id = {reward_id}
+            SET 奖品 = %s, 商品描述 = %s, 奖品对应积分 = %s, 库存 = %s, 商品分类 = %s
+            WHERE id = %s
         """
 
-        dui_db(sql)
+        write_reward(sql, params=(data['name'], data['description'], data['points_required'], data['stock'], data['category'], reward_id))
 
         return jsonify({
             'success': True,
             'message': '奖品更新成功'
         })
 
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
     except Exception as e:
-
         return jsonify({
             'success': False,
             'message': f'更新奖品失败: {str(e)}'
@@ -4808,15 +4811,7 @@ def delete_reward():
 def add_reward_with_image():
     """添加带图片的奖品API - 所有用户可访问"""
     try:
-        # 获取表单数据
-        name = request.form.get('name')
-        description = request.form.get('description', '')
-        points_required = request.form.get('points_required')
-        stock = request.form.get('stock', -1)
-        category = request.form.get('category', '其他')
-
-        if not name or not points_required:
-            return jsonify({'success': False, 'message': '奖品名称和积分要求不能为空'}), 400
+        data = validate_reward_fields(request.form)
 
         # 处理图片上传
         image_path = None
@@ -4836,13 +4831,12 @@ def add_reward_with_image():
                 image_path = f"rewards/{filename}"
 
         # 插入奖品信息 - 使用正确的中文字段名
-        current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        sql = f"""
-            INSERT INTO 创新_奖品表 (奖品, 奖品对应积分, 库存, 奖励图片)
-            VALUES ('{name}', {points_required}, {stock}, '{image_path or ''}')
+        sql = """
+            INSERT INTO 创新_奖品表 (奖品, 商品描述, 奖品对应积分, 库存, 奖励图片, 商品分类)
+            VALUES (%s, %s, %s, %s, %s, %s)
         """
 
-        dui_db(sql)
+        write_reward(sql, params=(data['name'], data['description'], data['points_required'], data['stock'], image_path or '', data['category']))
 
         return jsonify({
             'success': True,
@@ -4850,6 +4844,8 @@ def add_reward_with_image():
             'image_path': image_path
         })
 
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
     except Exception as e:
         return jsonify({
             'success': False,

@@ -13,7 +13,7 @@
 .innovation-manage-title {
     margin: 0;
     color: #192238;
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 700;
     line-height: 1.5;
 }
@@ -27,6 +27,11 @@
     min-height: 36px;
     white-space: nowrap;
 }
+.innovation-manage-tools > .btn { border-radius: 7px; padding-inline: 12px; }
+.innovation-manage-tools > .btn-outline-info { color: #4685a4; border-color: #cde4ee; }
+.innovation-manage-tools > .btn-outline-info:hover { background: #eff8fc; }
+.innovation-manage-tools > .btn-outline-primary { border-color: #d6def7; }
+.innovation-manage-tools > .btn-outline-primary:hover { color: #4664df; background: #f1f4ff; }
 .innovation-export-controls {
     min-width: 0;
     padding-right: 12px;
@@ -38,6 +43,13 @@
     min-height: 36px;
     border-radius: 7px;
     font-size: 13px;
+}
+.innovation-filter-panel {
+    padding: 16px;
+    margin-bottom: 16px;
+    background: #fff;
+    border: 1px solid var(--innovation-line);
+    border-radius: 12px;
 }
 .innovation-filter-grid.row {
     display: grid;
@@ -62,7 +74,7 @@
 .innovation-filter-grid .form-select {
     width: 100%;
     min-width: 0;
-    min-height: 40px;
+    min-height: 38px;
     border-color: #dce3ee;
     border-radius: 8px;
     background-color: #fff;
@@ -79,8 +91,8 @@
     gap: 8px !important;
 }
 .innovation-filter-actions .btn {
-    min-height: 40px;
-    padding: 8px 14px;
+    min-height: 38px;
+    padding: 7px 14px;
     border-color: #d4dce8;
     border-radius: 8px;
     background: #fff;
@@ -89,7 +101,7 @@
     white-space: nowrap;
 }
 .innovation-filter-actions .btn:hover { background: #f0f3fa; }
-.innovation-filter-secondary { padding-bottom: 6px; }
+.innovation-filter-panel .innovation-filter-secondary { margin-bottom: 0 !important; }
 #innovationsList {
     display: grid;
     gap: 14px;
@@ -102,11 +114,11 @@
     background: #fff;
     box-shadow: 0 2px 6px #19223803;
 }
-.innovation-proposal-card > .card-body { padding: 20px; }
+.innovation-proposal-card > .card-body { padding: 18px 20px; }
 .innovation-proposal-layout.row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 144px;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr) 116px;
+    gap: 20px;
     margin: 0;
 }
 .innovation-proposal-layout > [class*="col-"] {
@@ -130,7 +142,7 @@
     font-size: 14px;
     font-weight: 500;
 }
-.innovation-proposal-content .card-title > .badge { vertical-align: middle; }
+.innovation-proposal-content .card-title > .badge { vertical-align: middle; font-size: 11px; font-weight: 500; }
 .innovation-proposal-content .card-text {
     margin-bottom: 14px;
     color: #475569;
@@ -143,7 +155,16 @@
     border-radius: 5px;
     line-height: 1.4;
     white-space: normal;
+    font-weight: 500;
 }
+.innovation-proposal-content .badge.bg-warning { color: #966515; background: #fff4d8 !important; }
+.innovation-proposal-content .badge.bg-info { color: #277e9b; background: #eaf6fb !important; }
+.innovation-proposal-content .badge.bg-success { color: #287a5a; background: #e9f6ef !important; }
+.innovation-proposal-content .badge.bg-secondary { color: #68748a; background: #eef1f5 !important; }
+.innovation-proposal-content .badge.bg-danger { color: #b25555; background: #ffeded !important; }
+.innovation-department-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.innovation-department-status > small { margin: 0 4px 0 0 !important; font-size: 12px; }
+.innovation-department-status .badge { margin: 0 !important; font-size: 11px; }
 .innovation-proposal-meta.row {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -161,38 +182,74 @@
 .innovation-proposal-actions .innovation-action-group {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: 6px;
     width: 100%;
 }
 .innovation-proposal-actions .innovation-action-group > .btn {
-    min-height: 38px;
+    min-height: 32px;
     margin: 0;
-    padding: 8px 10px;
-    border-radius: 8px !important;
-    font-size: 13px;
+    padding: 5px 8px;
+    border-radius: 6px !important;
+    font-size: 12px;
     line-height: 1.5;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .12s ease, box-shadow .15s ease;
+}
+.innovation-proposal-actions .innovation-action-group > .btn:focus:not(:focus-visible) { box-shadow: none; }
+.innovation-proposal-actions .innovation-action-group > .btn:focus-visible { outline: 2px solid #8d9de8; outline-offset: 3px; box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+    .innovation-proposal-actions .innovation-action-group > .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 8px #253c7112; }
+}
+.innovation-proposal-actions .innovation-action-group > .btn:active:not(:disabled) { transform: translateY(1px) scale(.98); box-shadow: inset 0 1px 3px #253c711c; }
+@media (prefers-reduced-motion: reduce) {
+    .innovation-proposal-actions .innovation-action-group > .btn { transition: none; }
+    .innovation-proposal-actions .innovation-action-group > .btn:hover:not(:disabled),
+    .innovation-proposal-actions .innovation-action-group > .btn:active:not(:disabled) { transform: none; }
 }
 .innovation-proposal-actions .btn-outline-primary {
-    background: #f2f5ff;
-    color: #4664df;
-    border-color: #cad5fb;
+    background: #4b63d9;
+    color: #fff;
+    border-color: #4b63d9;
 }
-.innovation-proposal-actions .btn-outline-primary:hover { background: #e6ecff; }
-.innovation-proposal-reactions { border-color: #edf0f5 !important; }
+.innovation-proposal-actions .btn-outline-primary:hover { background: #3d53c2; border-color: #3d53c2; }
+.innovation-proposal-actions .btn-outline-success { color: #388264; border-color: #d3e8dd; background: #f5fbf7; }
+.innovation-proposal-actions .btn-outline-success:hover { background: #e7f5ed; }
+.innovation-proposal-actions .btn-outline-secondary { color: #65738a; border-color: #dfe5ee; background: #fff; }
+.innovation-proposal-actions .btn-outline-secondary:hover { background: #f2f5f9; }
+.innovation-proposal-actions .btn-outline-warning { color: #a47c30; border-color: #eee1c7; background: #fffcf6; }
+.innovation-proposal-actions .btn-outline-warning:hover { background: #fff3da; }
+.innovation-proposal-reactions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px 14px;
+    align-items: center;
+    border-color: #edf0f5 !important;
+    padding-top: 12px !important;
+}
 .innovation-proposal-reactions > .d-flex { flex-wrap: wrap; gap: 6px; }
-.innovation-proposal-reactions > .small { line-height: 1.7; }
+.innovation-proposal-reactions > .small { line-height: 1.7; margin-top: 0 !important; font-size: 12px; }
+.innovation-proposal-reactions > .mt-2 { margin-top: 0 !important; }
 .innovation-proposal-reactions > .mt-2 > .btn { border-radius: 6px; }
 .innovation-proposal-reactions .btn-sm { min-height: 34px; font-size: 12px; }
+.innovation-proposal-reactions > .d-flex > .btn-outline-danger { border-color: #f0d6d9; color: #be6572; }
+.innovation-proposal-reactions > .d-flex > .btn-outline-danger:hover { background: #fff2f4; }
+.innovation-proposal-reactions > .mt-2 > .btn-outline-secondary { border-color: #dfe5ee; color: #718096; background: #fff; }
+.innovation-proposal-reactions > .mt-2 > .btn-outline-secondary:hover { background: #f4f7fb; }
 .innovation-comment-panel {
-    padding: 12px !important;
-    background: #fafbfe;
-    border-color: #e8edf5 !important;
-    border-radius: 8px !important;
+    grid-column: 1 / -1;
+    padding: 0;
+    background: transparent;
+    border: 0;
     font-size: 13px;
 }
-.innovation-comment-panel .form-control { min-width: 0; font-size: 13px; }
-.innovation-comment-panel .input-group > .form-control { min-height: 38px; }
-.innovation-comment-panel .input-group > .btn { min-height: 38px; padding-inline: 14px; }
+.innovation-comment-panel .form-control { min-width: 0; font-size: 13px; border-color: #e8edf4; }
+.innovation-comment-panel .input-group { gap: 8px; }
+.innovation-comment-panel .input-group > .form-control { min-height: 36px; border-radius: 6px !important; }
+.innovation-comment-panel .input-group > .form-control:focus { border-color: #a4b2ec; box-shadow: 0 0 0 2px #4b63d90c; }
+.innovation-comment-panel .input-group > .btn { min-height: 36px; margin-left: 0 !important; padding-inline: 12px; border-radius: 6px !important; background: #f1f4ff; border-color: #e5eafa; color: #5368c4; }
+.innovation-comment-panel .input-group > .btn:hover { background: #e5ebff; border-color: #d5def9; }
+.innovation-comment-panel .input-group > .btn:active { background: #dce4ff; }
+.innovation-comment-panel input[type="file"] { color: #8490a3; font-size: 12px; background: transparent; border-color: transparent; }
+.innovation-comment-panel input[type="file"]::file-selector-button { color: #64738b; background: #f7f9fc; border-color: transparent; }
 .innovation-proposal-content img,
 .innovation-proposal-content video { max-width: 100%; height: auto; }
 #innovations #paginationContainer { flex-wrap: wrap; gap: 14px; font-size: 13px; }
@@ -239,6 +296,7 @@
     .innovation-manage-tools { width: 100%; margin-left: 0; }
     .innovation-export-controls { width: 100%; padding: 0 0 12px; border-right: 0; border-bottom: 1px solid var(--innovation-line); }
     .innovation-filter-grid.row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .innovation-filter-panel { padding: 14px; }
     .innovation-filter-search { grid-column: 1 / -1; }
     .innovation-filter-grid .innovation-filter-actions { grid-column: span 1; }
     .innovation-filter-actions .btn { flex: 1; padding-inline: 10px; }
@@ -248,7 +306,9 @@
     .innovation-proposal-actions .innovation-action-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .innovation-proposal-actions .innovation-action-group > .btn { min-height: 42px; }
     .innovation-proposal-meta.row { column-gap: 12px; }
-    .innovation-comment-panel { padding: 10px !important; }
+    .innovation-proposal-reactions { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+    .innovation-proposal-reactions > .small { grid-row: 2; grid-column: 1 / -1; }
+    .innovation-proposal-reactions > .mt-2:not(.innovation-comment-panel) { grid-row: 1; grid-column: 2; }
 }
 @media (max-width: 575px) {
     .innovation-export-controls { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px !important; }

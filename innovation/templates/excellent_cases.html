@@ -5,471 +5,29 @@
 {% set star_section = request.args.get('tab', 'excellent') if request.args.get('tab', 'excellent') in ['excellent', 'rank', 'share', 'talk'] else 'excellent' %}
 {% block page_label %}创新星主场 / {{ {'excellent': '创新星鉴', 'rank': '创新星榜', 'share': '创新星享', 'talk': '创新星说'}[star_section] }}{% endblock %}
 {% block content %}
-<style>
-.case-page-title {
-    font-size: 38px;
-    font-weight: 800;
-    text-align: center;
-    letter-spacing: 0;
-    margin: 0;
-    white-space: nowrap;
-}
-.case-page-title .score {
-    color: #0b63ce;
-}
-.case-top-decor {
-    display: grid;
-    grid-template-columns: minmax(240px, 320px) minmax(360px, 1fr) minmax(240px, 320px);
-    align-items: center;
-    gap: 18px;
-    margin-bottom: 12px;
-}
-.case-decor-slot {
-    height: 150px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-}
-.case-decor-slot img {
-    width: 100%;
-    max-height: 150px;
-    object-fit: contain;
-    user-select: none;
-    pointer-events: none;
-}
-.case-wrap {
-    border: 1px solid #d6e6fb;
-    border-radius: 8px;
-    overflow: hidden;
-    margin-bottom: 22px;
-    background: #fff;
-}
-.case-head {
-    background: linear-gradient(90deg, #005ec7, #0b73de);
-    color: #fff;
-    font-weight: 700;
-}
-.case-table {
-    width: 100%;
-    border-collapse: collapse;
-}
-.case-table td, .case-table th {
-    border: 1px solid #d6e6fb;
-    padding: 10px 12px;
-    vertical-align: top;
-}
-.case-label {
-    width: 92px;
-    text-align: center;
-    font-weight: 700;
-    color: #1f2937;
-    background: #fbfdff;
-}
-.case-content {
-    white-space: pre-wrap;
-    word-break: break-word;
-    line-height: 1.6;
-}
-.case-detail {
-    white-space: normal;
-    line-height: 1.7;
-}
-.case-bullets {
-    margin: 0;
-    padding-left: 1.1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-.case-bullets li {
-    margin: 0;
-}
-.case-summary-line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    min-height: 32px;
-}
-.case-summary-copy {
-    flex: 1;
-    margin: 0;
-    color: #1f2937;
-    white-space: pre-wrap;
-    word-break: break-word;
-    line-height: 1.6;
-}
-.case-summary-copy.empty {
-    color: #718096;
-}
-.case-summary-side {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex: 0 0 auto;
-    gap: 10px;
-}
-.case-summary-feedback {
-    font-size: 12px;
-    font-weight: 700;
-    white-space: nowrap;
-}
-.case-summary-feedback.success { color: #16804b; }
-.case-summary-feedback.error { color: #b42318; white-space: normal; }
-.case-summary-modal textarea {
-    min-height: 160px;
-    resize: vertical;
-}
-.case-summary-help {
-    margin-top: 6px;
-    color: #718096;
-    font-size: 12px;
-}
-.innovation-tabs {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    margin: 14px 0 18px;
-}
-.innovation-tab {
-    border: 1px solid #cfe0f6;
-    background: #fff;
-    color: #17406f;
-    border-radius: 8px;
-    padding: 12px 10px;
-    font-weight: 800;
-    text-align: center;
-    cursor: pointer;
-    transition: background .18s ease, color .18s ease, border-color .18s ease;
-}
-.innovation-tab.active {
-    background: #0b63ce;
-    border-color: #0b63ce;
-    color: #fff;
-}
-.tab-panel {
-    display: none;
-}
-.tab-panel.active {
-    display: block;
-}
-.rank-hero {
-    display: grid;
-    grid-template-columns: 1fr 1.25fr 1fr;
-    align-items: end;
-    gap: 14px;
-    margin: 14px 0 18px;
-}
-.rank-card {
-    background: #fff;
-    border: 1px solid #d6e6fb;
-    border-radius: 8px;
-    padding: 18px;
-    text-align: center;
-    box-shadow: 0 10px 24px rgba(11, 99, 206, .08);
-}
-.rank-card.rank-1 {
-    min-height: 176px;
-    border-color: #f4c430;
-    background: linear-gradient(180deg, #fff8dc, #fff);
-}
-.rank-card.rank-2 {
-    min-height: 148px;
-    background: linear-gradient(180deg, #f4f7fb, #fff);
-}
-.rank-card.rank-3 {
-    min-height: 132px;
-    background: linear-gradient(180deg, #fff1e8, #fff);
-}
-.rank-medal {
-    font-size: 34px;
-    font-weight: 900;
-    color: #0b63ce;
-    line-height: 1;
-}
-.rank-name {
-    font-size: 22px;
-    font-weight: 900;
-    margin-top: 10px;
-    color: #10233f;
-}
-.rank-score {
-    font-size: 15px;
-    color: #5b6b80;
-    margin-top: 8px;
-}
-.rank-list {
-    background: #fff;
-    border: 1px solid #d6e6fb;
-    border-radius: 8px;
-    overflow: hidden;
-}
-.rank-row {
-    display: grid;
-    grid-template-columns: 70px minmax(0, 1fr) 120px;
-    align-items: center;
-    gap: 12px;
-    padding: 13px 16px;
-    border-bottom: 1px solid #edf4fd;
-}
-.rank-row:last-child {
-    border-bottom: 0;
-}
-.rank-row-no {
-    font-weight: 900;
-    color: #0b63ce;
-}
-.rank-row-name {
-    font-weight: 800;
-    color: #1f2937;
-}
-.rank-row-score {
-    text-align: right;
-    font-weight: 900;
-    color: #111827;
-}
-.empty-panel {
-    background: #fff;
-    border: 1px solid #d6e6fb;
-    border-radius: 8px;
-    padding: 56px 20px;
-    text-align: center;
-    color: #6b7280;
-    font-weight: 700;
-}
-.star-feed {
-    display: grid;
-    gap: 18px;
-    max-width: 980px;
-    margin: 0 auto;
-}
-.star-entry {
-    overflow: hidden;
-    border: 1px solid #d8e0ea;
-    border-radius: 8px;
-    background: #fff;
-    box-shadow: 0 8px 22px rgba(31, 41, 55, .06);
-}
-.star-video-list {
-    display: grid;
-    gap: 16px;
-    padding: 18px;
-    background: #f1f4f7;
-}
-.star-video-frame {
-    width: 100%;
-    max-width: 900px;
-    margin: 0 auto;
-    overflow: hidden;
-    border-radius: 6px;
-    background: #101820;
-    box-shadow: 0 8px 24px rgba(16, 24, 32, .16);
-}
-.star-video {
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    display: block;
-    object-fit: contain;
-    background: #101820;
-}
-.star-image-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-    gap: 1px;
-    background: #d8e0ea;
-}
-.star-image {
-    width: 100%;
-    min-height: 260px;
-    max-height: 620px;
-    display: block;
-    object-fit: contain;
-    background: #f4f6f8;
-}
-.star-entry-body {
-    padding: 20px 24px;
-    border-bottom: 1px solid #edf0f4;
-}
-.star-copy {
-    margin: 0;
-    color: #1f2937;
-    font-size: 17px;
-    font-weight: 600;
-    line-height: 1.8;
-    white-space: pre-wrap;
-    word-break: break-word;
-}
-.star-entry-empty {
-    color: #7b8797;
-}
-.star-entry-footer {
-    padding: 12px 20px;
-    background: #fff;
-}
-.star-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px;
-    align-items: center;
-    min-height: 34px;
-    color: #718096;
-    font-size: 13px;
-}
-.star-item-actions {
-    display: inline-flex;
-    gap: 8px;
-    margin-left: auto;
-}
-.star-edit-button,
-.star-delete-button {
-    width: 34px;
-    height: 34px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border-radius: 6px;
-}
-.star-add-dock {
-    position: fixed;
-    z-index: 1040;
-    top: 48%;
-    right: 18px;
-    width: 58px;
-    min-height: 118px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    border: 0;
-    border-radius: 8px;
-    background: #174f87;
-    color: #fff;
-    box-shadow: 0 10px 26px rgba(23, 79, 135, .28);
-    font-weight: 800;
-}
-.star-add-dock:hover,
-.star-add-dock:focus {
-    background: #123f6c;
-    color: #fff;
-}
-.star-add-dock span {
-    width: 1em;
-    line-height: 1.15;
-}
-.star-upload-modal .modal-content {
-    border: 0;
-    border-radius: 8px;
-    box-shadow: 0 20px 60px rgba(17, 24, 39, .2);
-}
-.star-upload-modal .modal-header {
-    border-bottom-color: #e7ebf0;
-}
-.star-type-switch .btn {
-    padding: 10px 18px;
-    font-weight: 800;
-}
-.star-form-status {
-    min-height: 24px;
-    margin-top: 14px;
-    font-weight: 700;
-}
-@media (max-width: 992px) {
-    .case-page-title {
-        font-size: 30px;
-    }
-    .case-table td, .case-table th {
-        padding: 8px 10px;
-    }
-    .case-label {
-        width: 72px;
-    }
-    .case-summary-line { align-items: flex-start; }
-    .case-summary-side {
-        flex-direction: column-reverse;
-        align-items: flex-end;
-    }
-    .case-top-decor {
-        grid-template-columns: 1fr;
-        gap: 8px;
-    }
-    .case-decor-slot {
-        height: 110px;
-    }
-    .case-decor-slot img {
-        max-height: 110px;
-    }
-    .innovation-tabs,
-    .rank-hero {
-        grid-template-columns: 1fr;
-    }
-    .rank-row {
-        grid-template-columns: 56px minmax(0, 1fr) 90px;
-    }
-    .star-add-dock {
-        top: auto;
-        right: 14px;
-        bottom: 16px;
-        width: 54px;
-        min-height: 54px;
-    }
-    .star-add-dock span {
-        display: none;
-    }
-}
-@media (max-width: 576px) {
-    .star-entry-body {
-        padding: 16px;
-    }
-    .star-copy {
-        font-size: 16px;
-    }
-    .star-video-list {
-        gap: 10px;
-        padding: 0;
-    }
-    .star-video-frame {
-        border-radius: 0;
-        box-shadow: none;
-    }
-    .star-image {
-        min-height: 210px;
-        max-height: 440px;
-    }
-    .star-entry-footer {
-        padding: 10px 14px;
-    }
-}
-</style>
-<div class="container-fluid">
-    <div class="d-flex justify-content-between align-items-center mb-2">
-        <div></div>
-        <a href="{{ url_for('innovation.innovation_index') }}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-arrow-left"></i> 返回首页
-        </a>
-    </div>
-    <div class="case-top-decor">
-        <div class="case-decor-slot">
-            <img src="{{ url_for('innovation.innovation_uploaded_file', filename='20260416-181440.png') }}?v=1" alt="">
+{% from "_star_feed.html" import star_feed %}
+{% set star_titles = {'excellent': '创新星鉴', 'rank': '创新星榜', 'share': '创新星享', 'talk': '创新星说'} %}
+{% set star_descriptions = {'excellent': '从优秀提案中，发现值得借鉴的实践与方法', 'rank': '记录每一份创新贡献，让好想法被看见', 'share': '分享实践经验，让好方法在团队中流动', 'talk': '用影像记录探索，听见创新背后的故事'} %}
+{% set star_icons = {'excellent': 'lightbulb', 'rank': 'trophy', 'share': 'images', 'talk': 'play-btn'} %}
+<link href="{{ url_for('innovation.static', filename='css/star-workspace.css') }}?v=20261209-honors" rel="stylesheet">
+<div class="star-workspace">
+    <header class="star-page-header">
+        <div class="star-page-heading">
+            <span class="star-page-icon" aria-hidden="true"><i class="bi bi-{{ star_icons[star_section] }}"></i></span>
+            <div><span class="star-eyebrow">创新星主场</span><h1>{{ star_titles[star_section] }}</h1><p>{{ star_descriptions[star_section] }}</p></div>
         </div>
-        <div class="case-page-title">创新星主场</div>
-        <div class="case-decor-slot">
-            <img src="{{ url_for('innovation.innovation_uploaded_file', filename='20260416-181449.png') }}?v=1" alt="">
-        </div>
+        {% if can_add_star_content %}
+        <button class="btn btn-primary star-add-button" type="button" data-bs-toggle="modal" data-bs-target="#starUploadModal"><i class="bi bi-plus-lg" aria-hidden="true"></i> 添加内容</button>
+        {% endif %}
+    </header>
+    <div class="star-toolbar">
+        <div><strong id="starResultCount" role="status" aria-live="polite"></strong><span class="star-toolbar-hint">{{ '精选 50 分提案' if star_section == 'excellent' else '最新发布在前' }}</span></div>
+        <label class="star-search"><i class="bi bi-search" aria-hidden="true"></i><input id="starSearch" class="form-control" type="search" aria-label="搜索当前页面内容" placeholder="{{ '搜索提案、部门或姓名' if star_section == 'excellent' else '搜索内容或作者' }}" data-search-target="#tab-{{ star_section }}"></label>
     </div>
-
+    <div class="star-empty star-search-empty" id="starSearchEmpty" hidden><i class="bi bi-search" aria-hidden="true"></i><h2>没有找到相关内容</h2><p>试试其他关键词</p><button class="btn btn-outline-primary btn-sm" type="button" data-clear-search>清空搜索</button></div>
     <section id="tab-excellent" class="tab-panel{{ ' active' if star_section == 'excellent' else '' }}">
-    <div class="d-flex justify-content-end mb-2">
-        <span class="badge bg-danger">共 {{ total_count }} 条</span>
-    </div>
     {% if not cases %}
-    <div class="card">
-        <div class="card-body text-center text-muted py-5">
-            暂无最高分为 50 分的创新提案
-        </div>
-    </div>
+    <div class="star-empty"><i class="bi bi-lightbulb" aria-hidden="true"></i><h2>暂无精选案例</h2><p>最高分为 50 分的创新提案将在这里展示</p></div>
     {% else %}
     <div>
         {% for c in cases %}
@@ -480,62 +38,42 @@
         {% set case_detail = c.get('_display_detail', '') %}
         {% set case_time = c.get('_display_time', '') %}
         {% set case_summary = c.get('_star_summary', '') %}
-        <div class="case-wrap">
-            <table class="case-table">
-                <tr class="case-head">
-                    <td class="case-label">题号：</td>
-                    <td><strong>{{ case_no }}</strong></td>
-                    <td><strong>部门：{{ case_dept }}</strong></td>
-                    <td><strong>姓名：{{ case_name }}</strong></td>
-                </tr>
-                <tr>
-                    <td class="case-label">内容</td>
-                    <td colspan="3" class="case-content"><strong>提案内容：</strong>{{ case_content }}</td>
-                </tr>
-                <tr>
-                    <td class="case-label">详情</td>
-                    <td colspan="3" class="case-content case-detail">
-                        {% set detail_text = case_detail.replace('\r\n', '\n').replace('\r', '\n').replace('；', '\n').replace('。', '。\n') %}
-                        <ul class="case-bullets">
-                            {% for line in detail_text.split('\n') %}
-                            {% set cleaned = line.replace('　', ' ').strip() %}
-                            {% if cleaned %}
-                            <li>{{ cleaned }}</li>
-                            {% endif %}
-                            {% endfor %}
-                            {% if not detail_text.strip() %}
-                            <li>未填写</li>
-                            {% endif %}
-                        </ul>
-                        {% if case_time %}
-                        <div class="text-muted small mt-2">发起时间：{{ case_time }}</div>
+        <article class="case-wrap" data-filter-item data-search="{{ case_no }} {{ case_dept }} {{ case_name }} {{ case_content }} {{ case_detail }} {{ case_summary }}">
+            <header class="case-card-heading">
+                <div class="case-score-stamp" role="img" aria-label="50分优秀提案">
+                    <span class="case-stamp-caption" aria-hidden="true">优秀提案</span>
+                    <span class="case-stamp-score" aria-hidden="true"><strong>50</strong><span>分</span></span>
+                    <span class="case-stamp-stars" aria-hidden="true">★ ★ ★</span>
+                </div>
+                <div class="case-card-meta"><span class="case-number">提案 #{{ case_no }}</span><span><i class="bi bi-building" aria-hidden="true"></i> {{ case_dept }}</span><span><i class="bi bi-person" aria-hidden="true"></i> {{ case_name }}</span></div>
+                <h2>{{ case_content }}</h2>
+                {% if case_time %}<time class="case-time"><i class="bi bi-clock" aria-hidden="true"></i> 发起时间：{{ case_time }}</time>{% endif %}
+            </header>
+            <div class="case-detail">
+                <h3>实践与成效</h3>
+                {% set detail_text = case_detail.replace('\r\n', '\n').replace('\r', '\n').replace('；', '\n').replace('。', '。\n') %}
+                <ul class="case-bullets">
+                    {% for line in detail_text.split('\n') %}
+                    {% set cleaned = line.replace('　', ' ').strip() %}
+                    {% if cleaned %}<li>{{ cleaned }}</li>{% endif %}
+                    {% endfor %}
+                    {% if not detail_text.strip() %}<li>未填写</li>{% endif %}
+                </ul>
+            </div>
+            <div class="case-summary">
+                <div class="case-summary-line">
+                    <h3><i class="bi bi-stars" aria-hidden="true"></i> 案例鉴要</h3>
+                    <div class="case-summary-side">
+                        {% if proposal_note_saved == case_no %}<span class="case-summary-feedback success"><i class="bi bi-check-circle me-1"></i>已保存</span>{% endif %}
+                        {% if proposal_note_target == case_no and proposal_note_error %}<span class="case-summary-feedback error">{{ proposal_note_error }}</span>{% endif %}
+                        {% if can_manage_proposal_notes %}
+                        <button class="btn btn-outline-primary btn-sm text-nowrap" type="button" data-bs-toggle="modal" data-bs-target="#proposal-note-modal-{{ loop.index }}"><i class="bi bi-pencil-square me-1" aria-hidden="true"></i>{% if case_summary %}编辑{% else %}添加{% endif %}</button>
                         {% endif %}
-                    </td>
-                </tr>
-                <tr>
-                    <td class="case-label">鉴要</td>
-                    <td colspan="3" class="case-content">
-                        <div class="case-summary-line">
-                            <p class="case-summary-copy{% if not case_summary %} empty{% endif %}">{{ case_summary or '暂无描述' }}</p>
-                            <div class="case-summary-side">
-                                {% if proposal_note_saved == case_no %}
-                                <span class="case-summary-feedback success"><i class="bi bi-check-circle me-1"></i>已保存</span>
-                                {% endif %}
-                                {% if proposal_note_target == case_no and proposal_note_error %}
-                                <span class="case-summary-feedback error"><i class="bi bi-exclamation-circle me-1"></i>{{ proposal_note_error }}</span>
-                                {% endif %}
-                                {% if can_manage_proposal_notes %}
-                                <button class="btn btn-outline-primary btn-sm text-nowrap" type="button"
-                                        data-bs-toggle="modal" data-bs-target="#proposal-note-modal-{{ loop.index }}">
-                                    <i class="bi bi-pencil-square me-1"></i>{% if case_summary %}编辑{% else %}添加{% endif %}
-                                </button>
-                                {% endif %}
-                            </div>
-                        </div>
-                    </td>
-                </tr>
-            </table>
-        </div>
+                    </div>
+                </div>
+                <p class="case-summary-copy{% if not case_summary %} empty{% endif %}">{{ case_summary or '暂无描述' }}</p>
+            </div>
+        </article>
         {% if can_manage_proposal_notes %}
         <div class="modal fade case-summary-modal" id="proposal-note-modal-{{ loop.index }}" tabindex="-1"
              aria-labelledby="proposal-note-modal-title-{{ loop.index }}" aria-hidden="true">
@@ -570,198 +108,17 @@
     </section>
 
     <section id="tab-rank" class="tab-panel{{ ' active' if star_section == 'rank' else '' }}">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-            <h4 class="mb-0 fw-bold">创新星榜</h4>
-            <span class="badge bg-primary">2025-07-01 至 2026-05-31</span>
-        </div>
-        {% if not leaderboard %}
-        <div class="empty-panel">暂无榜单数据</div>
-        {% else %}
-        {% set top_three = leaderboard[:3] %}
-        {% set rest_list = leaderboard[3:] %}
-        <div class="rank-hero">
-            {% if top_three|length > 1 %}
-            {% set r = top_three[1] %}
-            <div class="rank-card rank-2">
-                <div class="rank-medal">No.2</div>
-                <div class="rank-name">{{ r.name }}</div>
-                <div class="rank-score">{{ r.score }} 分</div>
-            </div>
-            {% else %}
-            <div></div>
-            {% endif %}
-            {% if top_three|length > 0 %}
-            {% set r = top_three[0] %}
-            <div class="rank-card rank-1">
-                <div class="rank-medal">No.1</div>
-                <div class="rank-name">{{ r.name }}</div>
-                <div class="rank-score">{{ r.score }} 分</div>
-            </div>
-            {% endif %}
-            {% if top_three|length > 2 %}
-            {% set r = top_three[2] %}
-            <div class="rank-card rank-3">
-                <div class="rank-medal">No.3</div>
-                <div class="rank-name">{{ r.name }}</div>
-                <div class="rank-score">{{ r.score }} 分</div>
-            </div>
-            {% else %}
-            <div></div>
-            {% endif %}
-        </div>
-        {% if rest_list %}
-        <div class="rank-list">
-            {% for r in rest_list %}
-            <div class="rank-row">
-                <div class="rank-row-no">No.{{ r.rank }}</div>
-                <div class="rank-row-name">{{ r.name }}</div>
-                <div class="rank-row-score">{{ r.score }} 分</div>
-            </div>
-            {% endfor %}
-        </div>
-        {% endif %}
-        {% endif %}
+        <a href="{{ url_for('innovation.innovation_leaderboard') }}" class="btn btn-outline-primary">查看创新星榜</a>
     </section>
-
     <section id="tab-share" class="tab-panel{{ ' active' if star_section == 'share' else '' }}">
-        {% if not star_share_items %}
-        <div class="empty-panel">暂无创新星享内容</div>
-        {% else %}
-        <div class="star-feed">
-            {% for item in star_share_items %}
-            <article class="star-entry">
-                {% if item['copy'] or (not item.images and not item.videos) %}
-                <div class="star-entry-body">
-                    {% if item['copy'] %}
-                    <p class="star-copy">{{ item['copy'] }}</p>
-                    {% else %}
-                    <div class="star-entry-empty">本条内容暂无媒体或文案</div>
-                    {% endif %}
-                </div>
-                {% endif %}
-                {% if item.videos %}
-                <div class="star-video-list">
-                    {% for filename in item.videos %}
-                    <div class="star-video-frame">
-                        <video class="star-video" controls preload="metadata" playsinline>
-                            <source src="{{ url_for('innovation.innovation_star_media', filename=filename) }}">
-                        </video>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% endif %}
-                {% if item.images %}
-                <div class="star-image-grid">
-                    {% for filename in item.images %}
-                    <img class="star-image" src="{{ url_for('innovation.innovation_star_media', filename=filename) }}" alt="创新星享图片" loading="lazy">
-                    {% endfor %}
-                </div>
-                {% endif %}
-                <div class="star-entry-footer">
-                    <div class="star-meta">
-                        {% if item.submitter %}<span><i class="bi bi-person"></i> {{ item.submitter }}</span>{% endif %}
-                        {% if item.created_at %}<span><i class="bi bi-clock"></i> {{ item.created_at }}</span>{% endif %}
-                        {% if can_add_star_content %}
-                        <span class="star-item-actions">
-                            <button
-                                class="btn btn-outline-primary star-edit-button"
-                                type="button"
-                                title="编辑文字"
-                                aria-label="编辑这条创新星享文字"
-                                data-edit-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}"
-                                data-section="share"
-                                data-copy="{{ item['copy'] | e }}"
-                            ><i class="bi bi-pencil-square"></i></button>
-                            <button
-                                class="btn btn-outline-danger star-delete-button"
-                                type="button"
-                                title="删除"
-                                aria-label="删除这条创新星享内容"
-                                data-delete-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}"
-                            ><i class="bi bi-trash"></i></button>
-                        </span>
-                        {% endif %}
-                    </div>
-                </div>
-            </article>
-            {% endfor %}
-        </div>
-        {% endif %}
+        {{ star_feed(star_share_items, 'share', '创新星享', can_add_star_content) }}
     </section>
-
     <section id="tab-talk" class="tab-panel{{ ' active' if star_section == 'talk' else '' }}">
-        {% if not star_talk_items %}
-        <div class="empty-panel">暂无创新星说内容</div>
-        {% else %}
-        <div class="star-feed">
-            {% for item in star_talk_items %}
-            <article class="star-entry">
-                {% if item['copy'] or (not item.images and not item.videos) %}
-                <div class="star-entry-body">
-                    {% if item['copy'] %}
-                    <p class="star-copy">{{ item['copy'] }}</p>
-                    {% else %}
-                    <div class="star-entry-empty">本条内容暂无媒体或文案</div>
-                    {% endif %}
-                </div>
-                {% endif %}
-                {% if item.videos %}
-                <div class="star-video-list">
-                    {% for filename in item.videos %}
-                    <div class="star-video-frame">
-                        <video class="star-video" controls preload="metadata" playsinline>
-                            <source src="{{ url_for('innovation.innovation_star_media', filename=filename) }}">
-                        </video>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% endif %}
-                {% if item.images %}
-                <div class="star-image-grid">
-                    {% for filename in item.images %}
-                    <img class="star-image" src="{{ url_for('innovation.innovation_star_media', filename=filename) }}" alt="创新星说图片" loading="lazy">
-                    {% endfor %}
-                </div>
-                {% endif %}
-                <div class="star-entry-footer">
-                    <div class="star-meta">
-                        {% if item.submitter %}<span><i class="bi bi-person"></i> {{ item.submitter }}</span>{% endif %}
-                        {% if item.created_at %}<span><i class="bi bi-clock"></i> {{ item.created_at }}</span>{% endif %}
-                        {% if can_add_star_content %}
-                        <span class="star-item-actions">
-                            <button
-                                class="btn btn-outline-primary star-edit-button"
-                                type="button"
-                                title="编辑文字"
-                                aria-label="编辑这条创新星说文字"
-                                data-edit-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}"
-                                data-section="talk"
-                                data-copy="{{ item['copy'] | e }}"
-                            ><i class="bi bi-pencil-square"></i></button>
-                            <button
-                                class="btn btn-outline-danger star-delete-button"
-                                type="button"
-                                title="删除"
-                                aria-label="删除这条创新星说内容"
-                                data-delete-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}"
-                            ><i class="bi bi-trash"></i></button>
-                        </span>
-                        {% endif %}
-                    </div>
-                </div>
-            </article>
-            {% endfor %}
-        </div>
-        {% endif %}
+        {{ star_feed(star_talk_items, 'talk', '创新星说', can_add_star_content) }}
     </section>
 </div>
 
 {% if can_add_star_content %}
-<button class="star-add-dock" type="button" data-bs-toggle="modal" data-bs-target="#starUploadModal" aria-label="添加创新内容">
-    <i class="bi bi-plus-lg fs-4"></i>
-    <span>添加内容</span>
-</button>
-
 <div class="modal fade star-upload-modal" id="starUploadModal" tabindex="-1" aria-labelledby="starUploadModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -775,9 +132,9 @@
                 </div>
                 <div class="modal-body">
                     <div class="btn-group star-type-switch w-100 mb-3" role="group" aria-label="内容分类">
-                        <input class="btn-check" type="radio" name="content_type" id="starTypeShare" value="share" autocomplete="off" checked>
+                        <input class="btn-check" type="radio" name="content_type" id="starTypeShare" value="share" autocomplete="off"{{ ' checked' if star_section != 'talk' else '' }}>
                         <label class="btn btn-outline-primary" for="starTypeShare">创新星享</label>
-                        <input class="btn-check" type="radio" name="content_type" id="starTypeTalk" value="talk" autocomplete="off">
+                        <input class="btn-check" type="radio" name="content_type" id="starTypeTalk" value="talk" autocomplete="off"{{ ' checked' if star_section == 'talk' else '' }}>
                         <label class="btn btn-outline-success" for="starTypeTalk">创新星说</label>
                     </div>
                     <div class="mb-3">
@@ -790,7 +147,8 @@
                     </div>
                     <div>
                         <label class="form-label fw-bold" for="starVideos">视频</label>
-                        <input class="form-control" id="starVideos" name="videos" type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" multiple>
+                        <input class="form-control" id="starVideos" name="videos" type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime,video/x-m4v" multiple>
+                        <div class="form-text">建议上传 MP4（H.264）或 WebM 格式，以便在浏览器中播放。</div>
                     </div>
                     <div class="star-form-status" id="starFormStatus" role="status" aria-live="polite"></div>
                 </div>
@@ -829,141 +187,16 @@
     </div>
 </div>
 {% endif %}
+{% endblock %}
+{% block scripts %}
 <script>
-function activateInnovationTab(key) {
-    const validKey = ['excellent', 'rank', 'share', 'talk'].includes(key) ? key : 'excellent';
-    if (validKey === 'rank') {
-        window.location.replace({{ url_for('innovation.innovation_leaderboard') | tojson }});
-        return;
-    }
-    document.querySelectorAll('.innovation-star-link').forEach((link) => {
-        const active = link.dataset.starSection === validKey;
-        link.classList.toggle('is-active', active);
-        if (active) link.setAttribute('aria-current', 'page');
-        else link.removeAttribute('aria-current');
-    });
-    document.querySelectorAll('.tab-panel').forEach((panel) => {
-        panel.classList.toggle('active', panel.id === 'tab-' + validKey);
-    });
-}
-
-const storedStarTab = window.sessionStorage.getItem('innovationStarTab');
-const explicitStarTab = new URLSearchParams(window.location.search).get('tab');
-if (explicitStarTab) {
-    window.sessionStorage.removeItem('innovationStarTab');
-    activateInnovationTab(explicitStarTab);
-} else if (storedStarTab) {
-    window.sessionStorage.removeItem('innovationStarTab');
-    activateInnovationTab(storedStarTab);
-} else if (window.location.hash.startsWith('#tab-')) {
-    activateInnovationTab(window.location.hash.slice(5));
-}
-
-const starUploadForm = document.getElementById('starUploadForm');
-if (starUploadForm) {
-    starUploadForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const submitButton = document.getElementById('starSubmitButton');
-        const status = document.getElementById('starFormStatus');
-        submitButton.disabled = true;
-        status.className = 'star-form-status text-primary';
-        status.textContent = '正在保存...';
-        try {
-            const response = await fetch("{{ url_for('innovation.innovation_add_star_content') }}", {
-                method: 'POST',
-                body: new FormData(starUploadForm),
-                credentials: 'same-origin'
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.success) {
-                throw new Error(result.message || '保存失败，请稍后重试');
-            }
-            status.className = 'star-form-status text-success';
-            status.textContent = result.message || '添加成功';
-            window.sessionStorage.setItem('innovationStarTab', result.section || 'share');
-            window.setTimeout(() => window.location.reload(), 500);
-        } catch (error) {
-            status.className = 'star-form-status text-danger';
-            status.textContent = error.message || '保存失败，请稍后重试';
-            submitButton.disabled = false;
-        }
-    });
-}
-
-const starEditForm = document.getElementById('starEditForm');
-const starEditModalElement = document.getElementById('starEditModal');
-const starEditModal = starEditModalElement && window.bootstrap
-    ? bootstrap.Modal.getOrCreateInstance(starEditModalElement)
-    : null;
-
-document.querySelectorAll('.star-edit-button').forEach((button) => {
-    button.addEventListener('click', () => {
-        if (!starEditForm || !starEditModal) {
-            return;
-        }
-        starEditForm.dataset.editUrl = button.getAttribute('data-edit-url') || '';
-        starEditForm.dataset.section = button.getAttribute('data-section') || 'share';
-        document.getElementById('starEditCopy').value = button.getAttribute('data-copy') || '';
-        const status = document.getElementById('starEditStatus');
-        status.className = 'star-form-status';
-        status.textContent = '';
-        starEditModal.show();
-    });
-});
-
-if (starEditForm) {
-    starEditForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const submitButton = document.getElementById('starEditSubmitButton');
-        const status = document.getElementById('starEditStatus');
-        submitButton.disabled = true;
-        status.className = 'star-form-status text-primary';
-        status.textContent = '正在保存...';
-        try {
-            const response = await fetch(starEditForm.dataset.editUrl, {
-                method: 'PUT',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({copy: document.getElementById('starEditCopy').value}),
-                credentials: 'same-origin'
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.success) {
-                throw new Error(result.message || '修改失败，请稍后重试');
-            }
-            status.className = 'star-form-status text-success';
-            status.textContent = result.message || '修改成功';
-            window.sessionStorage.setItem('innovationStarTab', result.section || starEditForm.dataset.section || 'share');
-            window.setTimeout(() => window.location.reload(), 400);
-        } catch (error) {
-            status.className = 'star-form-status text-danger';
-            status.textContent = error.message || '修改失败，请稍后重试';
-            submitButton.disabled = false;
-        }
-    });
-}
-
-document.querySelectorAll('.star-delete-button').forEach((button) => {
-    button.addEventListener('click', async () => {
-        if (!window.confirm('确定删除这条内容吗？删除后无法恢复。')) {
-            return;
-        }
-        button.disabled = true;
-        try {
-            const response = await fetch(button.getAttribute('data-delete-url'), {
-                method: 'DELETE',
-                credentials: 'same-origin'
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.success) {
-                throw new Error(result.message || '删除失败，请稍后重试');
-            }
-            window.sessionStorage.setItem('innovationStarTab', result.section || 'share');
-            window.location.reload();
-        } catch (error) {
-            window.alert(error.message || '删除失败，请稍后重试');
-            button.disabled = false;
-        }
-    });
-});
+const STAR_PAGE = {
+    section: {{ star_section | tojson }},
+    sectionUrl: {{ url_for('innovation.innovation_excellent_cases') | tojson }},
+    rankUrl: {{ url_for('innovation.innovation_leaderboard') | tojson }},
+    addUrl: {{ url_for('innovation.innovation_add_star_content') | tojson }}
+};
 </script>
+<script src="{{ url_for('innovation.static', filename='js/star-workspace.js') }}?v=20261209"></script>
+<script src="{{ url_for('innovation.static', filename='js/star-content.js') }}?v=20261209"></script>
 {% endblock %}

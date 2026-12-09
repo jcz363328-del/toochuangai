@@ -2,36 +2,62 @@
 {% block title %}创新星榜 - 创新提案{% endblock %}
 {% block page_label %}创新星主场 / 创新星榜{% endblock %}
 {% block content %}
-<section class="innovation-leaderboard" aria-labelledby="leaderboardTitle">
-    <div class="leaderboard-heading">
-        <div><h1 id="leaderboardTitle"><i class="bi bi-trophy" aria-hidden="true"></i> 创新星榜 <span>TOP 20</span></h1><p>历史累计获得积分 · 不扣除兑换消费 · 同分同名次</p></div>
-        <a class="btn btn-outline-primary btn-sm" href="{{ url_for('innovation.innovation_leaderboard') }}">刷新榜单</a>
-    </div>
+<link href="{{ url_for('innovation.static', filename='css/star-workspace.css') }}?v=20261209-honors" rel="stylesheet">
+<section class="innovation-leaderboard star-workspace star-leaderboard" aria-labelledby="leaderboardTitle">
+    <header class="star-page-header">
+        <div class="star-page-heading">
+            <span class="star-page-icon" aria-hidden="true"><i class="bi bi-trophy"></i></span>
+            <div><span class="star-eyebrow">创新星主场 · TOP 20</span><h1 id="leaderboardTitle">创新星榜</h1><p>历史累计获得积分 · 不扣除兑换消费 · 同分同名次</p></div>
+        </div>
+        <a class="btn btn-outline-primary" href="{{ url_for('innovation.innovation_leaderboard') }}"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> 刷新榜单</a>
+    </header>
     {% if leaderboard_error %}
     <div class="alert alert-warning" role="alert">排行榜暂时加载失败，请稍后刷新重试。</div>
     {% elif not leaders %}
-    <div class="leaderboard-empty" role="status">暂无获得积分的人员</div>
+    <div class="star-empty" role="status"><i class="bi bi-trophy" aria-hidden="true"></i><h2>暂无获得积分的人员</h2><p>每一份创新贡献都值得被看见</p></div>
     {% else %}
-    <div class="leaderboard-podium">
-        {% for leader in leaders[:3] if leader.rank <= 3 %}
-        <article class="leaderboard-honor tier-{{ leader.tier }}">
-            <img class="leaderboard-rank-icon" src="{{ url_for('innovation.static', filename='images/rank-icons/' ~ {'gold': 'first', 'silver': 'second', 'bronze': 'third'}[leader.tier] ~ '.png') }}" alt="第 {{ leader.rank }} 名荣誉徽章" width="140" height="140" decoding="async">
-            <span class="leaderboard-rank">第 {{ leader.rank }} 名</span>
-            <h2>{{ leader.name }}</h2>
-            <strong>{{ '{:g}'.format(leader.score) }} <small>积分</small></strong>
+    <div class="leaderboard-podium" aria-label="前三名荣誉台">
+        {% for rank in [2, 1, 3] %}
+        {% set members = leaders | selectattr('rank', 'equalto', rank) | list %}
+        {% set tier = {1: 'gold', 2: 'silver', 3: 'bronze'}[rank] %}
+        <article class="leaderboard-honor tier-{{ tier }}{{ ' is-empty' if not members else '' }}" data-rank="{{ rank }}" aria-label="第 {{ rank }} 名{{ '（并列）' if members|length > 1 else '' }}">
+            <img class="leaderboard-rank-icon" src="{{ url_for('innovation.static', filename='images/rank-icons/' ~ {1: 'first', 2: 'second', 3: 'third'}[rank] ~ '.png') }}" alt="第 {{ rank }} 名荣誉徽章" width="140" height="140" decoding="async">
+            <div class="leaderboard-honor-copy">
+                <span class="leaderboard-rank">{{ '并列' if members|length > 1 else '' }}第 {{ rank }} 名</span>
+                {% if members %}
+                <div class="leaderboard-honor-names">{% for member in members %}<h2>{{ member.name }}</h2>{% endfor %}</div>
+                <strong>{{ '{:g}'.format(members[0].score) }} <small>积分{{ ' / 人' if members|length > 1 else '' }}</small></strong>
+                {% else %}
+                <p class="leaderboard-honor-vacancy">该名次暂空</p>
+                {% endif %}
+            </div>
         </article>
         {% endfor %}
     </div>
     <div class="leaderboard-list">
+        <header class="leaderboard-list-title">
+            <div><h2>积分排行</h2><p id="starResultCount" role="status" aria-live="polite">共 {{ leaders|length }} 位成员</p></div>
+            <label class="star-search"><i class="bi bi-search" aria-hidden="true"></i><input id="starSearch" class="form-control" type="search" aria-label="搜索榜单成员" placeholder="搜索成员姓名" data-search-target="#leaderboardRows" data-count-unit="位成员"></label>
+        </header>
+        <div class="leaderboard-column-head" aria-hidden="true"><span>名次</span><span>成员</span><span>累计积分</span></div>
+        <div id="leaderboardRows">
         {% for leader in leaders %}
-        <article class="leaderboard-row tier-{{ leader.tier }}">
+        <article class="leaderboard-row tier-{{ leader.tier }}" data-filter-item data-search="{{ leader.name }}">
             <span class="leaderboard-position">{{ leader.rank }}</span>
             <span class="leaderboard-name">{{ leader.name }}</span>
-            <strong>{{ '{:g}'.format(leader.score) }} <small>积分</small></strong>
+            <div class="leaderboard-score">
+                <strong>{{ '{:g}'.format(leader.score) }} <small>积分</small></strong>
+                <span class="leaderboard-meter" aria-hidden="true"><span style="width: {{ (100 * leader.score / leaders[0].score)|round(1) if leaders[0].score > 0 else 0 }}%"></span></span>
+            </div>
         </article>
         {% endfor %}
+        </div>
+        <div class="star-empty star-search-empty" id="starSearchEmpty" hidden><i class="bi bi-search" aria-hidden="true"></i><h2>没有找到相关成员</h2><p>试试其他姓名</p><button class="btn btn-outline-primary btn-sm" type="button" data-clear-search>清空搜索</button></div>
     </div>
     <p class="leaderboard-note">只展示前 20 人，同分按姓名排序截取。</p>
     {% endif %}
 </section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('innovation.static', filename='js/star-workspace.js') }}?v=20261209"></script>
 {% endblock %}

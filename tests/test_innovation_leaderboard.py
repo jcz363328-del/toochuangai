@@ -70,3 +70,17 @@ class InnovationLeaderboardTests(unittest.TestCase):
             self.assertIn('images/rank-icons/' + name + '.png', rendered)
             asset = ROOT / 'innovation/static/images/rank-icons' / (name + '.png')
             self.assertTrue(asset.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
+
+    def test_podium_includes_every_tied_top_three_member(self):
+        from test_innovation_sidebar import InnovationSidebarTests
+        setup = InnovationSidebarTests()
+        setup.setUp()
+        leaders = load_points_leaderboard(lambda sql: [('甲', 100), ('乙', 90), ('丙', 80), ('丁', 80), ('戊', 70)])
+        with setup.app.test_request_context('/innovation/leaderboard'):
+            rendered = render_template('leaderboard.html', leaders=leaders, leaderboard_error=False)
+        self.assertEqual(rendered.count('class="leaderboard-honor '), 3)
+        self.assertEqual(rendered.count('alt="第 3 名荣誉徽章"'), 1)
+        third_place = rendered.split('data-rank="3"', 1)[1].split('</article>', 1)[0]
+        self.assertIn('<h2>丙</h2>', third_place)
+        self.assertIn('<h2>丁</h2>', third_place)
+        self.assertIn('并列第 3 名', third_place)

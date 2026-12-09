@@ -1,0 +1,56 @@
+{% macro star_media(filename, kind, label) %}
+{% set media_url = url_for('innovation.innovation_star_media', filename=filename) %}
+<div class="star-media star-media-{{ kind }}" data-media-kind="{{ kind }}" data-state="pending">
+    {% if kind == 'video' %}
+    <video class="star-video" controls preload="metadata" playsinline data-src="{{ media_url }}" aria-label="{{ label }}视频"></video>
+    {% else %}
+    <a class="star-image-link" href="{{ media_url }}" target="_blank" rel="noopener" aria-label="查看{{ label }}原图">
+        <img class="star-image" data-src="{{ media_url }}" alt="{{ label }}图片" decoding="async">
+    </a>
+    {% endif %}
+    <div class="star-media-status" role="status" aria-live="polite">
+        <i class="bi bi-{{ 'play-btn' if kind == 'video' else 'image' }}" aria-hidden="true"></i>
+        <strong class="star-media-status-title">{{ '视频' if kind == 'video' else '图片' }}待加载</strong>
+        <span class="star-media-status-detail">{{ '加载后可直接播放' if kind == 'video' else '点击图片可查看原图' }}</span>
+        <div class="star-media-recovery" hidden>
+            <button class="btn btn-outline-primary btn-sm star-media-retry" type="button">重新加载</button>
+            <a href="{{ media_url }}" target="_blank" rel="noopener" class="btn btn-link btn-sm">打开原文件 <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
+        </div>
+    </div>
+</div>
+{% endmacro %}
+
+{% macro star_feed(items, section, label, can_edit) %}
+{% if not items %}
+<div class="star-empty"><i class="bi bi-collection-play" aria-hidden="true"></i><h2>暂无{{ label }}内容</h2><p>新的故事与经验将在这里展示</p></div>
+{% else %}
+<div class="star-feed{{ ' star-feed-single' if items|length == 1 else '' }}">
+    {% for item in items %}
+    <article class="star-entry" data-filter-item data-search="{{ item['copy'] }} {{ item.submitter }}">
+        <header class="star-entry-body">
+            <div class="star-entry-kicker"><span><i class="bi bi-{{ 'camera-reels' if item.videos else 'images' }}" aria-hidden="true"></i> {{ label }}</span><span>{{ item.created_at }}</span></div>
+            {% if item['copy'] %}<h2 class="star-copy">{{ item['copy'] }}</h2>{% else %}<h2 class="star-copy">{{ label }} · {{ '视频记录' if item.videos else '图文分享' }}</h2>{% endif %}
+        </header>
+        {% if item.videos %}
+        <div class="star-video-list">{% for filename in item.videos %}{{ star_media(filename, 'video', label) }}{% endfor %}</div>
+        {% endif %}
+        {% if item.images %}
+        <div class="star-image-grid">{% for filename in item.images %}{{ star_media(filename, 'image', label) }}{% endfor %}</div>
+        {% endif %}
+        {% if not item['copy'] and not item.images and not item.videos %}<p class="star-entry-empty">本条内容暂无媒体或文案</p>{% endif %}
+        <footer class="star-entry-footer">
+            <div class="star-meta"><span class="star-author-avatar" aria-hidden="true">{{ (item.submitter or '创')[0] }}</span><span>{{ item.submitter or '创新分享' }}</span></div>
+            {% if can_edit %}
+            <div class="star-item-actions">
+                <button class="btn btn-light btn-sm star-edit-button" type="button" title="编辑文字" aria-label="编辑这条{{ label }}文字"
+                    data-edit-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}" data-section="{{ section }}" data-copy="{{ item['copy'] | e }}"><i class="bi bi-pencil-square" aria-hidden="true"></i> 编辑</button>
+                <button class="btn btn-light btn-sm star-delete-button" type="button" title="删除" aria-label="删除这条{{ label }}内容"
+                    data-delete-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+            </div>
+            {% endif %}
+        </footer>
+    </article>
+    {% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
