@@ -21,6 +21,7 @@ from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
 from .research_history import HistoryConflict, ResearchHistory
 from .research_access import ResearchAccess, ScopedResearchStore, GROUPS
 from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, analyze, passages, safe_url
+from .research_media import BROWSER_MIMES
 
 research_agent_bp = Blueprint("research_agent", __name__)
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research-sync")
@@ -112,14 +113,36 @@ def library():
 @research_agent_bp.get("/ai/user-research/sources/<source_id>")
 @require_permission("user_research")
 def saved_source(source_id):
-    snapshot = scoped_store().snapshot(source_id, request.args.get("v") or None)
+    scoped = scoped_store()
+    snapshot = scoped.snapshot(source_id, request.args.get("v") or None)
     if not snapshot:
         abort(404, description="该资料尚未保存正文，或所选存档版本不存在")
     saved_at = datetime.fromisoformat(snapshot["saved_at"]).astimezone(timezone(timedelta(hours=8)))
+    latest = scoped.snapshot(source_id) if request.args.get("v") else snapshot
     response = Response(render_template("流程与AI部/research_source.html", source=snapshot,
+                        latest_url=latest["local_url"] if latest and latest["digest"] != snapshot["digest"] else "",
                         saved_at=saved_at.strftime("%Y-%m-%d %H:%M（北京时间）"),
                         paragraphs=list(passages(snapshot["content"]))))
     response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@research_agent_bp.get("/ai/user-research/sources/<source_id>/images/<digest>/<image_id>")
+@require_permission("user_research")
+def saved_image(source_id, digest, image_id):
+    knowledge = store()
+    if not scoped_store(knowledge).can_read(source_id):
+        abort(404)
+    original = knowledge.image(source_id, digest, image_id)
+    if not original:
+        abort(404)
+    response = Response(original["data"], mimetype=original["mime"])
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    extension = {"image/jpeg": "jpg"}.get(original["mime"], original["mime"].split("/")[-1])
+    disposition = "attachment" if request.args.get("download") == "1" or original["mime"] not in BROWSER_MIMES else "inline"
+    response.headers["Content-Disposition"] = f'{disposition}; filename="{image_id}.{extension}"'
     return response
 
 

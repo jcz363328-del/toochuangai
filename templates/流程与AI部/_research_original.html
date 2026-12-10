@@ -1,0 +1,43 @@
+{% macro runs(items) -%}
+  {%- for run in items or [] -%}
+    {%- if run.href -%}<a href="{{ run.href }}" class="{{ run.classes }}" target="_blank" rel="noopener noreferrer">{{ run.text }}</a>
+    {%- else -%}<span class="{{ run.classes }}">{{ run.text }}</span>{%- endif -%}
+  {%- endfor -%}
+{%- endmacro %}
+
+{% macro nodes(items, source) %}
+{% for node in items or [] %}
+  {% if node.kind == 'image' %}
+    {% set image_url = url_for('research_agent.saved_image', source_id=source.source_id, digest=source.digest, image_id=node.image_id) %}
+    <figure class="original-image align-{{ node.align }}">
+      {% if node.displayable is defined and not node.displayable %}
+      <p class="original-placeholder">{{ node.name }}：原图已保存，此格式需下载后查看。<a href="{{ image_url }}?download=1">下载原图</a></p>
+      {% else %}
+      <a href="{{ image_url }}" target="_blank" rel="noopener noreferrer" title="查看原图"><img src="{{ image_url }}" alt="{{ node.name }}" loading="lazy" width="{{ node.width }}"{% if node.height %} height="{{ node.height }}"{% endif %} style="width:{{ node.width }}px"></a>
+      {% endif %}
+      {% if node.caption %}<figcaption>{{ runs(node.caption) }}</figcaption>{% endif %}
+    </figure>
+  {% elif node.kind == 'table' %}
+    {% if node.title %}<h2>{{ node.title }}</h2>{% endif %}
+    <div class="original-table-scroll" tabindex="0" role="region" aria-label="{{ node.title or '原文表格' }}"><table class="original-table">
+      {% if node.widths %}<colgroup>{% for width in node.widths %}<col style="width:{{ width }}px">{% endfor %}</colgroup>{% endif %}
+      <tbody>{% for row in node.children %}<tr>{% for cell in row.children %}
+        {% set tag = 'th' if cell.header else 'td' %}<{{ tag }} rowspan="{{ cell.rowspan or 1 }}" colspan="{{ cell.colspan or 1 }}">{% if cell.text or cell.runs %}<span class="original-cell-text">{{ cell.text or '' }}{{ runs(cell.runs) }}</span>{% endif %}{{ nodes(cell.children, source) }}</{{ tag }}>
+      {% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+  {% elif node.kind in ['grid', 'column', 'callout'] %}
+    <div class="original-{{ node.kind }}"{% if node.kind == 'column' %} style="flex:{{ node.ratio }} 1 0"{% endif %}>{{ nodes(node.children, source) }}</div>
+  {% elif node.kind in ['missing-image', 'unsupported'] %}
+    <p class="original-placeholder">{{ node.name or '' }} · {{ node.message }}</p>
+  {% elif node.kind == 'divider' %}<hr>
+  {% elif node.kind in ['bullet', 'ordered'] %}
+    {% set list_tag = 'ol' if node.kind == 'ordered' else 'ul' %}
+    <{{ list_tag }} class="original-list"{% if node.kind == 'ordered' %} start="{{ node.number or 1 }}"{% endif %}><li>{{ runs(node.runs) }}{{ nodes(node.children, source) }}</li></{{ list_tag }}>
+  {% elif node.kind == 'todo' %}
+    <div class="original-todo">{{ '☑' if node.checked else '☐' }} {{ runs(node.runs) }}{{ nodes(node.children, source) }}</div>
+  {% else %}
+    {% set tag = node.kind if node.kind in ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'] else 'blockquote' if node.kind == 'quote' else 'pre' if node.kind == 'code' else 'div' %}
+    <{{ tag }} class="original-text align-{{ node.align or 'left' }}">{{ runs(node.runs) }}</{{ tag }}>{{ nodes(node.children, source) }}
+  {% endif %}
+{% endfor %}
+{% endmacro %}

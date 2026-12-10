@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import time
 from urllib.parse import urlsplit, parse_qs
@@ -11,6 +12,7 @@ import requests
 from .research_knowledge import DEFAULT_CATALOG, redact, safe_url
 from .research_statistics import distribution, statistic_text
 from .research_access import ResearchAccess, catalog_group
+from .research_media import MAX_IMAGE_BYTES, Presentation
 
 API = "https://open.feishu.cn/open-apis"
 PRIVATE_FIELD = re.compile(r"邮箱|邮件地址|手机号|电话号码|收货地址|密码|提交人|创建人|修改人|姓名|联系人|email|e-mail|phone|address|password|full.?name|first.?name|last.?name|instagram|tiktok.?handle", re.I)
@@ -96,6 +98,45 @@ class FeishuResearchReader:
                 raise SourceError("飞书分页未完整返回，请重新同步")
             seen.add(page_token)
 
+    def download_image(self, token, *, extra=None):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{5,200}", token):
+            raise SourceError("图片标识无效")
+        if not self._token or time.monotonic() - self._token_at > 60:
+            self._token, self._token_at = self.token_getter(), time.monotonic()
+        if not self._token:
+            raise SourceError("飞书应用凭证不可用，图片未保存")
+        for attempt in range(3):
+            try:
+                response = self.http.get(API + f"/drive/v1/medias/{token}/download",
+                    headers={"Authorization": "Bearer " + self._token},
+                    params={"extra": json.dumps(extra, ensure_ascii=False)} if extra else None,
+                    timeout=(8, 30), stream=True, allow_redirects=False)
+                try:
+                    if response.status_code == 429:
+                        time.sleep(attempt + 1)
+                        continue
+                    if response.status_code != 200:
+                        raise SourceError(f"图片读取失败（HTTP {response.status_code}），请检查素材下载权限")
+                    chunks, total = [], 0
+                    for chunk in response.iter_content(64 * 1024):
+                        total += len(chunk)
+                        if total > MAX_IMAGE_BYTES:
+                            raise SourceError("原图超过 30 MB，未保存")
+                        chunks.append(chunk)
+                    blob = b"".join(chunks)
+                    if "application/json" in response.headers.get("Content-Type", ""):
+                        code = json.loads(blob).get("code", -1)
+                        if code in {99991400, 99991401}:
+                            time.sleep(attempt + 1)
+                            continue
+                        raise SourceError(f"图片读取失败（{code}），请检查素材下载权限")
+                    return blob
+                finally:
+                    response.close()
+            except requests.RequestException:
+                raise SourceError("图片读取超时，请稍后重新同步") from None
+        raise SourceError("图片读取请求频繁，请稍后重新同步")
+
     def resolve(self, url):
         kind, token = feishu_location(url)
         title = ""
@@ -139,7 +180,17 @@ class FeishuResearchReader:
         kind, token, title = self.resolve(url)
         if kind == "docx":
             content = self.get(f"/docx/v1/documents/{token}/raw_content").get("content", "")
-            return content, {"format": "docx", "note": "已读取文字；图片、音视频及附件未转写"}
+            metadata = {"format": "docx"}
+            try:
+                blocks = self.pages(f"/docx/v1/documents/{token}/blocks")
+                metadata.update(Presentation(self).docx(blocks))
+                missing = metadata["presentation"]["missing_images"]
+                metadata["note"] = "已保存文字、文档结构和可读取的原图；图片仅展示，不做内容识别。"
+                if missing:
+                    metadata["note"] += f"本次 {missing} 处图片未能保存，已在原位置标注。"
+            except SourceError as exc:
+                metadata.update(presentation_error=True, note="已读取文字，图文结构暂未保存：" + str(exc))
+            return content, metadata
         if kind in {"bitable", "base"}:
             return self.read_base(token, url)
         raise SourceError(f"当前资料类型 {kind} 暂不支持自动读取，请上传文字文件或粘贴正文")
@@ -152,17 +203,20 @@ class FeishuResearchReader:
             tables = [t for t in tables if t["table_id"] == table_filter]
         if not tables:
             raise SourceError("没有找到可读取的数据表")
+        presentation, view_tables = Presentation(self), []
         sections, metadata = [], {"format": "bitable", "tables": [], "skipped_tables": [], "statistics_version": 1,
-                                  "statistics": [], "note": "已排除联系方式与人员字段；附件未转写"}
+                                  "statistics": [], "note": "已保留结果表行列及图片附件；联系方式与人员字段已排除，图片仅展示、不做识别。"}
         for table in tables:
             if re.search(r"中奖|抽奖|寄送|发奖|联系信息|shipping|winner", table.get("name", ""), re.I):
                 metadata["skipped_tables"].append(table.get("name", ""))
                 continue
             path = base + f"/tables/{table['table_id']}"
             fields = self.pages(path + "/fields", limit=300)
-            fields = [f for f in fields if not PRIVATE_FIELD.search(f["field_name"])
-                      and f.get("type") not in {11, 13, 17, 18, 21, 22, 23, 1001, 1002, 1003, 1004, 1005}]
+            view_fields = [f for f in fields if not PRIVATE_FIELD.search(f["field_name"])
+                           and f.get("type") not in {11, 13, 18, 21, 22, 23, 1001, 1002, 1003, 1004, 1005}]
+            fields = [f for f in view_fields if f.get("type") != 17]
             records = self.pages(path + "/records")
+            view_tables.append(presentation.table(table, view_fields, records, field_text))
             title = table.get("name", "数据表")
             metadata["tables"].append({"name": title, "records": len(records)})
             if not records or not any(field_text((record.get("fields") or {}).get(f["field_name"]))
@@ -186,6 +240,9 @@ class FeishuResearchReader:
                         pairs.append(f"{name}：{text}")
                 if pairs:
                     sections.append(f"【{title}｜回答记录 {index}】\n" + "\n".join(pairs))
+        metadata.update(presentation.finish(view_tables, "bitable"))
+        if presentation.failures:
+            metadata["note"] += f"本次 {len(presentation.failures)} 处图片未能保存，已在原位置标注。"
         return redact("\n\n".join(sections)), metadata
 
 

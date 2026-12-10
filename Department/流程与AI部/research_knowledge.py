@@ -14,6 +14,8 @@ import sqlite3
 from urllib.parse import quote, urlsplit
 import uuid
 
+from .research_media import image_info, presentation_image_ids
+
 DEFAULT_CATALOG = "https://b27g3ey2lx.feishu.cn/wiki/SqkwwGJS5i7SqokFFiGcg6onnzF"
 KINDS = {"调研", "深访", "搜集"}
 
@@ -126,6 +128,15 @@ class KnowledgeStore:
                 source_id TEXT PRIMARY KEY, status TEXT NOT NULL,
                 detail TEXT NOT NULL, checked_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS research_images (
+                id TEXT PRIMARY KEY, mime TEXT NOT NULL, width INTEGER NOT NULL,
+                height INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, saved_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS research_snapshot_images (
+                source_id TEXT NOT NULL, digest TEXT NOT NULL, image_id TEXT NOT NULL,
+                PRIMARY KEY (source_id, digest, image_id)
+            );
+            CREATE INDEX IF NOT EXISTS research_snapshot_images_image ON research_snapshot_images(image_id);
             CREATE TABLE IF NOT EXISTS research_conversations (
                 id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL,
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -167,31 +178,57 @@ class KnowledgeStore:
         url = safe_url(url)
         source_id = source_id or hashlib.sha256(url.encode()).hexdigest()[:24]
         content = redact(content).strip()
+        metadata = dict(metadata or {})
+        originals = metadata.pop("_images", [])
+        presentation = metadata.get("presentation")
+        image_ids = presentation_image_ids(presentation)
+        verified = []
+        for original in originals:
+            info = image_info(original["data"])
+            if info["id"] != original["id"] or info["id"] not in image_ids:
+                raise ValueError("图片与原文存档不匹配")
+            verified.append({**info, "data": original["data"]})
         if len(content) > 3000000:
             raise ValueError("单份资料超过 300 万字，请拆分后导入")
-        if status == "ready" and not content:
+        if status == "ready" and not content and not image_ids:
             status, detail = "empty", "没有可检索的正文或问卷回答"
         if status != "ready":
             content = ""
+        digest = hashlib.sha256(content.encode()).hexdigest()
+        if presentation:
+            metadata.update(content_sha256=digest, digest_basis="text-and-presentation-v1")
+            digest = hashlib.sha256((content + "\n" + json.dumps(presentation, ensure_ascii=False,
+                                     sort_keys=True, separators=(",", ":"))).encode()).hexdigest()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("""INSERT INTO source_sync_state VALUES (?,?,?,?) ON CONFLICT(source_id)
                 DO UPDATE SET status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at""",
                 (source_id, status, detail, now()))
-            previous = db.execute("SELECT length(content) chars FROM sources WHERE id=?", (source_id,)).fetchone()
-            if status != "ready" and previous and previous["chars"]:
+            previous = db.execute("SELECT length(content) chars,metadata FROM sources WHERE id=?", (source_id,)).fetchone()
+            old_view = json.loads(previous["metadata"]).get("presentation") if previous else None
+            incomplete = metadata.get("presentation_error") or (presentation or {}).get("missing_images")
+            if previous and ((status != "ready" and (previous["chars"] or old_view)) or (old_view and incomplete)):
                 # The user explicitly keeps authorized local copies independent of later Feishu access.
                 db.execute("UPDATE sources SET detail=? WHERE id=?",
-                           ("本次同步未更新，继续使用已保存原文。" + detail, source_id))
+                           ("本次同步未更新，继续使用已保存原文。" + (detail or metadata.get("note", "")), source_id))
+                if incomplete:
+                    db.execute("UPDATE source_sync_state SET status='unavailable',detail=? WHERE source_id=?",
+                               (metadata.get("note", "图文同步不完整，保留已有版本"), source_id))
                 return source_id
+            for original in verified:
+                db.execute("INSERT OR IGNORE INTO research_images VALUES (?,?,?,?,?,?,?)",
+                           (original["id"], original["mime"], original["width"], original["height"],
+                            original["size"], original["data"], now()))
+            for image_id in image_ids:
+                if not db.execute("SELECT 1 FROM research_images WHERE id=?", (image_id,)).fetchone():
+                    raise ValueError("原图尚未保存，无法保存图文存档")
             db.execute("""INSERT INTO sources VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title,url=excluded.url,kind=excluded.kind,
                 topic=excluded.topic,stage=excluded.stage,origin=excluded.origin,status=excluded.status,
                 detail=excluded.detail,content=excluded.content,digest=excluded.digest,
                 updated_at=excluded.updated_at,metadata=excluded.metadata""",
                 (source_id, str(title)[:250], url, kind if kind in KINDS else "搜集", topic, stage,
-                 origin, status, detail, content, hashlib.sha256(content.encode()).hexdigest(), now(),
-                 json.dumps(metadata or {}, ensure_ascii=False)))
+                 origin, status, detail, content, digest, now(), json.dumps(metadata, ensure_ascii=False)))
             db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
             if status == "ready":
                 db.execute("""INSERT OR IGNORE INTO source_snapshots
@@ -199,18 +236,22 @@ class KnowledgeStore:
                     FROM sources WHERE id=?""", (source_id,))
                 db.executemany("INSERT INTO chunks VALUES (?,?,?)",
                                [(source_id, i + 1, part) for i, part in enumerate(passages(content))])
+                db.executemany("INSERT OR IGNORE INTO research_snapshot_images VALUES (?,?,?)",
+                               [(source_id, digest, image_id) for image_id in image_ids])
         return source_id
 
     def sources(self):
         with self.connect() as db:
             rows = db.execute("""SELECT s.id,s.title,s.url,s.kind,s.topic,s.stage,s.origin,s.status,s.detail,
-                s.updated_at,s.metadata,s.digest,length(s.content) chars,a.saved_at,
+                s.updated_at,json_remove(s.metadata,'$.presentation.nodes') metadata,s.digest,length(s.content) chars,a.saved_at,
                 t.status sync_status,t.detail sync_detail,t.checked_at
                 FROM sources s LEFT JOIN source_snapshots a ON a.source_id=s.id AND a.digest=s.digest
                 LEFT JOIN source_sync_state t ON t.source_id=s.id ORDER BY s.title,s.id""").fetchall()
         result = [dict(row) for row in rows]
         for row in result:
             row["metadata"] = json.loads(row["metadata"])
+            if "presentation" in row["metadata"]:
+                row["metadata"]["presentation"] = {k: v for k, v in row["metadata"]["presentation"].items() if k != "nodes"}
             row["local_url"] = snapshot_url(row["id"], row["digest"]) if row["saved_at"] else ""
             row["submissions"] = questionnaire_submissions(row)
         return result
@@ -229,6 +270,14 @@ class KnowledgeStore:
         result["metadata"] = json.loads(result["metadata"])
         result["local_url"] = snapshot_url(source_id, result["digest"])
         return result
+
+    def image(self, source_id, digest, image_id):
+        # Callers must also enforce the source's CURRENT project group.
+        with self.connect() as db:
+            row = db.execute("""SELECT i.* FROM research_images i JOIN research_snapshot_images r ON r.image_id=i.id
+                JOIN source_snapshots s ON s.source_id=r.source_id AND s.digest=r.digest
+                WHERE r.source_id=? AND r.digest=? AND r.image_id=?""", (source_id, digest, image_id)).fetchone()
+        return dict(row) if row else None
 
     def export_archive(self):
         # One consistent read transaction: a concurrent sync cannot mix document versions.
@@ -252,6 +301,10 @@ class KnowledgeStore:
 
     def delete(self, source_id):
         with self.connect() as db:
+            image_ids = [r[0] for r in db.execute("SELECT image_id FROM research_snapshot_images WHERE source_id=?", (source_id,))]
+            db.execute("DELETE FROM research_snapshot_images WHERE source_id=?", (source_id,))
+            db.executemany("DELETE FROM research_images WHERE id=? AND NOT EXISTS (SELECT 1 FROM research_snapshot_images WHERE image_id=?)",
+                           [(image_id, image_id) for image_id in image_ids])
             db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
             db.execute("DELETE FROM source_snapshots WHERE source_id=?", (source_id,))
             db.execute("DELETE FROM source_sync_state WHERE source_id=?", (source_id,))
@@ -263,7 +316,8 @@ class KnowledgeStore:
             ids = [r[0] for r in db.execute("SELECT id FROM sources WHERE origin=?", (origin,))]
             for source_id in set(ids) - set(current_ids):
                 detail = "已从飞书目录移除，已保存的原文继续保留"
-                db.execute("""UPDATE sources SET status=CASE WHEN content<>'' THEN 'ready' ELSE 'removed' END,
+                db.execute("""UPDATE sources SET status=CASE WHEN content<>'' OR EXISTS
+                    (SELECT 1 FROM source_snapshots WHERE source_id=sources.id) THEN 'ready' ELSE 'removed' END,
                     detail=? WHERE id=?""", (detail, source_id))
                 db.execute("""INSERT INTO source_sync_state VALUES (?,'removed',?,?) ON CONFLICT(source_id)
                     DO UPDATE SET status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at""",

@@ -205,9 +205,7 @@ def run():
                 page.goto(base + '/_test_login?user=qa-viewer')
                 expect(page.locator('.ant-sender')).to_be_visible()
                 expect(page.get_by_role('button', name='添加研究资料')).to_have_count(0)
-                page.get_by_role('button', name='更多操作').click()
-                expect(page.get_by_role('menuitem', name='导出资料 JSON', exact=False)).to_have_count(0)
-                page.keyboard.press('Escape')
+                expect(page.get_by_role('button', name='更多操作')).to_have_count(0)
                 page.get_by_role('button', name='打开历史会话').click()
                 expect(page.get_by_text('还没有历史会话', exact=False)).to_be_visible()
                 assert page.request.get(base + '/api/ai/user-research/conversations').json()['conversations'] == []
