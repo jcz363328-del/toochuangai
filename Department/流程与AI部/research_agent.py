@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, session
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from department_permissions import permission_manager, require_permission
+from department_permissions import is_local_superadmin, permission_manager, require_permission
 from secret_settings import relocate_storage_path
 from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
 from .research_history import HistoryConflict, ResearchHistory
@@ -72,6 +72,11 @@ def scoped_store(knowledge=None, *, user_id=None):
                     "department_names": context["valid_departments"]}
         principal = policy.principal(identity, lambda root: permission_manager._user_in_department_tree(
             context["user_departments"], root, include_excluded=True))
+    # The local middleware supplies this synthetic administrator. Never grant the
+    # caller's temporary access to a previewed account or an impersonated member.
+    if (user_id is None and owner == "dev_admin_user_001" and is_local_superadmin()
+            and not permission_manager._get_debug_user_from_session().get("open_id")):
+        principal = dict(principal, group="LKK", label="LKK", reason="本地管理员", matched_rules=[])
     return ScopedResearchStore(knowledge, principal, policy)
 
 

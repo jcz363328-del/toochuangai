@@ -195,6 +195,7 @@ button, input, textarea { font: inherit; }
 @media (max-width: 767px) {
   .research-app { min-height: 480px; }.workspace-header { height: 69px; padding: 0 12px; gap: 8px; }.workspace-heading { gap: 4px; }.workspace-heading h1 { font-size: 14px; }.workspace-heading > div > span { font-size: 9px; }
   .pilot-tag { display: none; }.header-tools { gap: 2px; }.knowledge-button { height: 32px; padding: 0 8px; font-size: 11px; }.source-total { display: none; }
+  .access-console-button { width: 32px; height: 32px; padding: 0; }.access-console-label { display: none; }
   .chat-content { padding: 24px 19px 15px; }.chat-content.is-welcome { align-items: flex-start; }.welcome-panel { margin: 16px 0 0; }
   .welcome-panel .ant-welcome { gap: 0; }.welcome-panel .ant-welcome-icon { display: none; }.welcome-panel .ant-welcome-title { font-size: 25px; line-height: 1.55; }.mobile-break { display: initial; }
   .welcome-panel .ant-welcome-description { font-size: 12px; margin-top: 12px; }.welcome-overline { font-size: 9px; margin-bottom: 16px; }.welcome-capabilities { gap: 13px; font-size: 10px; margin: 19px 0 27px; }

@@ -2,6 +2,7 @@ import json
 from unittest.mock import Mock, patch
 
 import pytest
+from flask import g, session
 
 from test_research_agent import knowledge, web_client
 from Department.流程与AI部 import research_agent as routes
@@ -27,6 +28,60 @@ def login_group(client, group):
     departments = {'LKK': ['流程与AI部'], 'TK': ['TK运营部'], 'COMMON': ['研发部']}
     client.application.extensions['research_access_identity'] = lambda owner: {
         'user_id': owner, 'name': owner, 'department_names': departments[group]}
+
+
+@pytest.mark.parametrize('owner,enabled,remote,host,forwarded,debug,preview,expected', [
+    ('dev_admin_user_001', '1', '127.0.0.1', 'localhost', False, '', None, 'LKK'),
+    ('dev_operation1_user_001', '1', '127.0.0.1', 'localhost', False, '', None, 'COMMON'),
+    ('real-member', '1', '127.0.0.1', 'localhost', False, '', None, 'COMMON'),
+    ('dev_admin_user_001', '0', '127.0.0.1', 'localhost', False, '', None, 'COMMON'),
+    ('dev_admin_user_001', '1', '192.168.1.2', 'localhost', False, '', None, 'COMMON'),
+    ('dev_admin_user_001', '1', '127.0.0.1', 'example.com', False, '', None, 'COMMON'),
+    ('dev_admin_user_001', '1', '127.0.0.1', 'localhost', True, '', None, 'COMMON'),
+    ('dev_admin_user_001', '1', '127.0.0.1', 'localhost', False, 'signed', None, 'COMMON'),
+    ('dev_admin_user_001', '1', '127.0.0.1', 'localhost', False, 'legacy', None, 'COMMON'),
+    ('dev_admin_user_001', '1', '127.0.0.1', 'localhost', False, '', 'other-member', 'COMMON'),
+    ('dev_admin_user_001', '1', '127.0.0.1', 'localhost', False, '', 'dev_admin_user_001', 'COMMON'),
+])
+def test_local_admin_scope_is_temporary_and_never_inherited_by_preview_or_remote_requests(
+        web_client, owner, enabled, remote, host, forwarded, debug, preview, expected):
+    app = web_client.application
+    login_group(web_client, 'COMMON')
+    app.config['LOCAL_SUPERADMIN_LOOPBACK_BOUND'] = True
+    with app.app_context():
+        knowledge = routes.store()
+        policy = add_groups(knowledge)
+        original_rules = policy.rules()
+    with patch.dict('os.environ', TC_LOCAL_SUPERADMIN=enabled), app.test_request_context(
+            '/', base_url='http://' + host, environ_base={'REMOTE_ADDR': remote},
+            headers={'X-Forwarded-For': '1.2.3.4'} if forwarded else {}):
+        session['feishu_user_id'] = owner
+        if debug == 'signed':
+            g.permission_debug_state = {'user_open_id': 'other-member'}
+        elif debug == 'legacy':
+            session['permission_debug_user_open_id'] = 'other-member'
+        scoped_store = routes.scoped_store(knowledge, user_id=preview)
+        assert scoped_store.principal['group'] == expected
+        assert len(scoped_store.sources()) == (3 if expected == 'LKK' else 1)
+        assert policy.rules() == original_rules
+
+
+def test_local_admin_can_open_console_and_read_all_without_persisting_a_rule(web_client):
+    app = web_client.application
+    login_group(web_client, 'COMMON')
+    app.config['LOCAL_SUPERADMIN_LOOPBACK_BOUND'] = True
+    with app.app_context():
+        add_groups(routes.store())
+    with web_client.session_transaction() as state:
+        state['feishu_user_id'] = 'dev_admin_user_001'
+    with patch.dict('os.environ', TC_LOCAL_SUPERADMIN='1'):
+        library = web_client.get('/api/ai/user-research/library').json
+        assert library['access']['reason'] == '本地管理员'
+        assert library['can_admin_access'] and library['can_manage']
+        assert len(library['sources']) == 3
+        overview = web_client.get('/api/ai/user-research/access')
+        assert overview.status_code == 200
+        assert all(rule['subject_key'] != 'dev_admin_user_001' for rule in overview.json['rules'])
 
 
 @pytest.mark.parametrize('value,expected', [(None, 'COMMON'), ('', 'COMMON'), (' LKK项目 ', 'LKK'), ('TK', 'TK'), ('tk项目组', 'TK'), ('unrecognised', 'UNCLASSIFIED')])

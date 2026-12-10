@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, App as AntApp, Avatar, Button, Drawer, Dropdown, Empty, Grid, Input, Modal, Space, Spin, Tag, Tooltip } from 'antd';
 import { Bubble, Conversations, Prompts, Sender, Welcome } from '@ant-design/x';
 import type { SenderRef } from '@ant-design/x/es/sender';
-import { ArrowLeftOutlined, ArrowUpOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, ArrowUpOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
 import { api, config, errorText, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence } from './api';
 import { useWorkspace } from './useWorkspace';
 import { AnswerView, EvidenceDrawer } from './AnswerView';
@@ -35,8 +35,8 @@ export default function ResearchApp() {
   useEffect(() => {
     const check = async () => {
       try {
-        const { access } = await api<{ access: AccessProfile }>('/access/me');
-        if (access.group !== config.access.group || (access.group !== 'LKK' && access.revision !== config.access.revision)) location.reload();
+        const { access, can_admin_access } = await api<{ access: AccessProfile; can_admin_access: boolean }>('/access/me');
+        if (access.group !== config.access.group || can_admin_access !== config.canAdminAccess || (access.group !== 'LKK' && access.revision !== config.access.revision)) location.reload();
       } catch { /* Data endpoints still enforce the current policy on every request. */ }
     };
     const timer = setInterval(() => void check(), 30000);
@@ -78,12 +78,12 @@ export default function ResearchApp() {
         <div className="workspace-heading">{mobile && <Button type="text" icon={<MenuOutlined />} aria-label="打开历史会话" onClick={() => setHistoryOpen(true)} />}<div><h1>{workspace.activeId ? workspace.title : '用研智能体'}</h1><span>{workspace.activeId ? '问题与分析已保存到当前会话' : '每一个洞察，都有据可查'}</span></div><Tag className="pilot-tag" bordered={false}>试运行</Tag></div>
         <div className="header-tools">
           <Button className="knowledge-button" icon={<BookOutlined />} onClick={() => setKnowledgeOpen(true)}>研究资料 <span className="source-total">{ready}</span></Button>
+          {config.canAdminAccess && <Tooltip title="管理人员及资料权限"><Button className="access-console-button" icon={<SafetyCertificateOutlined />} aria-label="权限控制台" onClick={() => setAccessOpen(true)}><span className="access-console-label">权限控制台</span></Button></Tooltip>}
           {mobile && <Button type="text" icon={<PlusOutlined />} aria-label="新会话" disabled={workspace.locked} onClick={fresh} />}
-          <Dropdown trigger={['click']} menu={{ items: [
+          {(config.catalogUrl || config.canManage) && <Dropdown trigger={['click']} menu={{ items: [
             ...(config.catalogUrl ? [{ key: 'source', label: <a href={config.catalogUrl} target="_blank" rel="noopener noreferrer">飞书资料目录</a>, icon: <LinkOutlined /> }] : []),
-            ...(config.canAdminAccess ? [{ key: 'access', label: '权限控制台', onClick: () => setAccessOpen(true) }] : []),
             ...(config.canManage ? [{ key: 'export', label: <a href="/api/ai/user-research/export">导出资料 JSON</a>, icon: <DownloadOutlined /> }] : []),
-          ] }}><Button type="text" icon={<MoreOutlined />} aria-label="更多操作" /></Dropdown>
+          ] }}><Button type="text" icon={<MoreOutlined />} aria-label="更多操作" title="更多操作" /></Dropdown>}
         </div>
       </header>
       <div className="chat-scroll" ref={workspace.scrollRef} aria-busy={workspace.opening}>

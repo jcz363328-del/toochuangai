@@ -54,8 +54,7 @@ def run():
                 page.set_default_timeout(12000)
                 errors = []; page.on('pageerror', lambda error: errors.append(str(error)))
                 page.goto(base + '/_login')
-                page.get_by_role('button', name='更多操作').click()
-                page.get_by_role('menuitem', name='权限控制台').click()
+                page.get_by_role('button', name='权限控制台').click()
                 console = page.locator('.access-console')
                 expect(console).to_be_in_viewport(ratio=1)
                 expect(console.get_by_role('cell').filter(has_text='用户体验与运营部')).to_be_visible()
@@ -92,6 +91,11 @@ def run():
                 page.set_viewport_size({'width':390, 'height':844})
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
                 page.screenshot(path=str(ROOT / 'outputs/research-access-console-mobile.png'), animations='disabled')
+                console.locator('.ant-drawer-close').click()
+                expect(console).not_to_be_visible()
+                expect(page.get_by_role('button', name='权限控制台')).to_be_in_viewport(ratio=1)
+                page.get_by_role('button', name='权限控制台').click()
+                expect(console).to_be_in_viewport(ratio=1)
                 page.goto(base + '/_login?user=carol')
                 page.locator('.knowledge-button').click()
                 drawer = page.locator('.knowledge-drawer')
@@ -102,8 +106,8 @@ def run():
                 assert page.request.get(base + '/api/ai/user-research/access').status == 403
                 assert page.request.get(base + '/api/ai/user-research/export').status == 403
                 drawer.locator('.ant-drawer-close').click()
-                page.get_by_role('button', name='更多操作').click()
-                expect(page.get_by_role('menuitem', name='权限控制台')).to_have_count(0)
+                expect(page.get_by_role('button', name='权限控制台')).to_have_count(0)
+                expect(page.get_by_role('button', name='更多操作')).to_have_count(0)
                 assert not errors, errors
                 print(json.dumps({'console_user_rule': True, 'preview': True, 'source_override': True,
                                   'audit': True, 'reader_isolation': True, 'desktop_mobile': True, 'browser_errors': errors}))
