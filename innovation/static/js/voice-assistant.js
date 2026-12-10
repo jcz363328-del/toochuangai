@@ -7,9 +7,11 @@
     const storageKey = `innovation-voice-draft-v1:${root.dataset.user || 'anonymous'}`;
     let config = null, phase = 'idle', generation = 0, controller = null;
     let recorder = null, stream = null, timer = null, startedAt = 0, audioBlob = null;
-    let reviewing = false;
+    let reviewing = false, nativeRecording = null, useFeishu = false;
     const fields = {title: el('DraftTitle'), problem: el('DraftProblem'), solution: el('DraftSolution')};
-    const recordingSupported = window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.MediaRecorder;
+    const feishu = window.InnovationFeishuRecorder;
+    const browserRecordingSupported = Boolean(window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+    let recordingSupported = browserRecordingSupported;
 
     function status(message = '', error = false) {
         el('Status').textContent = message;
@@ -99,10 +101,24 @@
         try {
             config = await api('config');
             if (operation !== generation) return;
+            if (feishu?.isClient && config.audio_available) {
+                status('正在连接飞书录音…');
+                try {
+                    await feishu.prepare(api);
+                    if (operation !== generation) return;
+                    useFeishu = true; recordingSupported = true;
+                } catch (error) {
+                    if (operation !== generation) return;
+                    useFeishu = false; recordingSupported = browserRecordingSupported;
+                    if (!recordingSupported) { status(error.message, true); return; }
+                }
+            }
             if (!config.draft_available) status('提案整理服务尚未配置，请联系管理员。你可以先在这里记录想法。', true);
-            else if (!recordingSupported) status('当前浏览器无法录音，请通过 HTTPS 或 localhost 打开，并使用支持录音的浏览器。也可以直接输入文字。', true);
+            else if (!recordingSupported) status(window.isSecureContext
+                ? '当前浏览器不支持录音，请使用新版浏览器，也可以直接输入文字。'
+                : '当前网页连接不支持浏览器录音，请从飞书工作台打开应用，或使用系统的 HTTPS 地址。也可以直接输入文字。', true);
             else if (!config.audio_available) status('语音识别尚未配置，可以直接输入文字整理提案。', true);
-            else status();
+            else status(useFeishu ? '已连接飞书录音，点击麦克风开始说出想法。' : '');
         } catch (error) {
             if (operation === generation) status(error.message, true);
         } finally {
@@ -117,6 +133,7 @@
     function cleanup() {
         ++generation;
         controller?.abort(); controller = null;
+        nativeRecording?.cancel(); nativeRecording = null;
         if (recorder && recorder.state !== 'inactive') recorder.stop();
         recorder = null;
         releaseMicrophone();
@@ -201,10 +218,26 @@
         }
     }
     async function startRecording() {
-        if (phase !== 'idle') return;
+        if (phase !== 'idle' || !recordingSupported || !config?.audio_available) return;
         const operation = ++generation;
         phase = 'requesting'; status('请允许使用麦克风，然后说出你的想法。'); updateControls();
         try {
+            if (useFeishu) {
+                nativeRecording = feishu.start({
+                    onStart: () => { if (operation === generation) recordingStarted(); },
+                    onStop: (blob) => {
+                        if (operation !== generation) return;
+                        releaseMicrophone(); nativeRecording = null; audioBlob = blob;
+                        el('Timer').textContent = '录音已结束'; transcribe(operation);
+                    },
+                    onError: (error) => {
+                        if (operation !== generation) return;
+                        releaseMicrophone(); nativeRecording = null; phase = 'idle';
+                        status(error.message, true); updateControls();
+                    }
+                });
+                return;
+            }
             const captured = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}, video: false});
             if (operation !== generation) { captured.getTracks().forEach((track) => track.stop()); return; }
             stream = captured;
@@ -225,25 +258,30 @@
                 ++generation; releaseMicrophone(); phase = 'idle'; recorder = null;
                 status('录音被中断，请检查麦克风后重新录制。', true); updateControls();
             };
-            active.start(1000); audioBlob = null; startedAt = Date.now(); phase = 'recording';
-            status('说完后点击停止，我会自动整理草稿。'); updateControls();
-            const tick = () => {
-                const elapsed = Math.min(120, Math.floor((Date.now() - startedAt) / 1000));
-                el('Timer').textContent = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')} / 02:00`;
-                if (Date.now() - startedAt >= 120000) stopRecording();
-            };
-            tick(); timer = setInterval(tick, 250);
+            active.start(1000); recordingStarted();
         } catch (error) {
             if (operation !== generation) return;
             releaseMicrophone(); phase = 'idle';
             const messages = {NotAllowedError: '麦克风权限未开启，请在浏览器中允许使用麦克风，也可以直接输入文字。', NotFoundError: '没有找到麦克风，请连接麦克风或输入文字。', NotReadableError: '麦克风被其他程序占用，请稍后再试。'};
-            status(messages[error.name] || '无法开始录音，请检查麦克风或直接输入文字。', true); updateControls();
+            status((useFeishu ? error.message : messages[error.name]) || '无法开始录音，请检查麦克风或直接输入文字。', true); updateControls();
         }
+    }
+    function recordingStarted() {
+        audioBlob = null; startedAt = Date.now(); phase = 'recording';
+        status('说完后点击停止，我会自动整理草稿。'); updateControls();
+        clearInterval(timer);
+        const tick = () => {
+            const elapsed = Math.min(120, Math.floor((Date.now() - startedAt) / 1000));
+            el('Timer').textContent = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')} / 02:00`;
+            if (Date.now() - startedAt >= 120000) stopRecording();
+        };
+        tick(); timer = setInterval(tick, 250);
     }
     function stopRecording() {
         if (phase !== 'recording') return;
         phase = 'transcribing';
-        if (recorder?.state !== 'inactive') recorder?.stop();
+        if (nativeRecording) nativeRecording.stop();
+        else if (recorder?.state !== 'inactive') recorder?.stop();
         releaseMicrophone(); updateControls();
     }
     function applyToForm(draft) {
@@ -294,6 +332,7 @@
     window.addEventListener('pagehide', () => {
         // Preserve ready=true when navigating to the proposal form.
         ++generation; controller?.abort();
+        nativeRecording?.cancel(); nativeRecording = null;
         if (recorder?.state !== 'inactive') recorder?.stop();
         releaseMicrophone(); audioBlob = null;
     });
