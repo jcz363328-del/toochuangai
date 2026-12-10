@@ -1,6 +1,45 @@
 """Shared reward categories and validation for both reward creation paths."""
 
 from collections import Counter
+import threading
+
+
+_STATUS_STORAGE_READY = False
+_STATUS_STORAGE_LOCK = threading.Lock()
+
+
+def ensure_reward_status_storage():
+    """Persist visibility separately from stock; existing gifts remain enabled."""
+    global _STATUS_STORAGE_READY
+    if _STATUS_STORAGE_READY:
+        return
+    with _STATUS_STORAGE_LOCK:
+        if _STATUS_STORAGE_READY:
+            return
+        from core.database.bjc import dui_db
+
+        dui_db("""
+            IF COL_LENGTH(N'dbo.创新_奖品表', N'is_active') IS NULL
+            BEGIN
+                ALTER TABLE dbo.[创新_奖品表]
+                ADD [is_active] BIT NOT NULL
+                    CONSTRAINT DF_innovation_reward_is_active DEFAULT (1) WITH VALUES;
+            END
+        """)
+        _STATUS_STORAGE_READY = True
+
+
+def reward_active(value):
+    """Accept explicit flags only, so a malformed status cannot enable a gift."""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, str)):
+        text = str(value).strip().lower()
+        if text in ('1', 'true'):
+            return 1
+        if text in ('0', 'false'):
+            return 0
+    raise ValueError('请选择有效的奖品状态')
 
 REWARD_CATEGORIES = ('办公用品', '零食礼包', '生活用品', '数码好物')
 UNCATEGORIZED = '未分类'
@@ -33,7 +72,7 @@ def load_popular_rewards(rewards, query):
     ranked = []
     for reward in rewards:
         count = counts.get(f"兑换奖品「{reward['name']}」", 0)
-        if count > 0 and name_counts[reward['name']] == 1:
+        if count > 0 and reward.get('is_active', True) and name_counts[reward['name']] == 1:
             ranked.append({**reward, 'exchange_count': count})
     return sorted(ranked, key=lambda reward: (-reward['exchange_count'], reward['id']))[:3]
 

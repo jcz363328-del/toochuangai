@@ -3,6 +3,7 @@ from innovation.leaderboard import load_points_leaderboard
 from innovation.reward_catalog import (
     REWARD_CATEGORIES, UNCATEGORIZED, normalize_reward_category,
     reward_integer, validate_reward_fields, load_popular_rewards,
+    ensure_reward_status_storage, reward_active,
 )
 from werkzeug.utils import secure_filename  # 用于安全处理上传文件名
 from bjc import sf_db, dui_db  # 导入数据库相关操作
@@ -3836,6 +3837,7 @@ def get_rewards():
     """获取奖品列表API"""
     try:
 
+        ensure_reward_status_storage()
         category = request.args.get('category')
         manage_mode = request.args.get('manage_mode', 'false').lower() == 'true'
 
@@ -3848,7 +3850,7 @@ def get_rewards():
                      库存                 as stock,
                      ISNULL(奖励图片, '') as image_path,
                      商品分类             as category,
-                     1                    as is_active
+                     ISNULL(is_active, 1) as is_active
               FROM 创新_奖品表
               ORDER BY 奖品对应积分 ASC, id ASC
               """
@@ -3856,7 +3858,9 @@ def get_rewards():
         rewards_data = sf_db(sql)
 
         rewards = []
-        for i, row in enumerate(rewards_data):
+        all_rewards = []
+        for row in rewards_data:
+            is_active = bool(row[7])
 
             # 处理图片路径
             image_path = row[5] or ''
@@ -3871,11 +3875,12 @@ def get_rewards():
                 'stock': row[4],
                 'image_path': image_path,
                 'category': normalize_reward_category(row[6]),
-                'available': row[4] != 0
+                'available': is_active and row[4] != 0,
+                'is_active': is_active,
             }
-            if manage_mode:
-                reward_dict['is_active'] = row[7] if len(row) > 7 else 1
-            rewards.append(reward_dict)
+            all_rewards.append(reward_dict)
+            if manage_mode or is_active:
+                rewards.append(reward_dict)
         categories = list(REWARD_CATEGORIES)
         if any(reward['category'] == UNCATEGORIZED for reward in rewards):
             categories.append(UNCATEGORIZED)
@@ -3883,7 +3888,8 @@ def get_rewards():
         popular_rewards_available = True
         if not manage_mode:
             try:
-                popular_rewards = load_popular_rewards(rewards, sf_db)
+                # Keep disabled names in ambiguity checks for legacy history.
+                popular_rewards = load_popular_rewards(all_rewards, sf_db)
             except Exception as error:
                 # A ranking outage must not prevent browsing or exchanging gifts.
                 popular_rewards_available = False
@@ -3941,19 +3947,21 @@ def exchange_reward():
                 'success': False,
                 'message': '参数不完整'
             }), 400
+        reward_id = reward_integer(reward_id, '奖品ID', 1)
+        ensure_reward_status_storage()
         user_esc = user_name.replace("'", "''")
 
         try:
             reward_sql = f"""
                 SELECT 奖品, 奖品对应积分, 库存
                 FROM 创新_奖品表
-                WHERE id = {reward_id}
+                WHERE id = {reward_id} AND ISNULL(is_active, 1) = 1
             """
 
             reward_info = sf_db(reward_sql)
 
             if not reward_info:
-                raise Exception('奖品不存在或已下架')
+                return jsonify({'success': False, 'message': '奖品不存在或已下架，请刷新商城'}), 400
 
             reward_name, points_required, stock = reward_info[0]
 
@@ -4073,6 +4081,8 @@ def exchange_reward():
             raise e
 
 
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
     except Exception as e:
         error_msg = str(e)
         _safe_print(f"[ERROR] 兑换失败: {error_msg}")
@@ -4694,6 +4704,7 @@ def add_reward():
     """添加新奖品API - 所有用户可访问"""
     try:
         data = validate_reward_fields(request.get_json() or {})
+        ensure_reward_status_storage()
 
         # 使用中文字段名的SQL语句
         sql = """
@@ -4769,15 +4780,18 @@ def update_reward():
         payload = request.get_json() or {}
         reward_id = reward_integer(payload.get('reward_id'), '奖品ID', 1)
         data = validate_reward_fields(payload)
+        is_active = reward_active(payload['is_active']) if 'is_active' in payload else None
+        ensure_reward_status_storage()
 
         # 使用中文字段名的SQL语句
         sql = """
             UPDATE 创新_奖品表 
-            SET 奖品 = %s, 商品描述 = %s, 奖品对应积分 = %s, 库存 = %s, 商品分类 = %s
+            SET 奖品 = %s, 商品描述 = %s, 奖品对应积分 = %s, 库存 = %s, 商品分类 = %s,
+                is_active = COALESCE(%s, is_active, 1)
             WHERE id = %s
         """
 
-        write_reward(sql, params=(data['name'], data['description'], data['points_required'], data['stock'], data['category'], reward_id))
+        write_reward(sql, params=(data['name'], data['description'], data['points_required'], data['stock'], data['category'], is_active, reward_id))
 
         return jsonify({
             'success': True,
@@ -4838,6 +4852,7 @@ def add_reward_with_image():
     """添加带图片的奖品API - 所有用户可访问"""
     try:
         data = validate_reward_fields(request.form)
+        ensure_reward_status_storage()
 
         # 处理图片上传
         image_path = None

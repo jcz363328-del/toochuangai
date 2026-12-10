@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 from innovation.reward_catalog import (
     REWARD_CATEGORIES, UNCATEGORIZED, normalize_reward_category,
     reward_integer, validate_reward_fields, load_popular_rewards,
+    reward_active,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,7 @@ class RewardApiHarness:
             奖品对应积分 INTEGER, 库存 INTEGER, 奖励图片 TEXT, 商品分类 TEXT
         )''')
         self.db.execute('CREATE TABLE 创新_消费 (id INTEGER PRIMARY KEY, 花费积分 INTEGER, 备注 TEXT)')
+        self.writes = []
         namespace = {
             'app': self.app, 'request': request, 'jsonify': jsonify,
             'sf_db': self.query, 'write_reward': self.execute,
@@ -39,10 +41,14 @@ class RewardApiHarness:
             'normalize_reward_category': normalize_reward_category,
             'reward_integer': reward_integer, 'validate_reward_fields': validate_reward_fields,
             'load_popular_rewards': load_popular_rewards,
+            'ensure_reward_status_storage': self.ensure_status_storage,
+            'reward_active': reward_active,
+            '_get_current_feishu_user_name': lambda: '测试人员',
+            'dui_db': self.execute,
             '_safe_print': lambda *args: None, 'datetime': datetime,
             'secure_filename': secure_filename, 'os': os,
         }
-        names = {'get_rewards', 'add_reward', 'add_reward_with_image', 'update_reward'}
+        names = {'get_rewards', 'add_reward', 'add_reward_with_image', 'update_reward', 'exchange_reward'}
         tree = ast.parse((ROOT / 'innovation/web_app.py').read_text(encoding='utf-8'))
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
         for function in functions:
@@ -61,8 +67,14 @@ class RewardApiHarness:
         return self.db.execute(self.sql(sql)).fetchall()
 
     def execute(self, sql, params=None):
+        self.writes.append((sql, params))
         self.db.execute(self.sql(sql), params or ())
         self.db.commit()
+
+    def ensure_status_storage(self):
+        if 'is_active' not in [row[1] for row in self.db.execute('PRAGMA table_info(创新_奖品表)')]:
+            self.db.execute('ALTER TABLE 创新_奖品表 ADD is_active INTEGER NOT NULL DEFAULT 1')
+            self.db.commit()
 
     def close(self):
         self.db.close()
@@ -108,6 +120,63 @@ class InnovationRewardTests(unittest.TestCase):
         self.assertEqual(len(filtered), 1)
         self.assertFalse(filtered[0]['available'])
         self.assertEqual(self.rewards(manage_mode='true')[0]['category'], '生活用品')
+
+    def test_disabled_reward_stays_saved_but_leaves_catalog_and_popular_then_can_reenable(self):
+        self.client.post('/innovation/api/add_reward', json=self.payload)
+        reward = self.rewards()['rewards'][0]
+        self.harness.db.execute('INSERT INTO 创新_消费 (花费积分, 备注) VALUES (?, ?)', (20, f"兑换奖品「{reward['name']}」"))
+        self.assertEqual(len(self.rewards()['popular_rewards']), 1)
+        payload = {**self.payload, 'reward_id': reward['id']}
+        response = self.client.post('/innovation/api/update_reward', json={**payload, 'is_active': False})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.rewards()['rewards'], [])
+        self.assertEqual(self.rewards()['popular_rewards'], [])
+        self.assertEqual(self.rewards(category='办公用品')['rewards'], [])
+        disabled = self.rewards(manage_mode='true')[0]
+        self.assertFalse(disabled['is_active'])
+        self.assertFalse(disabled['available'])
+        self.assertEqual(disabled['stock'], -1)
+        self.assertEqual(disabled['name'], reward['name'])
+        # Old callers that omit status must not silently re-enable the gift.
+        self.client.post('/innovation/api/update_reward', json={**payload, 'description': '更新描述'})
+        self.assertEqual(self.rewards()['rewards'], [])
+        response = self.client.post('/innovation/api/update_reward', json={**payload, 'is_active': True})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.rewards()['rewards'][0]['id'], reward['id'])
+        self.assertEqual(self.rewards()['popular_rewards'][0]['exchange_count'], 1)
+        self.assertTrue(self.rewards(manage_mode='true')[0]['is_active'])
+
+    def test_disabled_reward_rejects_stale_exchange_without_spending_points_or_stock(self):
+        self.client.post('/innovation/api/add_reward', json={**self.payload, 'stock': 3})
+        self.client.post('/innovation/api/update_reward', json={**self.payload, 'reward_id': 1, 'stock': 3, 'is_active': False})
+        writes = len(self.harness.writes)
+        response = self.client.post('/innovation/api/exchange_reward', json={'reward_id': 1})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.json['success'])
+        self.assertIn('已下架', response.json['message'])
+        self.assertEqual(len(self.harness.writes), writes)
+        self.assertEqual(self.rewards(manage_mode='true')[0]['stock'], 3)
+        self.assertEqual(self.harness.db.execute('SELECT COUNT(*) FROM 创新_消费').fetchone()[0], 0)
+        # IDs are validated before building the active-only lookup.
+        response = self.client.post('/innovation/api/exchange_reward', json={'reward_id': '1 OR 1=1'})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(self.harness.writes), writes)
+
+    def test_invalid_status_rejected_without_changing_saved_reward(self):
+        self.client.post('/innovation/api/add_reward', json=self.payload)
+        for value in (None, '', '启用', 'false OR 1=1', 2, -1, [], {}, 1.5):
+            with self.subTest(value=value):
+                response = self.client.post('/innovation/api/update_reward', json={**self.payload, 'reward_id': 1, 'is_active': value})
+                self.assertEqual(response.status_code, 400)
+                self.assertTrue(self.rewards(manage_mode='true')[0]['is_active'])
+
+    def test_status_storage_keeps_legacy_rewards_enabled_and_stock_separate(self):
+        self.harness.db.execute('INSERT INTO 创新_奖品表 VALUES (1, ?, ?, 10, 0, ?, ?)', ('旧奖品', '', '', None))
+        reward = self.rewards(manage_mode='true')[0]
+        self.assertTrue(reward['is_active'])
+        self.assertFalse(reward['available'])
+        self.assertEqual(len(self.rewards()['rewards']), 1)
+        self.assertEqual(self.rewards()['categories'], [*REWARD_CATEGORIES, '未分类'])
 
     def test_legacy_categories_and_blank_rewards_remain_visible(self):
         self.harness.db.executemany('INSERT INTO 创新_奖品表 VALUES (?, ?, ?, ?, ?, ?, ?)', [
@@ -171,6 +240,9 @@ class InnovationRewardTests(unittest.TestCase):
         for _ in range(2):
             self.client.post('/innovation/api/add_reward', json=self.payload)
         self.harness.db.execute('INSERT INTO 创新_消费 (花费积分, 备注) VALUES (?, ?)', (20, f"兑换奖品「{self.payload['name']}」"))
+        self.assertEqual(self.rewards()['popular_rewards'], [])
+        self.client.post('/innovation/api/update_reward', json={**self.payload, 'reward_id': 1, 'is_active': False})
+        self.assertEqual(len(self.rewards()['rewards']), 1)
         self.assertEqual(self.rewards()['popular_rewards'], [])
 
     def test_ranking_failure_does_not_block_catalog_or_management(self):

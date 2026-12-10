@@ -266,6 +266,48 @@ with sync_playwright() as runtime:
     expect(uploaded.locator('.reward-card-category')).to_have_text('生活用品')
     assert writes == ['add_reward_with_image', 'update_reward'], writes
 
+    # Disabling persists, hides from the default list and storefront (including
+    # the popular ranking), but keeps an explicit route to re-enable the gift.
+    page.goto('http://preview.local/innovation/manage?section=rewards', wait_until='networkidle')
+    expect(page.locator('#rewardManageStatus')).to_have_value('active')
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(8)
+    page.locator('#rewardsManageList tr').filter(has_text='午后零食礼包').get_by_title('编辑', exact=True).click()
+    page.locator('#editRewardStatus').select_option('0')
+    page.locator('#editRewardModal .modal-footer .btn-primary').click()
+    expect(page.locator('#editRewardModal')).not_to_be_visible()
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(7)
+    expect(page.locator('#rewardsManageList')).not_to_contain_text('午后零食礼包')
+    page.reload(wait_until='networkidle')
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(7)
+    page.locator('#rewardManageStatus').select_option('inactive')
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(1)
+    expect(page.locator('#rewardsManageList')).to_contain_text('午后零食礼包')
+    page.locator('#rewardManageCategory').select_option('办公用品')
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(0)
+    page.locator('#rewardManageCategory').select_option('零食礼包')
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(1)
+    page.locator('#rewardManageCategory').select_option('')
+    page.locator('#rewardManageStatus').select_option('all')
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(8)
+    page.goto('http://preview.local/innovation/points', wait_until='networkidle')
+    page.locator('#allRewardCategories').check()
+    expect(page.locator('.reward-card')).to_have_count(7)
+    expect(page.locator('#rewardsList')).not_to_contain_text('午后零食礼包')
+    expect(page.locator('.popular-reward h4')).to_have_text(['便携音箱', '陶瓷马克杯', '创意笔记本'])
+    page.goto('http://preview.local/innovation/manage?section=rewards', wait_until='networkidle')
+    page.locator('#rewardManageStatus').select_option('inactive')
+    page.locator('#rewardsManageList tr').filter(has_text='午后零食礼包').get_by_title('编辑', exact=True).click()
+    expect(page.locator('#editRewardStatus')).to_have_value('0')
+    page.locator('#editRewardStatus').select_option('1')
+    page.locator('#editRewardModal .modal-footer .btn-primary').click()
+    expect(page.locator('#editRewardModal')).not_to_be_visible()
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(0)
+    page.locator('#rewardManageStatus').select_option('active')
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(8)
+    page.goto('http://preview.local/innovation/points', wait_until='networkidle')
+    expect(page.locator('.popular-reward h4').first).to_have_text('午后零食礼包')
+    assert writes == ['add_reward_with_image', 'update_reward', 'update_reward', 'update_reward'], writes
+
     # A catalog containing only legacy gifts selects that populated category.
     harness.db.execute('UPDATE 创新_奖品表 SET 商品分类 = NULL')
     harness.db.commit()
@@ -520,9 +562,9 @@ with sync_playwright() as runtime:
     expect(page.locator('.innovation-sidebar')).to_have_css('width', '72px')
     page.get_by_role('button', name='展开侧栏', exact=True).click()
     expect(page.locator('.innovation-sidebar')).to_have_css('width', '224px')
-    assert writes == ['add_reward_with_image', 'update_reward']
+    assert writes == ['add_reward_with_image', 'update_reward', 'update_reward', 'update_reward']
     assert not errors, errors
     browser.close()
 
 harness.close()
-print('Browser checks passed: points/catalog, scored proposal stamps and responsive layout, comment auto-expansion and manual state, icon sidebar persistence/flyouts/keyboard/mobile, single-row filters, department search, keyboard selection, date ranges/cancel/validation, multiple scores, reset and responsive popovers; no real data or exchange touched.')
+print('Browser checks passed: points/catalog, reward disable/hide/re-enable lifecycle, scored proposal stamps and responsive layout, comment auto-expansion and manual state, icon sidebar persistence/flyouts/keyboard/mobile, single-row filters, department search, keyboard selection, date ranges/cancel/validation, multiple scores, reset and responsive popovers; no real data or exchange touched.')
