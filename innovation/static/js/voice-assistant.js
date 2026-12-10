@@ -9,6 +9,29 @@
     let recorder = null, stream = null, timer = null, startedAt = 0, audioBlob = null;
     let reviewing = false, nativeRecording = null, useFeishu = false;
     const fields = {title: el('DraftTitle'), problem: el('DraftProblem'), solution: el('DraftSolution')};
+    let routing = {departments: [], category: ''};
+    let routingTouched = {departments: false, category: false};
+    function fullDraft() { return {...values(), departments: [...routing.departments], category: routing.category}; }
+    function renderRouting() {
+        for (const [name, options, type] of [['Departments', config?.departments || [], 'checkbox'], ['Categories', config?.categories || [], 'radio']]) {
+            el(name).replaceChildren();
+            for (const value of options) {
+                const label = document.createElement('label'); label.className = 'department-option';
+                const input = document.createElement('input'); input.type = type; input.value = value;
+                input.name = `iv${name}`; input.disabled = phase !== 'idle';
+                input.checked = type === 'checkbox' ? routing.departments.includes(value) : routing.category === value;
+                input.addEventListener('change', () => {
+                    if (type === 'checkbox') routing.departments = Array.from(el(name).querySelectorAll('input:checked'), (item) => item.value);
+                    else routing.category = input.value;
+                    routingTouched[type === 'checkbox' ? 'departments' : 'category'] = true;
+                    el('Confirmed').checked = false; save(); updateControls();
+                });
+                const text = document.createElement('span'); text.textContent = value;
+                label.append(input, text); el(name).append(label);
+            }
+        }
+        el('RoutingSummary').textContent = [...routing.departments, routing.category].join('、') || '可选择或语音填写';
+    }
     const feishu = window.InnovationFeishuRecorder;
     const browserRecordingSupported = Boolean(window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     let recordingSupported = browserRecordingSupported;
@@ -24,7 +47,7 @@
     function save(ready = false) {
         try {
             sessionStorage.setItem(storageKey, JSON.stringify({version: 1, at: Date.now(),
-                text: el('Transcript').value, draft: values(), reviewing, ready}));
+                text: el('Transcript').value, draft: fullDraft(), routingTouched, reviewing, ready}));
             return true;
         } catch (_) { return false; }
     }
@@ -38,6 +61,9 @@
             }
             el('Transcript').value = saved.text;
             for (const key of Object.keys(fields)) fields[key].value = saved.draft[key];
+            routing = {departments: Array.isArray(saved.draft.departments) ? saved.draft.departments.filter((name) => typeof name === 'string' && name.length <= 100).slice(0, 50) : [],
+                category: typeof saved.draft.category === 'string' && saved.draft.category.length <= 100 ? saved.draft.category : ''};
+            routingTouched = {departments: saved.routingTouched?.departments === true, category: saved.routingTouched?.category === true};
             reviewing = Boolean(saved.reviewing && Object.values(saved.draft).some(Boolean));
             return saved;
         } catch (_) { return null; }
@@ -56,6 +82,8 @@
         ['Clear', 'Back', 'Retry', 'Transcript'].forEach((name) => { el(name).disabled = busy; });
         el('Retry').hidden = !audioBlob;
         for (const field of Object.values(fields)) field.disabled = busy;
+        el('Routing').querySelectorAll('input, button').forEach((input) => { input.disabled = busy; });
+        el('RoutingSummary').textContent = [...routing.departments, routing.category].join('、') || '可选择或语音填写';
         el('Confirmed').disabled = busy;
         el('Transfer').disabled = busy || !el('Confirmed').checked || Object.values(values()).some((value) => !value);
         el('CharacterCount').textContent = `${el('Transcript').value.length} / 8000`;
@@ -101,10 +129,28 @@
         try {
             config = await api('config');
             if (operation !== generation) return;
-            if (feishu?.isClient && config.audio_available) {
+            renderRouting();
+            el('HttpsLink').hidden = true;
+            if (!window.isSecureContext && (!feishu?.isClient || feishu.isDesktop) && config.https_origin) {
+                try {
+                    const secure = new URL(config.https_origin);
+                    if (secure.protocol === 'https:' && secure.hostname === location.hostname && !secure.username && !secure.password) {
+                        el('HttpsLink').href = secure.origin + location.pathname + location.search + location.hash;
+                        el('HttpsLink').hidden = false;
+                    }
+                } catch (_) {}
+            }
+            if (feishu?.isClient && config.audio_available && !browserRecordingSupported) {
                 status('正在连接飞书录音…');
                 try {
-                    await feishu.prepare(api);
+                    await feishu.prepare(api, (diagnostic) => {
+                        // Only a numeric error code and stage; never forward SDK messages or tickets.
+                        fetch('/innovation/api/voice/feishu-diagnostic', {
+                            method: 'POST', credentials: 'same-origin', keepalive: true,
+                            headers: {'Content-Type': 'application/json', 'X-Voice-CSRF': config.csrf},
+                            body: JSON.stringify(diagnostic),
+                        }).catch(() => {});
+                    });
                     if (operation !== generation) return;
                     useFeishu = true; recordingSupported = true;
                 } catch (error) {
@@ -183,6 +229,11 @@
                 body: JSON.stringify({text: el('Transcript').value.trim()})});
             if (operation !== generation) return;
             for (const key of Object.keys(fields)) fields[key].value = result.draft[key];
+            if (!routingTouched.departments) {
+                routing.departments = (Array.isArray(result.draft.departments) ? result.draft.departments : []).filter((name) => config.departments?.includes(name));
+            }
+            if (!routingTouched.category) routing.category = config.categories?.includes(result.draft.category) ? result.draft.category : '';
+            renderRouting(); el('Routing').open = false;
             showReview(true);
             const missing = Object.entries(values()).filter(([, value]) => !value).map(([key]) => ({title: '标题', problem: '解决的问题', solution: '处理方案'}[key]));
             status(missing.length ? `还需要补充${missing.join('、')}，请填写后再确认。` : '草稿已整理好，请核对事实、数字和方案后再确认。', Boolean(missing.length));
@@ -289,15 +340,28 @@
         if (!form) return false;
         const targets = {title: form.querySelector('#title'), problem: form.querySelector('#content'), solution: form.querySelector('#solution')};
         if (Object.values(targets).some((field) => !field)) return false;
-        if (Object.values(targets).some((field) => field.value.trim()) && !window.confirm('表单中已有内容，是否用已审核的语音草稿替换标题、提案内容和解决方案？其他字段保留。')) return false;
+        const departmentInputs = Array.from(form.querySelectorAll('#department input[name="department"]'));
+        const selectedDepartments = (Array.isArray(draft.departments) ? draft.departments : []).filter((name) => departmentInputs.some((input) => input.value === name));
+        const category = form.querySelector('#category');
+        const selectedCategory = Array.from(category?.options || []).some((option) => option.value && option.value === draft.category) ? draft.category : '';
+        const hasRouting = selectedDepartments.length || selectedCategory;
+        const routingConflict = (selectedDepartments.length && departmentInputs.some((input) => input.checked)) || (selectedCategory && category.value);
+        if ((Object.values(targets).some((field) => field.value.trim()) || routingConflict) && !window.confirm(hasRouting
+            ? '表单中已有内容，是否用已审核的草稿替换提案内容和草稿中已选择的承接部门、创新类别？未选择的字段保留。'
+            : '表单中已有内容，是否用已审核的语音草稿替换标题、提案内容和解决方案？其他字段保留。')) return false;
         for (const key of Object.keys(targets)) {
             targets[key].value = draft[key];
             targets[key].dispatchEvent(new Event('input', {bubbles: true}));
             targets[key].dispatchEvent(new Event('change', {bubbles: true}));
         }
+        if (selectedDepartments.length) {
+            for (const input of departmentInputs) input.checked = selectedDepartments.includes(input.value);
+            departmentInputs[0]?.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+        if (selectedCategory) { category.value = selectedCategory; category.dispatchEvent(new Event('change', {bubbles: true})); }
         let banner = document.getElementById('ivFormBanner');
         if (!banner) { banner = document.createElement('div'); banner.id = 'ivFormBanner'; banner.className = 'iv-form-banner'; form.prepend(banner); }
-        banner.textContent = '语音草稿已填入。请再次核对内容，选择承接部门和创新类别，再点击“提交创新”。';
+        banner.textContent = '语音草稿已填入，已选的承接部门和创新类别也已带入。请核对内容、补齐未选项，再点击“提交创新”。';
         banner.setAttribute('role', 'status');
         form.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start'});
         save(false);
@@ -311,19 +375,22 @@
     el('Generate').addEventListener('click', () => generate());
     el('Retry').addEventListener('click', () => transcribe());
     el('Back').addEventListener('click', () => { showReview(false); status(); save(); });
+    el('RoutingDone').addEventListener('click', () => { el('Routing').open = false; });
     el('Transcript').addEventListener('input', () => { save(); updateControls(); });
     for (const field of Object.values(fields)) field.addEventListener('input', () => { el('Confirmed').checked = false; save(); updateControls(); });
     el('Confirmed').addEventListener('change', updateControls);
     el('Clear').addEventListener('click', () => {
         if ((el('Transcript').value || Object.values(values()).some(Boolean)) && !window.confirm('清空当前文字和提案草稿？')) return;
         el('Transcript').value = ''; for (const field of Object.values(fields)) field.value = '';
+        routing = {departments: [], category: ''}; renderRouting();
+        routingTouched = {departments: false, category: false};
         audioBlob = null; showReview(false); status(); save();
     });
     el('ReviewView').addEventListener('submit', (event) => {
         event.preventDefault();
         if (phase !== 'idle' || !el('Confirmed').checked || !el('ReviewView').reportValidity()) return;
         if (document.getElementById('submitForm')) {
-            if (applyToForm(values())) close();
+            if (applyToForm(fullDraft())) close();
         } else if (save(true)) {
             // This navigates to a form. It intentionally never calls submit_innovation.
             window.location.assign(root.dataset.submitUrl);
@@ -350,6 +417,8 @@
     document.getElementById('submitForm')?.addEventListener('reset', () => {
         try { sessionStorage.removeItem(storageKey); } catch (_) {}
         el('Transcript').value = ''; for (const field of Object.values(fields)) field.value = '';
+        routing = {departments: [], category: ''}; renderRouting();
+        routingTouched = {departments: false, category: false};
         reviewing = false; document.getElementById('ivFormBanner')?.remove(); showReview(false);
     });
 })();

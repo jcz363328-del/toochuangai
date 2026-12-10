@@ -98,11 +98,32 @@ class InnovationVoiceTests(unittest.TestCase):
         with patch.object(voice.requests, 'post', return_value=self.completion(draft)) as provider:
             result = self.draft()
             self.assertEqual(result.status_code, 200)
-            self.assertEqual(result.get_json()['draft'], draft)
+            self.assertEqual(result.get_json()['draft'], {**draft, 'departments': [], 'category': ''})
             self.assertEqual(result.get_json()['missing'], ['solution'])
             self.assertEqual(provider.call_count, 1)
             self.assertEqual(provider.call_args.kwargs['json']['messages'][1]['content'], '人工核对订单很慢，希望自动比对并列出异常订单。')
             self.assertNotIn('tools', provider.call_args.kwargs['json'])
+
+    def test_spoken_departments_and_category_are_validated_and_normalized(self):
+        draft = {'title': '自动核单', 'problem': '人工核单慢', 'solution': '自动比对',
+                 'departments': ['AI部', '人力资源与行政部', '流程与AI部'], 'category': '工作内容及流程创新'}
+        with patch.object(voice.requests, 'post', return_value=self.completion(draft)) as provider:
+            response = self.draft('承接部门是AI部和人力资源与行政部，类别是流程创新，人工核单慢，需要自动比对。')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['draft']['departments'], ['流程与AI部', '人力资源与行政部'])
+        self.assertEqual(response.get_json()['draft']['category'], '工作内容及流程创新')
+        prompt = provider.call_args.kwargs['json']['messages'][0]['content']
+        self.assertIn('不根据业务背景猜测', prompt)
+        options = self.client.get('/config').get_json()
+        self.assertIn('流程与AI部', options['departments'])
+        self.assertEqual(options['categories'], voice.VOICE_CATEGORIES)
+
+    def test_unknown_or_malformed_routing_cannot_enter_a_draft(self):
+        base = {'title': '自动核单', 'problem': '人工核单慢', 'solution': '自动比对'}
+        for routing in ({'departments': 'AI部'}, {'departments': [None]}, {'departments': ['虚构部门']},
+                        {'category': '任意类别'}, {'category': None}):
+            with self.subTest(routing=routing), patch.object(voice.requests, 'post', return_value=self.completion({**base, **routing})):
+                self.assertEqual(self.draft().status_code, 502)
 
     def test_untrusted_model_output_must_match_schema(self):
         for data in ([], {'title': 'test'}, {'title': 't', 'problem': {}, 'solution': 's'}, {'title': 't'*101, 'problem': 'p', 'solution': 's'}):

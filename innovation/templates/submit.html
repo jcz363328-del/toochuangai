@@ -75,16 +75,18 @@
                     </div>
 
                     <div class="mb-3">
-                        <label for="department" class="form-label">承接部门 <span class="text-danger">*</span></label>
-                        <select class="form-select" id="department" name="department" multiple required size="6">
+                        <fieldset id="department" class="department-picker" aria-describedby="departmentHint">
+                        <legend class="form-label fs-6">承接部门 <span class="text-danger">*</span></legend>
+                        <div class="department-options">
                             {% for dept in departments %}
-                            <option value="{{ dept }}">{{ dept }}</option>
+                            <label class="department-option"><input type="checkbox" name="department" value="{{ dept }}" {% if loop.first %}required{% endif %}><span>{{ dept }}</span></label>
                             {% endfor %}
-                        </select>
-                        <div class="form-text">按住Ctrl键可选择多个部门</div>
+                        </div>
+                        <div id="departmentHint" class="form-text">可勾选多个部门，点选后立即生效。</div>
                         <div class="invalid-feedback">
                             请选择至少一个承接部门
                         </div>
+                        </fieldset>
                     </div>
 <div class="mb-3">
     <label for="category" class="form-label">
@@ -200,6 +202,13 @@
 {% block scripts %}
 {% if proposal_type != 'special' %}
 <script>
+const departmentPicker = document.getElementById('department');
+function updateDepartmentValidity() {
+    const first = departmentPicker.querySelector('input[name="department"]');
+    if (first) first.required = !departmentPicker.querySelector('input:checked');
+}
+departmentPicker.addEventListener('change', updateDepartmentValidity);
+document.getElementById('submitForm').addEventListener('reset', () => setTimeout(updateDepartmentValidity, 0));
 // 提交表单
 document.getElementById('submitForm').addEventListener('submit', function(e) {
     e.preventDefault();
@@ -211,7 +220,7 @@ document.getElementById('submitForm').addEventListener('submit', function(e) {
 
     // 获取选中的部门
     const departmentSelect = document.getElementById('department');
-    const selectedDepartments = Array.from(departmentSelect.selectedOptions).map(option => option.value);
+    const selectedDepartments = Array.from(departmentSelect.querySelectorAll('input:checked')).map(option => option.value);
 
     if (selectedDepartments.length === 0) {
         InnovationApp.showMessage('请选择至少一个承接部门', 'error');

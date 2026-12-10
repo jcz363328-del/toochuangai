@@ -21,4 +21,7 @@ if __name__ == "__main__":
     start_home_snapshot_worker(app)
     if os.environ.get('TC_BACKGROUND_JOBS', '1') == '1':
         lunch_push.start()
-    serve(application, host=os.environ.get("TC_WEB_HOST", "0.0.0.0"), port=int(os.environ.get("TC_WEB_PORT", "8000")), threads=16, max_request_body_size=536870912)
+    serve(application, host=os.environ.get("TC_WEB_HOST", "0.0.0.0"), port=int(os.environ.get("TC_WEB_PORT", "8000")),
+          threads=16, max_request_body_size=536870912,
+          trusted_proxy="127.0.0.1", trusted_proxy_count=1,
+          trusted_proxy_headers={"x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"})

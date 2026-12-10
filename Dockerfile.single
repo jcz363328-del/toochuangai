@@ -14,7 +14,7 @@ COPY --from=video-runtime /root/.cache/ms-playwright /root/.cache/ms-playwright
 COPY --from=video-ui-runtime /video/frontend /opt/video-frontend
 COPY --from=sales-runtime /app/business_analysis /app/business_analysis
 COPY --from=xiaoha-runtime /opt/infinite-canvas /opt/infinite-canvas
-RUN apt-get update && apt-get install -y --no-install-recommends nginx supervisor libatomic1 && /opt/video/bin/python -m playwright install-deps chromium && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends nginx libnginx-mod-stream supervisor libatomic1 && /opt/video/bin/python -m playwright install-deps chromium && rm -rf /var/lib/apt/lists/*
 COPY *.py ./
 COPY Department/ ./Department/
 COPY core/ ./core/

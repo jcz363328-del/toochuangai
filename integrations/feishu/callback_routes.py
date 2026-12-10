@@ -1,7 +1,9 @@
 """Feishu authentication and event callback handlers."""
 
 import json
+import os
 import time
+from urllib.parse import urlsplit
 
 
 def feishu_auth(
@@ -12,8 +14,18 @@ def feishu_auth(
 ):
     """飞书授权页面"""
     next_path = str(request.args.get('next') or '').strip()
-    if next_path.startswith('/'):
+    if next_path.startswith('/') and not next_path.startswith('//') and '\\' not in next_path and not any(ord(c) < 32 for c in next_path):
         session['post_auth_redirect'] = next_path
+    origin = os.environ.get('TC_HTTPS_ORIGIN', '').rstrip('/')
+    parsed_origin = urlsplit(origin)
+    if (request.is_secure and parsed_origin.scheme == 'https' and parsed_origin.hostname
+            and not parsed_origin.username and not parsed_origin.password
+            and not parsed_origin.path and not parsed_origin.query and not parsed_origin.fragment):
+        # The registered OAuth callback may remain HTTP while both gateways
+        # coexist. Return HTTPS users to the configured secure site afterwards.
+        session['post_auth_origin'] = origin
+    else:
+        session.pop('post_auth_origin', None)
     force_reauth = str(request.args.get('force') or '').strip().lower() in {'1', 'true', 'yes'}
     if force_reauth:
         session['force_feishu_reauth'] = '1'
@@ -176,8 +188,11 @@ def feishu_callback(
         # OAuth redirect with a second, synchronous navigation-data preload.
 
         to_path = str(session.pop('post_auth_redirect', '') or '').strip()
-        if not to_path.startswith('/'):
+        if not to_path.startswith('/') or to_path.startswith('//') or '\\' in to_path or any(ord(c) < 32 for c in to_path):
             to_path = url_for('dashboard')
+        origin = session.pop('post_auth_origin', '')
+        if origin and origin == os.environ.get('TC_HTTPS_ORIGIN', '').rstrip('/'):
+            to_path = origin + to_path
         _safe_debug_print(f"🔄 重定向到: {to_path}")
         _safe_debug_print('[perf] feishu_callback_ready: ' + json.dumps({
             'elapsed_ms': round((time.perf_counter() - login_started) * 1000, 1),

@@ -14,6 +14,8 @@ sys.path.insert(0, str(ROOT))
 from flask import render_template, session
 from playwright.sync_api import sync_playwright, expect
 from test_innovation_sidebar import InnovationSidebarTests
+from innovation.config import DEPARTMENTS
+from innovation.voice_assistant import VOICE_CATEGORIES
 
 OUT = ROOT / 'outputs/innovation-voice-pet'
 OUT.mkdir(parents=True, exist_ok=True)
@@ -61,7 +63,8 @@ with sync_playwright() as runtime:
         elif path.startswith('/innovation/static/'):
             route.fulfill(path=str(ROOT / 'innovation/static' / path.removeprefix('/innovation/static/')))
         elif path == '/innovation/api/voice/config':
-            route.fulfill(json={'success': True, 'csrf': 'test-csrf', 'audio_available': True, 'draft_available': True, 'max_seconds': 120})
+            route.fulfill(json={'success': True, 'csrf': 'test-csrf', 'audio_available': True, 'draft_available': True, 'max_seconds': 120,
+                                'departments': DEPARTMENTS, 'categories': VOICE_CATEGORIES})
         elif path == '/innovation/api/voice/draft':
             assert req.headers['x-voice-csrf'] == 'test-csrf'
             assert len(req.post_data_json['text']) >= 5
@@ -92,7 +95,7 @@ with sync_playwright() as runtime:
             with fixture.app.test_request_context(path):
                 session['feishu_user_id'] = 'qa-voice-user'
                 html = render_template('submit.html' if path == '/innovation/submit' else 'base.html',
-                    proposal_type='normal', departments=['技术部', '财务部'], feishu_user_name='测试人员')
+                    proposal_type='normal', departments=DEPARTMENTS, feishu_user_name='测试人员')
             route.fulfill(body=html, content_type='text/html')
 
     page.route('**/*', respond)
@@ -120,7 +123,7 @@ with sync_playwright() as runtime:
     expect(page.locator('#solution')).to_have_value(draft['solution'])
     expect(page.locator('#category')).to_have_value('')
     assert calls['mock_submits'] == 0
-    page.locator('#department').select_option('技术部')
+    page.locator('#department input[value="流程与AI部"]').check()
     page.locator('#category').select_option('工作内容及流程创新')
     page.locator('#submitForm button[type=submit]').click()
     expect(page.locator('#title')).to_have_value('')
@@ -129,7 +132,7 @@ with sync_playwright() as runtime:
     # Existing form data needs a separate explicit replacement confirmation.
     flags['missing'] = False
     page.locator('#title').fill('手写的标题')
-    page.locator('#department').select_option('财务部')
+    page.locator('#department input[value="财经管理部"]').check()
     page.locator('#ivLaunch').click()
     expect(page.locator('#ivRecord')).to_be_enabled()
     page.locator('#ivTranscript').fill('人工核对订单很慢，我想使用自动比对功能。')
@@ -142,7 +145,7 @@ with sync_playwright() as runtime:
     flags['confirm'] = True
     page.locator('#ivTransfer').click()
     expect(page.locator('#title')).to_have_value(draft['title'])
-    assert page.locator('#department').evaluate('(el) => el.selectedOptions[0].value') == '财务部'
+    expect(page.locator('#department input[value="财经管理部"]')).to_be_checked()
     assert calls['mock_submits'] == 1
 
     # Real browser capture/codec decoding, provider is isolated.
@@ -201,6 +204,56 @@ with sync_playwright() as runtime:
     page.locator('#ivRecord').click()
     expect(page.locator('#ivStatus')).to_contain_text('麦克风权限未开启')
     expect(page.locator('#ivTranscript')).to_be_enabled()
+
+    # Spoken routing is reviewable and follows the draft across navigation.
+    page.locator('#ivClear').click()
+    draft.update(departments=['流程与AI部', '人力资源与行政部'], category='工作内容及流程创新')
+    page.locator('#ivTranscript').fill('人工核单很慢，希望自动比对订单。承接部门是流程与AI部和人力资源与行政部，创新类别是流程创新。')
+    page.locator('#ivGenerate').click()
+    expect(page.locator('#ivReviewView')).to_be_visible()
+    expect(page.locator('#ivDepartments input:checked')).to_have_count(2)
+    expect(page.locator('#ivCategories input:checked')).to_have_value('工作内容及流程创新')
+    page.locator('#ivRouting summary').click()
+    page.locator('#ivConfirmed').check()
+    page.locator('#ivDepartments input[value="人力资源与行政部"]').uncheck()
+    expect(page.locator('#ivConfirmed')).not_to_be_checked()
+    page.locator('#ivDepartments input[value="供应链中心"]').check()
+    page.locator('#ivConfirmed').check()
+    page.locator('#ivTransfer').click()
+    expect(page.locator('#department input:checked')).to_have_count(2)
+    expect(page.locator('#department input[value="流程与AI部"]')).to_be_checked()
+    expect(page.locator('#department input[value="供应链中心"]')).to_be_checked()
+    expect(page.locator('#category')).to_have_value('工作内容及流程创新')
+    page.set_viewport_size({'width': 390, 'height': 720})
+    # No native multi-select picker or confirmation sheet remains on mobile.
+    assert page.locator('select[multiple]').count() == 0
+    page.locator('#department input[value="流程与AI部"]').uncheck()
+    assert page.locator('#department input').first.evaluate('(el) => el.validity.valid')
+    page.locator('#department input[value="供应链中心"]').uncheck()
+    assert not page.locator('#department input').first.evaluate('(el) => el.validity.valid')
+    page.locator('#department label').filter(has_text='流程与AI部').click()
+    page.locator('#department label').filter(has_text='人力资源与行政部').click()
+    expect(page.locator('#department input:checked')).to_have_count(2)
+    assert page.locator('#submitForm').evaluate('(el) => el.checkValidity()')
+    page.screenshot(path=str(OUT / 'mobile-departments.png'), animations='disabled')
+    # Manual choices before speaking take precedence over suggested routing.
+    page.locator('#ivLaunch').click()
+    page.locator('#ivBack').click()
+    page.locator('#ivClear').click()
+    page.locator('#ivRouting summary').click()
+    page.locator('#ivDepartments input[value="品牌中心"]').check()
+    page.locator('#ivCategories input[value="产品改善及创新"]').check()
+    page.locator('#ivRoutingDone').click()
+    page.locator('#ivTranscript').fill('希望自动比对订单，减少人工核对。')
+    page.locator('#ivGenerate').click()
+    expect(page.locator('#ivReviewView')).to_be_visible()
+    expect(page.locator('#ivDepartments input:checked')).to_have_count(1)
+    expect(page.locator('#ivDepartments input:checked')).to_have_value('品牌中心')
+    expect(page.locator('#ivCategories input:checked')).to_have_value('产品改善及创新')
+    page.reload(wait_until='networkidle')
+    page.locator('#ivLaunch').click()
+    expect(page.locator('#ivRoutingSummary')).to_contain_text('品牌中心、产品改善及创新')
+    assert calls['mock_submits'] == 1
     assert not errors, errors
     browser.close()
 

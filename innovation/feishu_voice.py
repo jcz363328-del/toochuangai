@@ -12,7 +12,7 @@ import time
 from urllib.parse import urlsplit
 
 import requests
-from flask import jsonify, request, session
+from flask import current_app, jsonify, request, session
 
 from secret_settings import get_feishu_config
 from innovation.voice_assistant import _error, _protected, _reserve
@@ -60,6 +60,20 @@ def _origin(value):
     if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('Invalid URL')
     return parsed.scheme, parsed.hostname.lower(), parsed.port or (443 if parsed.scheme == 'https' else 80)
+
+
+@_protected
+def voice_feishu_diagnostic():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or payload.get('stage') != 'config':
+        return _error('无效的录音诊断', 400)
+    code = payload.get('code')
+    if type(code) is not int or abs(code) >= 10**10:
+        return _error('无效的录音诊断', 400)
+    if not _reserve():
+        return _error('操作有点频繁，请稍后再试。', 429)
+    current_app.logger.warning('Innovation Feishu voice diagnostic: stage=config code=%s', code)
+    return jsonify(success=True)
 
 
 @_protected

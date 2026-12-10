@@ -1,0 +1,13 @@
+# Opt-in only after issuing the certificate into toochuangai-letsencrypt.
+# docker compose --env-file .env -f compose.yaml -f compose.https.yaml up -d --no-build --wait
+services:
+  app:
+    environment:
+      TC_HTTPS_ORIGIN: https://www.toochuangai.com:8000
+    volumes:
+      - ./docker/nginx.https.conf:/etc/nginx/nginx.conf:ro
+      - tls-certificates:/etc/letsencrypt:ro
+volumes:
+  tls-certificates:
+    external: true
+    name: toochuangai-letsencrypt

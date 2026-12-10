@@ -13,6 +13,7 @@ class FeishuVoiceTests(unittest.TestCase):
         self.app.secret_key = 'test-only'
         self.app.add_url_rule('/config', view_func=voice.voice_config)
         self.app.add_url_rule('/sign', view_func=bridge.voice_feishu_config, methods=['POST'])
+        self.app.add_url_rule('/diagnostic', view_func=bridge.voice_feishu_diagnostic, methods=['POST'])
         self.client = self.app.test_client()
         self.settings = patch.object(bridge, 'get_feishu_config', return_value={
             'app_id': 'test-app', 'app_secret': 'server-only-secret'})
@@ -31,6 +32,27 @@ class FeishuVoiceTests(unittest.TestCase):
     def responses(self):
         return [Mock(status_code=200, json=lambda: {'code': 0, 'tenant_access_token': 'private-token'}),
                 Mock(status_code=200, json=lambda: {'code': 0, 'data': {'ticket': 'private-ticket', 'expire_in': 7200}})]
+
+    def test_diagnostic_logs_only_numeric_code_and_requires_authentication_and_csrf(self):
+        body = {'stage': 'config', 'code': 333448, 'message': 'private-ticket server-only-secret'}
+        with self.assertLogs(self.app.logger, level='WARNING') as logs:
+            result = self.client.post('/diagnostic', json=body, headers=self.headers)
+        self.assertEqual(result.status_code, 200)
+        self.assertIn('stage=config code=333448', '\n'.join(logs.output))
+        self.assertNotIn('private-ticket', '\n'.join(logs.output))
+        self.assertNotIn('server-only-secret', '\n'.join(logs.output))
+        self.assertEqual(self.client.post('/diagnostic', json=body).status_code, 403)
+        with self.client.session_transaction() as state:
+            state.clear()
+        self.assertEqual(self.client.post('/diagnostic', json=body, headers=self.headers).status_code, 401)
+
+    def test_diagnostic_rejects_arbitrary_stages_and_non_numeric_codes(self):
+        for body in [None, [], {'stage': 'private-ticket', 'code': 333448},
+                     {'stage': 'config', 'code': True}, {'stage': 'config', 'code': '333448'},
+                     {'stage': 'config', 'code': 10**10}]:
+            with self.subTest(body=body), patch.object(self.app.logger, 'warning') as log:
+                self.assertEqual(self.client.post('/diagnostic', json=body, headers=self.headers).status_code, 400)
+                log.assert_not_called()
 
     def test_signing_preserves_url_and_uses_milliseconds_unique_nonces_and_cached_ticket(self):
         url = 'http://localhost/innovation/manage?b=%E4%B8%AD&a=2'

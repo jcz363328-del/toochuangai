@@ -2,19 +2,36 @@
 (() => {
     'use strict';
     const isClient = /Feishu|Lark/i.test(navigator.userAgent);
+    const isDesktop = isClient && /Windows NT|Macintosh|X11/i.test(navigator.userAgent)
+        && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
+        && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const sdkUrl = 'https://lf1-cdn-tos.bytegoofy.com/goofy/lark/op/h5-js-sdk-1.5.23.js';
     let loading = null, preparing = null, manager = null, active = null, needsReload = false;
 
+    function errorCode(error) {
+        // errno 2601002 wraps the actual authentication failure. Some clients
+        // put the inner code only in errString. Never expose its private ticket.
+        const codes = [error?.errorCode, error?.errCode, error?.code, error?.errno]
+            .map(Number).filter((code) => Number.isSafeInteger(code) && code !== 0 && Math.abs(code) < 1e10);
+        const detail = [error?.errString, error?.errMsg, error?.errorMessage, error?.message, error?.msg]
+            .filter((value) => typeof value === 'string').join(' ').slice(0, 16384);
+        const matches = [...detail.matchAll(/(?:error\s*code|errCode)["']?\s*[:：=]\s*["']?(-?\d{1,10})\b/gi)]
+            .map((match) => Number(match[1])).filter((code) => code > 0 && code < 1e10);
+        return [...codes, ...matches].find((code) => code !== 2601002) || codes[0] || 0;
+    }
     function message(error) {
-        const code = Number(error?.errno || error?.errCode || error?.errorCode || 0);
-        const text = String(error?.errMsg || error?.errString || error?.message || '');
+        const code = errorCode(error);
+        const text = String(error?.errMsg || error?.errString || error?.errorMessage || error?.message || error?.msg || '');
         if ([333447, 333448].includes(code)) return '飞书应用尚未信任当前页面，请管理员在应用安全设置中添加当前网页域名（含端口），再重新打开。';
-        if ([333441, 333442, 333443, 333444].includes(code)) return '飞书录音授权已失效，请刷新当前页面后重试。';
+        if (code === 333440) return '飞书应用配置不正确，请联系管理员检查应用 ID。';
+        if (code === 333441) return '飞书页面签名校验失败（333441），请刷新页面后重新打开助手；仍失败时请联系管理员。';
+        if ([333442, 333443, 333444].includes(code)) return `飞书录音授权已失效（${code}），请刷新当前页面后重试。`;
         if (code === 333449) return '当前账号不在飞书应用的可用范围内，请联系管理员。';
-        if ([333445, 333446].includes(code) || /not support|not exist|not available|未支持/i.test(text)) return '当前飞书客户端暂不支持此录音接口，请更新飞书后重试，也可以先输入文字。';
+        if ([333445, 333446].includes(code)) return `飞书录音接口鉴权失败（${code}），请联系管理员检查应用接口配置。`;
+        if (/not support|not exist|not available|未支持/i.test(text)) return '当前飞书客户端暂不支持此录音接口，请更新飞书后重试，也可以先输入文字。';
         if ([1305001, 1305002].includes(code)) return '飞书正在通话或麦克风被占用，请结束通话后再试。';
         if (/denied|deny|permission|auth deny|拒绝|权限/i.test(text)) return '麦克风权限未开启，请在飞书应用权限和系统麦克风设置中允许录音，再重试。';
-        return '飞书录音连接失败，请重新打开助手再试，也可以先输入文字。';
+        return `飞书录音连接失败${code ? `（错误码 ${code}）` : ''}，请重新打开助手再试，也可以先输入文字。`;
     }
     function loadSdk() {
         if (window.h5sdk && window.tt) return Promise.resolve();
@@ -33,7 +50,10 @@
         }).catch((error) => { loading = null; throw error; });
         return loading;
     }
-    async function prepare(api) {
+    async function prepare(api, report = () => {}) {
+        // Feishu documents RecorderManager for mobile only. Desktop needs
+        // browser recording on a secure origin instead of this native bridge.
+        if (isDesktop) throw new Error('电脑端飞书不支持此原生录音接口。请通过系统的 HTTPS 地址使用浏览器录音，也可以先输入文字。');
         if (manager) return;
         if (preparing) return preparing;
         preparing = (async () => {
@@ -48,14 +68,20 @@
                     error ? reject(error) : resolve();
                 };
                 const timeout = setTimeout(() => finish(new Error('飞书录音授权超时，请从飞书工作台重新打开应用。')), 12000);
+                const fail = (error) => {
+                    if (settled) return;
+                    report({stage: 'config', code: errorCode(error)});
+                    finish(new Error(message(error)));
+                };
                 try {
+                    window.h5sdk.error?.(fail);
                     window.h5sdk.config({appId: signed.appId, timestamp: signed.timestamp,
                         nonceStr: signed.nonceStr, signature: signed.signature,
                         jsApiList: ['getRecorderManager', 'getFileSystemManager', 'authorize'],
-                        onFail: (error) => finish(new Error(message(error))),
+                        onFail: fail,
                         onSuccess: () => { authorized = true; if (ready) finish(); }});
                     window.h5sdk.ready(() => { ready = true; if (authorized) finish(); });
-                } catch (error) { finish(new Error(message(error))); }
+                } catch (error) { fail(error); }
             });
             if (!window.tt?.getRecorderManager || !window.tt?.getFileSystemManager || !window.tt?.authorize) {
                 throw new Error('当前飞书客户端暂不支持录音，请更新飞书后重试。');
@@ -154,5 +180,5 @@
             }
         };
     }
-    window.InnovationFeishuRecorder = {isClient, prepare, start};
+    window.InnovationFeishuRecorder = {isClient, isDesktop, prepare, start};
 })();

@@ -23,6 +23,7 @@ dist-flask/
 .env.*
 !.env.example
 /docker-data/
+/compose.override.yaml
 *.log
 ai_runtime_config.json
 Department/视觉设计部/xiaoha/config.py

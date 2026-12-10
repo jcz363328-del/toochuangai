@@ -113,6 +113,33 @@ class FeishuEntryPerformanceTests(unittest.TestCase):
                             jsonify=jsonify, redirect=redirect, request=request, session=session, url_for=url_for)
         return callback_routes.feishu_callback(**dependencies)
 
+    def test_secure_login_returns_to_https_after_legacy_http_callback(self):
+        origin = 'https://www.example.test:8000'
+        manager = Mock()
+        manager.get_user_info_by_code.return_value = {'open_id': 'ou_one'}
+        with patch.dict('os.environ', {'TC_HTTPS_ORIGIN': origin}):
+            with self.app.test_request_context('/feishu/auth?next=/innovation/', base_url=origin):
+                callback_routes.feishu_auth(lambda: 'https://accounts.feishu.cn/authorize', redirect, request, session)
+                state = dict(session)
+            with self.app.test_request_context('/feishu/callback?code=test&state=tuchuang_ai_system', base_url='http://www.example.test:8000'):
+                session.update(state)
+                response = self.callback(manager)
+                self.assertEqual(response.location, origin + '/innovation/')
+                self.assertNotIn('post_auth_origin', session)
+
+    def test_http_login_stays_http_and_redirect_cannot_use_a_foreign_host(self):
+        manager = Mock()
+        manager.get_user_info_by_code.return_value = {'open_id': 'ou_one'}
+        with patch.dict('os.environ', {'TC_HTTPS_ORIGIN': 'https://www.example.test:8000'}):
+            with self.app.test_request_context('/feishu/auth?next=//elsewhere.test', base_url='http://www.example.test:8000'):
+                callback_routes.feishu_auth(lambda: '/authorize', redirect, request, session)
+                self.assertNotIn('post_auth_origin', session)
+                self.assertNotIn('post_auth_redirect', session)
+            with self.app.test_request_context('/feishu/callback?code=test&state=tuchuang_ai_system'):
+                session['post_auth_redirect'] = '//elsewhere.test'
+                response = self.callback(manager)
+                self.assertEqual(response.location, '/dashboard')
+
     def test_callback_redirects_without_waiting_for_department_or_permission_backends(self):
         manager = Mock()
         manager.get_user_info_by_code.return_value = {'open_id': 'ou_one', 'user_access_token': 'token'}

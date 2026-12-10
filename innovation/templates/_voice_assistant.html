@@ -14,6 +14,14 @@
             <p id="ivDescription" class="iv-intro">说说遇到的问题和你的解决思路，我来帮你整理成提案。</p>
             <ol class="iv-steps" aria-label="提案流程"><li class="is-current" id="ivStepInput"><b>1</b> 说出想法</li><li id="ivStepReview"><b>2</b> 检查草稿</li><li><b>3</b> 确认提交</li></ol>
             <div id="ivStatus" class="iv-status" role="status" aria-live="polite" hidden></div>
+            <a id="ivHttpsLink" class="iv-primary iv-https-link" target="_blank" rel="noopener" hidden>打开 HTTPS 页面录音 ↗</a>
+            <details id="ivRouting" class="iv-routing">
+                <summary>承接部门与创新类别 <span id="ivRoutingSummary">可选择或语音填写</span></summary>
+                <p class="iv-next-hint">可以在这里选择，也可以录音时说出部门和类别；手动选择的内容优先保留。</p>
+                <fieldset><legend class="iv-label">承接部门 <span>可多选</span></legend><div id="ivDepartments" class="department-options"></div></fieldset>
+                <fieldset><legend class="iv-label">创新类别</legend><div id="ivCategories" class="department-options"></div></fieldset>
+                <button type="button" id="ivRoutingDone" class="iv-secondary">完成选择</button>
+            </details>
             <section id="ivInputView">
                 <div class="iv-record-area">
                     <button type="button" id="ivRecord" class="iv-record" aria-label="开始录音"><i class="bi bi-mic-fill" aria-hidden="true"></i></button>
@@ -36,7 +44,7 @@
                 <label for="ivDraftSolution" class="iv-label">处理方案</label>
                 <textarea id="ivDraftSolution" name="solution" rows="4" maxlength="3000" required placeholder="还没有听到处理方案，请补充你的解决思路"></textarea>
                 <label class="iv-confirm"><input type="checkbox" id="ivConfirmed" required><span>我已核对以上内容，确认带入提案表单</span></label>
-                <p class="iv-next-hint">下一步选择承接部门和创新类别，再由你正式提交。</p>
+                <p class="iv-next-hint">已选部门和类别会一起带入提案表单，未选项可在下一步补充，再由你正式提交。</p>
                 <div class="iv-footer"><button type="button" id="ivBack" class="iv-secondary">返回修改想法</button><button type="submit" id="ivTransfer" class="iv-primary" disabled>确认，填写提案 <i class="bi bi-arrow-right" aria-hidden="true"></i></button></div>
             </form>
         </div>
