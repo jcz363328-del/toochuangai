@@ -92,7 +92,6 @@ def dashboard(
     _current_user_has_permission,
     _debug_log_elapsed,
     _get_dashboard_store_tiers,
-    _is_mobile_request,
     _normalize_dashboard_functions,
     _permission_debug_session_state,
     _resolve_feishu_user_name,
@@ -110,10 +109,6 @@ def dashboard(
 ):
     """主控制台"""
     dashboard_started_at = time.perf_counter()
-    force_desktop = request.endpoint == 'dashboard_bootstrap' or str(request.args.get('desktop') or '').strip() in {'1', 'true', 'yes'}
-    if (not force_desktop) and _is_mobile_request():
-        _debug_log_elapsed("dashboard_redirect_mobile", dashboard_started_at, path=request.path)
-        return redirect(url_for('dashboard_mobile'))
     _safe_debug_print(f"\n=== Dashboard路由处理 ===")
 
     # 首先尝试从飞书上下文获取用户信息（免登录）
@@ -294,82 +289,3 @@ def dashboard(
                            permission_debug_user_name=permission_debug_state['current_user_name'])
     _debug_log_elapsed('dashboard_render_complete', dashboard_started_at)
     return rendered
-
-
-def dashboard_mobile(
-    *,
-    _build_mobile_function_cards,
-    _debug_log_elapsed,
-    _permission_debug_session_state,
-    _resolve_feishu_user_name,
-    _sync_feishu_identity_via_current_app,
-    permission_manager,
-    redirect,
-    render_template,
-    request,
-    session,
-    time,
-    url_for,
-):
-    """主控制台移动端页面"""
-    dashboard_mobile_started_at = time.perf_counter()
-    user_id = session.get('feishu_user_id')
-    user_name = session.get('feishu_user_name', '用户')
-    user_department = session.get('user_department')
-
-    if not user_id:
-        is_local_dev = request.host.startswith('127.0.0.1') or request.host.startswith('localhost')
-        if is_local_dev:
-            _debug_log_elapsed("dashboard_mobile_redirect_dev_login", dashboard_mobile_started_at, path=request.path)
-            return redirect(url_for('dev_login', user_type='bd'))
-        dashboard_mobile_identity_started_at = time.perf_counter()
-        user_info = _sync_feishu_identity_via_current_app(force_refresh=True)
-        _debug_log_elapsed(
-            "dashboard_mobile_identity_sync",
-            dashboard_mobile_identity_started_at,
-            ok=bool(user_info),
-            path=request.path
-        )
-        if user_info:
-            user_id = str(session.get('feishu_user_id') or user_info.get('user_id') or '').strip()
-            user_name = str(session.get('feishu_user_name') or _resolve_feishu_user_name(user_info, fallback='飞书用户')).strip()
-
-    if not user_id:
-        _debug_log_elapsed("dashboard_mobile_redirect_auth", dashboard_mobile_started_at, path=request.path)
-        return redirect(url_for('feishu_auth'))
-
-    try:
-        dashboard_mobile_permissions_started_at = time.perf_counter()
-        accessible_functions = permission_manager.get_user_accessible_functions(user_id)
-        _debug_log_elapsed(
-            "dashboard_mobile_permissions_load",
-            dashboard_mobile_permissions_started_at,
-            user_id=str(user_id or '').strip(),
-            function_count=len(accessible_functions or [])
-        )
-    except Exception:
-        _debug_log_elapsed(
-            "dashboard_mobile_permissions_load_failed",
-            dashboard_mobile_permissions_started_at,
-            user_id=str(user_id or '').strip()
-        )
-        accessible_functions = []
-
-    cards = _build_mobile_function_cards(accessible_functions)
-    permission_debug_state = _permission_debug_session_state()
-    _debug_log_elapsed(
-        "dashboard_mobile_ready_to_render",
-        dashboard_mobile_started_at,
-        user_id=str(user_id or '').strip(),
-        function_count=len(accessible_functions or []),
-        card_count=len(cards or [])
-    )
-    return render_template(
-        '主站/dashboard_mobile.html',
-        user_name=user_name,
-        user_id=user_id,
-        user_department=user_department,
-        mobile_cards=cards,
-        permission_debug_departments=permission_debug_state['current_departments'],
-        permission_debug_user_name=permission_debug_state['current_user_name']
-    )

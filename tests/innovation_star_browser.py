@@ -13,6 +13,7 @@ from flask import render_template
 from playwright.sync_api import sync_playwright, expect
 from innovation.leaderboard import load_points_leaderboard
 from test_innovation_sidebar import InnovationSidebarTests
+from test_innovation_star_edit import StarEditApiHarness
 
 OUT = ROOT / 'outputs/innovation-star-pages'
 ASSETS = OUT / 'assets'
@@ -46,6 +47,9 @@ share = [
     dict(id=1, copy='镜头记录实践，案例传递经验 | 年度创新优秀案例分享', images=['missing-image.png', 'sample.svg'], videos=[], submitter='测试作者', created_at='2026-07-15 17:43'),
     dict(id=2, copy='从一个小想法开始，让好方法成为日常。', images=['sample.svg'], videos=[], submitter='分享成员', created_at='2026-07-14 10:30'),
 ]
+harness = StarEditApiHarness(fixture.app)
+harness.db.execute('UPDATE chuangxinxing SET WenAn = ?, TuPian = ? WHERE ID = 1', (share[0]['copy'], ';'.join(share[0]['images'])))
+harness.db.commit()
 talk = [dict(id=3, copy='创新周年纪 | 看见每一次探索，聚力突破，向新而行。', images=[], videos=['missing-video.mp4'], submitter='测试作者', created_at='2026-07-15 17:43')]
 leaders = load_points_leaderboard(lambda sql: [('测试成员甲', 860), ('测试成员乙', 590), ('测试成员丙', 510), ('并列第三名', 510), ('测试成员丁', 470)])
 state = dict(admin=True, empty=False, rank_error=False)
@@ -105,12 +109,17 @@ with sync_playwright() as runtime:
                 route.fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#eaf0ff"/><path d="M200 350L400 150L600 350" fill="none" stroke="#a4b6e5" stroke-width="40"/></svg>')
             elif path.endswith('/sample.webm'):
                 route.fulfill(content_type='video/webm', body=video_data)
+            elif Path(harness.uploads.name, path.rsplit('/', 1)[-1]).is_file():
+                route.fulfill(path=str(Path(harness.uploads.name, path.rsplit('/', 1)[-1])), content_type='image/png')
             else:
                 route.fulfill(status=404, body='')
         elif path == '/innovation/api/innovation_star_content/1' and request.method == 'PUT':
             writes.append(path)
-            share[0]['copy'] = json.loads(request.post_data)['copy']
-            route.fulfill(json={'success': True, 'section': 'share'})
+            response = harness.client.open(path, method='PUT', data=request.post_data_buffer, content_type=request.headers.get('content-type'))
+            updated = harness.row()
+            share[0]['copy'] = updated['WenAn'] or ''
+            share[0]['images'] = [Path(value).name for value in (updated['TuPian'] or '').split(';') if value]
+            route.fulfill(status=response.status_code, body=response.data, content_type=response.content_type)
         else:
             assert request.method == 'GET', 'Unexpected mutation: ' + path
             with fixture.app.test_request_context(path + ('?' + url.query if url.query else '')):
@@ -161,7 +170,43 @@ with sync_playwright() as runtime:
     expect(page.locator('#tab-share .star-copy').first).to_have_text(share[0]['copy'])
     assert len(writes) == 1
     share[0]['copy'] = original_copy
+    harness.db.execute('UPDATE chuangxinxing SET WenAn = ? WHERE ID = 1', (original_copy,))
+    harness.db.commit()
     go('share')
+    page.locator('#tab-share .star-edit-button').first.click()
+    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=')
+    new_images = [{'name': name, 'mimeType': 'image/png', 'buffer': png} for name in ('new-photo.png', 'second-photo.png')]
+    page.locator('#starEditImages').set_input_files(new_images)
+    expect(page.locator('#starEditImagePreview img')).to_have_count(2)
+    expect(page.locator('#starEditCopy')).to_have_value(original_copy)
+    page.get_by_role('button', name='取消替换', exact=True).click()
+    expect(page.locator('#starEditImagePreview')).to_be_hidden()
+    assert page.locator('#starEditImages').input_value() == ''
+    page.locator('#starEditSubmitButton').click()
+    expect(page.locator('#starEditStatus')).to_have_text('请修改文字或选择新图片')
+    assert len(writes) == 1
+    page.locator('#starEditImages').set_input_files(new_images)
+    page.screenshot(path=str(OUT / 'edit-images-desktop.png'))
+    harness.fail_writes = True
+    page.locator('#starEditSubmitButton').click()
+    expect(page.locator('#starEditStatus')).to_contain_text('编辑失败')
+    expect(page.locator('#starEditSubmitButton')).to_be_enabled()
+    expect(page.locator('#starEditImagePreview img')).to_have_count(2)
+    harness.fail_writes = False
+    page.locator('#starEditSubmitButton').click()
+    expect(page.locator('#starEditModal')).to_be_hidden()
+    expect(page.locator('#tab-share .star-media[data-state="ready"]')).to_have_count(3)
+    assert harness.row()['WenAn'] == original_copy
+    assert len(harness.row()['TuPian'].split(';')) == 2
+    assert len(writes) == 3
+    page.locator('#tab-share .star-edit-button').first.click()
+    expect(page.locator('#starEditImageCount')).to_have_text('（当前 2 张）')
+    expect(page.locator('#starEditImagePreview')).to_be_hidden()
+    expect(page.locator('#starEditSubmitButton')).to_be_enabled()
+    page.locator('#starEditImages').set_input_files(new_images)
+    page.locator('#starEditModal').get_by_role('button', name='取消', exact=True).click()
+    expect(page.locator('#starEditModal')).to_be_hidden()
+    assert len(writes) == 3, 'Cancel must not submit an edit'
     page.screenshot(path=str(OUT / 'share-desktop.png'), full_page=True)
 
     go('talk')
@@ -212,6 +257,17 @@ with sync_playwright() as runtime:
             assert page.locator('h1').bounding_box()['y'] < 150
             if width == 390:
                 page.screenshot(path=str(OUT / (section + '-mobile.png')), full_page=True)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    go('share')
+    page.locator('#tab-share .star-edit-button').first.click()
+    expect(page.locator('#starEditModal')).to_be_visible()
+    expect(page.locator('#starEditModal')).to_have_css('opacity', '1')
+    page.locator('#starEditImages').set_input_files(new_images)
+    assert page.locator('#starEditForm').evaluate('(form) => form.scrollWidth <= form.clientWidth')
+    page.screenshot(path=str(OUT / 'edit-images-mobile.png'), animations='disabled')
+    save_button = page.locator('#starEditSubmitButton').bounding_box()
+    assert save_button['y'] >= 0 and save_button['y'] + save_button['height'] <= 844
+    page.locator('#starEditModal').get_by_role('button', name='取消', exact=True).click()
     state['admin'] = False
     go('share')
     expect(page.locator('.star-edit-button')).to_have_count(0)
@@ -227,4 +283,5 @@ with sync_playwright() as runtime:
     assert not errors, errors
     browser.close()
 
+harness.close()
 print(json.dumps({'result': 'passed', 'pages': 4, 'widths': [1584, 390, 768, 1024], 'synthetic_video_playback': True, 'production_writes': 0, 'screenshots': str(OUT)}, ensure_ascii=False))

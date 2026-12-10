@@ -26,6 +26,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('rewardSearch').addEventListener('input', applyRewardFilters);
     document.getElementById('rewardSort').addEventListener('change', applyRewardFilters);
     document.getElementById('redeemableOnly').addEventListener('change', applyRewardFilters);
+    document.getElementById('pointRecordsToggle').addEventListener('click', () => {
+        setPointRecordsExpanded(document.getElementById('pointRecordsPanel').hidden);
+    });
+    document.getElementById('pointRecordsClose').addEventListener('click', () => setPointRecordsExpanded(false));
     document.getElementById('rewardCategories').addEventListener('change', event => {
         const radio = event.target.closest('input[data-category]');
         if (!radio || !radio.checked) return;
@@ -38,6 +42,20 @@ document.addEventListener('DOMContentLoaded', () => {
     loadRewards();
     loadUserPoints();
 });
+
+function setPointRecordsExpanded(expanded) {
+    const panel = document.getElementById('pointRecordsPanel');
+    const toggle = document.getElementById('pointRecordsToggle');
+    panel.hidden = !expanded;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.querySelector('span').textContent = expanded ? '收起积分记录' : '积分记录';
+    const target = expanded ? document.getElementById('pointRecordsTitle') : toggle;
+    target.focus({preventScroll: true});
+    (expanded ? panel : toggle).scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        block: expanded ? 'start' : 'center'
+    });
+}
 
 async function loadUserPoints() {
     if (!currentUser) {

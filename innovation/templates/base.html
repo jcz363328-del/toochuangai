@@ -9,9 +9,16 @@
     {% endif %}
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.7.2/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="{{ url_for('innovation.static', filename='css/workspace.css') }}?v=20261130-feedback" rel="stylesheet">
+    <link href="{{ url_for('innovation.static', filename='css/workspace.css') }}?v=20261210-icon-nav" rel="stylesheet">
 </head>
 <body class="innovation-app">
+    <script>
+        try {
+            if (localStorage.getItem('innovation-sidebar-collapsed') === 'true') {
+                document.body.classList.add('innovation-sidebar-collapsed');
+            }
+        } catch (error) {}
+    </script>
     <style>
         .identity-rebind-link {
             display: inline-flex;
@@ -31,107 +38,66 @@
         }
     </style>
     {% set current_endpoint = request.endpoint or '' %}
-    {% set management_sections = [('innovations', '创新提案管理', 'lightbulb'), ('rewards', '奖品管理', 'gift'), ('meeting-draw', '会议抽签', 'shuffle')] %}
     {% set selected_section = request.args.get('section', 'innovations') if request.args.get('section', 'innovations') in ['innovations', 'rewards', 'meeting-draw'] else 'innovations' %}
-    {% set navigation = [
-        ('工作台', [
-            ('innovation.innovation_index', '数据总览', 'bar-chart', ''),
-            ('innovation.innovation_submit', '新建提案', 'plus-lg', '发起创新')
-        ]),
-        ('提案管理', [
-            ('innovation.innovation_manage', '创新提案管理', 'clipboard-check', '创新提案管理'),
-            ('innovation.innovation_specials', '专项创新管理', 'lightbulb-fill', '专项创新管理')
-        ]),
-        ('会议管理', [
-            ('innovation.innovation_manage', '会议抽签', 'shuffle', '会议抽签')
-        ]),
-        ('创新星主场', [
-            ('innovation.innovation_excellent_cases', '创新星主场', 'award', '创新星主场')
-        ]),
-        ('积分与激励', [
-            ('innovation.innovation_points', '个人积分与兑换', 'gift', '个人积分'),
-            ('innovation.innovation_manage', '奖品管理', 'gift', '奖品管理')
-        ])
-    ] %}
+    {% set submit_type = request.args.get('type', 'normal') if request.args.get('type', 'normal') in ['normal', 'special'] else 'normal' %}
+    {% set star_section = request.args.get('tab', 'excellent') if request.args.get('tab', 'excellent') in ['excellent', 'rank', 'share', 'talk'] else 'excellent' %}
+    {% macro nav_link(href, label, icon='', active=false, tracking='', star_key='') -%}
+    <a class="innovation-nav-item{{ ' innovation-star-link' if star_key else '' }}{{ ' is-active' if active else '' }}" href="{{ href }}" aria-label="{{ label }}" title="{{ label }}"
+       {% if active %}aria-current="page"{% endif %}{% if star_key %} data-star-section="{{ star_key }}"{% endif %}
+       {% if tracking %}onclick="return logMenuClickAndGo('{{ tracking }}', this.href);"{% endif %}>
+        {% if icon %}<i class="bi bi-{{ icon }}" aria-hidden="true"></i>{% endif %}<span class="innovation-nav-label">{{ label }}</span>
+    </a>
+    {%- endmacro %}
+    {% macro nav_group(key, label, icon, active=false) -%}
+    <section class="innovation-nav-group">
+        <button class="innovation-nav-item innovation-nav-parent{{ ' has-active-child' if active else '' }}" type="button"
+                aria-label="{{ label }}" title="{{ label }}" aria-expanded="true" aria-controls="innovationNav-{{ key }}">
+            <i class="bi bi-{{ icon }}" aria-hidden="true"></i><span class="innovation-nav-label">{{ label }}</span><i class="bi bi-chevron-down innovation-nav-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="innovation-nav-children" id="innovationNav-{{ key }}">
+            {{ caller() }}
+        </div>
+    </section>
+    {%- endmacro %}
     <aside class="innovation-sidebar" id="innovationSidebar" aria-label="创新提案导航">
-        <a class="innovation-brand" href="{{ url_for('innovation.innovation_index') }}">
+        <a class="innovation-brand" aria-label="图创AI系统首页" title="图创AI系统" href="{{ url_for('innovation.innovation_index') }}">
             <i class="bi bi-lightbulb" aria-hidden="true"></i>
-            <span><strong>图创AI系统</strong><small>创新提案管理</small></span>
+            <span class="innovation-brand-copy"><strong>图创AI系统</strong><small>创新提案管理</small></span>
         </a>
-        <nav class="innovation-menu">
-            {% for heading, links in navigation %}
-            <section class="innovation-nav-group">
-                <h2>{{ heading }}</h2>
-                {% for endpoint, label, icon, tracking in links %}
-                {% if endpoint == 'innovation.innovation_manage' %}
-                {% for section, section_label, section_icon in management_sections %}
-                {% if (heading == '积分与激励' and section == 'rewards') or (heading == '提案管理' and section == 'innovations') or (heading == '会议管理' and section == 'meeting-draw') %}
-                <a class="innovation-nav-item{{ ' is-active' if current_endpoint == endpoint and selected_section == section else '' }}"
-                   href="{{ url_for(endpoint, section=section) }}"
-                   {% if current_endpoint == endpoint and selected_section == section %}aria-current="page"{% endif %}
-                   onclick="return logMenuClickAndGo('{{ section_label }}', this.href);">
-                    <i class="bi bi-{{ section_icon }}" aria-hidden="true"></i><span>{{ section_label }}</span>
-                </a>
-                {% endif %}
-                {% endfor %}
-                {% elif endpoint == 'innovation.innovation_submit' %}
-                {% set submit_type = request.args.get('type', 'normal') if request.args.get('type', 'normal') in ['normal', 'special'] else 'normal' %}
-                <div class="innovation-submit-navigation">
-                    <a class="innovation-nav-item{{ ' is-active' if current_endpoint == endpoint else '' }}"
-                       href="{{ url_for(endpoint, type='normal') }}"
-                       {% if tracking %}onclick="return logMenuClickAndGo('{{ tracking }}', this.href);"{% endif %}>
-                        <i class="bi bi-{{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
-                    </a>
-                    <div class="innovation-submit-subnav">
-                        <a class="innovation-nav-item{{ ' is-active' if current_endpoint == endpoint and submit_type == 'normal' else '' }}"
-                           href="{{ url_for(endpoint, type='normal') }}"
-                           {% if current_endpoint == endpoint and submit_type == 'normal' %}aria-current="page"{% endif %}>
-                            <i class="bi bi-file-earmark-text" aria-hidden="true"></i><span>常规创新提案</span>
-                        </a>
-                        <a class="innovation-nav-item{{ ' is-active' if current_endpoint == endpoint and submit_type == 'special' else '' }}"
-                           href="{{ url_for(endpoint, type='special') }}"
-                           {% if current_endpoint == endpoint and submit_type == 'special' %}aria-current="page"{% endif %}>
-                            <i class="bi bi-lightbulb-fill" aria-hidden="true"></i><span>专项创新提案</span>
-                        </a>
-                    </div>
-                </div>
-                {% elif endpoint == 'innovation.innovation_excellent_cases' %}
-                {% set star_section = request.args.get('tab', 'excellent') if request.args.get('tab', 'excellent') in ['excellent', 'rank', 'share', 'talk'] else 'excellent' %}
+        <nav class="innovation-menu" aria-label="功能菜单">
+            {{ nav_link(url_for('innovation.innovation_index'), '数据总览', 'bar-chart', current_endpoint == 'innovation.innovation_index') }}
+            {% call nav_group('submit', '新建提案', 'plus-lg', current_endpoint == 'innovation.innovation_submit') %}
+                {{ nav_link(url_for('innovation.innovation_submit', type='normal'), '常规创新提案', 'file-earmark-text', active=current_endpoint == 'innovation.innovation_submit' and submit_type == 'normal', tracking='发起创新') }}
+                {{ nav_link(url_for('innovation.innovation_submit', type='special'), '专项创新提案', 'lightbulb-fill', active=current_endpoint == 'innovation.innovation_submit' and submit_type == 'special', tracking='发起创新') }}
+            {% endcall %}
+            {% call nav_group('proposals', '提案管理', 'clipboard-check', (current_endpoint == 'innovation.innovation_manage' and selected_section == 'innovations') or current_endpoint in ['innovation.innovation_specials', 'innovation.innovation_special_detail']) %}
+                {{ nav_link(url_for('innovation.innovation_manage', section='innovations'), '创新提案管理', 'clipboard-check', active=current_endpoint == 'innovation.innovation_manage' and selected_section == 'innovations', tracking='创新提案管理') }}
+                {{ nav_link('/innovation/specials', '专项创新管理', 'layers', active=current_endpoint in ['innovation.innovation_specials', 'innovation.innovation_special_detail'], tracking='专项创新管理') }}
+            {% endcall %}
+            {% call nav_group('meetings', '会议管理', 'shuffle', current_endpoint == 'innovation.innovation_manage' and selected_section == 'meeting-draw') %}
+                {{ nav_link(url_for('innovation.innovation_manage', section='meeting-draw'), '会议抽签', 'shuffle', active=current_endpoint == 'innovation.innovation_manage' and selected_section == 'meeting-draw', tracking='会议抽签') }}
+            {% endcall %}
+            {% call nav_group('stars', '创新星主场', 'stars', current_endpoint in ['innovation.innovation_excellent_cases', 'innovation.innovation_leaderboard']) %}
                 <div class="innovation-star-navigation">
                     {% for star_key, star_label in [('excellent', '创新星鉴'), ('rank', '创新星榜'), ('share', '创新星享'), ('talk', '创新星说')] %}
-                    {% set star_active = (star_key == 'rank' and current_endpoint == 'innovation.innovation_leaderboard') or (current_endpoint == endpoint and star_section == star_key) %}
-                    <a class="innovation-nav-item innovation-star-link{{ ' is-active' if star_active else '' }}"
-                       data-star-section="{{ star_key }}" href="{{ url_for('innovation.innovation_leaderboard') if star_key == 'rank' else url_for(endpoint, tab=star_key) }}"
-                       {% if star_active %}aria-current="page"{% endif %}
-                       onclick="return logMenuClickAndGo('{{ star_label }}', this.href);">{{ star_label }}</a>
+                    {% set star_active = (star_key == 'rank' and current_endpoint == 'innovation.innovation_leaderboard') or (current_endpoint == 'innovation.innovation_excellent_cases' and star_section == star_key) %}
+                    {{ nav_link(url_for('innovation.innovation_leaderboard') if star_key == 'rank' else url_for('innovation.innovation_excellent_cases', tab=star_key), star_label, {'excellent': 'lightbulb', 'rank': 'trophy', 'share': 'images', 'talk': 'play-circle'}[star_key], active=star_active, tracking=star_label, star_key=star_key) }}
                     {% endfor %}
                 </div>
-                {% elif endpoint == 'innovation.innovation_specials' %}
-                <a class="innovation-nav-item{{ ' is-active' if current_endpoint in [endpoint, 'innovation.innovation_special_detail'] else '' }}"
-                   href="/innovation/specials"
-                   {% if current_endpoint in [endpoint, 'innovation.innovation_special_detail'] %}aria-current="page"{% endif %}
-                   {% if tracking %}onclick="return logMenuClickAndGo('{{ tracking }}', this.href);"{% endif %}>
-                    <i class="bi bi-{{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
-                </a>
-                {% else %}
-                <a class="innovation-nav-item{{ ' is-active' if current_endpoint == endpoint else '' }}"
-                   href="{{ url_for(endpoint) }}"
-                   {% if current_endpoint == endpoint %}aria-current="page"{% endif %}
-                   {% if tracking %}onclick="return logMenuClickAndGo('{{ tracking }}', this.href);"{% endif %}>
-                    <i class="bi bi-{{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
-                </a>
-                {% endif %}
-                {% endfor %}
-            </section>
-            {% endfor %}
+            {% endcall %}
+            {% call nav_group('points', '积分与激励', 'gift', current_endpoint == 'innovation.innovation_points' or (current_endpoint == 'innovation.innovation_manage' and selected_section == 'rewards')) %}
+                {{ nav_link(url_for('innovation.innovation_points'), '个人积分与兑换', 'wallet2', active=current_endpoint == 'innovation.innovation_points', tracking='个人积分') }}
+                {{ nav_link(url_for('innovation.innovation_manage', section='rewards'), '奖品管理', 'gift', active=current_endpoint == 'innovation.innovation_manage' and selected_section == 'rewards', tracking='奖品管理') }}
+            {% endcall %}
         </nav>
         <div class="innovation-sidebar-footer">
-            <a class="innovation-nav-item" href="{{ url_for('index') }}"><i class="bi bi-house-door" aria-hidden="true"></i>返回系统首页</a>
-            <a class="innovation-nav-item" href="{{ url_for('reauth') }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>重新绑定身份</a>
-            <div class="innovation-account"><i class="bi bi-person-circle" aria-hidden="true"></i><span>{{ feishu_user_name or session.get('feishu_user_name') or session.get('user_name') or '当前用户' }}</span></div>
+            <a class="innovation-nav-item" href="{{ url_for('index') }}" aria-label="返回系统首页" title="返回系统首页"><i class="bi bi-house-door" aria-hidden="true"></i><span class="innovation-nav-label">返回系统首页</span></a>
+            <a class="innovation-nav-item" href="{{ url_for('reauth') }}" aria-label="重新绑定身份" title="重新绑定身份"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span class="innovation-nav-label">重新绑定身份</span></a>
+            <div class="innovation-account" title="{{ feishu_user_name or session.get('feishu_user_name') or session.get('user_name') or '当前用户' }}"><i class="bi bi-person-circle" aria-hidden="true"></i><span class="innovation-nav-label">{{ feishu_user_name or session.get('feishu_user_name') or session.get('user_name') or '当前用户' }}</span></div>
         </div>
     </aside>
     <header class="innovation-topbar">
+        <button class="innovation-sidebar-toggle" type="button" aria-controls="innovationSidebar" aria-expanded="true" aria-label="收起侧栏" title="收起侧栏"><i class="bi bi-chevron-bar-left" aria-hidden="true"></i></button>
         <button class="innovation-menu-toggle" type="button" aria-controls="innovationSidebar" aria-expanded="false" aria-label="展开导航"><i class="bi bi-list" aria-hidden="true"></i></button>
         <span class="innovation-breadcrumb">创新提案 <span>/</span> {% block page_label %}工作台{% endblock %}</span>
         <form class="innovation-global-search" action="{{ url_for('innovation.innovation_manage') }}" method="get" role="search">
@@ -186,21 +152,7 @@
             return false;
         }
     </script>
-    <script>
-        const menuToggle = document.querySelector('.innovation-menu-toggle');
-        menuToggle.addEventListener('click', function () {
-            const expanded = this.getAttribute('aria-expanded') !== 'true';
-            this.setAttribute('aria-expanded', String(expanded));
-            this.setAttribute('aria-label', expanded ? '收起导航' : '展开导航');
-            document.body.classList.toggle('innovation-menu-open', expanded);
-        });
-        document.addEventListener('keydown', function (event) {
-            if (event.key === 'Escape') {
-                document.body.classList.remove('innovation-menu-open');
-                menuToggle.setAttribute('aria-expanded', 'false');
-            }
-        });
-    </script>
+    <script src="{{ url_for('innovation.static', filename='js/workspace-nav.js') }}?v=20261210-icon-nav"></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -42,8 +42,8 @@
             <div class="star-meta"><span class="star-author-avatar" aria-hidden="true">{{ (item.submitter or '创')[0] }}</span><span>{{ item.submitter or '创新分享' }}</span></div>
             {% if can_edit %}
             <div class="star-item-actions">
-                <button class="btn btn-light btn-sm star-edit-button" type="button" title="编辑文字" aria-label="编辑这条{{ label }}文字"
-                    data-edit-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}" data-section="{{ section }}" data-copy="{{ item['copy'] | e }}"><i class="bi bi-pencil-square" aria-hidden="true"></i> 编辑</button>
+                <button class="btn btn-light btn-sm star-edit-button" type="button" title="编辑文字或图片" aria-label="编辑这条{{ label }}内容"
+                    data-edit-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}" data-section="{{ section }}" data-copy="{{ item['copy'] | e }}" data-image-count="{{ item.images|length }}"><i class="bi bi-pencil-square" aria-hidden="true"></i> 编辑</button>
                 <button class="btn btn-light btn-sm star-delete-button" type="button" title="删除" aria-label="删除这条{{ label }}内容"
                     data-delete-url="{{ url_for('innovation.innovation_add_star_content') }}/{{ item.id }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
             </div>

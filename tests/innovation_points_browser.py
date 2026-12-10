@@ -4,12 +4,12 @@ import json
 import os
 from pathlib import Path
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from flask import render_template
+from flask import render_template, request as flask_request
 from playwright.sync_api import sync_playwright, expect
 from test_innovation_sidebar import InnovationSidebarTests
 from test_innovation_rewards import RewardApiHarness
@@ -50,7 +50,9 @@ harness.db.executemany('INSERT INTO 创新_消费 (花费积分, 备注) VALUES 
 harness.db.commit()
 errors = []
 writes = []
-state = {'fail_rewards': False, 'fail_popular': False}
+proposal_queries = []
+state = {'fail_rewards': False, 'fail_popular': False, 'comments': [], 'likes': 0, 'score_fields': {}}
+reaction_writes = []
 
 with sync_playwright() as runtime:
     executable = os.environ.get('INNOVATION_TEST_BROWSER')
@@ -89,9 +91,32 @@ with sync_playwright() as runtime:
                     route.fulfill(json=payload)
                 else:
                     route.fulfill(status=response.status_code, body=response.data, content_type=response.content_type)
+            elif path == '/innovation/api/react/stats':
+                route.fulfill(json={'success': True, 'likes': state['likes'], 'like_users': [], 'comments': state['comments']})
+            elif path == '/innovation/api/react':
+                assert request.method == 'POST'
+                with fixture.app.test_request_context(path, method='POST', data=request.post_data_buffer, content_type=request.headers.get('content-type')):
+                    payload = flask_request.get_json(silent=True) or flask_request.form.to_dict()
+                reaction_writes.append(payload)
+                if payload.get('like'):
+                    state['likes'] += 1
+                else:
+                    assert payload.get('comment')
+                    state['comments'].append({'operator': '测试人员', 'comment': payload['comment'], 'time': '2026-12-10 10:00:00'})
+                route.fulfill(json={'success': True})
+            elif name == 'get_innovations':
+                proposal_queries.append(parse_qs(url.query))
+                route.fulfill(json={'success': True, 'data': [{'id': 1, 'title': '测试提案', 'content': '用于验证筛选条件保留', 'status': '待承接', 'department': '流程与AI部', **state['score_fields']}], 'total': 1, 'page': 1, 'total_pages': 1, 'per_page': 10})
+            elif name == 'get_point_records':
+                route.fulfill(json={'success': True, 'data': {'records': [
+                    {'record_time': '2026-12-01T10:00:00', 'points': 50, 'formatted_points': '+50', 'source': '创新提案', 'description': '测试积分奖励'},
+                    {'record_time': '2026-12-02T10:00:00', 'points': -20, 'formatted_points': '-20', 'source': '积分兑换', 'description': '测试兑换记录'},
+                ]}})
             else:
                 assert request.method == 'GET', 'Unexpected mutation: ' + path
                 route.fulfill(json={'success': True, 'data': {'records': [], 'current_points': 60, 'annual_points': 120, 'total_earned_points': 260}})
+        elif path == '/api/menu_click':
+            route.fulfill(json={'success': True})
         elif path.startswith('/innovation/static/'):
             route.fulfill(path=str(ROOT / 'innovation/static' / path.removeprefix('/innovation/static/')))
         elif path.startswith('/uploads/'):
@@ -104,13 +129,15 @@ with sync_playwright() as runtime:
         else:
             template = 'manage.html' if path.endswith('/manage') else 'points.html'
             with fixture.app.test_request_context(path + ('?' + url.query if url.query else '')):
-                html = render_template(template, feishu_user_name='测试人员', feishu_user_id='test-user', is_committee_member=False)
+                html = render_template(template, feishu_user_name='测试人员', feishu_user_id='test-user', is_committee_member=False, departments=['流程与AI部', '品牌中心'])
             route.fulfill(content_type='text/html', body=html)
 
     page.route('**/*', respond)
     page.goto('http://preview.local/innovation/points', wait_until='networkidle')
     expect(page.locator('.reward-card')).to_have_count(2)
     expect(page.locator('#current-points')).to_have_text('60')
+    expect(page.locator('#pointRecordsPanel')).to_be_hidden()
+    expect(page.locator('#pointRecordsToggle')).to_have_attribute('aria-expanded', 'false')
     expect(page.locator('#rewardCategories label')).to_have_count(6)
     expect(page.locator('#rewardCategories input:checked')).to_have_count(1)
     expect(page.locator('input[data-category="办公用品"]')).to_be_checked()
@@ -190,6 +217,19 @@ with sync_playwright() as runtime:
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(page.locator('.popular-reward')).to_have_count(3)
 
+    # Records open on demand, remain open on data refresh, and reset on page load.
+    page.locator('#pointRecordsToggle').click()
+    expect(page.locator('#pointRecordsPanel')).to_be_visible()
+    expect(page.locator('#pointRecordsPanel tbody tr')).to_have_count(2)
+    expect(page.locator('#pointRecordsToggle')).to_have_attribute('aria-expanded', 'true')
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(page.locator('#pointRecordsPanel')).to_be_visible()
+    page.locator('#pointRecordsClose').click()
+    expect(page.locator('#pointRecordsPanel')).to_be_hidden()
+    page.locator('#pointRecordsToggle').click()
+    page.reload(wait_until='networkidle')
+    expect(page.locator('#pointRecordsPanel')).to_be_hidden()
+
     # Upload a gift with a required category, then recategorize it in the editor.
     page.goto('http://preview.local/innovation/manage?section=rewards', wait_until='networkidle')
     expect(page.locator('#rewardsManageList tbody tr')).to_have_count(7)
@@ -243,8 +283,246 @@ with sync_playwright() as runtime:
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(page.locator('input[data-category="办公用品"]')).to_be_checked()
     expect(page.locator('.reward-card')).to_have_count(0)
+    # All filters are immediately available in one row and still reach the API.
+    page.goto('http://preview.local/innovation/manage?section=innovations', wait_until='networkidle')
+    expect(page.locator('#advancedFiltersToggle')).to_have_count(0)
+    expect(page.locator('.innovation-proposal-card')).to_have_count(1)
+    page.screenshot(path=str(OUT / 'filters-desktop.png'), full_page=True)
+    # Empty comments collapse; text/image comments show automatically after loading.
+    panel = page.locator('#comments-panel-1')
+    toggle = page.locator('#comment-toggle-1')
+    expect(panel).to_be_hidden()
+    expect(toggle).to_have_attribute('aria-expanded', 'false')
+    toggle.click()
+    expect(panel).to_be_visible()
+    expect(page.locator('#comments-1')).to_have_text('暂无评论')
+    page.locator('#comment-input-1').fill('未提交的草稿')
+    page.locator('.innovation-proposal-reactions button[onclick^="toggleLike("]').click()
+    expect(page.locator('#like-count-1')).to_have_text('1')
+    expect(panel).to_be_visible()
+    expect(page.locator('#comment-input-1')).to_have_value('未提交的草稿')
+    state['comments'] = [{'operator': '测试人员', 'comment': '<b>已有评论</b>', 'time': '2026-12-10 09:00:00'}]
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(panel).to_be_visible()
+    expect(toggle).to_have_attribute('aria-expanded', 'true')
+    expect(page.locator('#comments-1')).to_contain_text('<b>已有评论</b>')
+    expect(page.locator('#comments-1 b')).to_have_count(0)
+    toggle.click()
+    page.locator('.innovation-proposal-reactions button[onclick^="toggleLike("]').click()
+    expect(page.locator('#like-count-1')).to_have_text('2')
+    expect(panel).to_be_hidden()
+    state['comments'] = [{'operator': '测试人员', 'comment': '  ', 'image_url': '/test-reward-1.svg', 'time': '2026-12-10 09:00:00'}]
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(panel).to_be_visible()
+    expect(page.locator('#comments-1 img')).to_be_visible()
+    state['comments'] = [{'operator': '测试人员', 'comment': '  ', 'image_url': '', 'time': '2026-12-10 09:00:00'}]
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(panel).to_be_hidden()
+    toggle.click()
+    page.locator('#comment-input-1').fill('新提交的评论')
+    page.get_by_role('button', name='提交评论', exact=True).click()
+    expect(page.locator('#comments-1')).to_contain_text('新提交的评论')
+    expect(panel).to_be_visible()
+    expect(page.locator('#comment-input-1')).to_have_value('')
+    assert reaction_writes[-1] == {'id': '1', 'comment': '新提交的评论'}
+    state['comments'] = []
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(panel).to_be_hidden()
+    # A stamp reflects a recorded score, never the pending default zero.
+    stamp = page.locator('.proposal-score-stamp')
+    score_cases = [
+        ({'score': 0, 'committee_score': '-1', 'department_status': {'测试部': {'status': '待承接', 'score': 0}}}, None),
+        ({'score': 10, 'committee_score': ''}, 10),
+        ({'score': '20', 'committee_score': '-1'}, 20),
+        ({'score': 20, 'committee_score': '50'}, 50),
+        ({'score': 50, 'committee_score': 'D'}, 10),
+        ({'score': 20, 'committee_score': 'A'}, 50),
+        ({'score': 20, 'committee_score': 'A+'}, 100),
+        ({'score': 50, 'committee_score': '0'}, 0),
+        ({'score': 50, 'committee_score': 'E'}, 0),
+        ({'score': 0, 'committee_score': '-1', 'department_status': {'甲': {'status': '已完成', 'score': 20}, '乙': {'status': '已完成', 'score': '30'}}}, 30),
+        ({'score': 0, 'committee_score': '-1', 'department_status': {'甲': {'status': '已完成', 'score': 0, 'handle_time': '2026-12-10'}}}, 0),
+        ({'score': -1, 'committee_score': '无'}, None),
+        ({'score': '', 'committee_score': '  '}, None),
+        ({'score': 1000, 'committee_score': 'invalid'}, None),
+    ]
+    for fields, expected in score_cases:
+        state['score_fields'] = fields
+        with page.expect_response(lambda response: '/get_innovations?' in response.url):
+            page.get_by_role('button', name='刷新', exact=True).click()
+        expect(stamp).to_have_count(0 if expected is None else 1)
+        if expected is not None:
+            expect(stamp).to_have_attribute('aria-label', f'提案评分：{expected}分')
+            expect(stamp.locator('strong')).to_have_text(str(expected))
+    state['score_fields'] = {'score': 50, 'committee_score': '50', 'title': '优化提案评审与跟踪流程', 'content': '为提案建立统一的评审记录与跟踪机制，定期同步实施进展，并将处理结果及时反馈给发起人，减少重复沟通。'}
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(stamp).to_have_attribute('aria-label', '提案评分：50分')
+    page.screenshot(path=str(OUT / 'proposal-score-stamp-desktop.png'))
+    for width in (390, 768, 1024):
+        page.set_viewport_size({'width': width, 'height': 1000})
+        expect(page.locator('.innovation-shell')).to_have_css('margin-left', '0px' if width < 768 else '224px')
+        stamp_box = stamp.bounding_box()
+        summary_box = page.locator('.innovation-proposal-summary').bounding_box()
+        title_box = page.locator('.innovation-proposal-summary .card-title').bounding_box()
+        actions_box = page.locator('.innovation-proposal-actions').bounding_box()
+        assert stamp_box['x'] >= title_box['x'] + title_box['width'], width
+        assert stamp_box['x'] + stamp_box['width'] <= summary_box['x'] + summary_box['width'] + 1, width
+        assert stamp_box['y'] + stamp_box['height'] <= actions_box['y'] or stamp_box['x'] + stamp_box['width'] <= actions_box['x'], width
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), width
+        if width == 390:
+            page.screenshot(path=str(OUT / 'proposal-score-stamp-mobile.png'))
+    page.set_viewport_size({'width': 1584, 'height': 1000})
+    expect(page.locator('.innovation-shell')).to_have_css('margin-left', '224px')
+    state['score_fields'] = {}
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(stamp).to_have_count(0)
+    # Searchable select menus expose real options and keep native API values in sync.
+    page.locator('#departmentFilterTrigger').click()
+    page.get_by_role('searchbox', name='搜索承接部门', exact=True).fill('不存在')
+    expect(page.locator('#departmentFilterPopover .filter-select-empty')).to_be_visible()
+    page.get_by_role('searchbox', name='搜索承接部门', exact=True).fill('流程')
+    page.get_by_role('searchbox', name='搜索承接部门', exact=True).press('ArrowDown')
+    page.get_by_role('option', name='流程与AI部', exact=True).press('Enter')
+    expect(page.locator('#departmentFilterPopover')).to_be_hidden()
+    expect(page.locator('#departmentFilterTrigger')).to_have_attribute('aria-expanded', 'false')
+    page.get_by_role('button', name='刷新', exact=True).click()
+    assert proposal_queries[-1]['department'] == ['流程与AI部']
+    page.locator('#statusFilterTrigger').press('ArrowDown')
+    page.get_by_role('option', name='全部状态', exact=True).press('ArrowDown')
+    page.get_by_role('option', name='待承接', exact=True).press('Enter')
+    expect(page.locator('#statusFilter')).to_have_value('待承接')
+    page.locator('#statusFilterTrigger').click()
+    page.get_by_role('option', name='待承接', exact=True).press('Escape')
+    expect(page.locator('#statusFilterTrigger')).to_be_focused()
+    page.get_by_role('button', name='清除筛选', exact=True).click()
+    expect(page.locator('#departmentFilterTrigger')).to_have_text('承接部门')
+    page.locator('#operationTypeFilterTrigger').click()
+    page.get_by_role('option', name='待处理', exact=True).click()
+    page.locator('#dateRangeFilterBtn').click()
+    page.locator('#filterRangeStart').fill('2026-12-01')
+    page.get_by_role('button', name='应用', exact=True).click()
+    page.locator('#scoreFilterBtn').click()
+    page.locator('#score20').check()
+    page.locator('#score50').check()
+    page.locator('#scoreFilterBtn').click()
+    expect(page.locator('#scoreFilterBtn')).to_contain_text('20、50 分')
+    expect(page.locator('#advancedFiltersToggle')).to_have_count(0)
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(page.locator('.innovation-proposal-card')).to_have_count(1)
+    assert proposal_queries[-1]['operation_type'] == ['pending']
+    assert proposal_queries[-1]['start_date'] == ['2026-12-01']
+    assert proposal_queries[-1]['max_score'] == ['20', '50']
+    # Date changes are drafts until applied; invalid ranges cannot be submitted.
+    page.locator('#dateRangeFilterBtn').click()
+    page.locator('#filterRangeEnd').fill('2026-11-20')
+    expect(page.get_by_role('button', name='应用', exact=True)).to_be_disabled()
+    expect(page.locator('#filterDateHint')).to_have_text('结束日期不能早于开始日期')
+    page.get_by_role('button', name='取消', exact=True).click()
+    expect(page.locator('#endDateFilter')).to_have_value('')
+    page.locator('#dateRangeFilterBtn').click()
+    page.locator('#filterRangeStart').fill('2026-12-01')
+    page.get_by_role('button', name='2026-12-10', exact=True).click()
+    page.get_by_role('button', name='应用', exact=True).click()
+    expect(page.locator('#endDateFilter')).to_have_value('2026-12-10')
+    page.get_by_role('button', name='刷新', exact=True).click()
+    assert proposal_queries[-1]['end_date'] == ['2026-12-10']
+    page.locator('#dateRangeFilterBtn').click()
+    page.get_by_role('button', name='近 7 天', exact=True).click()
+    start = page.locator('#filterRangeStart').input_value()
+    end = page.locator('#filterRangeEnd').input_value()
+    from datetime import date
+    assert (date.fromisoformat(end) - date.fromisoformat(start)).days == 6
+    page.get_by_role('button', name='取消', exact=True).click()
+    page.screenshot(path=str(OUT / 'filters-selected.png'), full_page=True)
+    page.get_by_role('button', name='清除筛选', exact=True).click()
+    expect(page.locator('#scoreFilterBtn')).to_contain_text('不限分数')
+    expect(page.locator('.innovation-proposal-card')).to_have_count(1)
+    assert set(proposal_queries[-1]) == {'page', 'per_page'}
+    for width in (1366, 390, 768, 1024):
+        page.set_viewport_size({'width': width, 'height': 1000})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), width
+        expect(page.locator('.innovation-shell')).to_have_css('margin-left', '0px' if width < 768 else '224px')
+        tops = page.locator('.innovation-filter-grid > div').evaluate_all('(els) => els.map(el => Math.round(el.getBoundingClientRect().y))')
+        assert len(set(tops)) == 1, (width, tops)
+        if width >= 1366:
+            assert page.locator('.innovation-filter-grid').evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
+        page.locator('#dateRangeFilterBtn').click()
+        date_box = page.locator('#dateRangePopover').bounding_box()
+        assert date_box['x'] >= 0 and date_box['x'] + date_box['width'] <= width + 1
+        assert date_box['y'] >= 0 and date_box['y'] + date_box['height'] <= 1000
+        if width == 390:
+            page.screenshot(path=str(OUT / 'filters-calendar-mobile.png'))
+        page.get_by_role('button', name='取消', exact=True).click()
+        page.locator('#departmentFilterTrigger').click()
+        expect(page.get_by_role('searchbox', name='搜索承接部门', exact=True)).to_be_visible()
+        page.get_by_role('searchbox', name='搜索承接部门', exact=True).press('Escape')
+        if width == 390:
+            page.screenshot(path=str(OUT / 'filters-mobile.png'), full_page=True)
+    # All groups open by default; parent controls still toggle with mouse and keyboard.
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    nav = page.get_by_role('navigation', name='功能菜单', exact=True)
+    expect(nav.get_by_role('button', name='提案管理', exact=True)).to_have_attribute('aria-expanded', 'true')
+    expect(nav.get_by_role('link', name='创新提案管理', exact=True)).to_be_visible()
+    nav.get_by_role('button', name='提案管理', exact=True).click()
+    expect(nav.get_by_role('link', name='创新提案管理', exact=True)).to_be_hidden()
+    nav.get_by_role('button', name='提案管理', exact=True).press('Enter')
+    expect(nav.get_by_role('link', name='创新提案管理', exact=True)).to_be_visible()
+    for parent, child in [('新建提案', '常规创新提案'), ('会议管理', '会议抽签'), ('创新星主场', '创新星享'), ('积分与激励', '个人积分与兑换')]:
+        expect(nav.get_by_role('link', name=child, exact=True)).to_be_visible()
+        nav.get_by_role('button', name=parent, exact=True).click()
+        expect(nav.get_by_role('link', name=child, exact=True)).to_be_hidden()
+        nav.get_by_role('button', name=parent, exact=True).press('Space')
+        expect(nav.get_by_role('link', name=child, exact=True)).to_be_visible()
+    expect(page).to_have_url('http://preview.local/innovation/manage?section=innovations')
+    for control in nav.get_by_role('button').all():
+        if control.get_attribute('aria-expanded') == 'false':
+            control.click()
+    assert page.locator('.innovation-menu').evaluate('(el) => el.scrollHeight <= el.clientHeight + 1')
+    page.screenshot(path=str(OUT / 'navigation-expanded.png'))
+    row_heights = nav.locator('.innovation-nav-item').evaluate_all('(els) => els.filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect().height)')
+    assert len(set(row_heights)) == 1, row_heights
+    page.get_by_role('button', name='收起侧栏', exact=True).click()
+    expect(page.locator('.innovation-sidebar')).to_have_css('width', '72px')
+    expect(page.locator('.innovation-shell')).to_have_css('margin-left', '72px')
+    expect(nav.get_by_role('link', name='数据总览', exact=True)).to_be_visible()
+    expect(nav.get_by_role('link', name='创新星享', exact=True)).to_be_hidden()
+    expect(nav.locator('.innovation-nav-label').first).to_have_css('opacity', '0')
+    page.screenshot(path=str(OUT / 'navigation-icons.png'))
+    for parent, child in [('新建提案', '常规创新提案'), ('提案管理', '专项创新管理'), ('会议管理', '会议抽签'), ('创新星主场', '创新星享'), ('积分与激励', '奖品管理')]:
+        nav.get_by_role('button', name=parent, exact=True).press('ArrowRight')
+        popup = page.get_by_role('region', name=parent + '菜单', exact=True)
+        expect(popup.get_by_role('link', name=child, exact=True)).to_be_visible()
+        assert popup.bounding_box()['x'] >= 72
+        assert popup.bounding_box()['y'] + popup.bounding_box()['height'] <= 768
+        if parent == '创新星主场':
+            page.screenshot(path=str(OUT / 'navigation-flyout.png'))
+        page.keyboard.press('Escape')
+        expect(popup).to_be_hidden()
+        expect(nav.get_by_role('button', name=parent, exact=True)).to_be_focused()
+    # Moving to another page retains compact mode and each popup keeps its real links.
+    nav.get_by_role('button', name='积分与激励', exact=True).click()
+    page.get_by_role('region', name='积分与激励菜单', exact=True).get_by_role('link', name='奖品管理', exact=True).click()
+    expect(page).to_have_url('http://preview.local/innovation/manage?section=rewards')
+    expect(page.locator('.innovation-sidebar')).to_have_css('width', '72px')
+    expect(page.get_by_role('button', name='展开侧栏', exact=True)).to_have_attribute('aria-expanded', 'false')
+    page.get_by_role('button', name='展开侧栏', exact=True).click()
+    expect(page.locator('.innovation-sidebar')).to_have_css('width', '224px')
+    expect(nav.get_by_role('link', name='奖品管理', exact=True)).to_have_attribute('aria-current', 'page')
+    expect(nav.get_by_role('link', name='创新星享', exact=True)).to_be_visible()
+    # Mobile uses its drawer even when desktop was left in icon mode.
+    page.get_by_role('button', name='收起侧栏', exact=True).click()
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.get_by_role('button', name='展开导航', exact=True).click()
+    expect(nav.get_by_role('link', name='奖品管理', exact=True)).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('button', name='展开导航', exact=True)).to_have_attribute('aria-expanded', 'false')
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    expect(page.locator('.innovation-sidebar')).to_have_css('width', '72px')
+    page.get_by_role('button', name='展开侧栏', exact=True).click()
+    expect(page.locator('.innovation-sidebar')).to_have_css('width', '224px')
+    assert writes == ['add_reward_with_image', 'update_reward']
     assert not errors, errors
     browser.close()
 
 harness.close()
-print('Browser checks passed: popular top three/counts/global ranking/empty/error states, single category selection, upload/edit, uncropped images, responsive layouts; no real data or exchange touched.')
+print('Browser checks passed: points/catalog, scored proposal stamps and responsive layout, comment auto-expansion and manual state, icon sidebar persistence/flyouts/keyboard/mobile, single-row filters, department search, keyboard selection, date ranges/cancel/validation, multiple scores, reset and responsive popovers; no real data or exchange touched.')

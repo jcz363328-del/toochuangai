@@ -377,8 +377,7 @@ def permission_debug_clear(
     session.pop('preload_time', None)
     session.modified = True
     flash('已恢复真实身份权限', 'success')
-    to_mobile = str(request.args.get('mobile') or '').strip().lower() in {'1', 'true', 'yes'}
-    response = redirect(url_for('dashboard_mobile' if to_mobile else 'dashboard'))
+    response = redirect(url_for('dashboard'))
     response.delete_cookie(
         _DASHBOARD_IDENTITY_SWITCH_COOKIE,
         path='/',

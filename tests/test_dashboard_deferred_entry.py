@@ -7,15 +7,22 @@ from flask import session
 
 class DeferredDashboardTests(unittest.TestCase):
     def test_signed_in_entry_does_not_wait_for_permissions(self):
-        with site.app.test_request_context('/dashboard?desktop=1'):
-            session['feishu_user_id'] = 'ou_test'
-            session['feishu_user_name'] = '测试用户'
-            with patch.object(site, '_render_dashboard', side_effect=AssertionError('must not load permissions')):
-                response = site.dashboard()
-            self.assertEqual(response.status_code, 200)
-            self.assertIn('dashboardLoadingStatus', response.get_data(as_text=True))
-            self.assertIn('"deferred": true', response.get_data(as_text=True))
-            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        for path, view in [('/', site.index), ('/dashboard', site.dashboard), ('/dashboard?desktop=1', site.dashboard)]:
+            bodies = []
+            for user_agent in ['Mozilla/5.0 Windows NT 10.0', 'iPhone Mobile', 'Android Mobile']:
+                with self.subTest(path=path, user_agent=user_agent), site.app.test_request_context(path, headers={'User-Agent': user_agent}):
+                    session['feishu_user_id'] = 'ou_test'
+                    session['feishu_user_name'] = '测试用户'
+                    with patch.object(site, '_render_dashboard', side_effect=AssertionError('must not load permissions')):
+                        response = view()
+                    self.assertEqual(response.status_code, 200)
+                    body = response.get_data(as_text=True)
+                    self.assertIn('dashboardLoadingStatus', body)
+                    self.assertIn('"deferred": true', body)
+                    self.assertEqual(response.headers['Cache-Control'], 'no-store')
+                    bodies.append(body)
+            self.assertEqual(bodies[0], bodies[1])
+            self.assertEqual(bodies[0], bodies[2])
 
     def test_bootstrap_requires_login(self):
         with site.app.test_request_context('/api/dashboard/bootstrap'):
@@ -32,12 +39,9 @@ class DeferredDashboardTests(unittest.TestCase):
             self.assertEqual(response.get_json()['html'], '<main>authorized</main>')
             self.assertEqual(response.headers['Cache-Control'], 'no-store')
 
-    def test_anonymous_and_mobile_keep_original_login_path(self):
-        for path, headers, logged_in in [('/dashboard', {}, False),
-                ('/dashboard', {'User-Agent': 'iPhone Mobile'}, True)]:
-            with self.subTest(headers=headers), site.app.test_request_context(path, headers=headers):
-                if logged_in:
-                    session['feishu_user_id'] = 'ou_test'
+    def test_anonymous_devices_share_login_path(self):
+        for user_agent in ['Mozilla/5.0 Windows NT 10.0', 'iPhone Mobile', 'Android Mobile']:
+            with self.subTest(user_agent=user_agent), site.app.test_request_context('/dashboard', headers={'User-Agent': user_agent}):
                 with patch.object(site, '_render_dashboard', return_value='original') as render:
                     self.assertEqual(site.dashboard(), 'original')
                 render.assert_called_once_with()

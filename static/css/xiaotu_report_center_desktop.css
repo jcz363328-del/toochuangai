@@ -38,7 +38,7 @@ body.report-desktop select {
 .report-app-header {
     height: 62px;
     display: grid;
-    grid-template-columns: minmax(240px, 1fr) auto minmax(320px, 1fr);
+    grid-template-columns: minmax(180px, 1fr) auto auto;
     align-items: center;
     gap: 18px;
     padding: 0 18px;
@@ -130,8 +130,13 @@ body.report-desktop select {
     min-width: 0;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 8px;
+    overflow-x: auto;
+}
+
+.report-header-actions > * {
+    flex: 0 0 auto;
 }
 
 .report-safe-state {
@@ -1260,7 +1265,11 @@ body.report-inspector-open::after {
         top: auto;
         right: auto;
         left: auto;
-        grid-template-columns: 1fr auto;
+        height: auto;
+        min-height: 62px;
+        padding: 12px;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
     }
     .report-module-nav {
         position: fixed;
@@ -1272,7 +1281,18 @@ body.report-inspector-open::after {
         box-shadow: var(--report-shadow);
     }
     .report-header-actions {
-        display: none;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        overflow: visible;
+    }
+    .report-module-tab {
+        min-width: 0;
+        flex: 1;
+        padding: 0 8px;
+    }
+    .report-inspector {
+        width: min(320px, 100vw);
     }
     .report-screen,
     .report-screen.active {
@@ -1284,11 +1304,14 @@ body.report-inspector-open::after {
     .report-compose-screen,
     .report-wide-screen,
     .report-knowledge-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
     .report-settings,
     .report-wide-aside {
-        display: none;
+        display: block;
+        overflow: visible;
+        border-right: 0;
+        border-bottom: 1px solid var(--report-line);
     }
     .report-workspace {
         height: auto;
@@ -1300,11 +1323,22 @@ body.report-inspector-open::after {
         overflow: visible;
     }
     .report-source-row {
-        grid-template-columns: 1fr auto;
+        grid-template-columns: minmax(0, 1fr);
     }
     .report-source-row #mobanSelect,
     .report-source-row #mobanName {
-        display: none;
+        display: block;
+        min-width: 0;
+    }
+    .report-editor.template-rich {
+        flex: 1 0 auto;
+        min-height: 360px !important;
+        padding: 20px 16px;
+    }
+    .report-toolbar,
+    .report-asset-row,
+    .report-submit-actions {
+        flex-wrap: wrap;
     }
     .report-workspace-foot {
         position: sticky;

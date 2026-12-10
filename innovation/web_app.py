@@ -1111,8 +1111,9 @@ def edit_innovation_star_content(item_id):
     if not editor_context['can_add']:
         return jsonify({'success': False, 'message': '当前账号没有编辑权限'}), 403
 
-    payload = request.get_json(silent=True) or {}
-    copy_text = str(payload.get('copy') or '').strip()
+    payload = request.get_json(silent=True) if request.is_json else request.form
+    if payload is None or (request.is_json and not isinstance(payload, dict)):
+        return jsonify({'success': False, 'message': '修改内容格式无效'}), 400
     try:
         rows = sf_db(
             f"""
@@ -1132,20 +1133,45 @@ def edit_innovation_star_content(item_id):
     values = list(first) if isinstance(first, (list, tuple)) else []
     content_type = str(values[0] if values and values[0] is not None else '').strip()
     section = 'talk' if content_type in {'talk', '创新星说', '创新新说'} or '说' in content_type else 'share'
-    copy_sql = 'NULL' if not copy_text else f"N'{_escape_sql_literal_for_pytds(copy_text)}'"
+    image_paths = []
+    try:
+        image_paths = _innovation_star_upload_files(
+            request.files.getlist('images'),
+            '图片',
+            INNOVATION_STAR_IMAGE_EXTENSIONS,
+        )
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        _safe_print(f"❌ 保存创新星替换图片失败: id={item_id}, error={e}")
+        return jsonify({'success': False, 'message': '图片保存失败，请稍后重试'}), 500
+
+    # Omitted fields must remain unchanged, especially for image-only edits.
+    updates = []
+    if 'copy' in payload:
+        copy_text = str(payload.get('copy') or '').strip()
+        copy_sql = 'NULL' if not copy_text else f"N'{_escape_sql_literal_for_pytds(copy_text)}'"
+        updates.append(f'WenAn = {copy_sql}')
+    if image_paths:
+        image_sql = _escape_sql_literal_for_pytds(';'.join(image_paths))
+        updates.append(f"TuPian = N'{image_sql}'")
+    if not updates:
+        return jsonify({'success': False, 'message': '请修改文字或选择新图片'}), 400
 
     try:
         dui_db(
             f"""
             UPDATE chuangxinxing
-            SET WenAn = {copy_sql}
+            SET {', '.join(updates)}
             WHERE ID = {int(item_id)}
             """
         )
     except Exception as e:
+        _innovation_star_cleanup_files(image_paths)
         _safe_print(f"❌ 编辑创新星内容失败: id={item_id}, error={e}")
         return jsonify({'success': False, 'message': '编辑失败，请稍后重试'}), 500
 
+    # Retain previous files: legacy entries can share the same media filename.
     return jsonify({
         'success': True,
         'message': '修改成功',

@@ -265,7 +265,6 @@ def _xiaotu_render_knowledge_source_text(rows):
 def dashboard_xiaotu_report_center(
     *,
     _get_feishu_user_access_token,
-    _is_mobile_request,
     redirect,
     render_template,
     request,
@@ -279,37 +278,10 @@ def dashboard_xiaotu_report_center(
     user_access_token = _get_feishu_user_access_token()
     if not user_access_token:
         session['post_auth_redirect'] = url_for('dashboard_xiaotu_report_center')
-        return redirect(url_for('feishu_auth'))
-    user_name = session.get('feishu_user_name', '用户')
-    if _is_mobile_request() and str(request.args.get('desktop') or '').strip() != '1':
-        return redirect(url_for('dashboard_xiaotu_report_center_mobile'))
-    return render_template(
-        '日报与报告/xiaotu_report_center.html',
-        user_name=user_name,
-        edit_wendangid=str(request.args.get('edit_wendangid') or '').strip(),
-    )
-
-
-def dashboard_xiaotu_report_center_mobile(
-    *,
-    _get_feishu_user_access_token,
-    redirect,
-    render_template,
-    request,
-    session,
-    url_for,
-):
-    user_id = session.get('feishu_user_id')
-    if not user_id:
-        session['post_auth_redirect'] = url_for('dashboard_xiaotu_report_center_mobile')
-        return redirect(url_for('feishu_auth'))
-    user_access_token = _get_feishu_user_access_token()
-    if not user_access_token:
-        session['post_auth_redirect'] = url_for('dashboard_xiaotu_report_center_mobile')
         return redirect(url_for('feishu_auth'))
     user_name = session.get('feishu_user_name', '用户')
     return render_template(
-        '日报与报告/xiaotu_report_center_mobile.html',
+        '日报与报告/xiaotu_report_center.html',
         user_name=user_name,
         edit_wendangid=str(request.args.get('edit_wendangid') or '').strip(),
     )

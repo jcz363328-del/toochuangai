@@ -46,7 +46,8 @@
 }
 @keyframes meetingDrawShimmer { to { background-position-x: -220%; } }
 </style>
-<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261209-actions" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261210-score-stamp" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/manage-filters.css') }}?v=20261210-single-row" rel="stylesheet">
 <div class="row">
     <div class="col-12">
         <div class="card innovation-management-surface">
@@ -200,108 +201,119 @@
 </div>
                             <!-- 筛选器 -->
                             <div class="innovation-filter-panel" role="group" aria-label="提案筛选">
-                            <div class="row mb-3 innovation-filter-grid innovation-filter-primary">
-                                <div class="col-md-2">
-                                    <label class="form-label" for="statusFilter">提案状态</label>
-                                    <select class="form-select" id="statusFilter" onchange="filterInnovations()">
-                                        <option value="">全部状态</option>
-                                        <option value="待承接">待承接</option>
-                                        <option value="进行中">进行中</option>
-                                        <option value="已完成">已完成</option>
-                                        <option value="已取消">已取消</option>
+                                <div class="innovation-filter-grid">
+                                    <div class="innovation-filter-search">
+                                        <label class="form-label visually-hidden" for="searchInput">搜索提案</label>
+                                        <i class="bi bi-search" aria-hidden="true"></i>
+                                        <input type="search" class="form-control" id="searchInput"
+                                               placeholder="搜索编号、标题或发起人..." oninput="filterInnovations()">
+                                    </div>
+                                    <div class="innovation-filter-field">
+                                        <label class="form-label visually-hidden" for="statusFilter">提案状态</label>
+                                        <select class="form-select" id="statusFilter" data-filter-select="提案状态" onchange="filterInnovations()">
+                                            <option value="">全部状态</option>
+                                            <option value="待承接">待承接</option>
+                                            <option value="进行中">进行中</option>
+                                            <option value="已完成">已完成</option>
+                                            <option value="已取消">已取消</option>
 
-                                    </select>
-                                </div>
-                                <div class="col-md-2">
-                                    <label class="form-label" for="departmentFilter">承接部门</label>
-                                    <select class="form-select" id="departmentFilter" onchange="filterInnovations()">
-                                        <option value="">承接部门</option>
-                                        {% for department in departments %}
-                                            <option value="{{ department }}">{{ department }}</option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-                                <div class="col-md-2">
-                                    <label class="form-label" for="initiatorDepartmentFilter">发起部门</label>
-                                    <select class="form-select" id="initiatorDepartmentFilter" onchange="filterInnovations()">
-                                        <option value="">发起部门</option>
-                                        {% for department in departments %}
-                                            <option value="{{ department }}">{{ department }}</option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-                                <div class="col-md-2">
-                                    <label class="form-label" for="startDateFilter">发起开始日期</label>
-                                    <input type="date" class="form-control" id="startDateFilter"
-                                           placeholder="开始日期" onchange="filterInnovations()" title="发起开始日期">
-                                </div>
-                                <div class="col-md-2">
-                                    <label class="form-label" for="endDateFilter">发起结束日期</label>
-                                    <input type="date" class="form-control" id="endDateFilter"
-                                           placeholder="结束日期" onchange="filterInnovations()" title="发起结束日期">
-                                </div>
-                                <div class="col-md-2 innovation-filter-search">
-                                    <label class="form-label" for="searchInput">搜索提案</label>
-                                    <input type="text" class="form-control" id="searchInput"
-                                           placeholder="搜索编号、标题或发起人..." onkeyup="filterInnovations()">
-                                </div>
-                            </div>
-                            <div class="row mb-3 innovation-filter-grid innovation-filter-secondary">
-                                <div class="col-md-2">
-                                    <label class="form-label" for="operationTypeFilter">操作类型</label>
-                                    <select class="form-select" id="operationTypeFilter" onchange="filterInnovations()">
-                                        <option value="">全部操作类型</option>
-                                        <option value="adopted">采纳</option>
-                                        <option value="not_adopted">未采纳</option>
-                                        <option value="pending">待处理</option>
-                                        <option value="disputed">有异议，上会</option>
-                                        <option value="disputed_10">有异议，上会（当前得分10分）</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-2">
-                                    <label class="form-label" for="scoreFilterBtn">提案分数</label>
-                                    <div class="dropdown w-100">
-                                        <button class="form-select text-start" type="button" id="scoreFilterBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">分数</button>
-                                        <div class="dropdown-menu p-2" style="min-width: 100%;">
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" value="0" id="score0" name="maxScoreFilter">
-                                                <label class="form-check-label" for="score0">0</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" value="10" id="score10" name="maxScoreFilter">
-                                                <label class="form-check-label" for="score10">10</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" value="20" id="score20" name="maxScoreFilter">
-                                                <label class="form-check-label" for="score20">20</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" value="30" id="score30" name="maxScoreFilter">
-                                                <label class="form-check-label" for="score30">30</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" value="50" id="score50" name="maxScoreFilter">
-                                                <label class="form-check-label" for="score50">50</label>
+                                        </select>
+                                    </div>
+                                    <div class="innovation-filter-field">
+                                        <label class="form-label visually-hidden" for="departmentFilter">承接部门</label>
+                                        <select class="form-select" id="departmentFilter" data-filter-select="承接部门" data-filter-search onchange="filterInnovations()">
+                                            <option value="">承接部门</option>
+                                            {% for department in departments %}
+                                                <option value="{{ department }}">{{ department }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="innovation-filter-field">
+                                        <label class="form-label visually-hidden" for="initiatorDepartmentFilter">发起部门</label>
+                                        <select class="form-select" id="initiatorDepartmentFilter" data-filter-select="发起部门" data-filter-search onchange="filterInnovations()">
+                                            <option value="">发起部门</option>
+                                            {% for department in departments %}
+                                                <option value="{{ department }}">{{ department }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="innovation-filter-field">
+                                        <label class="form-label visually-hidden" for="operationTypeFilter">操作类型</label>
+                                        <select class="form-select" id="operationTypeFilter" data-filter-select="操作类型" onchange="filterInnovations()">
+                                            <option value="">全部操作类型</option>
+                                            <option value="adopted">采纳</option>
+                                            <option value="not_adopted">未采纳</option>
+                                            <option value="pending">待处理</option>
+                                            <option value="disputed">有异议，上会</option>
+                                            <option value="disputed_10">有异议，上会（当前得分10分）</option>
+                                        </select>
+                                    </div>
+                                    <div class="innovation-filter-field">
+                                        <label class="form-label visually-hidden" for="scoreFilterBtn">提案分数</label>
+                                        <div class="filter-control" id="scoreFilterControl">
+                                            <button class="filter-trigger" type="button" id="scoreFilterBtn" aria-haspopup="dialog" aria-controls="scoreFilterPopover" aria-expanded="false"><span class="filter-value">不限分数</span><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+                                            <div class="filter-popover filter-score-popover" id="scoreFilterPopover" role="dialog" aria-label="选择提案分数" hidden>
+                                                <div class="filter-popover-heading">提案分数 <span>可多选</span></div>
+                                                <div class="filter-score-options">
+                                                <div class="filter-score-option">
+                                                    <input class="form-check-input" type="checkbox" value="0" id="score0" name="maxScoreFilter">
+                                                    <label for="score0">0 分</label>
+                                                </div>
+                                                <div class="filter-score-option">
+                                                    <input class="form-check-input" type="checkbox" value="10" id="score10" name="maxScoreFilter">
+                                                    <label for="score10">10 分</label>
+                                                </div>
+                                                <div class="filter-score-option">
+                                                    <input class="form-check-input" type="checkbox" value="20" id="score20" name="maxScoreFilter">
+                                                    <label for="score20">20 分</label>
+                                                </div>
+                                                <div class="filter-score-option">
+                                                    <input class="form-check-input" type="checkbox" value="30" id="score30" name="maxScoreFilter">
+                                                    <label for="score30">30 分</label>
+                                                </div>
+                                                <div class="filter-score-option">
+                                                    <input class="form-check-input" type="checkbox" value="50" id="score50" name="maxScoreFilter">
+                                                    <label for="score50">50 分</label>
+                                                </div>
+                                                </div>
+                                                <div class="filter-popover-footer"><button type="button" class="filter-text-button" data-score-clear>清空</button><button type="button" class="filter-done-button" data-filter-close>完成</button></div>
                                             </div>
                                         </div>
                                     </div>
+                                    <div class="innovation-filter-field">
+                                        <label class="form-label visually-hidden" for="favoriteFilter">提案范围</label>
+                                        <select class="form-select" id="favoriteFilter" data-filter-select="提案范围" onchange="filterInnovations()">
+                                            <option value="">全部提案</option>
+                                            <option value="mine">我的收藏</option>
+                                            <option value="长期看效果">长期看效果</option>
+                                            <option value="暂未有解决方案">暂未有有效解决方案</option>
+                                        </select>
+                                    </div>
+                                    <div class="innovation-filter-date-range">
+                                        <label class="form-label visually-hidden" for="dateRangeFilterBtn">发起日期</label>
+                                        <input type="hidden" id="startDateFilter">
+                                        <input type="hidden" id="endDateFilter">
+                                        <div class="filter-control" id="dateRangeFilterControl">
+                                            <button type="button" class="filter-trigger" id="dateRangeFilterBtn" aria-haspopup="dialog" aria-controls="dateRangePopover" aria-expanded="false"><i class="bi bi-calendar3" aria-hidden="true"></i><span class="filter-value">不限日期</span><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+                                            <div id="dateRangePopover" class="filter-popover filter-date-popover" role="dialog" aria-label="选择发起日期范围" hidden>
+                                                <div class="filter-popover-heading">发起日期 <span>选择日期范围</span></div>
+                                                <div class="filter-date-shortcuts"><button type="button" data-date-preset="7">近 7 天</button><button type="button" data-date-preset="30">近 30 天</button><button type="button" data-date-preset="month">本月</button></div>
+                                                <div class="filter-date-inputs">
+                                                    <label>开始日期<input type="date" id="filterRangeStart"></label><span aria-hidden="true">—</span><label>结束日期<input type="date" id="filterRangeEnd"></label>
+                                                </div>
+                                                <div class="filter-calendar-header"><button type="button" data-calendar-prev aria-label="上个月"><i class="bi bi-chevron-left" aria-hidden="true"></i></button><strong id="filterCalendarMonth" aria-live="polite"></strong><button type="button" data-calendar-next aria-label="下个月"><i class="bi bi-chevron-right" aria-hidden="true"></i></button></div>
+                                                <div class="filter-calendar-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+                                                <div class="filter-calendar-days" id="filterCalendarDays" role="group" aria-label="日期日历"></div>
+                                                <p id="filterDateHint" class="filter-date-hint" aria-live="polite"></p>
+                                                <div class="filter-popover-footer"><button type="button" class="filter-text-button" data-date-clear>清空</button><div><button type="button" class="filter-text-button" data-filter-close>取消</button><button type="button" class="filter-done-button" data-date-apply>应用</button></div></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="innovation-filter-actions">
+                                        <button class="btn btn-outline-secondary" type="button" onclick="clearFilters()" aria-label="清除筛选" title="清除筛选">清除</button>
+                                        <button class="btn btn-outline-secondary" type="button" onclick="refreshInnovations()"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> 刷新</button>
+                                    </div>
                                 </div>
-                                <div class="col-md-2">
-                                    <label class="form-label" for="favoriteFilter">提案范围</label>
-                                    <select class="form-select" id="favoriteFilter" onchange="filterInnovations()">
-                                        <option value="">全部提案</option>
-                                        <option value="mine">我的收藏</option>
-                                        <option value="长期看效果">长期看效果</option>
-                                        <option value="暂未有解决方案">暂未有有效解决方案</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-6 d-flex gap-1 justify-content-end innovation-filter-actions">
-                                    <button class="btn btn-outline-secondary"
-                                            onclick="clearFilters()">清除筛选</button>
-                                    <button class="btn btn-outline-secondary"
-                                            onclick="refreshInnovations()">刷新数据</button>
-                                </div>
-                            </div>
                             </div>
 
                             <!-- 提案列表 -->
@@ -810,6 +822,7 @@
 
 {% block scripts %}
 <script src="/innovation/static/js/handle_auth.js?v=20261202-login"></script>
+<script src="/innovation/static/js/manage-filters.js?v=20261210-single-row"></script>
 <script>
 const handleLoginUserId = {{ feishu_user_id | tojson }};
 let allInnovations = [];
@@ -1247,6 +1260,7 @@ document.getElementById('imageFile').addEventListener('change', function(e) {
 
 // ==================== 创新提案管理功能 ====================
 function loadInnovations(page = 1) {
+    window.InnovationFilters?.sync();
     console.log('开始加载创新提案列表...');
 
     // 简化的加载状态显示
@@ -1509,6 +1523,31 @@ function exportToExcelWithOptions() {
 
 
 // 渲染创新提案列表
+function getProposalStampScore(innovation) {
+    const grades = { 'A+': 100, A: 50, B: 30, C: 20, D: 10, E: 0 };
+    const parseScore = value => {
+        if (typeof value !== 'number' && typeof value !== 'string') return null;
+        const text = String(value).trim().toUpperCase();
+        if (Object.prototype.hasOwnProperty.call(grades, text)) return grades[text];
+        if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
+        const score = Number(text);
+        return Number.isFinite(score) && score >= 0 && score <= 100 ? score : null;
+    };
+    // Explicit committee 0/E is a score; project and department 0 can be defaults.
+    const committeeScore = parseScore(innovation.committee_score);
+    if (committeeScore !== null) return { score: committeeScore, source: '委员会评分' };
+    const projectScore = parseScore(innovation.score);
+    if (projectScore > 0) return { score: projectScore, source: '项目得分' };
+    const departments = Object.values(innovation.department_status || {});
+    const recordedScores = departments.filter(Boolean).map(info => {
+        const score = parseScore(info.score);
+        if (score > 0 || String(info.score).trim().toUpperCase() === 'E') return score;
+        const reviewed = info.handle_time && ['已承接', '进行中', '已完成', '已拒绝'].includes(info.status);
+        return score === 0 && reviewed ? 0 : null;
+    }).filter(score => score !== null);
+    return recordedScores.length ? { score: Math.max(...recordedScores), source: '部门评分' } : null;
+}
+
 function renderInnovations() {
     const container = document.getElementById('innovationsList');
     const paginationContainer = document.getElementById('paginationContainer');
@@ -1572,11 +1611,20 @@ function renderInnovations() {
             `;
         }
 
+        const recordedScore = getProposalStampScore(innovation);
+        const scoreStamp = recordedScore ? `
+            <div class="proposal-score-stamp" role="img" aria-label="提案评分：${recordedScore.score}分" title="${recordedScore.source}：${recordedScore.score}分">
+                <span class="proposal-stamp-caption" aria-hidden="true">提案评分</span>
+                <span class="proposal-stamp-value" aria-hidden="true"><strong>${recordedScore.score}</strong><span>分</span></span>
+                <span class="proposal-stamp-stars" aria-hidden="true">★ ★ ★</span>
+            </div>` : '';
         html += `
             <div class="card mb-3 innovation-proposal-card">
                 <div class="card-body">
                     <div class="row innovation-proposal-layout">
                         <div class="col-md-8 innovation-proposal-content">
+                            <div class="innovation-proposal-summary${recordedScore ? ' has-score' : ''}">
+                            ${scoreStamp}
                             <h5 class="card-title">
                                 <span class="text-muted me-2">#${innovation.bianhao || innovation.id}</span>
                                 ${innovation.title || '无标题'}
@@ -1585,6 +1633,7 @@ function renderInnovations() {
                                 </span>
                             </h5>
                             <p class="card-text">${innovation.content || '无内容'}</p>
+                            </div>
                             ${innovation.similar_top1 ? `
                             <div class="alert alert-warning py-2 px-2 mb-2 small">
                                 <i class="bi bi-link-45deg"></i>
@@ -1657,9 +1706,9 @@ function renderInnovations() {
                                 </div>
                                 <div class="small text-muted mt-1" style="white-space: normal; word-break: break-all;">点赞人：<span id="like-users-${String(innovation.id).replace(/[^0-9]/g,'')}">暂无</span></div>
                                 <div class="mt-2">
-                                    <button class="btn btn-outline-secondary btn-sm" id="comment-toggle-${String(innovation.id).replace(/[^0-9]/g,'')}" onclick="toggleComments(${String(innovation.id).replace(/[^0-9]/g,'')})"><i class="bi bi-chat"></i> 折叠评论</button>
+                                    <button class="btn btn-outline-secondary btn-sm" id="comment-toggle-${String(innovation.id).replace(/[^0-9]/g,'')}" aria-expanded="false" aria-controls="comments-panel-${String(innovation.id).replace(/[^0-9]/g,'')}" onclick="toggleComments(${String(innovation.id).replace(/[^0-9]/g,'')})"><i class="bi bi-chat" aria-hidden="true"></i> 展开评论</button>
                                 </div>
-                                <div id="comments-panel-${String(innovation.id).replace(/[^0-9]/g,'')}" class="mt-2 innovation-comment-panel" style="display:block;">
+                                <div id="comments-panel-${String(innovation.id).replace(/[^0-9]/g,'')}" class="mt-2 innovation-comment-panel" hidden>
                                     <div id="comments-${String(innovation.id).replace(/[^0-9]/g,'')}"></div>
                                     <div class="mt-2">
                                         <div class="input-group input-group-sm">
@@ -1793,12 +1842,14 @@ function openSimilarCompare(currentBianhao, targetBianhao){
     });
 }
 
-function loadReact(id){
+function loadReact(id, revealComments = false){
     axios.get('/innovation/api/react/stats', { params: { id } }).then(res=>{
         if(res.data && res.data.success){
             console.log('[loadReact] id=', id, 'likes=', res.data.likes, 'comments=', res.data.comments);
             const likes = res.data.likes || 0;
-            const comments = res.data.comments || [];
+            const comments = Array.isArray(res.data.comments) ? res.data.comments.filter(item =>
+                item && (String(item.comment || '').trim() || String(item.image_url || '').trim())
+            ) : [];
             const likeUsers = res.data.like_users || [];
             const likeEl = document.getElementById(`like-count-${id}`);
             const usersEl = document.getElementById(`like-users-${id}`);
@@ -1813,6 +1864,10 @@ function loadReact(id){
                 const img = it.image_url ? `<div class="mt-1"><a href="${it.image_url}" target="_blank"><img src="${it.image_url}" class="img-thumbnail" style="max-width:160px;max-height:160px;"></a></div>` : '';
                 return `<div class="mb-2"><div class="small text-muted">${text}</div>${img}</div>`;
             }).join('') : '<div class=\"small text-muted\">暂无评论</div>';
+            const panel = document.getElementById(`comments-panel-${id}`);
+            if (panel && (revealComments || panel.dataset.userToggled !== 'true')) {
+                setCommentsExpanded(id, revealComments || comments.length > 0);
+            }
             if(!listEl){ console.warn('[loadReact] comments container missing for id', id); }
         }
     }).catch(()=>{});
@@ -1825,13 +1880,22 @@ function escapeHtml(text){
     return div.innerHTML;
 }
 
+function setCommentsExpanded(id, expanded){
+    const panel = document.getElementById(`comments-panel-${id}`);
+    if (!panel) return;
+    panel.hidden = !expanded;
+    const button = document.getElementById(`comment-toggle-${id}`);
+    if (button) {
+        button.setAttribute('aria-expanded', String(expanded));
+        button.innerHTML = `<i class="bi bi-chat" aria-hidden="true"></i> ${expanded ? '折叠评论' : '展开评论'}`;
+    }
+}
+
 function toggleComments(id){
-    const p = document.getElementById(`comments-panel-${id}`);
-    if(!p) return;
-    const btn = document.getElementById(`comment-toggle-${id}`);
-    const willShow = (p.style.display==='none' || p.style.display==='');
-    p.style.display = willShow ? 'block' : 'none';
-    if(btn){ btn.innerHTML = willShow ? '<i class="bi bi-chat"></i> 折叠评论' : '<i class="bi bi-chat"></i> 展开评论'; }
+    const panel = document.getElementById(`comments-panel-${id}`);
+    if (!panel) return;
+    panel.dataset.userToggled = 'true';
+    setCommentsExpanded(id, panel.hidden);
 }
 
 function toggleLike(id){
@@ -1938,7 +2002,7 @@ function submitComment(id){
         if(res.data && res.data.success){
             input.value='';
             clearCommentImage(id);
-            loadReact(id);
+            loadReact(id, true);
             InnovationApp && InnovationApp.showMessage ? InnovationApp.showMessage('评论提交成功', 'success') : null;
         } else {
             InnovationApp && InnovationApp.showMessage ? InnovationApp.showMessage(res.data?.message || '评论失败', 'error') : alert(res.data?.message || '评论失败');
@@ -1955,6 +2019,7 @@ function filterInnovations() {
 
 // 清除筛选器
 function clearFilters() {
+    window.InnovationFilters?.close();
     document.getElementById('statusFilter').value = '';
     document.getElementById('departmentFilter').value = '';
     document.getElementById('initiatorDepartmentFilter').value = '';
@@ -1974,7 +2039,9 @@ function updateScoreFilterBtnText() {
     const btn = document.getElementById('scoreFilterBtn');
     if (!btn) return;
     const selected = Array.from(document.querySelectorAll('input[name="maxScoreFilter"]:checked')).map(cb => cb.value);
-    btn.textContent = selected.length ? `分数(已选${selected.length})` : '分数';
+    btn.querySelector('.filter-value').textContent = selected.length ? `${selected.join('、')} 分` : '不限分数';
+    btn.classList.toggle('is-filtered', selected.length > 0);
+    btn.setAttribute('aria-label', selected.length ? `提案分数：${selected.join('、')} 分` : '提案分数：不限');
 }
 
 // 刷新列表
@@ -2130,55 +2197,62 @@ function openCommitteeScoreModal(innovationId) {
     // 创建委员会打分模态框
     const modalHtml = `
         <div class="modal fade" id="committeeScoreModal" tabindex="-1" aria-labelledby="committeeScoreModalLabel" aria-hidden="true">
-            <div class="modal-dialog modal-xl" style="max-width:95vw; width:95vw;">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title" id="committeeScoreModalLabel">
-                            <i class="bi bi-star"></i> 委员会打分
-                        </h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body p-2" style="padding: 8px;">
-                        <div class="committee-columns" style="column-count: 2; column-gap: 12px; column-fill: balance; height: 70vh; overflow-y: auto;">
-                            <div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;">
-                                <h6>提案信息</h6>
-                                <p class="mb-1"><strong>标题：</strong>${innovation.title}</p>
-                                <p class="mb-1"><strong>发起人：</strong>${innovation.initiator}</p>
-                                <p class="mb-1"><strong>发起时间：</strong>${innovation.initiation_time || ''}</p>
-                                ${innovation.deadline ? `<p class="mb-1"><strong>截止时间：</strong>${innovation.deadline}</p>` : ''}
-                                <p class="mb-1"><strong>部门：</strong>${innovation.department || ''}</p>
-                                ${innovation.project_type ? `<p class="mb-1"><strong>类别：</strong>${innovation.project_type}</p>` : ''}
-                                <p class="mb-1"><strong>当前状态：</strong>${innovation.status || '待承接'}</p>
+                        <div class="committee-modal-heading">
+                            <span class="committee-heading-icon"><i class="bi bi-star" aria-hidden="true"></i></span>
+                            <div>
+                                <h5 class="modal-title" id="committeeScoreModalLabel">委员会打分</h5>
+                                <p>查看提案详情，完成委员会评审</p>
                             </div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="committee-layout">
+                          <section class="committee-proposal" aria-labelledby="committeeProposalTitle">
+                            <div class="committee-proposal-heading">
+                                <span class="committee-proposal-number">提案 #${innovationId}</span>
+                                <span class="committee-status">${escapeHtml(innovation.status || '待承接')}</span>
+                            </div>
+                            <h6 id="committeeProposalTitle">${escapeHtml(innovation.title || '未命名提案')}</h6>
+                            <dl class="committee-proposal-meta">
+                                <div><dt>发起人</dt><dd>${escapeHtml(innovation.initiator || '未填写')}</dd></div>
+                                <div><dt>提案类别</dt><dd>${escapeHtml(innovation.project_type || '未填写')}</dd></div>
+                                <div><dt>发起时间</dt><dd>${escapeHtml(innovation.initiation_time || '未填写')}</dd></div>
+                                <div><dt>截止时间</dt><dd>${escapeHtml(innovation.deadline || '未设置')}</dd></div>
+                                <div class="committee-meta-wide"><dt>承接部门</dt><dd>${escapeHtml(innovation.department || '未填写')}</dd></div>
+                            </dl>
 
                             ${(() => {
-                                if (!innovation.department_status) return '';
-                                const statusClassMap = { '待承接': 'secondary', '进行中': 'primary', '已完成': 'success', '已拒绝': 'danger' };
-                                let html = '<div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;"><h6>部门处理状态</h6>';
+                                if (!innovation.department_status || !Object.keys(innovation.department_status).length) return '';
+                                const statusClassMap = { '待承接': 'pending', '进行中': 'progress', '已完成': 'complete', '已拒绝': 'rejected' };
+                                let html = '<div class="committee-department-status"><span>部门处理状态</span><div class="committee-status-list">';
                                 Object.entries(innovation.department_status).forEach(([dept, info]) => {
-                                    const statusClass = statusClassMap[info.status] || 'secondary';
-                                    html += `<span class="badge bg-${statusClass} me-1">${dept}: ${info.status}${info.score !== undefined && info.score !== null && info.score !== '' ? ` (${info.score}分)` : ''}</span>`;
+                                    const statusClass = statusClassMap[info.status] || 'pending';
+                                    html += `<span class="committee-status committee-status-${statusClass}">${escapeHtml(dept)} · ${escapeHtml(info.status)}${info.score !== undefined && info.score !== null && info.score !== '' ? ` (${escapeHtml(String(info.score))}分)` : ''}</span>`;
                                 });
-                                html += '</div>';
+                                html += '</div></div>';
                                 return html;
                             })()}
 
                             ${innovation.content ? `
-                            <div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;">
+                            <div class="committee-detail-section">
                                 <h6>提案内容</h6>
-                                <div class="bg-light p-2 rounded" style="white-space: pre-wrap;">${innovation.content}</div>
+                                <div class="committee-detail-text">${escapeHtml(innovation.content)}</div>
                             </div>` : ''}
 
                             ${innovation.solution ? `
-                            <div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;">
+                            <div class="committee-detail-section">
                                 <h6>解决方案</h6>
-                                <div class="bg-light p-2 rounded" style="white-space: pre-wrap;">${innovation.solution}</div>
+                                <div class="committee-detail-text">${escapeHtml(innovation.solution)}</div>
                             </div>` : ''}
 
                             ${innovation.handler_notes ? `
-                            <div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;">
-                                <strong>最新处理备注：</strong>
-                                <div class="bg-light p-2 rounded small" style="white-space: pre-wrap;">${innovation.handler_notes}</div>
+                            <div class="committee-detail-section">
+                                <h6>最新处理备注</h6>
+                                <div class="committee-detail-text">${escapeHtml(innovation.handler_notes)}</div>
                             </div>` : ''}
 
                             ${(() => {
@@ -2187,16 +2261,15 @@ function openCommitteeScoreModal(innovationId) {
                                 if (imagePaths.length === 0) return '';
                                 const thumbs = imagePaths.map((path, index) => {
                                     const imageName = path.includes('/') ? path.split('/').pop() : path;
-                                    return `<img src="/uploads/${imageName}"
-                                                 style="width: 100px; height: 100px; object-fit: cover; border-radius: 6px; border: 1px solid #ddd; cursor: pointer; margin-right: 8px; margin-bottom: 8px;"
-                                                 alt="提案图片${index + 1}"
-                                                 onclick="showMultipleImagesModal('${innovation.image_path}', '${innovation.title}', ${index})">`;
+                                    return `<button type="button" class="committee-image" data-image-index="${index}" aria-label="放大提案图片${index + 1}">
+                                                <img src="/uploads/${encodeURIComponent(imageName)}" alt="提案图片${index + 1}" onerror="this.hidden = true; this.nextElementSibling.hidden = false;">
+                                                <span class="committee-image-fallback" hidden><i class="bi bi-image" aria-hidden="true"></i><span>图片暂不可用</span></span>
+                                            </button>`;
                                 }).join('');
                                 return `
-                                    <div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;">
-                                        <label class="form-label">提案图片：</label>
-                                        <div class="d-flex flex-wrap">${thumbs}</div>
-                                        <div class="form-text">点击图片可放大查看</div>
+                                    <div class="committee-detail-section">
+                                        <div class="committee-attachment-heading"><h6>提案图片</h6><span>点击放大查看</span></div>
+                                        <div class="committee-attachments">${thumbs}</div>
                                     </div>
                                 `;
                             })()}
@@ -2207,25 +2280,28 @@ function openCommitteeScoreModal(innovationId) {
                                 if (videoPaths.length === 0) return '';
                                 const thumbs = videoPaths.map((path) => {
                                     const videoName = path.includes('/') ? path.split('/').pop() : path;
-                                    return `<video src="/uploads/${videoName}"
-                                                 style="width: 180px; height: 100px; object-fit: contain; background:#000; border-radius: 6px; border: 1px solid #ddd; margin-right: 8px; margin-bottom: 8px;"
-                                                 controls preload="metadata"></video>`;
+                                    return `<video src="/uploads/${encodeURIComponent(videoName)}" controls playsinline preload="metadata"></video>`;
                                 }).join('');
                                 return `
-                                    <div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;">
-                                        <label class="form-label">提案视频：</label>
-                                        <div class="d-flex flex-wrap">${thumbs}</div>
+                                    <div class="committee-detail-section">
+                                        <h6>提案视频</h6>
+                                        <div class="committee-attachments">${thumbs}</div>
                                     </div>
                                 `;
                             })()}
 
-                            <div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;">
-                                <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+                          </section>
+                          <section class="committee-review" aria-label="评分与备注">
+                            <div class="committee-review-field">
+                                <div class="committee-score-heading">
                                     <label for="committeeScoreSelect" class="form-label mb-0">委员会评分</label>
-                                    <button type="button" class="btn btn-outline-info btn-sm" data-stacked-modal-target="#scoreGuideModal" onclick="openStackedModal('scoreGuideModal')">
+                                    <span>必选</span>
+                                </div>
+                                <div class="committee-score-references">
+                                    <button type="button" class="btn btn-sm" data-stacked-modal-target="#scoreGuideModal" onclick="openStackedModal('scoreGuideModal')">
                                         <i class="bi bi-info-circle"></i> 评分标准说明
                                     </button>
-                                    <button type="button" class="btn btn-outline-primary btn-sm" data-stacked-modal-target="#supplementalRulesModal" onclick="openStackedModal('supplementalRulesModal')">
+                                    <button type="button" class="btn btn-sm" data-stacked-modal-target="#supplementalRulesModal" onclick="openStackedModal('supplementalRulesModal')">
                                         <i class="bi bi-journal-text"></i> 补充条例
                                     </button>
                                 </div>
@@ -2239,7 +2315,9 @@ function openCommitteeScoreModal(innovationId) {
                                     <option value="E">E - 0分（无效提案）</option>
                                 </select>
 
-                                <label for="committeeFollowCategory" class="form-label mt-3">跟进分类（可选）</label>
+                            </div>
+                            <div class="committee-review-field">
+                                <label for="committeeFollowCategory" class="form-label">跟进分类 <span class="committee-optional">选填</span></label>
                                 <select class="form-select" id="committeeFollowCategory">
                                     <option value="">不设置分类</option>
                                     <option value="长期看效果">长期看效果</option>
@@ -2247,15 +2325,16 @@ function openCommitteeScoreModal(innovationId) {
                                 </select>
                             </div>
 
-                            <div class="committee-block mb-3" style="break-inside: avoid-column; -webkit-column-break-inside: avoid; page-break-inside: avoid;">
-                                <label for="committeeNotes" class="form-label">委员会备注</label>
-                                <textarea class="form-control" id="committeeNotes" rows="3" placeholder="请输入委员会备注（可选）"></textarea>
-                                <div class="form-text">备注将记录到“处理备注”，系统会自动附加时间。</div>
+                            <div class="committee-review-field">
+                                <label for="committeeNotes" class="form-label">委员会备注 <span class="committee-optional">选填</span></label>
+                                <textarea class="form-control" id="committeeNotes" rows="5" placeholder="填写评分理由或后续建议…" aria-describedby="committeeNotesHelp"></textarea>
+                                <div class="form-text" id="committeeNotesHelp">保存至处理备注，并自动记录时间。</div>
                             </div>
+                          </section>
                         </div>
                     </div>
                     <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
                         <button type="button" class="btn btn-primary" onclick="submitCommitteeScore(${innovationId})">确认打分</button>
                     </div>
                 </div>
@@ -2272,14 +2351,18 @@ function openCommitteeScoreModal(innovationId) {
     // 添加新模态框到页面
     document.body.insertAdjacentHTML('beforeend', modalHtml);
 
+    document.querySelectorAll('#committeeScoreModal [data-image-index]').forEach(button => {
+        button.addEventListener('click', () => showMultipleImagesModal(innovation.image_path, innovation.title, Number(button.dataset.imageIndex)));
+    });
+
     // 显示模态框
     const modal = new bootstrap.Modal(document.getElementById('committeeScoreModal'));
     modal.show();
 
     // 设置当前委员会评分
-    if (innovation.committee_score) {
-        document.getElementById('committeeScoreSelect').value = innovation.committee_score;
-    }
+    const scoreSelect = document.getElementById('committeeScoreSelect');
+    const currentScore = String(innovation.committee_score || '').trim();
+    scoreSelect.value = Array.from(scoreSelect.options).some(option => option.value === currentScore) ? currentScore : '';
 }
 
 // 提交委员会打分

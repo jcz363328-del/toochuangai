@@ -27,13 +27,10 @@ class XiaotuReportDateExportTests(unittest.TestCase):
         self.assertIn('class="report-image"', html)
         self.assertEqual((1, 0), (embedded, missing))
 
-    def test_desktop_and_mobile_have_date_export_entry(self):
-        desktop = Path("templates/日报与报告/xiaotu_report_center.html").read_text(encoding="utf-8-sig")
-        mobile = Path("templates/日报与报告/xiaotu_report_center_mobile.html").read_text(encoding="utf-8-sig")
-        self.assertIn("quickExportReportsBtn", desktop)
-        self.assertIn("mobileExportReportsBtn", mobile)
-        self.assertIn("report_history_download", desktop)
-        self.assertIn("report_history_download", mobile)
+    def test_shared_report_page_has_date_export_entry(self):
+        page = Path("templates/日报与报告/xiaotu_report_center.html").read_text(encoding="utf-8-sig")
+        self.assertIn("quickExportReportsBtn", page)
+        self.assertIn("report_history_download", page)
 
     def test_history_page_has_obvious_date_export_button(self):
         history = Path("templates/日报与报告/xiaotu_report_history.html").read_text(encoding="utf-8-sig")

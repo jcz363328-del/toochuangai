@@ -1,4 +1,5 @@
 .points-page { padding: 12px; }
+.points-page [hidden] { display: none !important; }
 .points-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .points-stat { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 24px; border: 1px solid #e4eaf3; border-radius: 14px; background: #fff; }
 .points-stat-label { display: block; font-size: 13px; color: #69778f; }
@@ -13,7 +14,13 @@
 .points-account strong { color: #465168; font-weight: 500; }
 .points-shop, .points-records { background: #fff; border: 1px solid #e4eaf3; border-radius: 14px; padding: 24px; }
 .points-shop-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-.points-shop-symbol { display: grid; place-items: center; width: 44px; height: 44px; background: #edf1ff; color: #4664df; border-radius: 12px; font-size: 23px; }
+.points-shop-symbol { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; background: #edf1ff; color: #4664df; border-radius: 12px; font-size: 23px; }
+.points-records-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; margin-left: auto; padding: 7px 11px; border: 1px solid #dfe5f3; border-radius: 7px; color: #60729d; font-size: 12px; background: #fff; }
+.points-records-toggle:hover { color: #4664df; border-color: #cbd6f7; background: #f5f7ff; }
+.points-records-toggle:focus-visible { outline: 2px solid #8b9cec; outline-offset: 2px; }
+.points-records-toggle[aria-expanded="true"] .bi-chevron-down { transform: rotate(180deg); }
+.points-records-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.points-records-heading h2 { margin-bottom: 0; }
 .points-shop h2, .points-records h2 { margin: 0 0 5px; font-size: 19px; font-weight: 700; }
 .points-shop-heading p { margin: 0; font-size: 12px; color: #8590a3; }
 .popular-rewards { margin-bottom: 24px; padding: 18px; border: 1px solid #f1e5d6; border-radius: 12px; background: linear-gradient(110deg, #fffaf2, #fffdf9); }
@@ -76,8 +83,7 @@
 .reward-empty { grid-column: 1 / -1; text-align: center; padding: 48px 16px; color: #8590a3; font-size: 14px; }
 .reward-empty > i { display: block; font-size: 32px; color: #b6c3dd; margin-bottom: 12px; }
 .reward-empty p { margin: 0 0 12px; }
-.points-records { margin-top: 20px; }
-.points-records h2 { margin-bottom: 18px; }
+.points-records { margin-top: 20px; scroll-margin-top: 84px; }
 @media (max-width: 1000px) {
     .popular-rewards-grid { grid-template-columns: minmax(0, 1fr); }
     .points-stat { padding: 18px; }
@@ -95,6 +101,9 @@
     .points-stat:not(.points-stat-balance) .points-stat-icon { display: none; }
     .points-stat h2 { font-size: 28px; }
     .points-shop, .points-records { padding: 16px; }
+    .points-shop-heading { flex-wrap: wrap; gap: 10px; }
+    .points-records-toggle { padding: 6px 8px; }
+    .points-shop-heading p { font-size: 11px; }
     .popular-rewards { padding: 12px; }
     .popular-reward { padding: 12px; }
     .reward-filter-row { flex-direction: column; gap: 8px; }

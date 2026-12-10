@@ -6,7 +6,6 @@ from __future__ import annotations
 def api_xiaotu_report_prepare_edit(
     *,
     _feishu_recall_message,
-    _is_mobile_request,
     _xiaotu_collect_report_card_message_entries,
     _xiaotu_forget_report_card_messages,
     _xiaotu_get_report_delivery_status,
@@ -65,17 +64,10 @@ def api_xiaotu_report_prepare_edit(
             status.get('notify_open_ids') or [],
             status.get('notify_targets') or [],
         )
-        if _is_mobile_request():
-            edit_redirect_url = url_for(
-                'dashboard_xiaotu_report_center_mobile',
-                edit_wendangid=wendangid,
-            )
-        else:
-            edit_redirect_url = url_for(
-                'dashboard_xiaotu_report_center',
-                edit_wendangid=wendangid,
-                desktop=1,
-            )
+        edit_redirect_url = url_for(
+            'dashboard_xiaotu_report_center',
+            edit_wendangid=wendangid,
+        )
         return jsonify({
             'success': True,
             'message': '已撤回原卡片，请开始修改',

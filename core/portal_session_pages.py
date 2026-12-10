@@ -3,14 +3,6 @@
 from __future__ import annotations
 
 
-def _is_mobile_request(
-    *,
-    is_mobile_user_agent,
-    request,
-):
-    return is_mobile_user_agent(request.headers.get('User-Agent'))
-
-
 def _is_feishu_request(*, request):
     ua = (request.headers.get('User-Agent') or '').lower()
     if any(k in ua for k in ('lark', 'feishu', 'larkoffice')):

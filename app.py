@@ -138,7 +138,7 @@ from shared_modules.reports.card_source_parser import CardSourceParser
 import shared_modules.reports.cards as _report_cards
 import shared_modules.reports.feedback as _report_feedback
 from secret_settings import TUCHUANGAI_STORAGE_ROOT, ai_runtime_config, env, env_int, relocate_storage_path, sql_server_config
-from tools import ai_chat_complete, is_mobile_user_agent, safe_print as _safe_debug_print
+from tools import ai_chat_complete, safe_print as _safe_debug_print
 from shared_modules.reports.xiaotu_report_memory import render_report_memory_context, update_report_memory_file
 from html import escape as html_escape, unescape as html_unescape
 from urllib.parse import urlparse, parse_qs, unquote, quote
@@ -393,10 +393,6 @@ def _get_cloud_documents_agent():
     return _cloud_documents_agent
 
 
-def _is_mobile_request():
-    return _portal_session_pages._is_mobile_request(is_mobile_user_agent=is_mobile_user_agent, request=request)
-
-
 def _is_feishu_request():
     return _portal_session_pages._is_feishu_request(request=request)
 
@@ -498,22 +494,6 @@ def _xiaotu_collect_notify_user_names_by_department_names(department_names):
         department_names,
         _xiaotu_list_notify_departments=_xiaotu_list_notify_departments,
         _xiaotu_list_notify_users_current_app_cached=_xiaotu_list_notify_users_current_app_cached,
-    )
-
-
-def _get_func_field(func, key):
-    if isinstance(func, dict):
-        return func.get(key)
-    return getattr(func, key, None)
-
-
-def _build_mobile_function_cards(accessible_functions):
-    return _workspace_routes._build_mobile_function_cards(
-        accessible_functions,
-        _can_access_ai_workspace=_can_access_ai_workspace,
-        _current_user_has_permission=_current_user_has_permission,
-        _get_func_field=_get_func_field,
-        url_for=url_for,
     )
 
 
@@ -3322,10 +3302,7 @@ def _feishu_try_decrypt_callback_data(data):
 
 @app.route('/')
 def index():
-    """桌面主页直接显示控制台，避免额外的页面重定向。"""
-    force_desktop = str(request.args.get('desktop') or '').strip() in {'1', 'true', 'yes'}
-    if (not force_desktop) and _is_mobile_request():
-        return redirect(url_for('dashboard_mobile'))
+    """所有设备共用主控制台，避免额外的页面重定向。"""
     return dashboard()
 
 
@@ -3349,8 +3326,7 @@ def _get_dashboard_store_tiers(user_name):
 
 @app.route('/dashboard')
 def dashboard():
-    force_desktop = str(request.args.get('desktop') or '').strip() in {'1', 'true', 'yes'}
-    if (not _is_mobile_request() or force_desktop) and session.get('feishu_user_id'):
+    if session.get('feishu_user_id'):
         response = make_response(render_template('主站/dashboard.html',
             dashboard_deferred=True, user_id=session['feishu_user_id'],
             user_name=session.get('feishu_user_name', '用户'),
@@ -3384,7 +3360,6 @@ def _render_dashboard():
         _current_user_has_permission=_current_user_has_permission,
         _debug_log_elapsed=_debug_log_elapsed,
         _get_dashboard_store_tiers=_get_dashboard_store_tiers,
-        _is_mobile_request=_is_mobile_request,
         _normalize_dashboard_functions=_normalize_dashboard_functions,
         _permission_debug_session_state=_permission_debug_session_state,
         _resolve_feishu_user_name=_resolve_feishu_user_name,
@@ -3404,20 +3379,11 @@ def _render_dashboard():
 
 @app.route('/dashboard/mobile')
 def dashboard_mobile():
-    return _dashboard_routes.dashboard_mobile(
-        _build_mobile_function_cards=_build_mobile_function_cards,
-        _debug_log_elapsed=_debug_log_elapsed,
-        _permission_debug_session_state=_permission_debug_session_state,
-        _resolve_feishu_user_name=_resolve_feishu_user_name,
-        _sync_feishu_identity_via_current_app=_sync_feishu_identity_via_current_app,
-        permission_manager=permission_manager,
-        redirect=redirect,
-        render_template=render_template,
-        request=request,
-        session=session,
-        time=time,
-        url_for=url_for,
-    )
+    """兼容旧移动版链接，统一进入主控制台。"""
+    target = url_for('dashboard')
+    if request.query_string:
+        target += '?' + request.query_string.decode('utf-8', errors='replace')
+    return redirect(target)
 
 
 @app.route('/dashboard/xiaotu')
@@ -3437,7 +3403,6 @@ def dashboard_xiaotu():
 def dashboard_xiaotu_report_center():
     return _report_editor_context.dashboard_xiaotu_report_center(
         _get_feishu_user_access_token=_get_feishu_user_access_token,
-        _is_mobile_request=_is_mobile_request,
         redirect=redirect,
         render_template=render_template,
         request=request,
@@ -3449,14 +3414,11 @@ def dashboard_xiaotu_report_center():
 @app.route('/dashboard/xiaotu-report-center-mobile')
 @require_permission('xiaotu_qa')
 def dashboard_xiaotu_report_center_mobile():
-    return _report_editor_context.dashboard_xiaotu_report_center_mobile(
-        _get_feishu_user_access_token=_get_feishu_user_access_token,
-        redirect=redirect,
-        render_template=render_template,
-        request=request,
-        session=session,
-        url_for=url_for,
-    )
+    """兼容旧移动版链接，并保留日报编辑参数。"""
+    target = url_for('dashboard_xiaotu_report_center')
+    if request.query_string:
+        target += '?' + request.query_string.decode('utf-8', errors='replace')
+    return redirect(target)
 
 
 @app.route('/dashboard/xiaotu-report-history')
@@ -3511,7 +3473,6 @@ def api_xiaotu_report_delivery_status():
 def api_xiaotu_report_prepare_edit():
     return _report_edit_routes.api_xiaotu_report_prepare_edit(
         _feishu_recall_message=_feishu_recall_message,
-        _is_mobile_request=_is_mobile_request,
         _xiaotu_collect_report_card_message_entries=_xiaotu_collect_report_card_message_entries,
         _xiaotu_forget_report_card_messages=_xiaotu_forget_report_card_messages,
         _xiaotu_get_report_delivery_status=_xiaotu_get_report_delivery_status,

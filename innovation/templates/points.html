@@ -5,7 +5,7 @@
 <button class="btn btn-outline-primary btn-sm" type="button" onclick="loadUserPoints(); loadRewards();"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> 刷新</button>
 {% endblock %}
 {% block content %}
-<link href="{{ url_for('innovation.static', filename='css/points.css') }}?v=20261209-popular" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/points.css') }}?v=20261210-records" rel="stylesheet">
 <div class="points-page">
     <section class="points-overview" aria-label="我的积分">
         <div class="points-stat points-stat-balance">
@@ -29,6 +29,7 @@
         <div class="points-shop-heading">
             <span class="points-shop-symbol" aria-hidden="true"><i class="bi bi-gift"></i></span>
             <div><h2 id="pointsShopTitle">积分商城</h2><p>用创新积分，兑换心仪好物</p></div>
+            <button id="pointRecordsToggle" class="btn points-records-toggle" type="button" aria-expanded="false" aria-controls="pointRecordsPanel"><i class="bi bi-clock-history" aria-hidden="true"></i> <span>积分记录</span><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
         </div>
         <section class="popular-rewards" aria-labelledby="popularRewardsTitle">
             <div class="popular-rewards-heading">
@@ -59,13 +60,16 @@
             <div class="reward-empty">正在加载礼品…</div>
         </div>
     </section>
-    <section class="points-records" aria-labelledby="pointRecordsTitle">
-        <h2 id="pointRecordsTitle"><i class="bi bi-clock-history" aria-hidden="true"></i> 积分记录</h2>
+    <section id="pointRecordsPanel" class="points-records" aria-labelledby="pointRecordsTitle" hidden>
+        <div class="points-records-heading">
+            <h2 id="pointRecordsTitle" tabindex="-1"><i class="bi bi-clock-history" aria-hidden="true"></i> 积分记录</h2>
+            <button id="pointRecordsClose" class="btn points-records-toggle" type="button" aria-label="收起积分记录"><i class="bi bi-chevron-up" aria-hidden="true"></i> 收起</button>
+        </div>
         <div id="pointRecords"><p class="text-muted small">正在加载积分记录…</p></div>
     </section>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>const LOGGED_IN_USER = {{ (feishu_user_name or '') | tojson }};</script>
-<script src="{{ url_for('innovation.static', filename='js/points.js') }}?v=20261209-popular"></script>
+<script src="{{ url_for('innovation.static', filename='js/points.js') }}?v=20261210-records"></script>
 {% endblock %}

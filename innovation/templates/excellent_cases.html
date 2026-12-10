@@ -9,7 +9,7 @@
 {% set star_titles = {'excellent': '创新星鉴', 'rank': '创新星榜', 'share': '创新星享', 'talk': '创新星说'} %}
 {% set star_descriptions = {'excellent': '从优秀提案中，发现值得借鉴的实践与方法', 'rank': '记录每一份创新贡献，让好想法被看见', 'share': '分享实践经验，让好方法在团队中流动', 'talk': '用影像记录探索，听见创新背后的故事'} %}
 {% set star_icons = {'excellent': 'lightbulb', 'rank': 'trophy', 'share': 'images', 'talk': 'play-btn'} %}
-<link href="{{ url_for('innovation.static', filename='css/star-workspace.css') }}?v=20261209-honors" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/star-workspace.css') }}?v=20261210-images" rel="stylesheet">
 <div class="star-workspace">
     <header class="star-page-header">
         <div class="star-page-heading">
@@ -163,17 +163,26 @@
     </div>
 </div>
 
-<div class="modal fade" id="starEditModal" tabindex="-1" aria-labelledby="starEditModalTitle" aria-hidden="true">
+<div class="modal fade star-upload-modal" id="starEditModal" tabindex="-1" aria-labelledby="starEditModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <form id="starEditForm">
+            <form id="starEditForm" enctype="multipart/form-data">
                 <div class="modal-header">
-                    <h5 class="modal-title fw-bold" id="starEditModalTitle">编辑文字</h5>
+                    <h5 class="modal-title fw-bold" id="starEditModalTitle">编辑内容</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body">
                     <label class="form-label fw-bold" for="starEditCopy">视频或图片上方文字</label>
                     <textarea class="form-control" id="starEditCopy" rows="5"></textarea>
+                    <div class="mt-4">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                            <label class="form-label fw-bold mb-0" for="starEditImages">替换图片 <span class="small text-muted fw-normal" id="starEditImageCount"></span></label>
+                            <button class="btn btn-link btn-sm p-0" type="button" id="starEditImagesReset" hidden>取消替换</button>
+                        </div>
+                        <input class="form-control" id="starEditImages" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-describedby="starEditImagesHelp">
+                        <div class="form-text" id="starEditImagesHelp">可仅修改图片，无需改动文字。新图片将替换本条全部图片；不选择则保留原图。</div>
+                        <div class="star-edit-image-preview" id="starEditImagePreview" aria-label="新图片预览" hidden></div>
+                    </div>
                     <div class="star-form-status" id="starEditStatus" role="status" aria-live="polite"></div>
                 </div>
                 <div class="modal-footer">
@@ -198,5 +207,5 @@ const STAR_PAGE = {
 };
 </script>
 <script src="{{ url_for('innovation.static', filename='js/star-workspace.js') }}?v=20261209"></script>
-<script src="{{ url_for('innovation.static', filename='js/star-content.js') }}?v=20261209"></script>
+<script src="{{ url_for('innovation.static', filename='js/star-content.js') }}?v=20261210-images"></script>
 {% endblock %}

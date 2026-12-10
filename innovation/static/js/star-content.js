@@ -34,6 +34,53 @@ const starEditModalElement = document.getElementById('starEditModal');
 const starEditModal = starEditModalElement && window.bootstrap
     ? bootstrap.Modal.getOrCreateInstance(starEditModalElement)
     : null;
+const starEditImages = document.getElementById('starEditImages');
+const starEditImagePreview = document.getElementById('starEditImagePreview');
+const starEditImagesReset = document.getElementById('starEditImagesReset');
+let starEditImageUrls = [];
+
+function resetStarEditImages() {
+    starEditImageUrls.forEach(url => URL.revokeObjectURL(url));
+    starEditImageUrls = [];
+    if (starEditImages) starEditImages.value = '';
+    if (starEditImagePreview) {
+        starEditImagePreview.replaceChildren();
+        starEditImagePreview.hidden = true;
+    }
+    if (starEditImagesReset) starEditImagesReset.hidden = true;
+}
+
+starEditImages?.addEventListener('change', () => {
+    starEditImageUrls.forEach(url => URL.revokeObjectURL(url));
+    starEditImageUrls = [];
+    starEditImagePreview.replaceChildren();
+    const files = Array.from(starEditImages.files);
+    starEditImagePreview.hidden = files.length === 0;
+    starEditImagesReset.hidden = files.length === 0;
+    files.forEach(file => {
+        const url = URL.createObjectURL(file);
+        starEditImageUrls.push(url);
+        const figure = document.createElement('figure');
+        const image = document.createElement('img');
+        image.src = url;
+        image.alt = file.name;
+        const caption = document.createElement('figcaption');
+        caption.textContent = file.name;
+        caption.title = file.name;
+        figure.append(image, caption);
+        starEditImagePreview.append(figure);
+    });
+    const status = document.getElementById('starEditStatus');
+    status.className = 'star-form-status text-muted';
+    status.textContent = files.length ? `已选择 ${files.length} 张新图片，保存后生效` : '';
+});
+starEditImagesReset?.addEventListener('click', () => {
+    resetStarEditImages();
+    const status = document.getElementById('starEditStatus');
+    status.className = 'star-form-status text-muted';
+    status.textContent = '已取消图片替换，原图保持不变';
+});
+starEditModalElement?.addEventListener('hidden.bs.modal', resetStarEditImages);
 
 document.querySelectorAll('.star-edit-button').forEach((button) => {
     button.addEventListener('click', () => {
@@ -42,7 +89,11 @@ document.querySelectorAll('.star-edit-button').forEach((button) => {
         }
         starEditForm.dataset.editUrl = button.getAttribute('data-edit-url') || '';
         starEditForm.dataset.section = button.getAttribute('data-section') || 'share';
-        document.getElementById('starEditCopy').value = button.getAttribute('data-copy') || '';
+        starEditForm.dataset.originalCopy = button.getAttribute('data-copy') || '';
+        document.getElementById('starEditCopy').value = starEditForm.dataset.originalCopy;
+        resetStarEditImages();
+        document.getElementById('starEditImageCount').textContent = `（当前 ${button.dataset.imageCount || 0} 张）`;
+        document.getElementById('starEditSubmitButton').disabled = false;
         const status = document.getElementById('starEditStatus');
         status.className = 'star-form-status';
         status.textContent = '';
@@ -55,14 +106,23 @@ if (starEditForm) {
         event.preventDefault();
         const submitButton = document.getElementById('starEditSubmitButton');
         const status = document.getElementById('starEditStatus');
+        if (submitButton.disabled) return;
+        const data = new FormData();
+        const copy = document.getElementById('starEditCopy').value;
+        if (copy !== starEditForm.dataset.originalCopy) data.append('copy', copy);
+        Array.from(starEditImages.files).forEach(file => data.append('images', file));
+        if (!data.has('copy') && !data.has('images')) {
+            status.className = 'star-form-status text-muted';
+            status.textContent = '请修改文字或选择新图片';
+            return;
+        }
         submitButton.disabled = true;
         status.className = 'star-form-status text-primary';
         status.textContent = '正在保存...';
         try {
             const response = await fetch(starEditForm.dataset.editUrl, {
                 method: 'PUT',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({copy: document.getElementById('starEditCopy').value}),
+                body: data,
                 credentials: 'same-origin'
             });
             const result = await response.json().catch(() => ({}));

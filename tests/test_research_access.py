@@ -264,18 +264,10 @@ def test_console_writes_are_csrf_protected_audited_and_validate_identities(web_c
         assert any(item['action'] == 'override_source_group' for item in overview['audit'])
 
 
-def test_common_entry_is_independent_from_ai_department_and_mobile_respects_grant():
+def test_common_entry_is_independent_from_ai_department():
     from core.permissions.department_permissions import PERMISSION_CONFIG
     from core.permissions.permission_seed_data import build_permission_seed_rows
-    from core.workspace_routes import _build_mobile_function_cards
     rows = {row['gongneng']: row for row in build_permission_seed_rows(PERMISSION_CONFIG)}
     assert rows['user_research']['bumen'] == 'all'
     assert rows['user_research']['fujigongneng'] == ''
     assert rows['user_research_manage']['bumen'] == 'AI部'
-    for granted in (False, True):
-        cards = _build_mobile_function_cards([], _can_access_ai_workspace=lambda: False,
-            _current_user_has_permission=lambda key: granted and key == 'user_research',
-            _get_func_field=lambda row, field: row.get(field), url_for=lambda endpoint: '/' + endpoint)
-        research = [card for card in cards if card['href'] == '/ai/user-research']
-        assert len(research) == int(granted)
-        assert all(card['href'] != '/ai_modules' for card in cards)
