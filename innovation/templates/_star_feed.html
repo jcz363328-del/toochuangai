@@ -1,11 +1,12 @@
-{% macro star_media(filename, kind, label) %}
+{% macro star_media(filename, kind, label, priority=false) %}
 {% set media_url = url_for('innovation.innovation_star_media', filename=filename) %}
 <div class="star-media star-media-{{ kind }}" data-media-kind="{{ kind }}" data-state="pending">
     {% if kind == 'video' %}
     <video class="star-video" controls preload="metadata" playsinline data-src="{{ media_url }}" aria-label="{{ label }}视频"></video>
     {% else %}
     <a class="star-image-link" href="{{ media_url }}" target="_blank" rel="noopener" aria-label="查看{{ label }}原图">
-        <img class="star-image" data-src="{{ media_url }}" alt="{{ label }}图片" decoding="async">
+        <img class="star-image" data-src="{{ url_for('innovation.innovation_star_media', filename=filename, thumbnail=1) }}" alt="{{ label }}图片" width="640" height="480" decoding="async" loading="{{ 'eager' if priority else 'lazy' }}" fetchpriority="{{ 'high' if priority else 'auto' }}">
+        <span class="star-image-zoom"><i class="bi bi-arrows-fullscreen" aria-hidden="true"></i> 查看大图</span>
     </a>
     {% endif %}
     <div class="star-media-status" role="status" aria-live="polite">
@@ -24,22 +25,31 @@
 {% if not items %}
 <div class="star-empty"><i class="bi bi-collection-play" aria-hidden="true"></i><h2>暂无{{ label }}内容</h2><p>新的故事与经验将在这里展示</p></div>
 {% else %}
-<div class="star-feed{{ ' star-feed-single' if items|length == 1 else '' }}">
+<div class="star-feed{{ ' star-feed-single' if items|length == 1 else '' }}{{ ' honor-wall' if section == 'share' else '' }}">
     {% for item in items %}
-    <article class="star-entry" data-filter-item data-search="{{ item['copy'] }} {{ item.submitter }}">
+    {% set entry_first = loop.first %}
+    <article class="star-entry{{ ' honor-entry' if section == 'share' else '' }}" data-filter-item data-search="{{ item['copy'] }} {{ item.submitter }}">
         <header class="star-entry-body">
-            <div class="star-entry-kicker"><span><i class="bi bi-{{ 'camera-reels' if item.videos else 'images' }}" aria-hidden="true"></i> {{ label }}</span><span>{{ item.created_at }}</span></div>
+            <div class="star-entry-kicker"><span><i class="bi bi-{{ 'award' if section == 'share' else 'camera-reels' if item.videos else 'images' }}" aria-hidden="true"></i> {{ '创新风采' if section == 'share' else label }}</span><span>{{ item.created_at }}</span></div>
+            {% if section != 'share' %}
             {% if item['copy'] %}<h2 class="star-copy">{{ item['copy'] }}</h2>{% else %}<h2 class="star-copy">{{ label }} · {{ '视频记录' if item.videos else '图文分享' }}</h2>{% endif %}
+            {% endif %}
         </header>
         {% if item.videos %}
         <div class="star-video-list">{% for filename in item.videos %}{{ star_media(filename, 'video', label) }}{% endfor %}</div>
         {% endif %}
         {% if item.images %}
-        <div class="star-image-grid">{% for filename in item.images %}{{ star_media(filename, 'image', label) }}{% endfor %}</div>
+        <div class="star-image-grid">{% for filename in item.images %}{{ star_media(filename, 'image', label, entry_first and loop.first) }}{% endfor %}</div>
+        {% endif %}
+        {% if section == 'share' %}
+        <div class="honor-entry-caption">
+            <span class="honor-caption-ornament" aria-hidden="true"><i class="bi bi-star-fill"></i></span>
+            <h2 class="star-copy">{{ item['copy'] or '创新星享 · 实践分享' }}</h2>
+        </div>
         {% endif %}
         {% if not item['copy'] and not item.images and not item.videos %}<p class="star-entry-empty">本条内容暂无媒体或文案</p>{% endif %}
         <footer class="star-entry-footer">
-            <div class="star-meta"><span class="star-author-avatar" aria-hidden="true">{{ (item.submitter or '创')[0] }}</span><span>{{ item.submitter or '创新分享' }}</span></div>
+            <div class="star-meta"><span class="star-author-avatar" aria-hidden="true">{{ (item.submitter or '创')[0] }}</span><span>{{ '发布人 · ' if section == 'share' else '' }}{{ item.submitter or '创新分享' }}</span></div>
             {% if can_edit %}
             <div class="star-item-actions">
                 <button class="btn btn-light btn-sm star-edit-button" type="button" title="编辑文字或图片" aria-label="编辑这条{{ label }}内容"

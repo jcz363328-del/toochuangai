@@ -34,20 +34,12 @@
 .supplemental-rules-list ol {
     margin-top: .45rem;
 }
-.meeting-draw-card { border: 1px solid #dbe4f0; border-radius: 12px; }
-.meeting-draw-result {
-    min-height: 78px; border: 1px dashed #9db7dc; border-radius: 10px;
-    background: #f7faff; display: flex; align-items: center; justify-content: center; gap: 12px;
-}
-.meeting-department-badge { font-size: 1rem; padding: .55rem .8rem; }
-.meeting-draw-result.is-drawing {
-    background: linear-gradient(110deg, #eef5ff 25%, #fff 45%, #eef5ff 65%);
-    background-size: 220% 100%; animation: meetingDrawShimmer .7s linear infinite;
-}
-@keyframes meetingDrawShimmer { to { background-position-x: -220%; } }
 </style>
 <link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261210-score-stamp" rel="stylesheet">
 <link href="{{ url_for('innovation.static', filename='css/manage-filters.css') }}?v=20261210-single-row" rel="stylesheet">
+{% if management_section == 'meeting-draw' %}
+<link href="{{ url_for('innovation.static', filename='css/meeting-draw.css') }}?v=20261210-meeting-workspace" rel="stylesheet">
+{% endif %}
 <div class="row">
     <div class="col-12">
         <div class="card innovation-management-surface">
@@ -394,21 +386,27 @@
                         </div>
                     </div>
                     <div class="tab-pane fade{{ ' show active' if management_section == 'meeting-draw' else '' }}" id="meeting-draw" role="region" aria-label="{{ management_title }}">
-                        <div class="mt-3">
-                            <div class="d-flex justify-content-between align-items-start mb-3">
-                                <div>
-                                    <h5 class="mb-1">创新会议部门抽签</h5>
-                                    <div class="text-muted small">两个会议候选池相互独立；同一会议同一轮不重复，每次抽取两个部门。</div>
+                        <div class="meeting-workspace">
+                            <header class="meeting-page-header">
+                                <div class="meeting-page-heading">
+                                    <span class="meeting-page-icon"><i class="bi bi-shuffle" aria-hidden="true"></i></span>
+                                    <div>
+                                        <span class="meeting-eyebrow">会议管理</span>
+                                        <h1>创新会议部门抽签</h1>
+                                        <p>两个会议候选池相互独立，每次抽取两个部门，同一轮不重复。</p>
+                                    </div>
                                 </div>
-                                <button class="btn btn-outline-primary btn-sm" type="button" onclick="loadMeetingDrawState()">
-                                    <i class="bi bi-arrow-clockwise"></i> 刷新
+                                <button id="meetingRefresh" class="btn meeting-refresh" type="button" onclick="loadMeetingDrawState()">
+                                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> 刷新状态
                                 </button>
+                            </header>
+                            <div class="meeting-rule-note">
+                                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                                <span><strong>抽签规则</strong>评审会会额外避开最近一次小组会抽中的两个部门。</span>
                             </div>
-                            <div class="alert alert-info py-2 small">
-                                创新评审会抽签时，还会临时排除最近一次创新小组会抽中的两个部门。
-                            </div>
-                            <div class="row g-3" id="meetingDrawCards">
-                                <div class="col-12 text-center text-muted py-5">正在加载抽签信息...</div>
+                            <div id="meetingDrawNotice" class="meeting-draw-notice" role="alert" hidden></div>
+                            <div class="meeting-draw-grid" id="meetingDrawCards" aria-busy="true">
+                                <div class="meeting-state-placeholder" role="status">正在加载抽签信息...</div>
                             </div>
                         </div>
                     </div>
@@ -952,19 +950,51 @@ function meetingDrawMessage(message, type) {
 }
 
 let meetingDrawStateCache = {};
+let meetingDrawBusy = false;
 
-async function loadMeetingDrawState() {
+function setMeetingDrawBusy(busy) {
+    meetingDrawBusy = busy;
+    document.querySelectorAll('#meeting-draw button').forEach(button => {
+        if (busy) {
+            if (!button.hasAttribute('data-was-disabled')) button.dataset.wasDisabled = String(button.disabled);
+            button.disabled = true;
+        } else if (button.hasAttribute('data-was-disabled')) {
+            button.disabled = button.dataset.wasDisabled === 'true';
+            delete button.dataset.wasDisabled;
+        }
+    });
+}
+
+async function loadMeetingDrawState(afterAction = false) {
     const container = document.getElementById('meetingDrawCards');
-    if (!container) return;
-    container.innerHTML = '<div class="col-12 text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>正在加载...</div>';
+    if (!container || (meetingDrawBusy && !afterAction)) return;
+    const openCandidates = [...container.querySelectorAll('details[open]')].map(item => item.id);
+    const focusedId = document.activeElement?.id;
+    const notice = document.getElementById('meetingDrawNotice');
+    notice.hidden = true;
+    container.setAttribute('aria-busy', 'true');
+    setMeetingDrawBusy(true);
     try {
         const response = await fetch('/innovation/api/meeting_draw/state');
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || '加载失败');
+        if (!data.meetings?.review || !data.meetings?.group) throw new Error('抽签信息不完整，请重试');
         meetingDrawStateCache = data.meetings || {};
         container.innerHTML = ['review', 'group'].map(type => renderMeetingDrawCard(type, data.meetings[type])).join('');
+        openCandidates.forEach(id => { const details = document.getElementById(id); if (details) details.open = true; });
+        if (focusedId) document.getElementById(focusedId)?.focus({preventScroll: true});
     } catch (error) {
-        container.innerHTML = `<div class="col-12"><div class="alert alert-danger mb-0">${escapeMeetingText(error.message)}</div></div>`;
+        notice.textContent = `${error.message}，请点击“刷新状态”重试。`;
+        notice.hidden = false;
+        if (!container.querySelector('.meeting-draw-card')) {
+            container.innerHTML = '<div class="meeting-state-placeholder"><i class="bi bi-cloud-slash" aria-hidden="true"></i><span>暂时无法加载抽签信息</span></div>';
+        }
+        // If an action succeeded but refresh failed, require a fresh snapshot
+        // before another action; preserve the displayed result for the user.
+        if (afterAction) container.querySelectorAll('button').forEach(button => { button.dataset.wasDisabled = 'true'; });
+    } finally {
+        container.setAttribute('aria-busy', 'false');
+        setMeetingDrawBusy(false);
     }
 }
 
@@ -975,91 +1005,120 @@ function escapeMeetingText(value) {
 }
 
 function meetingBadges(items, badgeClass) {
-    if (!items || !items.length) return '<span class="text-muted small">暂无</span>';
-    return items.map(name => `<span class="badge ${badgeClass || 'bg-light text-dark border'} me-1 mb-1">${escapeMeetingText(name)}</span>`).join('');
+    if (!items || !items.length) return '<span class="meeting-muted">暂无候选部门</span>';
+    return items.map(name => `<span class="meeting-department-chip ${badgeClass || ''}">${escapeMeetingText(name)}</span>`).join('');
 }
 
 function meetingSelectionHistory(items) {
-    if (!items || !items.length) return '<span class="text-muted small">暂无</span>';
-    return `<div class="d-flex flex-column gap-1">${items.map(item => `
-        <div class="d-flex align-items-center justify-content-between border rounded px-2 py-1 bg-light small">
-            <span class="fw-semibold">${escapeMeetingText(item.department)}</span>
-            <span class="text-muted ms-2"><i class="bi bi-clock"></i> ${escapeMeetingText(item.selected_at || '时间未知')}</span>
-        </div>`).join('')}</div>`;
+    if (!items || !items.length) return '<div class="meeting-history-empty"><i class="bi bi-clock-history" aria-hidden="true"></i><p>本轮还没有抽签记录</p><span>抽中后将在这里记录部门和时间</span></div>';
+    return `<ul class="meeting-history-list">${[...items].reverse().map(item => `
+        <li>
+            <span class="meeting-history-name"><i class="bi bi-check2" aria-hidden="true"></i>${escapeMeetingText(item.department)}</span>
+            <span class="meeting-history-time">${escapeMeetingText(item.selected_at || '时间未知')}</span>
+        </li>`).join('')}</ul>`;
+}
+
+function meetingResultMarkup(names) {
+    return [0, 1].map(index => `<div class="meeting-result-slot ${names[index] ? 'has-result' : ''}">
+        <span class="meeting-result-number" aria-hidden="true">0${index + 1}</span>
+        <i class="bi bi-building" aria-hidden="true"></i>
+        <strong class="meeting-department-badge">${escapeMeetingText(names[index] || '等待抽签')}</strong>
+    </div>`).join('');
 }
 
 function renderMeetingDrawCard(type, info) {
     const crossRule = type === 'review' && info.latest_group_excluded.length
-        ? `<div class="small text-warning-emphasis mt-2"><i class="bi bi-shield-exclamation"></i> 本次额外排除：${meetingBadges(info.latest_group_excluded, 'bg-warning text-dark')}</div>` : '';
-    const fixedResult = info.latest_result && info.latest_result.length
-        ? info.latest_result.map(name => `<span class="badge bg-primary meeting-department-badge">${escapeMeetingText(name)}</span>`).join('')
-        : '<span class="text-muted">点击下方按钮抽取两个部门</span>';
-    return `<div class="col-lg-6">
-        <div class="meeting-draw-card h-100 p-3">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="mb-0">${escapeMeetingText(info.label)} <span class="badge bg-primary-subtle text-primary">第 ${info.round} 轮</span></h5>
-                <span class="text-muted small">剩余 ${info.candidates.length} 个</span>
+        ? `<div class="meeting-exclusion"><span><i class="bi bi-shield-check" aria-hidden="true"></i> 本次额外排除</span><div>${meetingBadges(info.latest_group_excluded, 'is-excluded')}</div></div>` : '';
+    const fixedResult = meetingResultMarkup(info.latest_result || []);
+    return `<article class="meeting-draw-card meeting-${type}" aria-labelledby="meetingTitle-${type}">
+            <header class="meeting-card-header">
+                <div class="meeting-card-heading"><span class="meeting-card-icon"><i class="bi bi-${type === 'review' ? 'clipboard-check' : 'people'}" aria-hidden="true"></i></span><h2 id="meetingTitle-${type}">${escapeMeetingText(info.label)}</h2></div>
+                <span class="meeting-round">第 ${info.round} 轮</span>
+            </header>
+            <div class="meeting-result-panel">
+                <div class="meeting-result-heading"><span id="meetingResultLabel-${type}">${info.latest_result?.length ? '最近一次抽中' : '等待开始'}</span><span>每次抽取 <strong>2</strong> 个部门</span></div>
+                <div class="meeting-draw-result" id="meetingResult-${type}" role="status" aria-live="polite" aria-atomic="true">${fixedResult}</div>
             </div>
-            <div class="meeting-draw-result mb-3" id="meetingResult-${type}">${fixedResult}</div>
-            <div class="d-flex gap-2 mb-3">
-                <button class="btn btn-primary flex-grow-1" ${info.can_draw ? '' : 'disabled'} onclick="drawMeetingDepartments('${type}', this)">
-                    <i class="bi bi-shuffle"></i> 随机抽取两个部门
+            <div class="meeting-draw-actions">
+                <button id="meetingDraw-${type}" class="btn btn-primary" type="button" ${info.can_draw ? '' : 'disabled'} onclick="drawMeetingDepartments('${type}', this)">
+                    <i class="bi bi-shuffle" aria-hidden="true"></i> 随机抽取两个部门
                 </button>
-                <button class="btn btn-outline-danger" ${info.can_cancel ? '' : 'disabled'} onclick="cancelMeetingDraw('${type}')">
-                    <i class="bi bi-arrow-counterclockwise"></i> 取消
+                <button id="meetingCancel-${type}" class="btn meeting-undo" type="button" ${info.can_cancel ? '' : 'disabled'} onclick="cancelMeetingDraw('${type}')" title="取消该会议最近一次抽签">
+                    <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> 撤销上次
                 </button>
-                <button class="btn btn-outline-secondary" onclick="startMeetingNewRound('${type}')">开启新一轮</button>
+                <button id="meetingRound-${type}" class="btn meeting-next-round" type="button" onclick="startMeetingNewRound('${type}')"><i class="bi bi-plus-circle" aria-hidden="true"></i> 开启新一轮</button>
             </div>
-            <div class="small fw-semibold mb-1">本轮已抽中（${info.selected.length}）</div>
-            <div>${meetingSelectionHistory(info.selected_details)}</div>
-            ${crossRule}
-            <details class="mt-3"><summary class="small text-muted">查看当前候选部门（${info.candidates.length}）</summary>
-                <div class="mt-2">${meetingBadges(info.candidates, 'bg-success-subtle text-success border border-success-subtle')}</div>
-            </details>
-        </div>
-    </div>`;
+            ${!info.can_draw ? '<p class="meeting-round-complete"><i class="bi bi-info-circle" aria-hidden="true"></i> 候选部门不足两个，可开启新一轮继续抽签。</p>' : ''}
+            <section class="meeting-history" aria-label="本轮抽签记录">
+                <div class="meeting-section-heading"><h3>本轮已抽中 <span>${info.selected.length}</span></h3><span>最近记录在前</span></div>
+                ${meetingSelectionHistory(info.selected_details)}
+            </section>
+            <footer class="meeting-card-footer">
+                ${crossRule}
+                <details class="meeting-candidates" id="meetingCandidates-${type}"><summary><span><i class="bi bi-grid" aria-hidden="true"></i> 候选部门 <strong>${info.candidates.length}</strong></span><span class="meeting-candidates-toggle">查看<i class="bi bi-chevron-down" aria-hidden="true"></i></span></summary>
+                    <div class="meeting-candidate-chips">${meetingBadges(info.candidates)}</div>
+                </details>
+            </footer>
+    </article>`;
 }
 
 async function drawMeetingDepartments(type, button) {
-    const card = button.closest('.meeting-draw-card');
-    const cardButtons = card ? Array.from(card.querySelectorAll('button')) : [button];
-    cardButtons.forEach(item => item.disabled = true);
+    if (meetingDrawBusy) return;
+    setMeetingDrawBusy(true);
     const original = button.innerHTML;
     const resultBox = document.getElementById(`meetingResult-${type}`);
+    const resultLabel = document.getElementById(`meetingResultLabel-${type}`);
+    const originalResult = resultBox.innerHTML;
+    const originalLabel = resultLabel.textContent;
     const candidates = (meetingDrawStateCache[type] && meetingDrawStateCache[type].candidates) || [];
+    let ticker;
+    button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> 正在抽签…';
+    resultBox.setAttribute('aria-busy', 'true');
     try {
         const response = await fetch('/innovation/api/meeting_draw/draw', {
             method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({meeting_type: type})
         });
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || '抽签失败');
-        resultBox.classList.add('is-drawing');
-        const startedAt = Date.now();
-        const ticker = setInterval(() => {
-            const shuffled = [...candidates].sort(() => Math.random() - 0.5).slice(0, 2);
-            resultBox.innerHTML = shuffled.map(name =>
-                `<span class="badge bg-secondary meeting-department-badge">${escapeMeetingText(name)}</span>`).join('');
-            const secondsLeft = Math.max(1, Math.ceil((3000 - (Date.now() - startedAt)) / 1000));
-            button.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>抽签中 ${secondsLeft}s`;
-        }, 90);
-        await new Promise(resolve => setTimeout(resolve, 3000));
-        clearInterval(ticker);
+        resultLabel.textContent = '正在抽签';
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            resultBox.classList.add('is-drawing');
+            const startedAt = Date.now();
+            ticker = setInterval(() => {
+                const shuffled = [...candidates].sort(() => Math.random() - 0.5).slice(0, 2);
+                resultBox.innerHTML = meetingResultMarkup(shuffled);
+                const secondsLeft = Math.max(1, Math.ceil((3000 - (Date.now() - startedAt)) / 1000));
+                button.innerHTML = `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>抽签中 ${secondsLeft}s`;
+            }, 90);
+            await new Promise(resolve => setTimeout(resolve, 3000));
+            clearInterval(ticker);
+        }
         resultBox.classList.remove('is-drawing');
-        document.getElementById(`meetingResult-${type}`).innerHTML = data.winners.map(name =>
-            `<span class="badge bg-primary meeting-department-badge">${escapeMeetingText(name)}</span>`).join('');
+        resultBox.innerHTML = meetingResultMarkup(data.winners);
+        resultLabel.textContent = '最近一次抽中';
+        resultBox.setAttribute('aria-busy', 'false');
         button.innerHTML = original;
         meetingDrawMessage(`抽中：${data.winners.join('、')}`, 'success');
-        setTimeout(loadMeetingDrawState, 600);
+        await loadMeetingDrawState(true);
+        const nextButton = document.getElementById(`meetingDraw-${type}`);
+        (nextButton?.disabled ? document.getElementById(`meetingRound-${type}`) : nextButton)?.focus({preventScroll: true});
     } catch (error) {
-        resultBox.classList.remove('is-drawing');
+        resultBox.innerHTML = originalResult;
+        resultLabel.textContent = originalLabel;
         meetingDrawMessage(error.message, 'error');
-        cardButtons.forEach(item => item.disabled = false);
+    } finally {
+        clearInterval(ticker);
+        resultBox.classList.remove('is-drawing');
+        resultBox.setAttribute('aria-busy', 'false');
         button.innerHTML = original;
+        setMeetingDrawBusy(false);
     }
 }
 
 async function startMeetingNewRound(type) {
+    if (meetingDrawBusy) return;
     if (!confirm('确定为该会议开启新一轮吗？本轮已抽记录会保留，但不再参与排除。')) return;
+    setMeetingDrawBusy(true);
     try {
         const response = await fetch('/innovation/api/meeting_draw/new_round', {
             method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({meeting_type: type})
@@ -1067,14 +1126,18 @@ async function startMeetingNewRound(type) {
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || '操作失败');
         meetingDrawMessage(data.message, 'success');
-        loadMeetingDrawState();
+        await loadMeetingDrawState(true);
     } catch (error) {
         meetingDrawMessage(error.message, 'error');
+    } finally {
+        setMeetingDrawBusy(false);
     }
 }
 
 async function cancelMeetingDraw(type) {
+    if (meetingDrawBusy) return;
     if (!confirm('确定取消该会议最近一次抽签吗？抽中的两个部门将重新进入候选池。')) return;
+    setMeetingDrawBusy(true);
     try {
         const response = await fetch('/innovation/api/meeting_draw/cancel', {
             method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({meeting_type: type})
@@ -1082,9 +1145,11 @@ async function cancelMeetingDraw(type) {
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || '取消失败');
         meetingDrawMessage(`${data.message}：${(data.departments || []).join('、')}`, 'success');
-        loadMeetingDrawState();
+        await loadMeetingDrawState(true);
     } catch (error) {
         meetingDrawMessage(error.message, 'error');
+    } finally {
+        setMeetingDrawBusy(false);
     }
 }
 

@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WEB_SOURCE = (ROOT / "innovation" / "web_app.py").read_text(encoding="utf-8")
 MANAGE_SOURCE = (ROOT / "innovation" / "templates" / "manage.html").read_text(encoding="utf-8")
+MEETING_CSS = (ROOT / "innovation" / "static" / "css" / "meeting-draw.css").read_text(encoding="utf-8")
 BLUEPRINT_SOURCE = (ROOT / "innovation" / "innovation_blueprint.py").read_text(encoding="utf-8")
 
 
@@ -38,7 +39,7 @@ class InnovationMeetingDrawTests(unittest.TestCase):
         self.assertIn("/innovation/api/meeting_draw/cancel", MANAGE_SOURCE)
         self.assertIn("info.latest_result", MANAGE_SOURCE)
         self.assertIn("setTimeout(resolve, 3000)", MANAGE_SOURCE)
-        self.assertIn("meetingDrawShimmer", MANAGE_SOURCE)
+        self.assertIn("meetingDrawShimmer", MEETING_CSS)
         self.assertIn("抽签中 ${secondsLeft}s", MANAGE_SOURCE)
         self.assertIn("meetingSelectionHistory(info.selected_details)", MANAGE_SOURCE)
         self.assertIn("selected_at", WEB_SOURCE)

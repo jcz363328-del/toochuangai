@@ -4921,6 +4921,24 @@ def innovation_star_media_file(filename):
     safe_name = os.path.basename(str(filename or '').replace('/', os.sep))
     if not safe_name or safe_name != filename:
         return jsonify({'error': '文件不存在'}), 404
+    if request.args.get('thumbnail') == '1':
+        from core.annual_moment_thumbnails import cached_thumbnail, resolve_source
+        from PIL import Image, UnidentifiedImageError
+
+        try:
+            source = resolve_source(INNOVATION_STAR_MEDIA_FOLDER, safe_name, INNOVATION_STAR_IMAGE_EXTENSIONS)
+        except (OSError, ValueError):
+            return jsonify({'error': '图片不存在'}), 404
+        try:
+            thumbnail = cached_thumbnail(source, os.path.join(INNOVATION_STAR_MEDIA_FOLDER, '.thumbnails'))
+            response = send_file(thumbnail, mimetype='image/jpeg', conditional=True, max_age=3600)
+            response.headers['Cache-Control'] = 'private, max-age=3600'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            response.vary.add('Cookie')
+            return response
+        except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
+            # Never fall back to downloading a large original in the listing.
+            return jsonify({'error': '缩略图暂时无法生成，请打开原图查看'}), 503
     try:
         return send_from_directory(
             INNOVATION_STAR_MEDIA_FOLDER,

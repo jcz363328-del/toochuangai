@@ -9,19 +9,20 @@
 {% set star_titles = {'excellent': '创新星鉴', 'rank': '创新星榜', 'share': '创新星享', 'talk': '创新星说'} %}
 {% set star_descriptions = {'excellent': '从优秀提案中，发现值得借鉴的实践与方法', 'rank': '记录每一份创新贡献，让好想法被看见', 'share': '分享实践经验，让好方法在团队中流动', 'talk': '用影像记录探索，听见创新背后的故事'} %}
 {% set star_icons = {'excellent': 'lightbulb', 'rank': 'trophy', 'share': 'images', 'talk': 'play-btn'} %}
-<link href="{{ url_for('innovation.static', filename='css/star-workspace.css') }}?v=20261210-images" rel="stylesheet">
-<div class="star-workspace">
+<link href="{{ url_for('innovation.static', filename='css/star-workspace.css') }}?v=20261210-thumbnails" rel="stylesheet">
+{% if star_section == 'share' %}<link href="{{ url_for('innovation.static', filename='css/star-honor-wall.css') }}?v=20261210-honor" rel="stylesheet">{% endif %}
+<div class="star-workspace{{ ' star-honor-workspace' if star_section == 'share' else '' }}">
     <header class="star-page-header">
         <div class="star-page-heading">
-            <span class="star-page-icon" aria-hidden="true"><i class="bi bi-{{ star_icons[star_section] }}"></i></span>
-            <div><span class="star-eyebrow">创新星主场</span><h1>{{ star_titles[star_section] }}</h1><p>{{ star_descriptions[star_section] }}</p></div>
+            <span class="star-page-icon" aria-hidden="true"><i class="bi bi-{{ 'award' if star_section == 'share' else star_icons[star_section] }}"></i></span>
+            <div><span class="star-eyebrow">{{ '创新星主场 · 创新星享' if star_section == 'share' else '创新星主场' }}</span><h1>{{ '创新光荣墙' if star_section == 'share' else star_titles[star_section] }}</h1><p>{{ '记录优秀实践，致敬每一位创新分享者' if star_section == 'share' else star_descriptions[star_section] }}</p></div>
         </div>
         {% if can_add_star_content %}
         <button class="btn btn-primary star-add-button" type="button" data-bs-toggle="modal" data-bs-target="#starUploadModal"><i class="bi bi-plus-lg" aria-hidden="true"></i> 添加内容</button>
         {% endif %}
     </header>
     <div class="star-toolbar">
-        <div><strong id="starResultCount" role="status" aria-live="polite"></strong><span class="star-toolbar-hint">{{ '精选 50 分提案' if star_section == 'excellent' else '最新发布在前' }}</span></div>
+        <div><strong id="starResultCount" role="status" aria-live="polite"></strong><span class="star-toolbar-hint">{{ '精选 50 分提案' if star_section == 'excellent' else '每一份实践，都值得被看见' if star_section == 'share' else '最新发布在前' }}</span></div>
         <label class="star-search"><i class="bi bi-search" aria-hidden="true"></i><input id="starSearch" class="form-control" type="search" aria-label="搜索当前页面内容" placeholder="{{ '搜索提案、部门或姓名' if star_section == 'excellent' else '搜索内容或作者' }}" data-search-target="#tab-{{ star_section }}"></label>
     </div>
     <div class="star-empty star-search-empty" id="starSearchEmpty" hidden><i class="bi bi-search" aria-hidden="true"></i><h2>没有找到相关内容</h2><p>试试其他关键词</p><button class="btn btn-outline-primary btn-sm" type="button" data-clear-search>清空搜索</button></div>
@@ -118,6 +119,24 @@
     </section>
 </div>
 
+<div class="modal fade star-image-modal" id="starImageModal" tabindex="-1" aria-labelledby="starImageModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div><h2 class="modal-title" id="starImageModalTitle">图片预览</h2><span id="starImagePosition"></span></div>
+                <div class="star-image-modal-actions"><a id="starImageOriginalLink" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">打开原图 <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="关闭图片预览"></button></div>
+            </div>
+            <div class="star-image-stage" id="starImageStage" data-state="loading">
+                <img id="starImagePreview" alt="当前图片预览">
+                <img id="starImageOriginal" alt="当前图片原图" decoding="async">
+                <button class="star-image-nav star-image-prev" id="starImagePrev" type="button" aria-label="上一张图片"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+                <button class="star-image-nav star-image-next" id="starImageNext" type="button" aria-label="下一张图片"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+                <div class="star-image-view-status" role="status"><span id="starImageLoadStatus">正在加载原图…</span><button id="starImageRetry" class="btn btn-sm btn-light" type="button" hidden>重新加载原图</button></div>
+            </div>
+        </div>
+    </div>
+</div>
+
 {% if can_add_star_content %}
 <div class="modal fade star-upload-modal" id="starUploadModal" tabindex="-1" aria-labelledby="starUploadModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -206,6 +225,6 @@ const STAR_PAGE = {
     addUrl: {{ url_for('innovation.innovation_add_star_content') | tojson }}
 };
 </script>
-<script src="{{ url_for('innovation.static', filename='js/star-workspace.js') }}?v=20261209"></script>
+<script src="{{ url_for('innovation.static', filename='js/star-workspace.js') }}?v=20261210-thumbnails"></script>
 <script src="{{ url_for('innovation.static', filename='js/star-content.js') }}?v=20261210-images"></script>
 {% endblock %}

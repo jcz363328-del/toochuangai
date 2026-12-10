@@ -54,6 +54,7 @@ talk = [dict(id=3, copy='创新周年纪 | 看见每一次探索，聚力突破�
 leaders = load_points_leaderboard(lambda sql: [('测试成员甲', 860), ('测试成员乙', 590), ('测试成员丙', 510), ('并列第三名', 510), ('测试成员丁', 470)])
 state = dict(admin=True, empty=False, rank_error=False)
 errors, media_requests, writes = [], [], []
+media_urls = []
 
 with sync_playwright() as runtime:
     executable = os.environ.get('INNOVATION_TEST_BROWSER')
@@ -105,6 +106,7 @@ with sync_playwright() as runtime:
             route.fulfill(path=str(ROOT / 'innovation/static' / path.removeprefix('/innovation/static/')))
         elif path.startswith('/innovation/innovation_star_media/'):
             media_requests.append(path)
+            media_urls.append(request.url)
             if path.endswith('/sample.svg'):
                 route.fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#eaf0ff"/><path d="M200 350L400 150L600 350" fill="none" stroke="#a4b6e5" stroke-width="40"/></svg>')
             elif path.endswith('/sample.webm'):
@@ -160,6 +162,26 @@ with sync_playwright() as runtime:
     expect(page.locator('#tab-share .star-media[data-state="error"]')).to_have_count(1)
     expect(page.locator('#tab-share .star-media[data-state="ready"]')).to_have_count(2)
     assert not any('video' in path for path in media_requests)
+    assert all('thumbnail=1' in url for url in media_urls), 'Listing must request thumbnails only'
+    expect(page.get_by_role('heading', name='创新光荣墙', exact=True)).to_be_visible()
+    expect(page.locator('.honor-entry')).to_have_count(2)
+    # Clicking opens the original on demand; the other original is not preloaded.
+    before = len(media_urls)
+    page.locator('#tab-share .star-image-link').nth(1).click()
+    expect(page.locator('#starImageModal')).to_be_visible()
+    expect(page.locator('#starImageModal')).to_have_css('opacity', '1')
+    expect(page.locator('#starImageStage')).to_have_attribute('data-state', 'ready')
+    expect(page.locator('#starImagePosition')).to_have_text('2 / 2')
+    assert any('thumbnail=' not in url for url in media_urls[before:])
+    expect(page.locator('#starImageNext')).to_be_disabled()
+    page.locator('#starImagePrev').click()
+    expect(page.locator('#starImageStage')).to_have_attribute('data-state', 'error')
+    expect(page.locator('#starImageRetry')).to_be_visible()
+    page.locator('#starImageNext').click()
+    expect(page.locator('#starImageStage')).to_have_attribute('data-state', 'ready')
+    page.keyboard.press('Escape')
+    expect(page.locator('#starImageModal')).to_be_hidden()
+    expect(page.locator('#tab-share .star-image-link').nth(1)).to_be_focused()
     page.locator('#tab-share .star-edit-button').first.click()
     expect(page.locator('#starEditModal')).to_be_visible()
     expect(page.locator('#starEditCopy')).to_have_value(share[0]['copy'])
@@ -207,6 +229,7 @@ with sync_playwright() as runtime:
     page.locator('#starEditModal').get_by_role('button', name='取消', exact=True).click()
     expect(page.locator('#starEditModal')).to_be_hidden()
     assert len(writes) == 3, 'Cancel must not submit an edit'
+    expect(page.locator('.modal-backdrop')).to_have_count(0)
     page.screenshot(path=str(OUT / 'share-desktop.png'), full_page=True)
 
     go('talk')
@@ -257,6 +280,15 @@ with sync_playwright() as runtime:
             assert page.locator('h1').bounding_box()['y'] < 150
             if width == 390:
                 page.screenshot(path=str(OUT / (section + '-mobile.png')), full_page=True)
+                if section == 'share':
+                    page.locator('#tab-share .star-image-link').first.click()
+                    expect(page.locator('#starImageModal')).to_have_css('opacity', '1')
+                    expect(page.locator('#starImageStage')).to_have_attribute('data-state', 'ready')
+                    assert page.locator('#starImageModal .modal-content').evaluate('(element) => element.scrollWidth <= element.clientWidth')
+                    page.screenshot(path=str(OUT / 'image-preview-mobile.png'))
+                    page.get_by_role('button', name='关闭图片预览').click()
+                    expect(page.locator('#starImageModal')).to_be_hidden()
+                    expect(page.locator('.modal-backdrop')).to_have_count(0)
     page.set_viewport_size({'width': 390, 'height': 844})
     go('share')
     page.locator('#tab-share .star-edit-button').first.click()

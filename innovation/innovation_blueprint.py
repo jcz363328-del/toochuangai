@@ -32,12 +32,17 @@ from innovation.specials import (
     submit_special_idea, review_special_idea,
     adopt_special_idea, reject_special_idea,
 )
+from innovation.voice_assistant import voice_config, voice_transcribe, voice_draft
 
 # 创建创新系统蓝图，指定模板和静态文件路径
 innovation_bp = Blueprint('innovation', __name__, 
                          url_prefix='/innovation',
                          template_folder='templates',
                          static_folder='static')
+
+innovation_bp.add_url_rule('/api/voice/config', 'voice_config', voice_config, methods=['GET'])
+innovation_bp.add_url_rule('/api/voice/transcribe', 'voice_transcribe', voice_transcribe, methods=['POST'])
+innovation_bp.add_url_rule('/api/voice/draft', 'voice_draft', voice_draft, methods=['POST'])
 
 # 将创新系统的所有路由添加到蓝图中
 @innovation_bp.route('/mobile')

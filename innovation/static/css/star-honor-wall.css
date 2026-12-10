@@ -1,0 +1,58 @@
+/* Warm gallery treatment only for the share section. */
+.star-honor-workspace { --honor-gold: #a47b37; --honor-line: #eae1d0; max-width: 1500px; }
+.star-honor-workspace .star-page-header { position: relative; overflow: hidden; padding: 26px 28px; margin: 0 0 24px; border: 1px solid #e9dec9; border-radius: 16px; background: linear-gradient(110deg, #fffdf8, #f8f1e2); }
+.star-honor-workspace .star-page-header::after { content: ""; position: absolute; right: 120px; top: -115px; width: 320px; height: 320px; border: 1px solid #c7ab6b20; border-radius: 50%; box-shadow: 0 0 0 22px #c7ab6b08, 0 0 0 44px #c7ab6b06; pointer-events: none; }
+.star-honor-workspace .star-page-heading, .star-honor-workspace .star-add-button { position: relative; z-index: 1; }
+.star-honor-workspace .star-page-icon { height: 68px; flex-basis: 68px; border: 1px solid #dfc68e; outline: 1px solid #ecdfbf; outline-offset: 4px; border-radius: 50%; background: #fbf2dd; color: #b88c3e; font-size: 35px; }
+.star-honor-workspace .star-page-heading { gap: 22px; }
+.star-honor-workspace .star-eyebrow { color: #ab9367; font-size: 11px; letter-spacing: 1px; }
+.star-honor-workspace .star-page-heading h1 { color: #5c492b; font-size: 29px; letter-spacing: 2px; }
+.star-honor-workspace .star-page-heading p { color: #9a8768; margin-top: 9px; font-size: 12px; }
+body.innovation-app .star-honor-workspace .star-add-button { background: #a88443; border-color: #a88443; box-shadow: 0 3px 8px #a8844315; }
+body.innovation-app .star-honor-workspace .star-add-button:hover { background: #957237; border-color: #957237; }
+.star-honor-workspace .star-toolbar { margin-bottom: 20px; padding: 0 2px; }
+.star-honor-workspace .star-toolbar strong { color: #7b6c52; }
+.star-honor-workspace .star-toolbar-hint { color: #a89c87; }
+.star-honor-workspace .star-search input { border-color: #e5dfd3; background: #fffefb; }
+.honor-wall { gap: 24px; align-items: stretch; }
+.honor-entry { position: relative; display: flex; flex-direction: column; border: 1px solid var(--honor-line); border-top: 3px solid #d2b77f; border-radius: 13px; background: #fffefa; box-shadow: 0 5px 16px #5d4a2410; }
+.honor-entry .star-entry-body { padding: 16px 20px 14px; }
+.honor-entry .star-entry-kicker { margin: 0; align-items: center; color: #ad9c7f; font-size: 10px; }
+.honor-entry .star-entry-kicker > span:first-child { display: inline-flex; align-items: center; gap: 6px; color: #ab8547; font-size: 11px; font-weight: 600; letter-spacing: 1px; }
+.honor-entry .star-entry-kicker > span:first-child > i { font-size: 17px; }
+.honor-entry .star-image-grid { padding: 0 18px; gap: 12px; }
+.honor-entry .star-media-image { height: 240px; padding: 6px; background: #f2eee5; border: 1px solid #e8e0d1; border-radius: 6px; }
+.honor-entry .star-image-link { position: relative; background: #fff; }
+.honor-entry .star-image { background: #fff; }
+.honor-entry .star-image-zoom { background: #665538c7; }
+.honor-entry .star-media[data-state="error"] { height: 240px; border-style: solid; background: #f6f2e9; }
+.honor-entry .star-media-status { color: #a08f72; }
+.honor-entry .star-media-status > i { color: #c4af88; }
+.honor-entry .star-media-recovery .btn { color: #a47b37; }
+.honor-entry .star-media-recovery .btn-outline-primary { border-color: #d9c59f; background: #fffdf8; }
+.honor-entry-caption { padding: 20px 24px 22px; text-align: center; flex: 1; }
+.honor-caption-ornament { display: flex; align-items: center; justify-content: center; gap: 10px; color: #c6a769; font-size: 10px; margin-bottom: 11px; }
+.honor-caption-ornament::before, .honor-caption-ornament::after { content: ""; width: 36px; height: 1px; background: #ddcaa2; }
+.honor-entry .star-copy { color: #5b4d36; font-size: 16px; font-weight: 600; line-height: 1.85; }
+.honor-entry .star-entry-footer { padding: 12px 18px; border-color: #f0e9db; background: #fcfaf4; }
+.honor-entry .star-meta { color: #a09179; font-size: 11px; }
+.honor-entry .star-author-avatar { color: #ad9160; background: #f1e9d8; }
+.honor-entry .star-item-actions .btn { border-color: #eae2d1; color: #a28a60; background: #fffef9; }
+.honor-entry .star-item-actions .star-delete-button:hover { color: #c14e4e; background: #fff6f6; }
+.star-honor-workspace .star-empty { background: #fffefa; border-color: #eae1d0; }
+@media (min-width: 1600px) { .honor-entry .star-media-image, .honor-entry .star-media[data-state="error"] { height: 260px; } }
+@media (max-width: 767px) {
+    .star-honor-workspace .star-page-header { padding: 20px 18px; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    .star-honor-workspace .star-page-heading { gap: 16px; }
+    .star-honor-workspace .star-page-icon { flex-basis: 48px; height: 48px; font-size: 25px; }
+    .star-honor-workspace .star-page-heading h1 { font-size: 24px; }
+    .star-honor-workspace .star-page-heading p { font-size: 11px; line-height: 1.7; }
+    .star-honor-workspace .star-toolbar-hint { font-size: 11px; }
+    .honor-wall { gap: 18px; }
+    .honor-entry .star-entry-body { padding: 12px 14px; }
+    .honor-entry .star-image-grid { padding: 0 12px; gap: 8px; }
+    .honor-entry .star-media-image, .honor-entry .star-media[data-state="error"] { height: 175px; padding: 4px; }
+    .honor-entry-caption { padding: 16px 16px 18px; }
+    .honor-entry .star-copy { font-size: 14px; line-height: 1.85; }
+    .honor-entry .star-entry-footer { padding: 10px 14px; }
+}

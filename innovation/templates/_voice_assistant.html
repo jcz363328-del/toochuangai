@@ -1,0 +1,44 @@
+<div id="innovationVoice" data-user="{{ session.get('feishu_user_id', '') }}" data-submit-url="{{ url_for('innovation.innovation_submit', type='normal') }}">
+    <button type="button" class="iv-launcher" id="ivLaunch" aria-haspopup="dialog" aria-controls="ivDialog" aria-label="Doge 语音提案助手">
+        <span class="iv-bubble">有想法？跟我说</span>
+        <span class="iv-pet" aria-hidden="true"></span>
+        <span class="iv-launch-label"><i class="bi bi-mic-fill" aria-hidden="true"></i> 语音提案</span>
+    </button>
+    <dialog id="ivDialog" class="iv-dialog" aria-labelledby="ivTitle" aria-describedby="ivDescription">
+        <div class="iv-header">
+            <span class="iv-pet iv-pet-small" aria-hidden="true"></span>
+            <div><small>你的创新搭子 · Doge</small><h2 id="ivTitle">把好想法，说出来</h2></div>
+            <button type="button" id="ivClose" class="iv-icon-button" aria-label="关闭语音助手"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </div>
+        <div class="iv-body">
+            <p id="ivDescription" class="iv-intro">说说遇到的问题和你的解决思路，我来帮你整理成提案。</p>
+            <ol class="iv-steps" aria-label="提案流程"><li class="is-current" id="ivStepInput"><b>1</b> 说出想法</li><li id="ivStepReview"><b>2</b> 检查草稿</li><li><b>3</b> 确认提交</li></ol>
+            <div id="ivStatus" class="iv-status" role="status" aria-live="polite" hidden></div>
+            <section id="ivInputView">
+                <div class="iv-record-area">
+                    <button type="button" id="ivRecord" class="iv-record" aria-label="开始录音"><i class="bi bi-mic-fill" aria-hidden="true"></i></button>
+                    <strong id="ivRecordLabel">点击开始录音</strong>
+                    <span id="ivTimer">每次最多 2 分钟</span>
+                    <div class="iv-sound" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                </div>
+                <p class="iv-privacy">点击录音后才会开启麦克风，音频将发送至语音识别服务，仅用于本次转写。</p>
+                <label for="ivTranscript" class="iv-label">我的想法 <span>也可以直接输入或修改</span></label>
+                <textarea id="ivTranscript" rows="5" maxlength="8000" placeholder="例如：每周核对订单要花很多时间，还容易漏单。我想让系统自动对比订单和发货记录，把异常单独列出来……"></textarea>
+                <div class="iv-input-actions"><button type="button" class="iv-text-button" id="ivRetry" hidden>重新识别这段录音</button><span id="ivCharacterCount">0 / 8000</span></div>
+                <div class="iv-footer"><button type="button" id="ivClear" class="iv-secondary">清空草稿</button><button type="button" id="ivGenerate" class="iv-primary"><i class="bi bi-stars" aria-hidden="true"></i> 整理成提案</button></div>
+            </section>
+            <form id="ivReviewView" hidden>
+                <p class="iv-review-note"><i class="bi bi-pencil-square" aria-hidden="true"></i> 这是待确认的草稿，你可以直接修改。</p>
+                <label for="ivDraftTitle" class="iv-label">提案标题</label>
+                <input id="ivDraftTitle" name="title" maxlength="100" required placeholder="用一句话概括你的创新想法">
+                <label for="ivDraftProblem" class="iv-label">解决的问题</label>
+                <textarea id="ivDraftProblem" name="problem" rows="4" maxlength="3000" required placeholder="还没有听到具体问题，请补充现状和影响"></textarea>
+                <label for="ivDraftSolution" class="iv-label">处理方案</label>
+                <textarea id="ivDraftSolution" name="solution" rows="4" maxlength="3000" required placeholder="还没有听到处理方案，请补充你的解决思路"></textarea>
+                <label class="iv-confirm"><input type="checkbox" id="ivConfirmed" required><span>我已核对以上内容，确认带入提案表单</span></label>
+                <p class="iv-next-hint">下一步选择承接部门和创新类别，再由你正式提交。</p>
+                <div class="iv-footer"><button type="button" id="ivBack" class="iv-secondary">返回修改想法</button><button type="submit" id="ivTransfer" class="iv-primary" disabled>确认，填写提案 <i class="bi bi-arrow-right" aria-hidden="true"></i></button></div>
+            </form>
+        </div>
+    </dialog>
+</div>
