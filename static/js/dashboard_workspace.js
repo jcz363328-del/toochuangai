@@ -17,7 +17,7 @@
     workspace.textContent = '正在加载功能目录…';
     content.append(workspace);
     const sources = Array.from(document.querySelectorAll('.nav-item[data-menu][data-href]')).filter(item => item.dataset.allowed !== 'false' && item.dataset.href);
-    const innovationSource = document.querySelector('[data-menu="创新提案管理"][data-href]');
+    const innovationSource = sources.find(item => item.dataset.menu === '创新提案管理');
     const departments = new Set(['tk_project_group', 'tech_dept', 'visual_design_dept', 'photography_dept', 'ai_dept', 'warehouse_group', 'procurement_dept', 'general_office', 'rd_dept', 'finance_dept', 'hr_admin_dept', 'newcomer_group', 'shenzhen_dept']);
     const operations = new Set(['operation_dept_1', 'operation_dept_2', 'operation_dept_3', 'operation_dept_6', 'operation_dept_7']);
     operations.add('newcomer_group');
@@ -59,7 +59,17 @@
             ? !hiddenDefaults().includes(item.menu)
             : saved().some(value => value.id === item.id);
     }
-    const currentItems = Array.from(groups.values()).flatMap(group => group.items || group.sources.map(entry).filter(Boolean));
+    // The overview also has legacy links outside the department catalog. Prefer
+    // the configured card (including its current permission) over those aliases.
+    const assigned = new Map(Array.from(groups.values()).flatMap(group => group.items || [])
+        .filter(item => item.assigned).map(item => [item.href, item]));
+    function businessItems(group) {
+        return group.sources.map(entry).filter(Boolean).map(item => {
+            const placed = assigned.get(item.href);
+            return placed ? {...placed, overviewVisible: item.overviewVisible} : item;
+        });
+    }
+    const currentItems = Array.from(groups.values()).flatMap(group => group.items || businessItems(group));
     const aiFeatureTargets = new Set((groups.get('ai_dept')?.items || []).map(item => {
         const url = new URL(item.href, location.href);
         url.searchParams.delete('source');
@@ -150,7 +160,7 @@
             else {
                 const targets = key === 'overview' ? Array.from(groups.entries()).filter(([name]) => !['overview', 'favorites', 'ai_dept'].includes(name)) : [[key, groups.get(key)]];
                 for (const [name, group] of targets) {
-                    if (name === 'business') items.push(...group.sources.map(entry).filter(Boolean));
+                    if (name === 'business') items.push(...businessItems(group));
                     else if (group.items) {
                         items.push(...group.items);
                         if (group.errors.length) { notice.textContent = '部分部门功能加载失败，请刷新重试；已加载的功能仍可使用。'; notice.hidden = false; }

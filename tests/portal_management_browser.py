@@ -1,0 +1,201 @@
+"""Run with .venv/Scripts/python.exe tests/portal_management_browser.py.
+
+Render only the Flask template. Every browser request is handled in memory.
+"""
+
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from flask import Flask, render_template, session
+from playwright.sync_api import expect, sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EDGE = Path('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe')
+ORIGIN = 'https://portal.test'
+TOKEN = 'fixture-only'
+CONFLICT = '其他管理员已修改此项，请刷新后重新编辑。'
+
+
+def template():
+    app = Flask(__name__, root_path=str(ROOT))
+    app.secret_key = 'fixture-only'
+    with app.test_request_context('/permission_management'):
+        session['permission_csrf'] = TOKEN
+        return render_template('主站/permission_management.html', return_url='/ai_modules',
+                               return_label='返回AI部功能')
+
+
+class MockPortal:
+    def __init__(self):
+        self.html = template()
+        self.writes = []
+        self.rule = dict(id=26, function_name='review_analysis', name='差评分析系统', description='查看商品差评',
+                         departments=['运营部'], users=[], enabled=True, version='v1')
+        self.card = dict(name='差评分析', href='/review_analysis', defaults=['ops'], groups=['ops'],
+                         custom=False, version='c1', rules=['review_analysis'], aliases=['评论分析'])
+        self.catalog = dict(
+            rules=[self.rule, dict(self.rule, id=27, function_name='public_news', name='公司公告',
+                                   departments=['all'])],
+            cards=[self.card],
+            departments=['运营部', '研发部', '财务部'],
+            groups=[dict(key='ops', name='运营部'), dict(key='rd', name='研发部'), dict(key='ai', name='AI部')],
+            members=[dict(id='ou_wang', name='王小明'), dict(id='ou_chen', name='陈乐')],
+        )
+        self.access = dict(function_name='review_analysis', name='差评分析系统',
+                           has_permission=False, override_state=None)
+        self.person = dict(user_id='ou_chen', name='陈乐', departments=['财务部'], permissions=[self.access])
+
+    def respond(self, route):
+        request = route.request
+        url = urlsplit(request.url)
+        assert url.netloc == 'portal.test', request.url
+        if url.path == '/permission_management':
+            return route.fulfill(body=self.html, content_type='text/html; charset=utf-8')
+        if url.path.startswith('/static/'):
+            return route.fulfill(path=ROOT / url.path.lstrip('/'))
+        if url.path == '/favicon.ico':
+            return route.fulfill(status=204)
+        endpoint = url.path.removeprefix('/api/admin/')
+        if request.method == 'GET':
+            if endpoint == 'permission_overview':
+                data = dict(summary=dict(user_count=0, grant_count=0, deny_count=0), recent=[])
+            else:
+                assert endpoint == 'portal_settings', endpoint
+                data = self.catalog
+            return route.fulfill(json=dict(success=True, data=data))
+
+        assert request.method == 'POST' and request.headers.get('x-permission-csrf') == TOKEN
+        body = request.post_data_json
+        if endpoint == 'search_user':
+            assert body['search_value'] in ('陈乐', 'ou_chen')
+            return route.fulfill(json=dict(success=True, data=self.person))
+        self.writes.append((endpoint, body))
+        if endpoint == 'portal_settings':
+            if body['type'] == 'rule':
+                assert body['id'] == self.rule['id'] and body['version'] == self.rule['version']
+                if body['version'] == 'v1':
+                    self.rule.update(version='v2', departments=['研发部'])
+                    return route.fulfill(status=409, json=dict(success=False, message=CONFLICT))
+                self.rule.update({key: body[key] for key in ('departments', 'users', 'enabled')}, version='v3')
+                return route.fulfill(json=dict(success=True, rule=self.rule))
+            assert body['type'] == 'placement' and body['href'] == self.card['href']
+            assert body['version'] == self.card['version']
+            groups = body['groups'] or self.card['defaults']
+            self.card.update(groups=groups, custom=groups != self.card['defaults'],
+                             version='c2' if groups != self.card['defaults'] else 'c1')
+            return route.fulfill(json=dict(success=True, card=self.card))
+        assert body['user_id'] == self.person['user_id'] and body['function_name'] == self.access['function_name']
+        mode = {'grant_permission': 'allow', 'revoke_permission': 'deny', 'reset_permission': None}[endpoint]
+        self.access.update(override_state=mode, has_permission=mode == 'allow')
+        route.fulfill(json=dict(success=True, message='已保存'))
+
+
+def check_rules(page, mock):
+    row = page.locator('tbody tr').filter(has_text='差评分析系统')
+    expect(row).to_contain_text('运营部')
+    page.locator('#state').select_option('public')
+    expect(page.locator('tbody tr')).to_have_count(1)
+    expect(page.locator('tbody')).to_contain_text('全体登录用户')
+    page.locator('#resetFilters').click()
+    row.get_by_text('设置权限').click()
+    page.locator('#enabled').uncheck()
+    expect(page.locator('#disableHint')).to_be_visible()
+    page.locator('#save').click()
+    expect(page.locator('#editError')).to_have_text(CONFLICT)
+    expect(page.locator('#enabled')).not_to_be_checked()
+    expect(row).to_contain_text('已启用')
+    page.locator('#cancel').click()
+    page.locator('#refresh').click()
+    expect(row).to_contain_text('研发部')
+
+    row.get_by_text('设置权限').click()
+    for picker, name in [('departmentPicker', '运营部'), ('memberPicker', '王小明')]:
+        section = page.locator('#' + picker)
+        section.locator('input[type=search]').fill(name)
+        section.locator('.option').filter(has_text=name).get_by_role('checkbox').check()
+    page.locator('#leader').check()
+    page.locator('#save').click()
+    expect(page.locator('#editor')).to_be_hidden()
+    expect(row).to_contain_text('王小明')
+    expect(row).to_contain_text('部门负责人')
+    assert set(mock.rule['departments']) == {'研发部', '运营部'}
+    assert set(mock.rule['users']) == {'ou_wang', '@department_leader'}
+    assert mock.rule['enabled'] and mock.rule['version'] == 'v3'
+
+
+def check_cards(page, mock):
+    page.locator('[data-tab=cards]').click()
+    page.locator('#query').fill('评论分析')
+    row = page.locator('tbody tr')
+    expect(row).to_contain_text('系统默认')
+    row.get_by_text('调整位置').click()
+    for label, checked in [('运营部', False), ('研发部', True), ('AI部', True)]:
+        page.locator('#destinations label').filter(has_text=label).get_by_role('checkbox').set_checked(checked)
+    page.locator('#save').click()
+    expect(row).to_contain_text('自定义')
+    assert set(mock.card['groups']) == {'ai', 'rd'}
+    page.locator('#department').select_option('ops')
+    expect(row).to_have_count(0)
+    page.locator('#department').select_option('rd')
+    expect(row).to_contain_text('AI部')
+    page.locator('#resetFilters').click()
+    row.get_by_text('调整位置').click()
+    page.locator('#restore').click()
+    page.locator('#save').click()
+    expect(row).to_contain_text('系统默认')
+    assert mock.card['groups'] == ['ops']
+    assert [body['type'] for _, body in mock.writes] == ['rule', 'rule', 'placement', 'placement']
+
+
+def check_person(page, mock):
+    page.locator('[data-tab=people]').click()
+    expect(page.locator('#memberSummary')).to_contain_text('最近调整')
+    page.locator('#member').fill('陈乐')
+    page.locator('#findMember button[type=submit]').click()
+    expect(page.locator('#memberSummary')).to_contain_text('陈乐')
+    row = page.locator('tbody tr')
+    for mode, label in [('allow', '单独授权'), ('deny', '单独禁用'), ('default', '遵循默认规则')]:
+        row.get_by_text('调整权限').click()
+        page.locator(f'input[name=override][value={mode}]').check()
+        page.locator('#save').click()
+        expect(row).to_contain_text(label)
+        expect(row).to_contain_text('已授权' if mode == 'allow' else '未授权')
+    assert [path for path, _ in mock.writes[4:]] == ['grant_permission', 'revoke_permission', 'reset_permission']
+
+
+def check_mobile(page):
+    page.set_viewport_size(dict(width=390, height=844))
+    for tab, action in [('people', '调整权限'), ('rules', '设置权限'), ('cards', '调整位置')]:
+        if tab != 'people':
+            page.locator(f'[data-tab={tab}]').click()
+        page.locator('tbody tr').first.get_by_text(action).click()
+        expect(page.locator('#editor')).to_be_visible()
+        expect(page.locator('#save')).to_be_in_viewport()
+        for selector in ('html', '.panel', '#tabs', '#editor', '.edit-body'):
+            assert page.locator(selector).evaluate('el => el.scrollWidth <= el.clientWidth + 1'), (tab, selector)
+        page.locator('#cancel').click()
+
+
+def main():
+    mock = MockPortal()
+    errors = []
+    with sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True, executable_path=os.getenv('PORTAL_TEST_BROWSER')
+                                          or (str(EDGE) if EDGE.exists() else None))
+        page = browser.new_page(viewport=dict(width=1366, height=900), service_workers='block')
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route('**/*', mock.respond)
+        page.goto(ORIGIN + '/permission_management')
+        check_rules(page, mock)
+        check_cards(page, mock)
+        check_person(page, mock)
+        check_mobile(page)
+        assert not errors, errors
+        browser.close()
+    print(f'权限管理桌面和手机测试通过，共模拟 {len(mock.writes)} 次保存，未连接数据库。')
+
+
+if __name__ == '__main__':
+    main()

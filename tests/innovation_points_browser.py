@@ -32,6 +32,7 @@ for filename, remote in CDN.items():
 
 fixture = InnovationSidebarTests()
 fixture.setUp()
+fixture.app.jinja_env.globals['can_manage_rewards'] = True
 harness = RewardApiHarness(fixture.app)
 harness.db.executemany('INSERT INTO 创新_奖品表 VALUES (?, ?, ?, ?, ?, ?, ?)', [
     (1, '创意笔记本', '记录每一个好想法', 20, 5, '/test-reward-1.svg', '办公用品'),
@@ -144,8 +145,14 @@ with sync_playwright() as runtime:
     expect(page.locator('.popular-reward')).to_have_count(3)
     expect(page.locator('.popular-reward h4')).to_have_text(['午后零食礼包', '便携音箱', '陶瓷马克杯'])
     expect(page.locator('.popular-reward-count strong')).to_have_text(['5', '4', '3'])
-    expect(page.locator('[data-popular-reward-id="3"] button')).to_be_disabled()
-    page.locator('[data-popular-reward-id="2"] button').click()
+    expect(page.locator('[data-popular-reward-id="3"] button.btn')).to_be_disabled()
+    page.locator('[data-popular-reward-id="2"] button.btn').click()
+    preview = page.locator('#rewardPreview')
+    page.locator('[data-popular-reward-id="2"] .reward-zoom').click()
+    expect(preview).to_be_visible()
+    expect(preview.locator('img')).to_have_attribute('alt', '午后零食礼包')
+    page.keyboard.press('Escape')
+    expect(preview).to_be_hidden()
     assert not writes
     page.screenshot(path=str(OUT / 'desktop.png'), full_page=True)
     page.locator('#allRewardCategories').check()
@@ -155,10 +162,16 @@ with sync_playwright() as runtime:
         assert image.evaluate('(image) => image.complete && image.naturalWidth > 0')
         assert image.evaluate('(image) => getComputedStyle(image).objectFit') == 'contain'
         assert image.bounding_box()['height'] >= 180
+    page.locator('[data-reward-id="1"] .reward-zoom img').click()
+    expect(preview).to_be_visible()
+    assert preview.locator('img').bounding_box()['height'] > 230
+    page.mouse.click(5, 5)
+    expect(preview).to_be_hidden()
+    assert not writes
     expect(page.locator('[data-reward-id="6"] .reward-image-fallback')).to_be_visible()
-    expect(page.locator('[data-reward-id="3"] button')).to_be_disabled()
-    expect(page.locator('[data-reward-id="4"] button')).to_have_text('积分不足')
-    expect(page.locator('[data-reward-id="6"] button')).to_be_enabled()
+    expect(page.locator('[data-reward-id="3"] button.btn')).to_be_disabled()
+    expect(page.locator('[data-reward-id="4"] button.btn')).to_have_text('积分不足')
+    expect(page.locator('[data-reward-id="6"] button.btn')).to_be_enabled()
     # One category at a time, including repeat clicks and refresh persistence.
     page.locator('input[data-category="零食礼包"]').check()
     expect(page.locator('.reward-card')).to_have_count(1)
@@ -191,7 +204,7 @@ with sync_playwright() as runtime:
     expect(page.locator('input[data-category="生活用品"]')).to_be_checked()
     page.get_by_role('button', name='重置筛选').click()
     # Exchange confirmation is cancelled; no exchange endpoint may be called.
-    page.locator('[data-reward-id="1"] button').click()
+    page.locator('[data-reward-id="1"] button.btn').click()
     assert not writes
 
     for width in (390, 768, 1024):

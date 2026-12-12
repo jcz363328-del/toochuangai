@@ -88,7 +88,9 @@
             {% endcall %}
             {% call nav_group('points', '积分与激励', 'gift', current_endpoint == 'innovation.innovation_points' or (current_endpoint == 'innovation.innovation_manage' and selected_section == 'rewards')) %}
                 {{ nav_link(url_for('innovation.innovation_points'), '个人积分与兑换', 'wallet2', active=current_endpoint == 'innovation.innovation_points', tracking='个人积分') }}
+{% if can_manage_rewards %}
                 {{ nav_link(url_for('innovation.innovation_manage', section='rewards'), '奖品管理', 'gift', active=current_endpoint == 'innovation.innovation_manage' and selected_section == 'rewards', tracking='奖品管理') }}
+{% endif %}
             {% endcall %}
         </nav>
         <div class="innovation-sidebar-footer">

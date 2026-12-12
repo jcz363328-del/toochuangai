@@ -20,7 +20,8 @@ from innovation.special_support import ensure_special_storage, special_subject_i
 from innovation.home_snapshots import read_snapshot
 import os
 from io import BytesIO  # 用于操作文件和目录
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for, send_from_directory, \
+from functools import wraps
+from flask import abort, g, Flask, render_template, request, jsonify, session, redirect, url_for, send_from_directory, \
     send_file  # 导入Flask核心模块，用于web开发，包括模块渲染，请求处理，json响应
 import re
 import json
@@ -1180,11 +1181,39 @@ def edit_innovation_star_content(item_id):
     })
 
 
+def _can_manage_rewards():
+    if not str(session.get('feishu_user_id') or '').strip():
+        return False
+    if not hasattr(g, 'innovation_reward_access'):
+        g.innovation_reward_access = special_subject_in_departments(('流程与AI部', '人力资源与行政部'))
+    return g.innovation_reward_access
+
+
+@app.context_processor
+def reward_access_context():
+    return {'can_manage_rewards': _can_manage_rewards()}
+
+
+def _reward_access_denied():
+    return jsonify(success=False, message='无权管理奖品'), 403
+
+
+def _require_reward_manager(view):
+    @wraps(view)
+    def guarded(*args, **kwargs):
+        if not _can_manage_rewards():
+            return _reward_access_denied()
+        return view(*args, **kwargs)
+    return guarded
+
+
 @app.route('/manage', endpoint='innovation.innovation_manage')
 def manage():
     """管理页面 - 所有已登录用户可访问。"""
     if not str(session.get('feishu_user_id') or '').strip():
         return redirect('/feishu/auth?next=' + quote(request.full_path.rstrip('?'), safe=''))
+    if request.args.get('section') == 'rewards' and not _can_manage_rewards():
+        abort(403)
     username = session.get('username', '')  # 获取会话中的用户名
 
     raw_name = session.get('feishu_user_name', '')
@@ -3835,11 +3864,12 @@ def get_user_points():
 @app.route('/api/get_rewards', methods=['GET'])
 def get_rewards():
     """获取奖品列表API"""
+    manage_mode = request.args.get('manage_mode', 'false').lower() == 'true'
+    if manage_mode and not _can_manage_rewards():
+        return _reward_access_denied()
     try:
-
         ensure_reward_status_storage()
         category = request.args.get('category')
-        manage_mode = request.args.get('manage_mode', 'false').lower() == 'true'
 
         # 根据实际表结构修改SQL查询
         sql = """
@@ -4700,6 +4730,7 @@ def export_data():
 
 # 奖品管理API（需要管理员权限）
 @app.route('/api/add_reward', methods=['POST'])
+@_require_reward_manager
 def add_reward():
     """添加新奖品API - 所有用户可访问"""
     try:
@@ -4729,6 +4760,7 @@ def add_reward():
 
 
 @app.route('/api/upload_reward_image', methods=['POST'])
+@_require_reward_manager
 def upload_reward_image():
     """上传奖品图片API - 所有用户可访问"""
     try:
@@ -4774,6 +4806,7 @@ def upload_reward_image():
 
 
 @app.route('/api/update_reward', methods=['POST'])
+@_require_reward_manager
 def update_reward():
     """更新奖品API - 所有用户可访问"""
     try:
@@ -4808,6 +4841,7 @@ def update_reward():
 
 
 @app.route('/api/delete_reward', methods=['POST'])
+@_require_reward_manager
 def delete_reward():
     """删除奖品API - 所有用户可访问"""
     try:
@@ -4848,6 +4882,7 @@ def delete_reward():
 
 
 @app.route('/api/add_reward_with_image', methods=['POST'])
+@_require_reward_manager
 def add_reward_with_image():
     """添加带图片的奖品API - 所有用户可访问"""
     try:

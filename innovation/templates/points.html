@@ -5,7 +5,7 @@
 <button class="btn btn-outline-primary btn-sm" type="button" onclick="loadUserPoints(); loadRewards();"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> 刷新</button>
 {% endblock %}
 {% block content %}
-<link href="{{ url_for('innovation.static', filename='css/points.css') }}?v=20261210-records" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/points.css') }}?v=20261212-preview" rel="stylesheet">
 <div class="points-page">
     <section class="points-overview" aria-label="我的积分">
         <div class="points-stat points-stat-balance">
@@ -68,8 +68,12 @@
         <div id="pointRecords"><p class="text-muted small">正在加载积分记录…</p></div>
     </section>
 </div>
+<dialog id="rewardPreview" class="reward-preview" aria-label="奖品大图">
+    <img alt="">
+    <button type="button" aria-label="关闭大图" autofocus>×</button>
+</dialog>
 {% endblock %}
 {% block scripts %}
 <script>const LOGGED_IN_USER = {{ (feishu_user_name or '') | tojson }};</script>
-<script src="{{ url_for('innovation.static', filename='js/points.js') }}?v=20261210-records"></script>
+<script src="{{ url_for('innovation.static', filename='js/points.js') }}?v=20261212-preview"></script>
 {% endblock %}

@@ -9,6 +9,17 @@ from department_permissions import FeishuPermissionManager
 
 class PermissionUserSearchPerformanceTests(unittest.TestCase):
     @patch("department_permissions.pytds.connect")
+    def test_permission_refresh_can_resolve_saved_member_when_feishu_is_unavailable(self, connect):
+        cursor = connect.return_value.cursor.return_value
+        cursor.fetchone.return_value = ("ou_fixture", "测试成员")
+        manager = FeishuPermissionManager()
+        manager.get_user_info_by_user_id = Mock(return_value=None)
+        manager.get_user_departments = Mock(return_value=[])
+        result = manager.search_user_by_id_or_email("ou_fixture")
+        self.assertEqual(result["user_id"], "ou_fixture")
+        self.assertEqual(cursor.execute.call_args.args[1], (1, "ou_fixture", 1, "ou_fixture"))
+
+    @patch("department_permissions.pytds.connect")
     def test_chinese_name_uses_local_mapping_before_feishu(self, connect):
         cursor = Mock()
         cursor.fetchone.return_value = ("ou_test_user", "蔡晶")

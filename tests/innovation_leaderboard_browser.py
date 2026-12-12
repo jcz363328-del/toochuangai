@@ -14,7 +14,7 @@ test = InnovationSidebarTests()
 test.setUp()
 leaders = load_points_leaderboard(lambda sql: [('测试成员' + str(number), 1000 - number * 35) for number in range(1, 21)])
 with test.app.test_request_context('/innovation/leaderboard'):
-    print(render_template('leaderboard.html', leaders=leaders, leaderboard_error=False))
+    print(render_template('leaderboard.html', can_manage_rewards=True, leaders=leaders, leaderboard_error=False))
 """
 html = subprocess.check_output(['/opt/web/bin/python', '-c', render]).decode()
 with sync_playwright() as runtime:

@@ -2,12 +2,12 @@ import unittest
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
-from department_permissions import FeishuPermissionManager
+from tests.portal_permission_fixture import SeededPermissionManager
 
 
 class NewcomerTkPermissionTests(unittest.TestCase):
     def setUp(self):
-        self.manager = FeishuPermissionManager()
+        self.manager = SeededPermissionManager()
         self.manager.is_developer = lambda user_id=None, email=None: False
         self.manager._get_extra_allowed_functions = lambda user_id: []
         self.manager._resolve_effective_departments = (
@@ -41,6 +41,11 @@ class NewcomerTkPermissionTests(unittest.TestCase):
                     function_name,
                 )
                 self.assertTrue(allowed, reason)
+
+        self.manager.remove_department("新人组")
+        for function_name in visible_sections:
+            with self.subTest(removed=function_name):
+                self.assertFalse(self.manager.check_user_permission("newcomer-user", function_name)[0])
 
     def test_newcomer_cannot_access_independently_scoped_tk_modules(self):
         independently_scoped_modules = [

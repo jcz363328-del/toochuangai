@@ -778,10 +778,12 @@ main.container {
             <button class="demo-nav-button" type="button" data-view="proposals" data-scope="favorites">
                 <i class="bi bi-star"></i><span>我的收藏</span><span class="demo-nav-count"></span>
             </button>
+{% if can_manage_rewards %}
             <div class="demo-nav-label">运营</div>
             <button class="demo-nav-button" type="button" data-view="rewards" data-scope="rewards">
                 <i class="bi bi-gift"></i><span>奖品管理</span><span class="demo-nav-count" id="navRewards">--</span>
             </button>
+{% endif %}
         </nav>
 
         <div class="demo-user">
@@ -916,6 +918,7 @@ main.container {
             </div>
         </div>
 
+{% if can_manage_rewards %}
         <div class="demo-rewards" id="rewardWorkspace">
             <div class="demo-reward-metrics">
                 <div class="demo-reward-stat"><span>奖品总数</span><strong id="rewardTotal">--</strong></div>
@@ -941,6 +944,7 @@ main.container {
                 <div class="demo-loading"><span class="spinner-border spinner-border-sm"></span><span>正在载入</span></div>
             </div>
         </div>
+{% endif %}
     </section>
 </div>
 
@@ -1216,6 +1220,7 @@ main.container {
         document.querySelectorAll('.demo-metric').forEach((button) => button.classList.toggle('active', button.dataset.status === ''));
     }
 
+{% if can_manage_rewards %}
     function renderRewards() {
         const search = byId('rewardSearch').value.trim().toLowerCase();
         const category = byId('rewardCategory').value;
@@ -1271,9 +1276,11 @@ main.container {
             byId('rewardTableWrap').innerHTML = `<div class="demo-empty"><i class="bi bi-exclamation-circle"></i><span>${escapeHtml(error.message || '载入失败')}</span></div>`;
         }
     }
+{% endif %}
 
     function switchWorkspace(button) {
         document.querySelectorAll('.demo-nav-button').forEach((item) => item.classList.toggle('active', item === button));
+{% if can_manage_rewards %}
         const isRewards = button.dataset.view === 'rewards';
         byId('proposalWorkspace').classList.toggle('hidden', isRewards);
         byId('rewardWorkspace').classList.toggle('active', isRewards);
@@ -1285,6 +1292,7 @@ main.container {
             if (!rewardState.items.length) loadRewards();
             return;
         }
+{% endif %}
         resetProposalFilters();
         const scope = button.dataset.scope;
         if (scope === 'pending') byId('statusFilter').value = '待承接';
@@ -1315,8 +1323,11 @@ main.container {
     byId('lastPageButton').addEventListener('click', () => loadProposals(proposalState.totalPages));
     byId('closeDetailButton').addEventListener('click', () => byId('proposalDetail').classList.remove('mobile-open'));
     byId('refreshButton').addEventListener('click', () => {
-        if (byId('rewardWorkspace').classList.contains('active')) loadRewards();
-        else { loadStatistics(); loadProposals(proposalState.page); }
+{% if can_manage_rewards %}
+        if (byId('rewardWorkspace').classList.contains('active')) return loadRewards();
+{% endif %}
+        loadStatistics();
+        loadProposals(proposalState.page);
     });
     byId('exportButton').addEventListener('click', () => {
         const params = new URLSearchParams();
@@ -1325,6 +1336,7 @@ main.container {
         if (byId('operationFilter').value) params.append('operation_types', byId('operationFilter').value);
         window.location.href = `/innovation/api/export_innovations?${params.toString()}`;
     });
+{% if can_manage_rewards %}
     ['rewardSearch', 'rewardCategory', 'rewardStock'].forEach((id) => byId(id).addEventListener(id === 'rewardSearch' ? 'input' : 'change', renderRewards));
     byId('resetRewardFilters').addEventListener('click', () => {
         byId('rewardSearch').value = '';
@@ -1332,6 +1344,7 @@ main.container {
         byId('rewardStock').value = '';
         renderRewards();
     });
+{% endif %}
 
     loadStatistics();
     loadProposals(1);

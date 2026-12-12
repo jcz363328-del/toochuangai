@@ -68,6 +68,7 @@ from Department.运营部.export_address import (
 )
 import integrations.feishu.callback_routes as _feishu_callback_routes
 import core.permissions.admin_routes as _permission_admin_routes
+import core.permissions.portal_management as _portal_management
 import shared_modules.reports.submission as _report_submission
 import shared_modules.reports.delivery as _report_delivery
 import shared_modules.reports.persistence as _report_persistence
@@ -4389,9 +4390,10 @@ def api_dashboard_favorites_state():
 
 
 @app.route('/api/dashboard/workspace/catalog')
-def dashboard_workspace_catalog(accessible=None):
+def dashboard_workspace_catalog(accessible=None, *, management=False):
     return _workspace_routes.dashboard_workspace_catalog(
         accessible,
+        management=management,
         _OPERATION_DEPT_FUNCTIONS=_OPERATION_DEPT_FUNCTIONS,
         _can_access_ai_workspace=_can_access_ai_workspace,
         _normalize_dashboard_functions=_normalize_dashboard_functions,
@@ -5807,7 +5809,8 @@ def _permission_debug_effective_state():
 
 
 def _permission_debug_identity_cache_key():
-    return _identity_state._permission_debug_identity_cache_key(_permission_debug_effective_state=_permission_debug_effective_state)
+    identity = _identity_state._permission_debug_identity_cache_key(_permission_debug_effective_state=_permission_debug_effective_state)
+    return f'{identity}|{permission_manager.permission_revision}'
 
 
 def _dashboard_identity_switch_selection_token(open_id, user_name):
@@ -6077,6 +6080,7 @@ def clear_cache():
 
 @app.route('/permission_management')
 @require_permission('admin_functions')
+@_portal_management.protected
 def permission_management():
     return _permission_admin_routes.permission_management(
         render_template=render_template,
@@ -6086,8 +6090,16 @@ def permission_management():
 
 
 
+@app.route('/api/admin/portal_settings', methods=['GET', 'POST'])
+@require_permission('admin_functions')
+@_portal_management.protected
+def portal_settings():
+    return _portal_management.settings(permission_manager, dashboard_workspace_catalog)
+
+
 @app.route('/api/admin/permission_overview', methods=['GET'])
 @require_permission('admin_functions')
+@_portal_management.protected
 def permission_overview():
     return _permission_admin_routes.permission_overview(
         jsonify=jsonify,
@@ -6098,6 +6110,7 @@ def permission_overview():
 
 @app.route('/api/admin/search_user', methods=['POST'])
 @require_permission('admin_functions')
+@_portal_management.protected
 def search_user():
     return _permission_admin_routes.search_user(
         jsonify=jsonify,
@@ -6109,6 +6122,7 @@ def search_user():
 
 @app.route('/api/admin/grant_permission', methods=['POST'])
 @require_permission('admin_functions')
+@_portal_management.protected
 def grant_permission():
     return _permission_admin_routes.grant_permission(
         jsonify=jsonify,
@@ -6121,6 +6135,7 @@ def grant_permission():
 
 @app.route('/api/admin/revoke_permission', methods=['POST'])
 @require_permission('admin_functions')
+@_portal_management.protected
 def revoke_permission():
     return _permission_admin_routes.revoke_permission(
         jsonify=jsonify,
@@ -6133,6 +6148,7 @@ def revoke_permission():
 
 @app.route('/api/admin/reset_permission', methods=['POST'])
 @require_permission('admin_functions')
+@_portal_management.protected
 def reset_permission():
     return _permission_admin_routes.reset_permission(
         jsonify=jsonify,

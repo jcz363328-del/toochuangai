@@ -1,11 +1,12 @@
 import unittest
 
-from department_permissions import FeishuPermissionManager, PERMISSION_CONFIG
+from department_permissions import PERMISSION_CONFIG
+from tests.portal_permission_fixture import SeededPermissionManager
 
 
 class TechReviewAnalysisPermissionTests(unittest.TestCase):
     def setUp(self):
-        self.manager = FeishuPermissionManager()
+        self.manager = SeededPermissionManager()
         self.manager.is_developer = lambda user_id=None, email=None: False
         self.manager._get_extra_allowed_functions = lambda user_id: []
         self.manager._resolve_effective_departments = (
@@ -36,6 +37,8 @@ class TechReviewAnalysisPermissionTests(unittest.TestCase):
 
         self.assertTrue(allowed, reason)
         self.assertIn("技术部", reason)
+        self.manager.remove_department("技术部")
+        self.assertFalse(self.manager.check_user_permission("tech-user", "review_analysis")[0])
 
 
 if __name__ == "__main__":

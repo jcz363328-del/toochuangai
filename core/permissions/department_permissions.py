@@ -379,6 +379,8 @@ class FeishuPermissionManager:
         self._permission_rows_cached_at = 0.0
         self._permission_rows_cache_ttl = 30
         self._permission_rows_lock = threading.Lock()
+        # 经营分析等页面另有会话缓存。权限写入或进程重启后，旧会话需重新判断。
+        self.permission_revision = time.time_ns()
         self._user_permission_overrides_cache = {}
         self._permission_override_storage_ready = False
         self._permission_override_storage_lock = threading.Lock()
@@ -410,8 +412,9 @@ class FeishuPermissionManager:
         """清理缓存"""
         # 权限表可能被管理页随时更新，无论清理单个用户还是全部缓存，
         # 都要让下一次校验重新读取 dbo.quanxian。
-        self._permission_rows_cache = None
-        self._permission_rows_cached_at = 0.0
+        with self._permission_rows_lock:
+            self._permission_rows_cache = None
+            self._permission_rows_cached_at = 0.0
         if has_request_context():
             getattr(g, '_permission_contexts', {}).clear()
         if user_id:
@@ -428,6 +431,7 @@ class FeishuPermissionManager:
             self._user_info_cache.clear()
             self._authenticated_identity_cache.clear()
             self._user_permission_overrides_cache.clear()
+            self.permission_revision = time.time_ns()
             self.access_token = None  # 同时清空 access_token
             self.token_expires_at = None  # 清空 token 过期时间
             _safe_print("🧹 已清理所有缓存")
@@ -1212,6 +1216,7 @@ class FeishuPermissionManager:
             if cached and datetime.now() < cached['expire_time']:
                 return {key: dict(value) for key, value in cached['data'].items()}
 
+        revision = self.permission_revision
         self._ensure_permission_override_storage()
         connection = pytds.connect(**sql_server_config())
         try:
@@ -1239,24 +1244,50 @@ class FeishuPermissionManager:
                 'updated_by': str(row[3] or '').strip(),
                 'updated_at': updated_value.strftime('%Y-%m-%d %H:%M:%S') if isinstance(updated_value, datetime) else str(updated_value or '').strip(),
             }
-        self._user_permission_overrides_cache[normalized_user_id] = {
-            'data': {key: dict(value) for key, value in overrides.items()},
-            'expire_time': datetime.now() + timedelta(seconds=self._cache_expire_time),
-        }
+        with self._permission_rows_lock:
+            # 不让修改前已发出的查询把旧权限写回缓存。
+            if revision == self.permission_revision:
+                self._user_permission_overrides_cache[normalized_user_id] = {
+                    'data': {key: dict(value) for key, value in overrides.items()},
+                    'expire_time': datetime.now() + timedelta(seconds=self._cache_expire_time),
+                }
         return overrides
+
+    def _invalidate_override(self, user_id):
+        with self._permission_rows_lock:
+            self.permission_revision = time.time_ns()
+        self.clear_cache(user_id)
+
+    @staticmethod
+    def _management_rules():
+        """个人覆盖只适用于图创AI管理目录中已启用的普通功能。"""
+        from core.permissions.portal_management import read_rules
+
+        return {key: row for key, row in read_rules().items()
+                if key != '*' and row['enabled']}
+
+    @staticmethod
+    def _lock_management_rule(cursor, record):
+        # 目录读取与写入不共用连接。事务内再次确认范围，防止并发停用或改归属。
+        cursor.execute("""
+            SELECT ID FROM dbo.quanxian WITH (UPDLOCK, HOLDLOCK)
+            WHERE ID=%s AND LTRIM(RTRIM(GongNeng))=%s
+              AND LTRIM(RTRIM(BeiZhu))=N'图创AI' AND (QiYong=1 OR QiYong IS NULL)
+        """, (record['id'], record['function_name']))
+        return bool(cursor.fetchone())
 
     def set_user_permission_override(self, user_id, function_name, is_allowed, user_name='', updated_by=''):
         normalized_user_id = str(user_id or '').strip()
         normalized_function = str(function_name or '').strip()
-        record = self.get_permission_record(normalized_function)
-        if not normalized_user_id:
-            return {'success': False, 'message': '用户ID不能为空'}
-        if not record or normalized_function == '*':
-            return {'success': False, 'message': f'功能 {normalized_function} 不存在'}
+        record = self._management_rules().get(normalized_function)
+        if not normalized_user_id or not record:
+            return {'success': False, 'message': '请选择有效用户和已启用的图创AI功能。'}
         self._ensure_permission_override_storage()
         connection = pytds.connect(**sql_server_config())
         try:
             cursor = connection.cursor()
+            if not self._lock_management_rule(cursor, record):
+                return {'success': False, 'message': '功能已变更，请刷新后重试。'}
             cursor.execute(
                 """
                 MERGE dbo.UserPermissionOverrides AS target
@@ -1283,24 +1314,26 @@ class FeishuPermissionManager:
                 connection.commit()
         finally:
             connection.close()
-        self.clear_cache(normalized_user_id)
+        self._invalidate_override(normalized_user_id)
         return {
             'success': True,
             'message': '权限已更新',
-            'function_display_name': record.get('name') or normalized_function,
+            'function_display_name': record.get('name') or '未命名功能',
             'is_allowed': bool(is_allowed),
         }
 
     def reset_user_permission_override(self, user_id, function_name):
         normalized_user_id = str(user_id or '').strip()
         normalized_function = str(function_name or '').strip()
-        record = self.get_permission_record(normalized_function)
-        if not normalized_user_id or not record or normalized_function == '*':
-            return {'success': False, 'message': '用户或功能参数无效'}
+        record = self._management_rules().get(normalized_function)
+        if not normalized_user_id or not record:
+            return {'success': False, 'message': '请选择有效用户和已启用的图创AI功能。'}
         self._ensure_permission_override_storage()
         connection = pytds.connect(**sql_server_config())
         try:
             cursor = connection.cursor()
+            if not self._lock_management_rule(cursor, record):
+                return {'success': False, 'message': '功能已变更，请刷新后重试。'}
             cursor.execute(
                 "DELETE FROM dbo.UserPermissionOverrides WHERE UserID=%s AND FunctionName=%s",
                 (normalized_user_id, normalized_function),
@@ -1309,37 +1342,45 @@ class FeishuPermissionManager:
                 connection.commit()
         finally:
             connection.close()
-        self.clear_cache(normalized_user_id)
+        self._invalidate_override(normalized_user_id)
         return {
             'success': True,
             'message': '已恢复部门默认权限',
-            'function_display_name': record.get('name') or normalized_function,
+            'function_display_name': record.get('name') or '未命名功能',
         }
 
     def get_permission_management_overview(self):
         """返回权限目录、用户级调整及统计概览。"""
+        records = self._management_rules()
+        if not records:
+            return {'summary': dict(function_count=0, override_count=0, user_count=0,
+                                    grant_count=0, deny_count=0), 'catalog': [], 'recent': []}
+        # 在聚合、排序、截取最近 100 条之前限定范围，避免跨系统记录进入统计。
+        keys = tuple(records)
+        placeholders = ','.join(['%s'] * len(keys))
         self._ensure_permission_override_storage()
         connection = pytds.connect(**sql_server_config())
         try:
             cursor = connection.cursor()
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT COUNT(*), COUNT(DISTINCT UserID),
                        SUM(CASE WHEN IsAllowed=1 THEN 1 ELSE 0 END),
                        SUM(CASE WHEN IsAllowed=0 THEN 1 ELSE 0 END)
                 FROM dbo.UserPermissionOverrides
-            """)
+                WHERE FunctionName IN ({placeholders})
+            """, keys)
             summary_row = cursor.fetchone() or (0, 0, 0, 0)
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT TOP 100 UserID, UserName, FunctionName, IsAllowed, UpdatedBy, UpdatedAt
                 FROM dbo.UserPermissionOverrides
+                WHERE FunctionName IN ({placeholders})
                 ORDER BY UpdatedAt DESC, ID DESC
-            """)
+            """, keys)
             recent_rows = cursor.fetchall() or []
         finally:
             connection.close()
-        records = self.get_permission_records()
         summary = {
-            'function_count': len([key for key in records if key != '*']),
+            'function_count': len(records),
             'override_count': int(summary_row[0] or 0),
             'user_count': int(summary_row[1] or 0),
             'grant_count': int(summary_row[2] or 0),
@@ -1348,26 +1389,28 @@ class FeishuPermissionManager:
         recent = []
         for row in recent_rows:
             function_name = str(row[2] or '').strip()
+            if function_name not in records:
+                continue
             updated_value = row[5] if len(row) > 5 else None
             recent.append({
                 'user_id': str(row[0] or '').strip(),
                 'user_name': str(row[1] or '').strip(),
                 'function_name': function_name,
-                'function_display_name': (records.get(function_name) or {}).get('name') or function_name,
+                'function_display_name': records[function_name].get('name') or '未命名功能',
                 'is_allowed': bool(row[3]),
                 'updated_by': str(row[4] or '').strip(),
                 'updated_at': updated_value.strftime('%Y-%m-%d %H:%M:%S') if isinstance(updated_value, datetime) else str(updated_value or '').strip(),
             })
         catalog = []
         for function_name, record in records.items():
-            if function_name == '*':
-                continue
-            departments = self._split_permission_values(record.get('bumen'))
+            departments = record['departments']
+            public = any(value.lower() in {'all', '*', '全部', '登录用户', '全体已登录用户'}
+                         for value in departments)
             catalog.append({
                 'function_name': function_name,
-                'name': record.get('name') or function_name,
+                'name': record.get('name') or '未命名功能',
                 'description': record.get('description') or '',
-                'allowed_departments': ['全员'] if 'all' in departments else departments,
+                'allowed_departments': ['全员'] if public else departments,
             })
         return {'summary': summary, 'catalog': catalog, 'recent': recent}
 
@@ -1618,8 +1661,10 @@ class FeishuPermissionManager:
                     """
                 )
                 raw_rows = cursor.fetchall() or []
-            except Exception:
+            except pytds.DatabaseError as exc:
                 # 兼容迁移脚本尚未执行的旧四列表结构；授权仍来自表，不回退到代码白名单。
+                if exc.number != 207:  # 只有确实缺列时，才使用旧查询。
+                    raise
                 cursor.execute(
                     "SELECT ID, GongNeng, YongHu, BuMen FROM dbo.quanxian ORDER BY ID"
                 )
@@ -1956,6 +2001,9 @@ class FeishuPermissionManager:
             try:
                 overrides = self.get_user_permission_overrides(subject_user_id)
             except Exception as exc:
+                if function_name == 'admin_functions':
+                    # 无法排除该账号已被单独禁用时，不授予管理权限。
+                    return {'admin_functions': {'is_allowed': False}}
                 _safe_print(f"⚠️ 读取用户单独权限失败，继续使用部门权限: {exc}")
                 overrides = {}
             override_cache[subject_user_id] = overrides
@@ -2171,13 +2219,13 @@ class FeishuPermissionManager:
 
         return accessible_functions  # 返回用户可访问的功能列表
 
-    def get_user_accessible_functions(self, user_id):
+    def get_user_accessible_functions(self, user_id, *, include_local_superadmin=True):
         """返回用户可见功能，仅使用 dbo.quanxian 判定。
 
         直接命中的子功能会向上补齐父级导航，但不会向下放开兄弟节点。
         """
         records = self.get_permission_records()
-        if user_id and is_local_superadmin() and not self._get_debug_user_from_session().get('open_id'):
+        if include_local_superadmin and user_id and is_local_superadmin() and not self._get_debug_user_from_session().get('open_id'):
             return [
                 dict(function_name=name, name=row.get('name') or name,
                      description=row.get('description') or '',
@@ -2303,7 +2351,7 @@ class FeishuPermissionManager:
                             'departments': [dept.get('name', '') for dept in departments]
                         }
 
-            # 最后按飞书姓名从本地映射表定位 open_id。
+            # 最近调整和保存后刷新使用用户编号。飞书接口不可用时仍可按同一编号定位。
             connection = pytds.connect(**sql_server_config())
             try:
                 cursor = connection.cursor()
@@ -2311,11 +2359,12 @@ class FeishuPermissionManager:
                     """
                     SELECT TOP 1 FeiShu_ID, YONGHU
                     FROM dbo.feishu_id
-                    WHERE LTRIM(RTRIM(YONGHU))=%s
+                    WHERE ((%s=1 AND LTRIM(RTRIM(FeiShu_ID))=%s)
+                        OR (%s=0 AND LTRIM(RTRIM(YONGHU))=%s))
                       AND (LEFT(FeiShu_ID, 3)=N'ou_' OR LEFT(FeiShu_ID, 3)=N'ou-')
                     ORDER BY FeiShu_ID
                     """,
-                    (str(search_value or '').strip(),),
+                    (int(looks_like_user_id), search_value, int(looks_like_user_id), search_value),
                 )
                 matched = cursor.fetchone()
             finally:
@@ -2521,23 +2570,32 @@ class FeishuPermissionManager:
             }
 
     def get_all_permissions_for_user(self, user_id):
-        """返回权限表中的全部功能及该用户的实时授权状态。"""
-        try:
-            overrides = self.get_user_permission_overrides(user_id)
-        except Exception:
-            overrides = {}
+        """个人权限页仅展示图创AI功能，实际判断仍沿用站点授权逻辑。"""
+        records = self._management_rules()
+        if not records:
+            return []
+        overrides = self.get_user_permission_overrides(user_id)
+        # 按被查询人的真实规则展示，不能把操作人的本地调试特权套给他人。
+        visible = {item['function_name']: item for item in
+                   self.get_user_accessible_functions(user_id, include_local_superadmin=False)}
         permissions = []
-        for function_name, row in self.get_permission_records().items():
-            if function_name == "*":
-                continue
-            has_permission, reason = self.check_user_permission(user_id, function_name)
+        for function_name, row in records.items():
+            access = visible.get(function_name)
             override = overrides.get(function_name)
+            if access and access.get('is_parent_visibility'):
+                reason = '由已授权的子功能显示上级入口'
+            elif access:
+                reason = access.get('reason') or '当前可访问'
+            elif override is not None and not override.get('is_allowed'):
+                reason = '用户单独禁用'
+            else:
+                reason = '未获得部门或个人授权'
             permissions.append(
                 {
                     "function_name": function_name,
-                    "name": row.get("name") or function_name,
+                    "name": row.get("name") or "未命名功能",
                     "description": row.get("description") or "",
-                    "has_permission": has_permission,
+                    "has_permission": bool(access),
                     "reason": reason,
                     "override_state": (
                         'allow' if override and override.get('is_allowed')
@@ -2599,8 +2657,8 @@ class FeishuPermissionManager:
                 user_name=user_name,
                 updated_by=updated_by,
             )
-        except Exception as exc:
-            return {'success': False, 'message': f'授予权限失败: {exc}'}
+        except Exception:
+            return {'success': False, 'message': '无法授予权限，请稍后重试。'}
 
     def revoke_user_permission(self, user_id, function_name, user_name='', updated_by=''):
         """写入用户级单独禁用，优先于部门默认规则。"""
@@ -2612,8 +2670,8 @@ class FeishuPermissionManager:
                 user_name=user_name,
                 updated_by=updated_by,
             )
-        except Exception as exc:
-            return {'success': False, 'message': f'撤销权限失败: {exc}'}
+        except Exception:
+            return {'success': False, 'message': '无法撤销权限，请稍后重试。'}
 
 
 # 全局权限管理器实例

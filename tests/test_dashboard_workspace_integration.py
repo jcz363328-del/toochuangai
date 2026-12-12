@@ -10,6 +10,9 @@ from department_permissions import PERMISSION_CONFIG
 
 
 class WorkspaceIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.placements = self.enterContext(patch('core.workspace_layout.load_placements', return_value={}))
+
     def catalog(self, permissions, ai_member=True):
         with site.app.test_request_context('/dashboard'):
             site.session['feishu_user_id'] = 'dev_workspace_audit'
@@ -84,6 +87,27 @@ class WorkspaceIntegrationTests(unittest.TestCase):
         self.assertNotIn('ai_dept', {group['key'] for group in body['groups']})
         self.assertNotIn('日常补货', {item['menu'] for group in body['groups'] for item in group['items']})
         self.assertNotIn('历史销售数据曲线', {item['menu'] for group in body['groups'] for item in group['items']})
+
+    def test_assigned_ai_links_match_their_actual_route_guards(self):
+        self.placements.return_value = {
+            '/ai/video-claw': ['tech_dept'], '/ai/replenishment-vben': ['tech_dept'],
+            '/seedance-web/': ['tech_dept'], '/ai/daily-replenishment': ['tech_dept'],
+            '/review_analysis': ['tech_dept', 'rd_dept'],
+        }
+        grants = ['video_claw', 'replenishment_vben', 'daily_replenishment', 'seedance_video']
+        for ai_member, permissions in [(True, []), (False, grants), (True, grants)]:
+            with self.subTest(ai_member=ai_member, permissions=permissions):
+                body = self.catalog(permissions, ai_member=ai_member)
+                tech = next(g for g in body['groups'] if g['key'] == 'tech_dept')
+                items = {i['href']: i for i in tech['items']}
+                for path in ('/ai/video-claw', '/ai/replenishment-vben'):
+                    self.assertEqual(items[path]['allowed'], ai_member and bool(permissions))
+                self.assertEqual(items['/seedance-web/']['required_permissions'], ['seedance_video'])
+                for path in ('/seedance-web/', '/ai/daily-replenishment'):
+                    self.assertEqual(items[path]['allowed'], bool(permissions))
+                self.assertFalse(items['/review_analysis']['allowed'])
+                groups = [g['key'] for g in body['groups'] for i in g['items'] if i['href'] == '/review_analysis']
+                self.assertEqual(groups, ['tech_dept', 'rd_dept'])
 
     def test_moved_features_have_one_entry_in_their_department_for_all_members(self):
         expected_targets = {

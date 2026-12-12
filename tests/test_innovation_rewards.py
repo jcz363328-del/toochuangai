@@ -35,6 +35,7 @@ class RewardApiHarness:
         self.db.execute('CREATE TABLE 创新_消费 (id INTEGER PRIMARY KEY, 花费积分 INTEGER, 备注 TEXT)')
         self.writes = []
         namespace = {
+            '_can_manage_rewards': lambda: True,
             'app': self.app, 'request': request, 'jsonify': jsonify,
             'sf_db': self.query, 'write_reward': self.execute,
             'REWARD_CATEGORIES': REWARD_CATEGORIES, 'UNCATEGORIZED': UNCATEGORIZED,

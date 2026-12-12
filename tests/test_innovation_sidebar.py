@@ -68,7 +68,7 @@ class InnovationSidebarTests(unittest.TestCase):
     def test_management_sections_have_one_active_panel(self):
         for section in ('innovations', 'rewards', 'meeting-draw', 'invalid'):
             with self.app.test_request_context('/innovation/manage?section=' + section):
-                rendered = render_template('manage.html', is_committee_member=False, feishu_user_name='测试人员', feishu_user_id='test-user')
+                rendered = render_template('manage.html', can_manage_rewards=True, is_committee_member=False, feishu_user_name='测试人员', feishu_user_id='test-user')
             expected = section if section != 'invalid' else 'innovations'
             self.assertIn(f'class="tab-pane fade show active" id="{expected}"', rendered)
             self.assertEqual(rendered.count('class="tab-pane fade show active"'), 1)

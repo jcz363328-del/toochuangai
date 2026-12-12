@@ -30,6 +30,7 @@ class PermissionOverrideTests(unittest.TestCase):
     def test_explicit_deny_has_priority_over_department_permission(self):
         with (
             patch.object(self.manager, "get_permission_records", return_value=self.records),
+            patch.object(self.manager, "_permission_context", return_value={"user_id": "ou_test"}),
             patch.object(
                 self.manager,
                 "get_user_permission_overrides",
@@ -65,7 +66,8 @@ class PermissionOverrideTests(unittest.TestCase):
         self.assertIn("权限概览", template)
         self.assertIn("/api/admin/permission_overview", template)
         self.assertIn("/api/admin/reset_permission", template)
-        self.assertIn("全局权限管理", ai_page)
+        self.assertIn("<h3>权限管理</h3>", ai_page)
+        self.assertIn("url_for('permission_management', source='ai')", ai_page)
 
 
 if __name__ == "__main__":

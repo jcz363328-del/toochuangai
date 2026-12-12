@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from functools import wraps
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ from types import SimpleNamespace
 from core.utils.dashboard_workspace import extract_features, template_catalog_context, feature_anchor
 from core.utils.dashboard_workspace import view_permission_keys
 from core.workspace_routes import dashboard_workspace_catalog
+from core.workspace_layout import apply_placements
 
 from flask import Flask, jsonify, session
 from jinja2 import Environment, FileSystemLoader
@@ -13,6 +15,7 @@ from jinja2 import Environment, FileSystemLoader
 
 class WorkspaceCatalogTests(unittest.TestCase):
     def setUp(self):
+        self.placements = self.enterContext(patch('core.workspace_layout.load_placements', return_value={}))
         self.app = Flask(__name__)
         self.app.secret_key = 'test'
         self.rendered = []
@@ -30,8 +33,63 @@ class WorkspaceCatalogTests(unittest.TestCase):
                      'url_for': lambda endpoint, **values: '/' + endpoint}
         self.namespace = namespace
 
-    def catalog(self, accessible=None):
-        return dashboard_workspace_catalog(accessible, **self.namespace)
+    def catalog(self, accessible=None, *, management=False):
+        return dashboard_workspace_catalog(accessible, management=management, **self.namespace)
+
+    def test_only_configured_links_move_and_unknown_destinations_are_ignored(self):
+        first = {'href': '/report', 'menu': '报告', 'allowed': True, 'required_permissions': ['reports']}
+        second = dict(first, menu='报告别名', allowed=False, required_permissions=['admin'])
+        original = [{'key': 'one', 'items': [first]}, {'key': 'two', 'items': [second]},
+                    {'key': 'three', 'items': [], 'unavailable_reason': '暂无入口'}]
+        moved = apply_placements(original, {'/report': ['two', 'two', 'three', 'missing'],
+                                            '/unknown': ['one']})
+        self.assertEqual([len(group['items']) for group in moved], [0, 1, 1])
+        self.assertEqual(moved[2]['unavailable_reason'], '')
+        for group in moved[1:]:
+            item = group['items'][0]
+            self.assertFalse(item['allowed'])
+            self.assertEqual(item['required_permissions'], ['reports', 'admin'])
+        self.assertEqual(original[0]['items'], [first])
+        self.assertTrue(first['allowed'])
+        for invalid in ([], ['unknown'], 'two'):
+            self.assertEqual(apply_placements(original, {'/report': invalid}), original)
+
+    def test_management_returns_default_groups_and_overview_sources_without_loading_overrides(self):
+        self.configure_full_catalog()
+        self.namespace['_can_access_ai_workspace'] = lambda: False
+        with self.app.test_request_context():
+            session['feishu_user_id'] = 'member'
+            payload = self.catalog([], management=True).get_json()
+        self.placements.assert_not_called()
+        self.assertIn('ai_dept', {group['key'] for group in payload['groups']})
+        items = {item['menu']: item for item in payload['available_items']}
+        self.assertEqual(items['创新提案管理']['required_permissions'], ['innovation_proposals'])
+        self.assertEqual(items['360价值评价']['required_permissions'], ['value_evaluation'])
+        self.assertTrue(items['培训视频']['allowed'])
+
+    def test_moved_ai_cards_keep_function_grant_and_ai_only_tools_remain_restricted(self):
+        self.configure_full_catalog()
+        self.namespace['_can_access_ai_workspace'] = lambda: False
+        self.placements.return_value = {
+            '/daily_replenishment.page': ['finance_dept', 'operations'],
+            '/lunch_push_page': ['operations'],
+            '/value_evaluation.page': ['finance_dept'],
+            '/innovation_proposals.innovation_proposals': ['warehouse_group'],
+            '/listing_agent_v2.index': ['operations'],
+        }
+        with self.app.test_request_context():
+            session['feishu_user_id'] = 'member'
+            for permissions in ([], ['daily_replenishment', 'value_evaluation']):
+                body = self.catalog([{'function_name': p} for p in permissions]).get_json()
+                self.assertNotIn('available_items', body)
+                groups = {g['key']: {i['href']: i for i in g['items']} for g in body['groups']}
+                self.assertNotIn('ai_dept', groups)
+                self.assertFalse(groups['operations']['/lunch_push_page']['allowed'])
+                self.assertFalse(groups['operations']['/listing_agent_v2.index']['allowed'])
+                self.assertEqual(groups['finance_dept']['/value_evaluation.page']['allowed'], bool(permissions))
+                self.assertFalse(groups['warehouse_group']['/innovation_proposals.innovation_proposals']['allowed'])
+                for key in ('finance_dept', 'operations'):
+                    self.assertEqual(groups[key]['/daily_replenishment.page']['allowed'], bool(permissions))
 
     def test_login_required(self):
         with self.app.test_request_context():

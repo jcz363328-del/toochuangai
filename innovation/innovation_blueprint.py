@@ -9,7 +9,7 @@ if innovation_path not in sys.path:
 
 # 导入创新系统的所有函数
 from innovation.web_app import (
-    index, submit, dashboard, points, points_leaderboard, excellent_cases, manage, manage_demo,
+    reward_access_context, index, submit, dashboard, points, points_leaderboard, excellent_cases, manage, manage_demo,
     submit_innovation, get_innovations, transfer_innovation,
     request_help, get_flow_details, get_project_departments,
     handle_innovation, update_committee_score, submit_to_meeting, update_user_points_summary,
@@ -40,6 +40,8 @@ innovation_bp = Blueprint('innovation', __name__,
                          url_prefix='/innovation',
                          template_folder='templates',
                          static_folder='static')
+
+innovation_bp.context_processor(reward_access_context)
 
 innovation_bp.add_url_rule('/api/voice/config', 'voice_config', voice_config, methods=['GET'])
 innovation_bp.add_url_rule('/api/voice/transcribe', 'voice_transcribe', voice_transcribe, methods=['POST'])

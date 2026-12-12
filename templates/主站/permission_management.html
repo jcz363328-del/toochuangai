@@ -1,911 +1,103 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>权限管理 - 图创AI系统</title>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: 'Microsoft YaHei', Arial, sans-serif;
-            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-            min-height: 100vh;
-        }
-
-        .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 15px 0;
-            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
-        }
-
-        .header-content {
-            max-width: 1400px;
-            margin: 0 auto;
-            padding: 0 20px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .logo-section {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-
-        .logo-section i {
-            font-size: 1.5rem;
-        }
-
-        .logo-section h1 {
-            font-size: 1.3rem;
-            font-weight: 600;
-        }
-
-        .nav-links {
-            display: flex;
-            gap: 20px;
-            align-items: center;
-        }
-
-        .nav-links a {
-            color: white;
-            text-decoration: none;
-            padding: 8px 16px;
-            border-radius: 20px;
-            transition: all 0.3s ease;
-            background: rgba(255, 255, 255, 0.1);
-        }
-
-        .nav-links a:hover {
-            background: rgba(255, 255, 255, 0.2);
-            transform: translateY(-1px);
-        }
-
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 30px 20px;
-        }
-
-        .permission-panel {
-            background: white;
-            border-radius: 20px;
-            padding: 30px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
-            margin-bottom: 30px;
-        }
-
-        .overview-head {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 16px;
-            margin-bottom: 20px;
-        }
-
-        .overview-head .panel-title {
-            margin-bottom: 0;
-        }
-
-        .overview-grid {
-            display: grid;
-            grid-template-columns: repeat(5, minmax(120px, 1fr));
-            gap: 14px;
-            margin-bottom: 22px;
-        }
-
-        .overview-stat {
-            border: 1px solid #e4e8f0;
-            border-radius: 14px;
-            padding: 16px;
-            background: linear-gradient(180deg, #ffffff 0%, #f8faff 100%);
-        }
-
-        .overview-stat-value {
-            font-size: 1.8rem;
-            font-weight: 800;
-            color: #4f46e5;
-            line-height: 1.1;
-        }
-
-        .overview-stat-label {
-            color: #667085;
-            margin-top: 7px;
-            font-size: 0.88rem;
-        }
-
-        .overview-columns {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-            gap: 18px;
-        }
-
-        .overview-box {
-            border: 1px solid #e4e8f0;
-            border-radius: 14px;
-            overflow: hidden;
-            background: #fff;
-        }
-
-        .overview-box-title {
-            padding: 13px 15px;
-            background: #f7f8fc;
-            border-bottom: 1px solid #e4e8f0;
-            font-weight: 700;
-            color: #344054;
-        }
-
-        .overview-scroll {
-            max-height: 360px;
-            overflow: auto;
-        }
-
-        .catalog-row {
-            padding: 12px 15px;
-            border-bottom: 1px solid #eef1f6;
-        }
-
-        .catalog-row:last-child {
-            border-bottom: 0;
-        }
-
-        .catalog-name {
-            font-weight: 700;
-            color: #344054;
-            margin-bottom: 5px;
-        }
-
-        .catalog-departments {
-            color: #667085;
-            font-size: 0.82rem;
-            line-height: 1.5;
-        }
-
-        .overview-table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.84rem;
-        }
-
-        .overview-table th,
-        .overview-table td {
-            padding: 10px 12px;
-            text-align: left;
-            border-bottom: 1px solid #eef1f6;
-            vertical-align: top;
-        }
-
-        .overview-table th {
-            position: sticky;
-            top: 0;
-            z-index: 1;
-            background: #f7f8fc;
-            color: #475467;
-        }
-
-        .overview-empty {
-            padding: 34px 16px;
-            text-align: center;
-            color: #98a2b3;
-        }
-
-        .refresh-btn,
-        .default-btn {
-            border: 1px solid #cfd4dc;
-            background: #fff;
-            color: #475467;
-        }
-
-        .panel-title {
-            font-size: 1.8rem;
-            color: #333;
-            margin-bottom: 20px;
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-
-        .panel-title i {
-            color: #667eea;
-            font-size: 2rem;
-        }
-
-        .search-section {
-            margin-bottom: 30px;
-            padding: 20px;
-            background: #f8f9fa;
-            border-radius: 15px;
-        }
-
-        .search-row {
-            display: flex;
-            gap: 15px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-
-        .search-input {
-            flex: 1;
-            min-width: 200px;
-            padding: 12px 15px;
-            border: 2px solid #e9ecef;
-            border-radius: 10px;
-            font-size: 1rem;
-            transition: all 0.3s ease;
-        }
-
-        .search-input:focus {
-            outline: none;
-            border-color: #667eea;
-            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
-        }
-
-        .search-btn {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            border: none;
-            padding: 12px 20px;
-            border-radius: 10px;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .search-btn:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
-        }
-
-        .user-info {
-            background: #e3f2fd;
-            border: 2px solid #2196f3;
-            border-radius: 15px;
-            padding: 20px;
-            margin-bottom: 30px;
-            display: none;
-        }
-
-        .user-info.show {
-            display: block;
-        }
-
-        .user-details {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
-            margin-bottom: 20px;
-        }
-
-        .user-detail-item {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .user-detail-item i {
-            color: #2196f3;
-            width: 20px;
-        }
-
-        .permissions-section {
-            margin-top: 20px;
-        }
-
-        .permissions-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 15px;
-            margin-top: 20px;
-        }
-
-        .permission-card {
-            background: white;
-            border: 2px solid #e9ecef;
-            border-radius: 12px;
-            padding: 20px;
-            transition: all 0.3s ease;
-        }
-
-        .permission-card.has-permission {
-            border-color: #28a745;
-            background: #f8fff9;
-        }
-
-        .permission-card.no-permission {
-            border-color: #dc3545;
-            background: #fff8f8;
-        }
-
-        .permission-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 10px;
-        }
-
-        .permission-name {
-            font-weight: 600;
-            color: #333;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .permission-status {
-            padding: 4px 12px;
-            border-radius: 20px;
-            font-size: 0.8rem;
-            font-weight: 600;
-        }
-
-        .status-granted {
-            background: #d4edda;
-            color: #155724;
-        }
-
-        .status-denied {
-            background: #f8d7da;
-            color: #721c24;
-        }
-
-        .permission-description {
-            color: #666;
-            font-size: 0.9rem;
-            margin-bottom: 15px;
-            line-height: 1.4;
-        }
-
-        .permission-reason {
-            color: #667085;
-            font-size: 0.82rem;
-            margin-bottom: 14px;
-            padding: 8px 10px;
-            background: #f7f8fc;
-            border-radius: 8px;
-        }
-
-        .permission-actions {
-            display: flex;
-            gap: 10px;
-        }
-
-        .action-btn {
-            padding: 8px 16px;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-size: 0.9rem;
-            transition: all 0.3s ease;
-            display: flex;
-            align-items: center;
-            gap: 5px;
-        }
-
-        .grant-btn {
-            background: #28a745;
-            color: white;
-        }
-
-        .grant-btn:hover {
-            background: #218838;
-        }
-
-        .revoke-btn {
-            background: #dc3545;
-            color: white;
-        }
-
-        .revoke-btn:hover {
-            background: #c82333;
-        }
-
-        .loading {
-            text-align: center;
-            padding: 40px;
-            color: #666;
-        }
-
-        .loading i {
-            font-size: 2rem;
-            animation: spin 1s linear infinite;
-        }
-
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-
-        .alert {
-            padding: 15px;
-            border-radius: 10px;
-            margin-bottom: 20px;
-            display: none;
-        }
-
-        .alert.show {
-            display: block;
-        }
-
-        .alert-success {
-            background: #d4edda;
-            border: 1px solid #c3e6cb;
-            color: #155724;
-        }
-
-        .alert-error {
-            background: #f8d7da;
-            border: 1px solid #f5c6cb;
-            color: #721c24;
-        }
-
-        @media (max-width: 768px) {
-            .overview-grid {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-
-            .overview-columns {
-                grid-template-columns: 1fr;
-            }
-
-            .overview-head {
-                align-items: flex-start;
-            }
-
-            .search-row {
-                flex-direction: column;
-            }
-            
-            .search-input {
-                min-width: 100%;
-            }
-            
-            .user-details {
-                grid-template-columns: 1fr;
-            }
-            
-            .permissions-grid {
-                grid-template-columns: 1fr;
-            }
-        }
-    </style>
-    <link href="{{ url_for('static', filename='css/unified_theme.css') }}" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal_management.css') }}?v=20261212-1">
+    <script defer src="{{ url_for('static', filename='js/portal_management.js') }}?v=20261212-1"></script>
 </head>
 <body>
-    <header class="header">
-        <div class="header-content">
-            <div class="logo-section">
-                <i class="fas fa-users-cog"></i>
-                <h1>权限管理</h1>
-            </div>
-            <nav class="nav-links">
-                <a href="{{ return_url or url_for('admin_dashboard') }}">
-                    <i class="fas fa-arrow-left"></i> {{ return_label or '返回管理员功能' }}
-                </a>
-                <a href="{{ url_for('dashboard') }}">
-                    <i class="fas fa-home"></i> 返回主页
-                </a>
-            </nav>
-        </div>
+<main id="portal" data-token="{{ session.get('permission_csrf', '') }}"
+      data-overview="/api/admin/permission_overview" data-reset="/api/admin/reset_permission">
+    <header class="top">
+        <a class="back" href="{{ return_url }}"><i class="fa-solid fa-arrow-left"></i>{{ return_label }}</a>
+        <span class="brand">图创AI系统</span>
     </header>
-
-    <div class="container">
-        <div class="permission-panel">
-            <div class="overview-head">
-                <div class="panel-title">
-                    <i class="fas fa-chart-pie"></i>
-                    <span>权限概览</span>
-                </div>
-                <button class="action-btn refresh-btn" type="button" onclick="loadPermissionOverview()">
-                    <i class="fas fa-sync-alt"></i> 刷新概览
-                </button>
-            </div>
-
-            <div class="overview-grid">
-                <div class="overview-stat">
-                    <div class="overview-stat-value" id="overviewFunctionCount">-</div>
-                    <div class="overview-stat-label">系统功能权限</div>
-                </div>
-                <div class="overview-stat">
-                    <div class="overview-stat-value" id="overviewUserCount">-</div>
-                    <div class="overview-stat-label">单独调整用户</div>
-                </div>
-                <div class="overview-stat">
-                    <div class="overview-stat-value" id="overviewOverrideCount">-</div>
-                    <div class="overview-stat-label">单独设置总数</div>
-                </div>
-                <div class="overview-stat">
-                    <div class="overview-stat-value" id="overviewGrantCount">-</div>
-                    <div class="overview-stat-label">单独授权</div>
-                </div>
-                <div class="overview-stat">
-                    <div class="overview-stat-value" id="overviewDenyCount">-</div>
-                    <div class="overview-stat-label">单独禁用</div>
-                </div>
-            </div>
-
-            <div class="overview-columns">
-                <div class="overview-box">
-                    <div class="overview-box-title"><i class="fas fa-list me-2"></i>权限目录与默认部门</div>
-                    <div class="overview-scroll" id="permissionCatalog">
-                        <div class="overview-empty">正在加载...</div>
-                    </div>
-                </div>
-                <div class="overview-box">
-                    <div class="overview-box-title"><i class="fas fa-history me-2"></i>当前用户级权限调整</div>
-                    <div class="overview-scroll" id="permissionRecent">
-                        <div class="overview-empty">正在加载...</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="permission-panel">
-            <div class="panel-title">
-                <i class="fas fa-shield-alt"></i>
-                <span>用户权限管理</span>
-            </div>
-            <p style="color: #666; margin-bottom: 20px;">可为特定用户单独授权或禁用任一功能，也可恢复为部门默认权限；支持按姓名、用户ID或邮箱搜索。</p>
-            
-            <!-- 搜索区域 -->
-            <div class="search-section">
-                <div class="search-row">
-                    <input type="text" id="userSearch" class="search-input" placeholder="请输入飞书姓名、用户ID或邮箱地址...">
-                    <button class="search-btn" onclick="searchUser()">
-                        <i class="fas fa-search"></i> 搜索用户
-                    </button>
-                </div>
-            </div>
-
-            <!-- 提示信息 -->
-            <div id="alertMessage" class="alert">
-                <span id="alertText"></span>
-            </div>
-
-            <!-- 用户信息区域 -->
-            <div id="userInfo" class="user-info">
-                <h3 style="margin-bottom: 15px; color: #333;">
-                    <i class="fas fa-user"></i> 用户信息
-                </h3>
-                <div class="user-details">
-                    <div class="user-detail-item">
-                        <i class="fas fa-id-card"></i>
-                        <span><strong>用户ID:</strong> <span id="userId"></span></span>
-                    </div>
-                    <div class="user-detail-item">
-                        <i class="fas fa-user"></i>
-                        <span><strong>姓名:</strong> <span id="userName"></span></span>
-                    </div>
-                    <div class="user-detail-item">
-                        <i class="fas fa-envelope"></i>
-                        <span><strong>邮箱:</strong> <span id="userEmail"></span></span>
-                    </div>
-                    <div class="user-detail-item">
-                        <i class="fas fa-building"></i>
-                        <span><strong>部门:</strong> <span id="userDepartments"></span></span>
-                    </div>
-                </div>
-
-                <!-- 权限管理区域 -->
-                <div class="permissions-section">
-                    <h4 style="margin-bottom: 15px; color: #333;">
-                        <i class="fas fa-key"></i> 功能权限管理
-                    </h4>
-                    <div id="permissionsGrid" class="permissions-grid">
-                        <!-- 权限卡片将通过JavaScript动态生成 -->
-                    </div>
-                </div>
-            </div>
-
-            <!-- 加载状态 -->
-            <div id="loadingState" class="loading" style="display: none;">
-                <i class="fas fa-spinner"></i>
-                <p>正在加载用户信息...</p>
-            </div>
-        </div>
+    <div class="heading">
+        <span class="emblem"><i class="fa-solid fa-user-shield"></i></span>
+        <div><h1>权限管理</h1><p>管理图创AI的功能访问范围和工作台卡片位置</p></div>
+        <button type="button" id="refresh" class="outline"><i class="fa-solid fa-rotate-right"></i>刷新</button>
     </div>
-
-    <script>
-        let currentUser = null;
-
-        function escapeHtml(value) {
-            return String(value == null ? '' : value)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#039;');
-        }
-
-        async function loadPermissionOverview() {
-            const catalogBox = document.getElementById('permissionCatalog');
-            const recentBox = document.getElementById('permissionRecent');
-            try {
-                const response = await fetch('/api/admin/permission_overview');
-                const result = await response.json();
-                if (!result.success) {
-                    throw new Error(result.message || '概览加载失败');
-                }
-                const data = result.data || {};
-                const summary = data.summary || {};
-                document.getElementById('overviewFunctionCount').textContent = summary.function_count || 0;
-                document.getElementById('overviewUserCount').textContent = summary.user_count || 0;
-                document.getElementById('overviewOverrideCount').textContent = summary.override_count || 0;
-                document.getElementById('overviewGrantCount').textContent = summary.grant_count || 0;
-                document.getElementById('overviewDenyCount').textContent = summary.deny_count || 0;
-
-                const catalog = data.catalog || [];
-                catalogBox.innerHTML = catalog.length ? catalog.map(item => `
-                    <div class="catalog-row">
-                        <div class="catalog-name">${escapeHtml(item.name)} <small>(${escapeHtml(item.function_name)})</small></div>
-                        <div class="catalog-departments">默认部门：${escapeHtml((item.allowed_departments || []).join('、') || '未配置')}</div>
+    <section class="panel" aria-label="权限概览">
+        <nav id="tabs" aria-label="管理方式">
+            <button data-tab="rules" aria-pressed="true"><i class="fa-solid fa-shield-alt"></i>功能权限<span id="ruleCount"></span></button>
+            <button data-tab="cards" aria-pressed="false"><i class="fa-solid fa-table-cells-large"></i>部门卡片<span id="cardCount"></span></button>
+            <button data-tab="people" aria-pressed="false"><i class="fa-solid fa-user-gear"></i>个人权限</button>
+        </nav>
+        <div class="notice" id="problem" role="alert" hidden></div>
+        <section id="people" hidden>
+            <form id="findMember">
+                <label class="search"><i class="fa-solid fa-magnifying-glass"></i>
+                    <input id="member" aria-label="搜索成员" type="search" placeholder="输入飞书姓名、邮箱或用户编号" list="members" maxlength="256" required>
+                </label>
+                <datalist id="members"></datalist>
+                <button class="primary" type="submit">查询权限</button>
+                <button type="button" class="text" id="recentButton" hidden>查看最近调整</button>
+            </form>
+            <div id="memberSummary"></div>
+        </section>
+        <div id="filters" class="filters" hidden>
+            <label class="search"><i class="fa-solid fa-magnifying-glass"></i>
+                <input id="query" aria-label="搜索功能" type="search" placeholder="搜索功能、部门或成员">
+            </label>
+            <select id="department" aria-label="筛选部门"></select>
+            <select id="state" aria-label="筛选状态"></select>
+            <button class="text" id="resetFilters" hidden>清空筛选</button>
+            <span id="total" role="status"></span>
+        </div>
+        <div id="content" aria-live="polite"><p class="empty">正在读取权限设置…</p></div>
+        <footer id="pages" hidden>
+            <span id="range"></span>
+            <div><button id="prev" aria-label="上一页"><i class="fa-solid fa-chevron-left"></i></button>
+                <span id="pageNumber"></span><button id="next" aria-label="下一页"><i class="fa-solid fa-chevron-right"></i></button></div>
+        </footer>
+    </section>
+</main>
+<dialog id="editor" aria-labelledby="editTitle">
+    <form id="editForm">
+        <header><div><span id="editType"></span><h2 id="editTitle"></h2></div>
+            <button type="button" class="icon" id="close" aria-label="关闭"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+        <div class="edit-body">
+            <p id="impact" class="footnote" hidden></p>
+            <section id="ruleFields" hidden>
+                <label class="switch-row"><b>启用功能</b><input type="checkbox" role="switch" id="enabled"></label>
+                <div class="notice" id="disableHint" hidden>停用后，现有部门和个人授权将暂停生效，配置会保留。</div>
+                <fieldset><legend>访问范围</legend>
+                    <div class="segments">
+                        <label><input type="radio" name="scope" value="custom">指定部门或成员</label>
+                        <label><input type="radio" name="scope" value="all">全体登录用户</label>
                     </div>
-                `).join('') : '<div class="overview-empty">暂无权限目录</div>';
-
-                const recent = data.recent || [];
-                recentBox.innerHTML = recent.length ? `
-                    <table class="overview-table">
-                        <thead><tr><th>用户</th><th>权限</th><th>状态</th><th>操作信息</th></tr></thead>
-                        <tbody>${recent.map(item => `
-                            <tr>
-                                <td><strong>${escapeHtml(item.user_name || '未知')}</strong><br><small>${escapeHtml(item.user_id)}</small></td>
-                                <td>${escapeHtml(item.function_display_name)}</td>
-                                <td style="color:${item.is_allowed ? '#16804b' : '#b42318'};font-weight:700;">${item.is_allowed ? '单独授权' : '单独禁用'}</td>
-                                <td>${escapeHtml(item.updated_by || '未知')}<br><small>${escapeHtml(item.updated_at || '')}</small></td>
-                            </tr>
-                        `).join('')}</tbody>
-                    </table>
-                ` : '<div class="overview-empty">暂无用户级权限调整</div>';
-            } catch (error) {
-                const message = escapeHtml(error && error.message ? error.message : '加载失败');
-                catalogBox.innerHTML = `<div class="overview-empty">${message}</div>`;
-                recentBox.innerHTML = `<div class="overview-empty">${message}</div>`;
-            }
-        }
-
-        function showAlert(message, type = 'success') {
-            const alertDiv = document.getElementById('alertMessage');
-            const alertText = document.getElementById('alertText');
-            
-            alertText.textContent = message;
-            alertDiv.className = `alert alert-${type} show`;
-            
-            setTimeout(() => {
-                alertDiv.classList.remove('show');
-            }, 5000);
-        }
-
-        function showLoading(show = true) {
-            document.getElementById('loadingState').style.display = show ? 'block' : 'none';
-            document.getElementById('userInfo').classList.toggle('show', !show);
-        }
-
-        async function searchUser() {
-            const searchInput = document.getElementById('userSearch');
-            const searchValue = searchInput.value.trim();
-            
-            if (!searchValue) {
-                showAlert('请输入用户ID或邮箱地址', 'error');
-                return;
-            }
-
-            showLoading(true);
-            
-            try {
-                const response = await fetch('/api/admin/search_user', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        search_value: searchValue
-                    })
-                });
-                
-                const result = await response.json();
-                
-                if (result.success) {
-                    currentUser = result.data;
-                    displayUserInfo(result.data);
-                    showAlert('用户信息加载成功', 'success');
-                } else {
-                    showAlert(result.message || '搜索用户失败', 'error');
-                    showLoading(false);
-                }
-            } catch (error) {
-                console.error('搜索用户错误:', error);
-                showAlert('网络错误，请稍后重试', 'error');
-                showLoading(false);
-            }
-        }
-
-        function displayUserInfo(userData) {
-            document.getElementById('userId').textContent = userData.user_id || '未知';
-            document.getElementById('userName').textContent = userData.name || '未知';
-            document.getElementById('userEmail').textContent = userData.email || '未知';
-            document.getElementById('userDepartments').textContent = userData.departments.join(', ') || '无部门';
-            
-            displayPermissions(userData.permissions);
-            showLoading(false);
-        }
-
-        function displayPermissions(permissions) {
-            const grid = document.getElementById('permissionsGrid');
-            grid.innerHTML = '';
-            
-            permissions.forEach(permission => {
-                const card = createPermissionCard(permission);
-                grid.appendChild(card);
-            });
-        }
-
-        function createPermissionCard(permission) {
-            const card = document.createElement('div');
-            card.className = `permission-card ${permission.has_permission ? 'has-permission' : 'no-permission'}`;
-            const hasOverride = permission.override_state === 'allow' || permission.override_state === 'deny';
-            const overrideLabel = permission.override_state === 'allow'
-                ? '单独授权'
-                : (permission.override_state === 'deny' ? '单独禁用' : '部门默认');
-
-            card.innerHTML = `
-                <div class="permission-header">
-                    <div class="permission-name">
-                        <i class="fas fa-${getPermissionIcon(permission.function_name)}"></i>
-                        ${escapeHtml(permission.name)}
-                    </div>
-                    <span class="permission-status ${permission.has_permission ? 'status-granted' : 'status-denied'}">
-                        ${permission.has_permission ? '已授权' : '未授权'}
-                    </span>
+                </fieldset>
+                <div id="customAccess">
+                    <section id="departmentPicker"></section>
+                    <section id="memberPicker"></section>
+                    <label class="leader"><input type="checkbox" id="leader">额外允许所有部门负责人访问</label>
                 </div>
-                <div class="permission-description">
-                    ${escapeHtml(permission.description)}
-                </div>
-                <div class="permission-reason">
-                    当前来源：${escapeHtml(overrideLabel)} · ${escapeHtml(permission.reason || '未说明')}
-                </div>
-                <div class="permission-actions">
-                    ${permission.has_permission ? 
-                        `<button class="action-btn revoke-btn" onclick="revokePermission('${permission.function_name}')">
-                            <i class="fas fa-ban"></i> 禁用权限
-                        </button>` :
-                        `<button class="action-btn grant-btn" onclick="grantPermission('${permission.function_name}')">
-                            <i class="fas fa-check"></i> 授予权限
-                        </button>`
-                    }
-                    ${hasOverride ? `
-                        <button class="action-btn default-btn" onclick="resetPermission('${permission.function_name}')">
-                            <i class="fas fa-undo"></i> 恢复部门默认
-                        </button>
-                    ` : ''}
-                </div>
-            `;
-            
-            return card;
-        }
-
-        function getPermissionIcon(functionName) {
-            const iconMap = {
-                'innovation_proposals': 'lightbulb',
-                'review_analysis': 'chart-bar',
-                'script_generator': 'file-alt',
-                'influencer_management': 'users',
-                'admin_functions': 'cog',
-                'performance_monitor': 'tachometer-alt',
-                'tk_project_group': 'project-diagram',
-                'warehouse_group': 'warehouse'
-            };
-            return iconMap[functionName] || 'cog';
-        }
-
-        async function grantPermission(functionName) {
-            if (!currentUser) return;
-            
-            try {
-                const response = await fetch('/api/admin/grant_permission', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        user_id: currentUser.user_id,
-                        user_name: currentUser.name || '',
-                        function_name: functionName
-                    })
-                });
-                
-                const result = await response.json();
-                
-                if (result.success) {
-                    showAlert(`成功为用户授予 ${result.function_display_name} 权限`, 'success');
-                    // 重新加载用户信息
-                    searchUser();
-                    loadPermissionOverview();
-                } else {
-                    showAlert(result.message || '授予权限失败', 'error');
-                }
-            } catch (error) {
-                console.error('授予权限错误:', error);
-                showAlert('网络错误，请稍后重试', 'error');
-            }
-        }
-
-        async function revokePermission(functionName) {
-            if (!currentUser) return;
-            
-            if (!confirm('确定要撤销该用户的权限吗？')) {
-                return;
-            }
-            
-            try {
-                const response = await fetch('/api/admin/revoke_permission', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        user_id: currentUser.user_id,
-                        user_name: currentUser.name || '',
-                        function_name: functionName
-                    })
-                });
-                
-                const result = await response.json();
-                
-                if (result.success) {
-                    showAlert(`成功撤销用户的 ${result.function_display_name} 权限`, 'success');
-                    // 重新加载用户信息
-                    searchUser();
-                    loadPermissionOverview();
-                } else {
-                    showAlert(result.message || '撤销权限失败', 'error');
-                }
-            } catch (error) {
-                console.error('撤销权限错误:', error);
-                showAlert('网络错误，请稍后重试', 'error');
-            }
-        }
-
-        async function resetPermission(functionName) {
-            if (!currentUser) return;
-            if (!confirm('确定恢复该功能的部门默认权限吗？')) return;
-            try {
-                const response = await fetch('/api/admin/reset_permission', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        user_id: currentUser.user_id,
-                        function_name: functionName
-                    })
-                });
-                const result = await response.json();
-                if (!result.success) {
-                    throw new Error(result.message || '恢复失败');
-                }
-                showAlert(`已将 ${result.function_display_name} 恢复为部门默认权限`, 'success');
-                searchUser();
-                loadPermissionOverview();
-            } catch (error) {
-                showAlert(error && error.message ? error.message : '恢复失败', 'error');
-            }
-        }
-
-        // 回车键搜索
-        document.getElementById('userSearch').addEventListener('keypress', function(e) {
-            if (e.key === 'Enter') {
-                searchUser();
-            }
-        });
-
-        loadPermissionOverview();
-    </script>
+                <p id="accessHint" class="footnote"></p>
+            </section>
+            <section id="cardFields" hidden>
+                <p>选择工作台上展示此功能的部门，可多选。调整位置不会改变使用权限。</p>
+                <div id="destinations"></div>
+                <div class="defaults"><span id="defaultGroups"></span><button type="button" id="restore" class="text">恢复默认位置</button></div>
+                <p id="cardHint" class="footnote"></p>
+            </section>
+            <section id="overrideFields" hidden>
+                <p id="overrideSubject"></p>
+                <fieldset id="overrideOptions"><legend>个人权限</legend>
+                    <label><input type="radio" name="override" value="default">遵循默认规则</label>
+                    <label><input type="radio" name="override" value="allow">单独授权</label>
+                    <label><input type="radio" name="override" value="deny">单独禁用</label>
+                </fieldset>
+                <p class="footnote">个人设置优先于部门和成员名单。恢复默认后，系统将重新按功能规则判定。</p>
+            </section>
+        </div>
+        <div role="alert" class="notice" id="editError" hidden></div>
+        <footer><button type="button" id="cancel" class="outline">取消</button><button id="save" class="primary" type="submit">保存设置</button></footer>
+    </form>
+</dialog>
+<div role="status" id="toast" hidden></div>
 </body>
 </html>

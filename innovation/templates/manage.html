@@ -349,6 +349,7 @@
                         </div>
                     </div>
 
+{% if can_manage_rewards %}
                     <!-- 奖品管理选项卡 -->
                     <div class="tab-pane fade{{ ' show active' if management_section == 'rewards' else '' }}" id="rewards" role="region" aria-label="{{ management_title }}">
                         <div class="mt-3">
@@ -385,6 +386,7 @@
                             </div>
                         </div>
                     </div>
+{% endif %}
                     <div class="tab-pane fade{{ ' show active' if management_section == 'meeting-draw' else '' }}" id="meeting-draw" role="region" aria-label="{{ management_title }}">
                         <div class="meeting-workspace">
                             <header class="meeting-page-header">
@@ -684,6 +686,7 @@
 </div>
 
 
+{% if can_manage_rewards %}
 <div class="modal fade" id="addRewardModal" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -823,6 +826,7 @@
         </div>
     </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -3136,6 +3140,7 @@ function viewDetails(innovationId) {
     alert('详情查看功能待实现');
 }
 
+{% if can_manage_rewards %}
 // ==================== 奖品管理功能 ====================
 
 // 加载奖品管理列表
@@ -3428,6 +3433,7 @@ function deleteReward(rewardId) {
             });
     }
 }
+{% endif %}
 
 // ==================== 快捷导出功能 ====================
 

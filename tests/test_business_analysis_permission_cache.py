@@ -34,6 +34,19 @@ class BusinessAnalysisPermissionCacheTests(unittest.TestCase):
         self.assertEqual(second.status_code, 200)
         checker.assert_called_once_with("ou-cache-test", "business_analysis")
 
+    def test_access_cache_expires_on_permission_change_for_an_existing_session(self):
+        with patch.object(
+            app_module.permission_manager, "check_user_permission",
+            side_effect=[(True, "允许"), (False, "撤销")],
+        ) as checker, patch.object(
+            app_module, "_get_business_analysis_scope", return_value={"role": "member"},
+        ):
+            url = "/api/ai/business-analysis/scope"
+            self.assertEqual(self.client.get(url).status_code, 200)
+            app_module.permission_manager._invalidate_override("ou-cache-test")
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(checker.call_count, 2)
+
     def test_access_cache_is_isolated_by_debug_identity(self):
         with patch.object(
             app_module.permission_manager,

@@ -21,6 +21,10 @@ function showToast(message, type = 'info') {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    const preview = document.getElementById('rewardPreview');
+    preview.addEventListener('click', event => {
+        if (event.target === preview || event.target.closest('button')) preview.close();
+    });
     document.getElementById('current-year').textContent = new Date().getFullYear() + '年总获得积分';
     document.getElementById('currentUserName').textContent = currentUser || '未登录';
     document.getElementById('rewardSearch').addEventListener('input', applyRewardFilters);
@@ -155,13 +159,24 @@ function canRedeemReward(reward) {
     return currentUser && pointsLoaded && reward.stock !== 0 && userPoints >= reward.points_required;
 }
 
+function previewRewardImage(button) {
+    const source = button.querySelector('img');
+    const dialog = document.getElementById('rewardPreview');
+    const image = dialog.querySelector('img');
+    image.alt = source.alt;
+    image.src = source.currentSrc || source.src;
+    dialog.showModal();
+}
+
 function rewardImageMarkup(reward) {
     let imagePath = reward.image_path || '';
     if (imagePath && !imagePath.startsWith('/') && !/^https?:\/\//i.test(imagePath)) {
         imagePath = imagePath.startsWith('rewards/') ? `/uploads/${imagePath}` : `/static/rewards/${imagePath}`;
     }
     return `<div class="reward-image-container">
-        ${imagePath ? `<img src="${escapeRewardText(imagePath)}" alt="${escapeRewardText(reward.name)}" loading="lazy" style="object-fit: contain; object-position: center;" onerror="this.hidden=true; this.style.display='none'; this.nextElementSibling.style.display='flex';">` : ''}
+        ${imagePath ? `<button class="reward-zoom" type="button" aria-label="放大查看${escapeRewardText(reward.name)}" aria-haspopup="dialog" onclick="previewRewardImage(this)">
+            <img src="${escapeRewardText(imagePath)}" alt="${escapeRewardText(reward.name)}" loading="lazy" style="object-fit: contain; object-position: center;" onerror="this.parentElement.nextElementSibling.style.display='flex'; this.parentElement.remove();">
+        </button>` : ''}
         <div class="reward-image-fallback" ${imagePath ? 'style="display:none"' : ''}><i class="bi bi-gift" aria-hidden="true"></i><span>好礼待兑换</span></div>
     </div>`;
 }
