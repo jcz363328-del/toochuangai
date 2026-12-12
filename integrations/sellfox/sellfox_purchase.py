@@ -42,28 +42,35 @@ def send_purchase(payload):
     except Exception as exc:
         raise PurchaseRejected("赛狐连接配置不可用，请联系管理员检查 API 凭据。") from exc
     try:
-        # Creation is deliberately sent ONCE; read-client retry helpers are not used.
+        # Retry only an explicit token rejection, which did not create a plan.
+        # Never use the read-client's generic network or rate-limit retries.
         from sellfox_import import API_BASE_URL
-        try:
-            params = client._signed_params(CREATE_PATH)
-        except Exception as exc:
-            raise PurchaseRejected("获取赛狐授权失败，尚未创建采购计划。") from exc
-        try:
-            response = client.session.request("POST", API_BASE_URL + CREATE_PATH,
-                                              params=params, json=payload, timeout=(15, 90))
-        except requests.RequestException as exc:
-            raise PurchaseUncertain("赛狐网络请求超时或中断，未收到创建回执；请先核对，勿重复创建。") from exc
-        try:
-            result = response.json()
-        except ValueError as exc:
-            if response.status_code in (400, 401, 403, 404, 405, 413, 415, 422, 429):
-                raise PurchaseRejected(f"赛狐接口拒绝请求（HTTP {response.status_code}），未创建采购计划。") from exc
-            raise PurchaseUncertain(f"赛狐接口未返回有效回执（HTTP {response.status_code}），创建结果未确认。") from exc
-        if not isinstance(result, dict):
-            raise PurchaseUncertain("赛狐回执格式异常，创建结果未确认。")
-        if str(result.get("code")) != "0":
-            raise PurchaseRejected(f"赛狐拒绝创建：{result.get('msg') or result.get('message') or '请检查商品及操作人信息'}（{result.get('code')}）")
-        return result.get("data")
+        for attempt in range(2):
+            try:
+                params = client._signed_params(CREATE_PATH)
+            except Exception as exc:
+                raise PurchaseRejected("获取赛狐授权失败，尚未创建采购计划。") from exc
+            try:
+                response = client.session.request("POST", API_BASE_URL + CREATE_PATH,
+                                                  params=params, json=payload, timeout=(15, 90))
+            except requests.RequestException as exc:
+                raise PurchaseUncertain("赛狐网络请求超时或中断，未收到创建回执；请先核对，勿重复创建。") from exc
+            try:
+                result = response.json()
+            except ValueError as exc:
+                if response.status_code in (400, 401, 403, 404, 405, 413, 415, 422, 429):
+                    raise PurchaseRejected(f"赛狐接口拒绝请求（HTTP {response.status_code}），未创建采购计划。") from exc
+                raise PurchaseUncertain(f"赛狐接口未返回有效回执（HTTP {response.status_code}），创建结果未确认。") from exc
+            if not isinstance(result, dict):
+                raise PurchaseUncertain("赛狐回执格式异常，创建结果未确认。")
+            if str(result.get("code")) == "40001":
+                client.invalidate_token(params.get("access_token"))
+                if attempt == 0:
+                    continue
+                raise PurchaseRejected("赛狐授权重新获取后仍失效（40001），未创建采购计划，请联系管理员检查 API 授权。")
+            if str(result.get("code")) != "0":
+                raise PurchaseRejected(f"赛狐拒绝创建：{result.get('msg') or result.get('message') or '请检查商品及操作人信息'}（{result.get('code')}）")
+            return result.get("data")
     finally:
         client.close()
 

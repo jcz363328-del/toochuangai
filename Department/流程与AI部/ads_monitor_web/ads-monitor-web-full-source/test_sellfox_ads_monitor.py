@@ -99,8 +99,8 @@ class AdsMonitorTests(unittest.TestCase):
             with SellfoxAdsClient._shared_token_lock:
                 SellfoxAdsClient._shared_access_tokens.clear()
             with mock.patch(
-                "sellfox_ads_monitor.SellfoxClient.get_token",
-                return_value="shared-token",
+                "sellfox_ads_monitor.SellfoxClient._request_json",
+                return_value={"code": 0, "data": {"access_token": "shared-token", "expires_in": 7200}},
             ) as fetch_token:
                 self.assertEqual(first.get_token(), "shared-token")
                 self.assertEqual(second.get_token(), "shared-token")

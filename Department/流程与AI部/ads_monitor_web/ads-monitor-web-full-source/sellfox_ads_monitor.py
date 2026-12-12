@@ -565,7 +565,7 @@ class SellfoxAdsClient(SellfoxClient):
     """Thin ad-specific wrapper over the existing OAuth and signature client."""
 
     _shared_token_lock = threading.Lock()
-    _shared_access_tokens: dict[str, str] = {}
+    _shared_access_tokens: dict[str, tuple[str, float]] = {}
 
     def __init__(self, client_id: str, client_secret: str, logger: logging.Logger):
         config = Config(client_id, client_secret, "", "", "", "")
@@ -573,16 +573,29 @@ class SellfoxAdsClient(SellfoxClient):
         self.session.headers["User-Agent"] = "SellfoxAdsMonitor/1.0"
 
     def get_token(self) -> str:
-        if self._access_token:
-            return self._access_token
-        cache_key = self.config.client_id
+        cache_key = self._token_cache_key()
         with self._shared_token_lock:
-            shared_token = self._shared_access_tokens.get(cache_key, "")
-            if not shared_token:
-                shared_token = super().get_token()
-                self._shared_access_tokens[cache_key] = shared_token
-            self._access_token = shared_token
-        return self._access_token
+            shared = self._shared_access_tokens.get(cache_key)
+            if shared and time.monotonic() < shared[1]:
+                self._access_token, self._access_token_expires_at = shared
+            else:
+                super().invalidate_token()
+                self._access_token = super().get_token()
+                self._shared_access_tokens[cache_key] = (self._access_token, self._access_token_expires_at)
+            return self._access_token
+
+    def _token_cache_key(self) -> str:
+        return hashlib.sha256((self.config.client_id + "\0" + self.config.client_secret).encode()).hexdigest()
+
+    def invalidate_token(self, rejected_token: str | None = None) -> None:
+        with self._shared_token_lock:
+            key = self._token_cache_key()
+            shared = self._shared_access_tokens.get(key)
+            # A late rejection of an old token must not evict another request's
+            # newly refreshed credential.
+            if shared and (rejected_token is None or shared[0] == rejected_token):
+                self._shared_access_tokens.pop(key, None)
+            super().invalidate_token(rejected_token)
 
     def post_data(
         self,
@@ -590,14 +603,16 @@ class SellfoxAdsClient(SellfoxClient):
         body: dict[str, Any],
         purpose: str,
     ) -> dict[str, Any]:
+        auth_retried = False
         for attempt in range(1, 9):
             self._throttle()
             try:
                 try:
+                    params = self._signed_params(path)
                     payload = self._request_json(
                         "POST",
                         API_BASE_URL + path,
-                        params=self._signed_params(path),
+                        params=params,
                         body=body,
                         purpose=purpose,
                     )
@@ -606,6 +621,11 @@ class SellfoxAdsClient(SellfoxClient):
             finally:
                 self._last_order_call = time.monotonic()
             code = payload.get("code")
+            if str(code) == "40001":
+                self.invalidate_token(params.get("access_token"))
+                if not auth_retried and attempt < 8:
+                    auth_retried = True
+                    continue
             if str(code) == "0":
                 data = payload.get("data")
                 if not isinstance(data, dict):

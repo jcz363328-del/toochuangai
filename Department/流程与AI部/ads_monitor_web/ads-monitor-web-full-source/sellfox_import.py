@@ -907,6 +907,7 @@ class SellfoxClient:
             }
         )
         self._access_token = ""
+        self._access_token_expires_at = 0.0
         self._last_order_call = 0.0
 
     def close(self) -> None:
@@ -941,7 +942,7 @@ class SellfoxClient:
             raise ImportFailure(f"{purpose}返回格式异常。")
         if (
             response.status_code >= 400
-            and str(payload.get("code")) != "40019"
+            and str(payload.get("code")) not in {"40001", "40019"}
         ):
             code = payload.get("code", response.status_code)
             message = as_text(payload.get("msg")) or "HTTP 请求失败"
@@ -949,7 +950,8 @@ class SellfoxClient:
         return payload
 
     def get_token(self) -> str:
-        if self._access_token:
+        started = time.monotonic()
+        if self._access_token and started < self._access_token_expires_at:
             return self._access_token
         payload = self._request_json(
             "GET",
@@ -971,7 +973,22 @@ class SellfoxClient:
         if not token:
             raise ImportFailure("Access Token 响应中没有 access_token。")
         self._access_token = str(token)
+        # Be conservative even if the service reports an unusually long expiry
+        # or omits it. Never retain credentials indefinitely in a web process.
+        try:
+            ttl = float(data.get("expires_in") or 300)
+        except (TypeError, ValueError):
+            ttl = 300.0
+        if not ttl > 0:
+            ttl = 300.0
+        ttl = min(ttl, 300.0)
+        self._access_token_expires_at = started + ttl - min(30.0, ttl / 10)
         return self._access_token
+
+    def invalidate_token(self, rejected_token: str | None = None) -> None:
+        if rejected_token is None or self._access_token == rejected_token:
+            self._access_token = ""
+            self._access_token_expires_at = 0.0
 
     def _signed_params(self, path: str) -> dict[str, str]:
         token = self.get_token()
