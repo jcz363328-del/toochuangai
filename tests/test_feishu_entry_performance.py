@@ -193,10 +193,10 @@ class FeishuEntryPerformanceTests(unittest.TestCase):
         self.assertNotIn('ou_one', manager._user_info_cache)
         self.assertNotIn('secret', str(manager._authenticated_identity_cache))
 
-    def check_token_header(self, header_token, bound_app='app-one'):
+    def check_token_header(self, header_token, bound_app='app-one', header_subject='ou_one'):
         dependencies = {name: Mock() for name in inspect.signature(session_identity.check_feishu_user).parameters}
         manager = Mock()
-        manager.get_user_info_by_token.return_value = {'open_id': 'ou_one'}
+        manager.get_user_info_by_token.return_value = {'open_id': header_subject}
         bind, clear = Mock(), Mock()
         sync = partial(session_identity._sync_feishu_identity_via_current_app,
             FEISHU_CONFIG={'app_id': 'app-one'}, _bind_feishu_session=bind,
@@ -221,8 +221,8 @@ class FeishuEntryPerformanceTests(unittest.TestCase):
         bind.assert_not_called()
         clear.assert_not_called()
 
-    def test_different_header_token_is_still_verified_and_rebound(self):
-        manager, bind, clear, sync = self.check_token_header('different-token')
+    def test_different_user_header_token_is_still_verified_and_rebound(self):
+        manager, bind, clear, sync = self.check_token_header('different-token', header_subject='ou_two')
         sync.assert_called_once_with(force_refresh=True)
         manager.get_user_info_by_token.assert_called_once_with('different-token')
         clear.assert_called_once_with()

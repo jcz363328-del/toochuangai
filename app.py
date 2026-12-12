@@ -199,6 +199,7 @@ from Department.总经办.business_analysis_usage import record_business_analysi
 app = Flask(__name__)
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.secret_key = env("FLASK_SECRET_KEY", "change-this-secret-key")  # 用于session加密
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)
 app.config['JSON_AS_ASCII'] = False  # 支持中文JSON响应
 app.config['MAX_CONTENT_LENGTH'] = 512 * 1024 * 1024
 app.config.setdefault('MAX_FORM_MEMORY_SIZE', 256 * 1024 * 1024)
@@ -744,10 +745,12 @@ def _clear_feishu_user_access_token():
     )
 
 
-def _set_feishu_user_access_token(token, expires_in=0):
+def _set_feishu_user_access_token(token, expires_in=0, *, refresh_token='', refresh_expires_in=0):
     return _feishu_session_identity._set_feishu_user_access_token(
         token,
         expires_in,
+        refresh_token=refresh_token,
+        refresh_expires_in=refresh_expires_in,
         _FEISHU_USER_TOKEN_DEFAULT_TTL_SECONDS=_FEISHU_USER_TOKEN_DEFAULT_TTL_SECONDS,
         _clear_feishu_user_access_token=_clear_feishu_user_access_token,
         _feishu_user_token_cache=_feishu_user_token_cache,
@@ -6162,6 +6165,8 @@ def reauth():
 
 
 if __name__ == '__main__':
+    from integrations.feishu.token_refresh import start_token_refresh_worker
+    start_token_refresh_worker(app, permission_manager)
     start_home_snapshot_worker(app)
     local_superadmin = env('TC_LOCAL_SUPERADMIN', '0') == '1'
     app.config['LOCAL_SUPERADMIN_LOOPBACK_BOUND'] = local_superadmin

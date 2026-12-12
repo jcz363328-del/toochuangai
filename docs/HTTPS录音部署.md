@@ -14,6 +14,14 @@ Waitress 仅信任回环代理发送的协议与主机头，以便 HTTPS 下同�
 
 ACME 账户与证书保存在 Docker 卷 `toochuangai-letsencrypt`。当前为手动 DNS 验证，**尚未配置自动续期**。到期前需要重新执行手动验证，或配置受限 DNS API 凭据以自动续期；不要把凭据提交到代码库或聊天。
 
+### 域名解析中的 TXT 记录用途
+
+阿里云控制台里的主机记录 `_acme-challenge.www`，完整域名为 `_acme-challenge.www.toochuangai.com`。它是 DNS-01 证书验证记录：Let's Encrypt 查询这条公开 TXT 记录，确认申请方可以控制该域名，随后签发 `www.toochuangai.com` 的 HTTPS 证书。2026-12-12 查询时这条 TXT 记录仍存在。
+
+这条记录不负责将网站域名指向服务器，也不承担飞书身份认证、权限校验或登录凭证续期。TXT 验证值不是网站访问密码或应用密钥。证书签发完成后，旧验证值不参与每次 HTTPS 访问；后续签发或续期应按 Certbot 当次生成的验证值更新，保留旧值不能替代自动续期。
+
+本次仅核对与说明已有记录，没有改动或删除域名解析。参考 [Let's Encrypt DNS-01 验证说明](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge)。
+
 手动续期（交互式显示新的 TXT 值，添加并检查解析后再按 Enter）：
 
 ```powershell

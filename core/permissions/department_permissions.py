@@ -793,7 +793,7 @@ class FeishuPermissionManager:
                     user_info['user_access_token'] = user_access_token
                     user_info['user_refresh_token'] = token_data.get('refresh_token', '')
                     user_info['user_token_expires_in'] = token_data.get('expires_in', 0)
-                    user_info['user_refresh_expires_in'] = token_data.get('refresh_expires_in', 0)
+                    user_info['user_refresh_expires_in'] = token_data.get('refresh_token_expires_in') or token_data.get('refresh_expires_in', 0)
                 _safe_print(
                     "📋 最终用户信息: "
                     f"name={(user_info or {}).get('name') if isinstance(user_info, dict) else ''}, "
@@ -822,6 +822,22 @@ class FeishuPermissionManager:
             _safe_print(f"🔍 异常详情: {traceback.format_exc()}")  # 打印异常的详细信息
             _safe_print("========================\n")
             return None  # 返回 None 表示获取用户信息失败
+
+    def refresh_user_access_token(self, refresh_token):
+        """Rotate a v2 refresh token without logging credentials or response bodies."""
+        try:
+            response = self._feishu_request(
+                'POST', 'https://open.feishu.cn/open-apis/authen/v2/oauth/token',
+                headers={'Content-Type': 'application/json; charset=utf-8'},
+                json={'grant_type': 'refresh_token', 'client_id': self.app_id,
+                      'client_secret': self.app_secret, 'refresh_token': refresh_token}, timeout=10)
+            result = response.json()
+            code = result.get('code')
+            if code == 0:
+                return {'ok': True, 'data': result.get('data') or result}
+            return {'ok': False, 'permanent': code in {20010, 20026, 20037, 20073}, 'code': code}
+        except (requests.exceptions.RequestException, ValueError):
+            return {'ok': False, 'permanent': False}
 
     def get_user_info_by_token(self, user_access_token):
         """通过用户token获取用户信息（带缓存）"""
@@ -2691,6 +2707,10 @@ def get_feishu_auth_url():
         "im:message.group_msg:get_as_user",
         "im:message.p2p_msg:get_as_user",
     ]
+    # Enable only after the scope is published in the app console; requesting an
+    # unavailable scope would otherwise break every user's normal login.
+    if os.environ.get('FEISHU_OFFLINE_ACCESS_ENABLED', '0') == '1':
+        scopes.append('offline_access')
     force_reauth = str(request.args.get('force') or session.get('force_feishu_reauth') or '').strip().lower() in {'1', 'true', 'yes'}
     state = "tuchuang_ai_system"
     if force_reauth:

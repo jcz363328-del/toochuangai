@@ -50,6 +50,8 @@ def _set_feishu_user_access_token(
     token,
     expires_in,
     *,
+    refresh_token='',
+    refresh_expires_in=0,
     _FEISHU_USER_TOKEN_DEFAULT_TTL_SECONDS,
     _clear_feishu_user_access_token,
     _feishu_user_token_cache,
@@ -87,7 +89,18 @@ def _set_feishu_user_access_token(
         }
     session['feishu_user_token_ref'] = token_ref
     from integrations.feishu.token_store import persist_token
-    persist_token('put', token_ref, token=clean_token, expires_at=expires_at)
+    from integrations.feishu.token_refresh import session_max_age
+    from flask import current_app
+    try:
+        refresh_ttl = max(0, int(refresh_expires_in or 0))
+    except (TypeError, ValueError):
+        refresh_ttl = 0
+    refresh = str(refresh_token or '').strip() if refresh_ttl else ''
+    persisted = persist_token('put', token_ref, token=clean_token, expires_at=expires_at,
+                              refresh_token=refresh, refresh_expires_at=time.time() + refresh_ttl if refresh else 0,
+                              session_expires_at=time.time() + session_max_age(current_app) if refresh else expires_at)
+    with _feishu_user_token_cache_lock:
+        _feishu_user_token_cache[token_ref]['persistent'] = bool(persisted)
     return clean_token
 
 
@@ -108,6 +121,24 @@ def _get_feishu_user_access_token(
     token_ref = str(session.get('feishu_user_token_ref') or '').strip()
     if not token_ref:
         return ''
+    from integrations.feishu.token_refresh import resolve_persistent_token
+    available, persisted, alive = resolve_persistent_token(token_ref, str(session.get('feishu_user_id') or ''))
+    with _feishu_user_token_cache_lock:
+        memory_only = bool(_feishu_user_token_cache.get(token_ref) and
+                           not _feishu_user_token_cache[token_ref].get('persistent'))
+    if memory_only and not persisted:
+        available = False
+    if available:
+        if persisted:
+            persisted['persistent'] = True
+        with _feishu_user_token_cache_lock:
+            if persisted:
+                _feishu_user_token_cache[token_ref] = persisted
+            else:
+                _feishu_user_token_cache.pop(token_ref, None)
+        if not alive:
+            session.pop('feishu_user_token_ref', None)
+        return str((persisted or {}).get('token') or '').strip()
     with _feishu_user_token_cache_lock:
         item = _feishu_user_token_cache.get(token_ref)
         if not item or float(item.get('expires_at') or 0) <= time.time():
@@ -216,16 +247,21 @@ def _bind_feishu_session(
         session['user_department'] = department_hint
 
     token_expires_in = int(info.get('user_token_expires_in') or 0)
-    _set_feishu_user_access_token(token, token_expires_in)
-    # Refresh tokens are not used by this app and can also be too large for a
-    # client-side Flask session, so never place them in the browser cookie.
+    refresh_token = str(info.get('user_refresh_token') or '').strip()
+    if refresh_token:
+        _set_feishu_user_access_token(token, token_expires_in, refresh_token=refresh_token,
+                                      refresh_expires_in=info.get('user_refresh_expires_in', 0))
+    else:
+        _set_feishu_user_access_token(token, token_expires_in)
+    # Both credentials stay encrypted on the server; the cookie has only a reference.
     session.pop('feishu_user_refresh_token', None)
     if token_expires_in > 0:
         session['feishu_user_access_token_expire_at'] = (datetime.now() + timedelta(seconds=token_expires_in)).isoformat()
     session['login_time'] = datetime.now()
     session['feishu_identity_app_id'] = str(FEISHU_CONFIG.get('app_id') or '')
     session.permanent = True
-    app.permanent_session_lifetime = timedelta(hours=24)
+    from integrations.feishu.token_refresh import session_max_age
+    app.permanent_session_lifetime = timedelta(seconds=session_max_age(app))
     _xiaotu_remember_user_open_id(session.get('feishu_user_name'), session.get('feishu_open_id'))
 
 
@@ -254,7 +290,18 @@ def _sync_feishu_identity_via_current_app(
     current_app_id = str(session.get('feishu_identity_app_id') or '').strip()
     expected_app_id = str(FEISHU_CONFIG.get('app_id') or '').strip()
 
+    request_identity_checked = False
+    request_identity = None
     if request_token and session_token and request_token != session_token:
+        # Feishu can keep attaching the original access token after our server
+        # has rotated it. Verify its subject before deciding to switch accounts;
+        # a same-user header must not discard a newly rotated refresh token.
+        request_identity = permission_manager.get_user_info_by_token(request_token)
+        request_identity_checked = True
+        header_subject = str((request_identity or {}).get('open_id') or
+                             (request_identity or {}).get('user_id') or '').strip()
+        if header_subject == current_user_id and current_app_id == expected_app_id:
+            return {**request_identity, 'user_access_token': session_token}
         _safe_debug_print("⚠️ 当前请求 user_access_token 与会话 token 不一致，重绑为当前请求用户")
         _clear_feishu_identity_session()
         session_token = ''
@@ -290,7 +337,7 @@ def _sync_feishu_identity_via_current_app(
         }
 
     user_info_lookup_started_at = time.perf_counter()
-    user_info = permission_manager.get_user_info_by_token(token)
+    user_info = request_identity if request_identity_checked else permission_manager.get_user_info_by_token(token)
     _debug_log_elapsed(
         "sync_feishu_identity_remote_lookup",
         user_info_lookup_started_at,
@@ -457,7 +504,8 @@ def dev_login(
     session['local_dev_identity_override'] = user_type_was_explicit
     session['login_time'] = datetime.now()
     session.permanent = True
-    app.permanent_session_lifetime = timedelta(hours=24)
+    from integrations.feishu.token_refresh import session_max_age
+    app.permanent_session_lifetime = timedelta(seconds=session_max_age(app))
     _xiaotu_remember_user_open_id(session.get('feishu_user_name'), session.get('feishu_user_id'))
 
     _safe_debug_print(f"✅ 开发者模式登录成功 - {user_info['name']} ({user_info['department']})")
