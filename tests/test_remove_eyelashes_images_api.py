@@ -82,13 +82,13 @@ class RemoveEyelashesImagesApiTests(unittest.TestCase):
             patch.object(site.time, "sleep") as retry_sleep,
         ):
             result = site.call_openrouter_images_api(
-                model="bytedance-seed/seedream-4.5",
+                model=site.NANO_BANANA_MODEL,
                 prompt="remove eyelashes",
             )
 
         self.assertEqual(request_post.call_count, 2)
         retry_sleep.assert_any_call(site.OMNIAKEY_MEDIA_RETRY_DELAYS[0])
-        self.assertEqual(result["channel"], "Seedream 5.0 Pro · OmniaKey")
+        self.assertEqual(result["channel"], "Nano Banana 3 · OmniaKey")
         self.assertTrue(result["images"][0].startswith("data:image/png;base64,"))
 
     def test_images_api_failure_keeps_http_status_and_error_code(self) -> None:
@@ -103,7 +103,7 @@ class RemoveEyelashesImagesApiTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, r"HTTP 422.*provider_error"):
                 site.call_openrouter_images_api(
-                    model="bytedance-seed/seedream-4.5",
+                    model=site.NANO_BANANA_MODEL,
                     prompt="remove eyelashes",
                 )
 
@@ -137,7 +137,8 @@ class RemoveEyelashesImagesApiTests(unittest.TestCase):
             )
 
         self.assertTrue(result["images"][0].startswith("data:image/jpeg;base64,"))
-        self.assertEqual(result["channel"], "Nano Banana 2.1 · OmniaKey")
+        self.assertEqual(result["channel"], "Nano Banana 3 · OmniaKey")
+        self.assertEqual(site.NANO_BANANA_MODEL, "gemini-nano-banana-3")
         self.assertEqual(request_post.call_args.args[0], site.OMNIAKEY_MEDIA_TASKS_URL)
         payload = request_post.call_args.kwargs["json"]
         self.assertEqual(payload["model"], site.NANO_BANANA_MODEL)

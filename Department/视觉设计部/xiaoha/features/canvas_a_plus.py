@@ -43,7 +43,7 @@ def build_context(site, feature, files, prompt, username):
     return context
 
 
-def run_node(site, feature, files, prompt, username, method=None, font_boxes=None, primary_reference_percent=80, seedream_settings=None):
+def run_node(site, feature, files, prompt, username, method=None, font_boxes=None, primary_reference_percent=80, seedream_settings=None, poster_selections=None):
     if feature['key'] not in FEATURE_KEYS:
         raise ValueError('不支持的A+画布功能')
     context = build_context(site, feature, files, prompt, username)
@@ -53,7 +53,8 @@ def run_node(site, feature, files, prompt, username, method=None, font_boxes=Non
         from .poster_fusion import build_prompt
         context['poster_fusion_notes'] = prompt
         context['poster_fusion_primary_reference_percent'] = primary_reference_percent
-        context['prompt'] = build_prompt(prompt, primary_reference_percent)
+        context['poster_fusion_selections'] = poster_selections
+        context['prompt'] = build_prompt(prompt, primary_reference_percent, poster_selections, len(files))
         context['aspect_ratio'] = '4:3'
     if feature['key'] == 'seedream_coordinate_edit':
         from ..generation_settings import seedream_size_for_canvas
@@ -70,7 +71,7 @@ def run_node(site, feature, files, prompt, username, method=None, font_boxes=Non
     if feature['key'] == 'a_plus_first_screen_selling_points':
         if method == 'seedream-5-5':
             context['model'] = site.ARK_SEEDREAM_MODEL
-        elif method not in (None, 'nano-banana-2'):
+        elif method not in (None, 'nano-banana-2', 'nano-banana-3'):
             raise ValueError('不支持的卖点融合模型')
     if feature['key'] == 'a_plus_hero_style_reverse':
         analysis = site.analyze_hero_style_reverse_reference(files[0], prompt)

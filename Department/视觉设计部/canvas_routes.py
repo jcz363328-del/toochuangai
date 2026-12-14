@@ -77,7 +77,7 @@ def api_infinite_canvas_bootstrap_config(
     return jsonify({
         'success': True,
         'config': {
-            'configVersion': 'seedream-5-5-official-' + hashlib.sha256(canvas_token.encode()).hexdigest()[:12],
+            'configVersion': 'seedream-5-5-nano-banana-3-official-' + hashlib.sha256(canvas_token.encode()).hexdigest()[:12],
             'channel': legacy_channel,
             'channels': channels,
             'imageModel': legacy_nano_model,

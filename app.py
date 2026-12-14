@@ -359,9 +359,9 @@ _VIDEOCLAW_FRONTEND_URL = f'http://127.0.0.1:{_VIDEOCLAW_FRONTEND_PORT}'
 _VIDEOCLAW_BACKEND_URL = f'http://127.0.0.1:{_VIDEOCLAW_BACKEND_PORT}'
 _videoclaw_start_lock = Lock()
 _videoclaw_last_start_attempt = 0.0
-_INFINITE_CANVAS_OMNIAKEY_MODEL = "gemini-nano-banana-2.1"
+_INFINITE_CANVAS_OMNIAKEY_MODEL = "gemini-nano-banana-3"
 _INFINITE_CANVAS_OMNIAKEY_IMAGE_MODELS = (
-    "gemini-nano-banana-2.1",
+    "gemini-nano-banana-3",
     "gpt-image-2.6-flare",
     "gpt-image-2.5-flare",
     "gpt-image-2",

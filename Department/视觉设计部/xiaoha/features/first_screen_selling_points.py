@@ -2,16 +2,34 @@
 
 from __future__ import annotations
 
-from ..generation_settings import seedream_size_for_canvas
-from contextvars import ContextVar
 import re
+from contextvars import ContextVar
+from math import gcd
+from typing import Any
 
 from PIL import Image, ImageChops, ImageFilter
-from typing import Any
+
+from ..generation_settings import media_image_parameters, seedream_size_for_canvas
 
 
 DEFAULT_PROMPT = "保留底稿尺寸和原有元素，把一个主卖点自然融入纸面留白。尽可能利用所有素材元素，保持整体协调、衔接自然。产品等比呈现，图文完整，避免裁断、遮挡或局部缺失，输出整图。"
 sending_fusion_prompt = ContextVar("sending_fusion_prompt", default=False)
+
+
+def build_fusion_prompt(user_override: str, extra_notes: str = "") -> str:
+    """Use the same editing instructions for the workbench and the canvas."""
+    return "\n".join(part for part in (
+        DEFAULT_PROMPT,
+        "第1张是完整底稿，第2张起仅提供卖点素材。保留底稿原有的人物、商品、Logo、文字、边框和底部装饰，"
+        "不得移动、重绘或遮挡。只编辑没有这些元素的留白，延续原有配色、字体、光影与背景纹理。",
+        "围绕一个真实卖点，把商品细节和对应文案作为一组，在可用留白中居中排版。"
+        "留白较高时，放大商品细节，将图文上下分布到留白的下半部，让整组图文占可用留白高度约四分之三，"
+        "避免全挤在首屏下沿。"
+        "素材可以取舍，不整张拼贴，不重复或编造信息。",
+        "新增图文距有效底稿左右边缘各留至少 6% 的宽度。文字沿用素材原文，逐字核对首尾字母、数字和单位。"
+        "过长时换行或等比缩小，不能截字、截断产品或压住边框。",
+        extra_notes.strip(), user_override,
+    ) if part)
 
 
 def detect_first_screen_fill_bounds(
@@ -159,10 +177,31 @@ def find_first_screen_safe_region(mask) -> tuple[int, int, int, int]:
     return best
 
 
+def _pad_template(base, ratio, max_edge):
+    """Fit a custom template in a provider frame, recording the exact content box."""
+    rw, rh = map(int, ratio.split(":"))
+    divisor = gcd(rw, rh)
+    rw, rh = rw // divisor, rh // divisor
+    if base.width * rh == base.height * rw:
+        return None, None
+    scale = max((base.width + rw - 1) // rw, (base.height + rh - 1) // rh)
+    # Cap before allocating: even a narrow upload can need a large square frame.
+    scale = min(scale, max_edge // max(rw, rh))
+    cw, ch = rw * scale, rh * scale
+    mode = "RGBA" if "A" in base.getbands() or "transparency" in base.info else "RGB"
+    template = base.convert(mode)
+    template.thumbnail((cw, ch), Image.Resampling.LANCZOS)
+    left, top = (cw - template.width) // 2, (ch - template.height) // 2
+    canvas = Image.new(mode, (cw, ch), "#808080")
+    canvas.paste(template, (left, top))
+    return canvas, (left, top, left + template.width, top + template.height)
+
+
 def run_first_screen_selling_points_job(
     job_context,
     *,
     AMAZON_A_PLUS_NATIVE_IMAGE_SIZE,
+    OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
     Image,
     ImageOps,
     build_a_plus_first_screen_user_override,
@@ -180,22 +219,41 @@ def run_first_screen_selling_points_job(
     if len(files) < 2:
         raise RuntimeError("请上传首屏底稿和至少一张卖点素材图。")
     with Image.open(io.BytesIO(get_uploaded_file_bytes(files[0]))) as image:
-        size = ImageOps.exif_transpose(image).size
-    ratio = select_closest_aspect_ratio(size)
-    extra = build_a_plus_first_screen_user_override(str(job_context.get('a_plus_first_screen_requirements') or ''))
-    prompt = DEFAULT_PROMPT + ("\n" + extra if extra else "")
+        base = ImageOps.exif_transpose(image)
+        size = base.size
+    settings = job_context.get("generation_settings") or {}
+    model = str(settings.get("model") or job_context["model"])
+    seedream = is_ark_seedream_model(model)
+    prompt = job_context.get("prompt") or build_fusion_prompt(
+        build_a_plus_first_screen_user_override(str(job_context.get("a_plus_first_screen_requirements") or ""))
+    )
+    prompt += f"\n第1张的有效底稿为 {size[0]}×{size[1]}。输出一张完整成品，保留四边，不在图中标注尺寸或坐标。"
+    canvas_size, frame = size, None
     token = sending_fusion_prompt.set(True)
     try:
-        model = str(job_context['model'])
-        if is_ark_seedream_model(model):
+        if seedream:
             result = call_seedream_official_image_api(prompt, files, size=seedream_size_for_canvas(*size))
         else:
-            rw, rh = map(int, ratio.split(":"))
-            if size[0] * rh != size[1] * rw:
-                raise ValueError(f"Nano Banana 不支持底稿 {size[0]}×{size[1]} 的精确比例，请选择 Seedream。")
+            ratio = select_closest_aspect_ratio(size)
+            resolution = settings.get("resolution") or job_context.get("resolution") or AMAZON_A_PLUS_NATIVE_IMAGE_SIZE
+            # GPT presets use a fixed pixel size instead of the requested aspect ratio.
+            params = media_image_parameters(model, resolution, ratio)
+            canvas_ratio = params.get("size", ratio).replace("x", ":")
+            canvas, frame = _pad_template(base, canvas_ratio, OMNIAKEY_MAX_INPUT_IMAGE_EDGE)
+            if canvas is not None:
+                canvas_size = canvas.size
+                buffer = io.BytesIO()
+                canvas.save(buffer, format="PNG")
+                files[0] = {"name": "template.png", "type": "image/png", "data": buffer.getvalue()}
+                prompt += (
+                    f"\n图1完整画布为{canvas.width}×{canvas.height}，中央有效底稿范围为"
+                    f"左上角({frame[0]},{frame[1]})至右下角({frame[2]},{frame[3]})。"
+                    "外围灰色补边仅用于适配比例，必须原样保留。"
+                    "禁止移动或缩放底稿，所有新增图文完整放在有效底稿留白内，禁止在补边绘制任何内容。"
+                )
             result = call_openrouter_images_api(
                 model=model, prompt=prompt, uploaded_files=files,
-                aspect_ratio=ratio, resolution=AMAZON_A_PLUS_NATIVE_IMAGE_SIZE,
+                aspect_ratio=ratio, resolution=resolution,
             )
     finally:
         sending_fusion_prompt.reset(token)
@@ -206,9 +264,17 @@ def run_first_screen_selling_points_job(
         data, mime = load_image_bytes_from_url(url)
         with Image.open(io.BytesIO(data)) as image:
             output = ImageOps.exif_transpose(image)
-            if output.width * size[1] != output.height * size[0]:
+            # Some models omit the temporary padding. Prefer an exact original
+            # aspect ratio even if it is also within rounding distance of the frame.
+            original_error = abs(output.width * size[1] / (output.height * size[0]) - 1)
+            frame_error = abs(output.width * canvas_size[1] / (output.height * canvas_size[0]) - 1)
+            cropped = frame is not None and frame_error < original_error and frame_error <= 0.02
+            if cropped:
+                box = tuple(round(v * n / d) for v, n, d in zip(frame, output.size * 2, canvas_size * 2))
+                output = output.crop(box)
+            elif original_error > (0 if seedream else 0.02):
                 raise RuntimeError(f"模型返回 {output.width}×{output.height}，与底稿 {size[0]}×{size[1]} 比例不符。")
-            if output.size != size or image.getexif().get(274, 1) != 1:
+            if cropped or output.size != size or image.getexif().get(274, 1) != 1:
                 buffer = io.BytesIO()
                 output.resize(size, Image.Resampling.LANCZOS).save(buffer, format="PNG")
                 data, mime = buffer.getvalue(), "image/png"

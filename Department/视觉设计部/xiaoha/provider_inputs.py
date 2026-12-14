@@ -95,7 +95,7 @@ def call_portrait_hd_upscale(
     NANO_BANANA_MODEL,
     call_openrouter_portrait_hd,
 ) -> dict[str, Any]:
-    """批量高清固定使用 Nano Banana 2.1，仅发送当前原图。"""
+    """批量高清固定使用 Nano Banana 3，仅发送当前原图。"""
     if not uploaded_files:
         raise RuntimeError("批量高清失败：请先上传原图。")
     return call_openrouter_portrait_hd(

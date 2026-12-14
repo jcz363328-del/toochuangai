@@ -189,11 +189,19 @@ if current == '海报融合':
         self.assertTrue(any(b.label == "历史记录" for b in app.button))
         self.assertFalse(next(b for b in app.button if b.key == "poster_fusion_generate").disabled)
         self.assertEqual(app.slider(key='poster_fusion_primary_reference_percent').value, 80)
+        self.assertEqual(len(app.multiselect), 4)
+        app.multiselect[0].select("产品")
+        app.multiselect[2].select("模特").select("文案")
+        app.multiselect[3].select("文字风格").select("模特")
         app.slider(key='poster_fusion_primary_reference_percent').set_value(65).run()
         self.assertTrue(any('其余参考图合计 35%' in caption.value for caption in app.caption))
         next(b for b in app.button if b.key == "poster_fusion_generate").click().run()
         self.assertFalse(list(app.exception))
         submitted = app.session_state['submitted']
+        self.assertEqual(submitted["poster_fusion_selections"], [["产品"], [], ["模特", "文案"], ["文字风格", "模特"]])
+        self.assertIn("第3张图必须参考：模特", submitted["prompt"])
+        self.assertIn("第4张图必须参考：文字风格", submitted["prompt"])
+        self.assertNotIn("唯一的主体内容", submitted["prompt"])
         self.assertEqual(len(submitted['uploaded_files']), 4)
         self.assertIn('primary', submitted['uploaded_files'][0]['name'])
         self.assertEqual(submitted['max_output_images'], 1)
@@ -213,6 +221,8 @@ if current == '海报融合':
         app.radio(key='test_feature').set_value('海报融合').run()
         self.assertFalse(next(b for b in app.button if b.key == "poster_fusion_generate").disabled)
         self.assertEqual(len(app.session_state['upload_cache']), 4)
+        self.assertEqual(app.multiselect[3].value, ["文字风格", "模特"])
+        app.multiselect[2].set_value([]).run()
         # Optional reference slots may be empty, including gaps in slot order.
         for key, expected in [('poster_fusion_reference_2', 3), ('poster_fusion_reference_3', 2)]:
             app.button(key='clear_upload_' + key).click().run()
@@ -220,6 +230,7 @@ if current == '海报融合':
             app.button(key='poster_fusion_generate').click().run()
             self.assertEqual(app.session_state['submit_count'], before_count + 1)
             self.assertEqual(len(app.session_state['submitted']['uploaded_files']), expected)
+            self.assertIn(f"第{expected}张图必须参考：文字风格", app.session_state['submitted']['prompt'])
             self.assertIn('primary', app.session_state['submitted']['uploaded_files'][0]['name'])
         for missing in ['poster_fusion_reference_4', 'poster_fusion_primary']:
             app.button(key='clear_upload_' + missing).click().run()

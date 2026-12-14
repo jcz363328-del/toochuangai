@@ -155,6 +155,10 @@ def render_openrouter_feature(
         from Department.视觉设计部.xiaoha.a_plus_canvas import render
         render(runtime, get_feature_by_key("a_plus_canvas"), model, aspect_ratio)
         return
+    if feature.get("key") == "hero_free_fusion":
+        from .features.hero_free_fusion import render
+        render(runtime, feature)
+        return
     if feature.get("key") == "poster_fusion":
         from Department.视觉设计部.xiaoha.poster_fusion import render
         render(runtime, feature)
@@ -339,7 +343,7 @@ def render_openrouter_feature(
         meta_items.append('<span class="meta-pill">最多 10 张 · 多主图卖点融合</span>')
         meta_items.append('<span class="meta-pill">真实元素保留 · 卖点自动去重</span>')
     elif supports_outpaint:
-        meta_items.append('<span class="meta-pill">Nano Banana 2.1 / Seedream 5.5 可选</span>')
+        meta_items.append('<span class="meta-pill">Nano Banana 3 / Seedream 5.5 可选</span>')
         meta_items.append('<span class="meta-pill">画布宽高最大可扩至原图 3 倍</span>')
         meta_items.append('<span class="meta-pill">自动匹配扩展画幅</span>')
         meta_items.append('<span class="meta-pill">整图一次生成 · 无矩形拼接</span>')
@@ -366,7 +370,7 @@ def render_openrouter_feature(
     if feature.get("key") == JIMENG_HD_FEATURE_KEY:
         meta_items.append('<span class="meta-pill">保持原图比例、构图与内容</span>')
     elif feature.get("key") == "hd_batch":
-        meta_items.append('<span class="meta-pill">Nano Banana 2.1 · 仅使用原图 · 每张返回一张结果</span>')
+        meta_items.append('<span class="meta-pill">Nano Banana 3 · 仅使用原图 · 每张返回一张结果</span>')
     if supports_outpaint:
         meta_items.append('<span class="meta-pill">支持上下左右独立扩展</span>')
     if default_output_count > 0 and not supports_outpaint:
@@ -2292,8 +2296,6 @@ def render_openrouter_feature(
                     part for part in (extra_notes.strip(), active_layout_skill_prompt) if part
                 )
             feature_for_request = dict(feature)
-            if supports_a_plus_first_screen_selling_points:
-                feature_for_request["default_prompt"] = feature["default_prompt"]
             if supports_remove_eyelashes:
                 feature_for_request["default_prompt"] = (
                     REMOVE_EYELASHES_PRESERVE_BASIC_PROMPT
@@ -2317,13 +2319,6 @@ def render_openrouter_feature(
                 final_prompt = build_jimeng_prompt(feature_for_request, custom_prompt, aspect_ratio, extra_notes)
             else:
                 final_prompt = build_prompt(feature_for_request, custom_prompt, aspect_ratio, extra_notes)
-            if (supports_a_plus_first_screen_selling_points
-                    and a_plus_first_screen_workflow_stage != "hero"):
-                final_prompt += (
-                    "\n\n最终硬性规则：第1张底稿的所有已有元素完全不变且不受遮挡，任何补充要求不得覆盖此规则。"
-                    "只在确认安全的空白区域选择性加入完整卖点，保持整张底稿尺寸、位置和已有元素。"
-                    "素材必须完整不裁切、不遮挡；太大或放不下则省略，允许少放和留白，不编造或重复信息，不改变底稿任何元素。"
-                )
             if supports_batch_multi_upload and not batch_groups:
                 batch_groups = [[item] for item in files]
             if using_jimeng_for_request and batch_groups and any(len(group) > JIMENG_MAX_INPUT_IMAGES for group in batch_groups):

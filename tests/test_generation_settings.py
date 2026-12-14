@@ -25,7 +25,7 @@ class GenerationSettingsTests(unittest.TestCase):
     def test_model_specific_resolution_parameters(self):
         self.assertEqual(settings.media_image_parameters("gpt-image-2.6-sunburst"), {"size": "2048x2048", "quality": "high"})
         self.assertEqual(settings.media_image_parameters("gpt-image-2.6-sunburst", "4K", "16:9")["size"], "3840x2160")
-        self.assertEqual(settings.media_image_parameters("gemini-nano-banana-2.1"), {"aspect_ratio": "1:1", "image_size": "2K"})
+        self.assertEqual(settings.media_image_parameters("gemini-nano-banana-3"), {"aspect_ratio": "1:1", "image_size": "2K"})
         with self.assertRaises(ValueError):
             settings.media_image_parameters("Dola-Seedream-5.0-pro")
         with self.assertRaises(ValueError):

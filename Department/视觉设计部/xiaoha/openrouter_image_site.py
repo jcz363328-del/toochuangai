@@ -142,7 +142,7 @@ OMNIAKEY_API_BASE = (
 )
 OMNIAKEY_MEDIA_TASKS_URL = f"{OMNIAKEY_API_BASE}/v1/media/tasks"
 OMNIAKEY_CHAT_COMPLETIONS_URL = f"{OMNIAKEY_API_BASE}/v1/chat/completions"
-NANO_BANANA_MODEL = "gemini-nano-banana-2.1"
+NANO_BANANA_MODEL = "gemini-nano-banana-3"
 DEFAULT_MODEL = NANO_BANANA_MODEL
 # 历史遗留的 Nano Banana 变体统一收敛到 NANO_BANANA_MODEL，使用 OmniaKey 异步任务 API。
 NANO_BANANA_MODEL_ALIASES = (
@@ -153,7 +153,7 @@ NANO_BANANA_MODEL_ALIASES = (
 )
 # 除 Seedream 外，所有可选生图模型都由 OmniaKey 提供。
 OMNIA_IMAGE_MODEL_LABELS = {
-    NANO_BANANA_MODEL: "Nano Banana 2.1",
+    NANO_BANANA_MODEL: "Nano Banana 3",
     "gpt-image-2.6-sunburst": "GPT Image 2.6 Sunburst",
     "gpt-image-2.6-flare": "GPT Image 2.6 Flare",
     "gpt-image-2.5-flare": "GPT Image 2.5 Flare",
@@ -336,7 +336,7 @@ DEFAULT_JIMENG_STATIC_PORT = 8502
 DEFAULT_PUBLIC_APP_URL = "http://www.toochuangai.com:8501/lashforge"
 INFINITE_CANVAS_STATIC_ROUTE_PREFIX = "/infinite-canvas"
 INFINITE_CANVAS_MODEL_HD_MAX_REQUEST_BYTES = 80 * 1024 * 1024
-INFINITE_CANVAS_MODEL_HD_METHOD_NANO = "nano-banana-2"
+INFINITE_CANVAS_MODEL_HD_METHOD_NANO = "nano-banana-3"
 INFINITE_CANVAS_MODEL_HD_METHOD_SEEDREAM = "seedream-5-5"
 INFINITE_CANVAS_MODEL_HD_METHODS = {
     INFINITE_CANVAS_MODEL_HD_METHOD_NANO,
@@ -910,17 +910,17 @@ FEATURES = [
     {
         "key": "hd_batch",
         "name": "模特图批量高清",
-        "summary": "Nano Banana 2.1 高清增强，保留生成原始分辨率",
+        "summary": "Nano Banana 3 高清增强，保留生成原始分辨率",
         "mode": "portrait_hd",
         "model": NANO_BANANA_MODEL,
         "output_mode": "image",
         "min_images": 1,
         "max_output_images": 1,
         "fixed_output_count": 1,
-        "description": "使用 Nano Banana 2.1 增强原图清晰度，保留人物、商品和背景内容；每张原图输出一张结果，保留模型生成结果的原始像素宽高。",
+        "description": "使用 Nano Banana 3 增强原图清晰度，保留人物、商品和背景内容；每张原图输出一张结果，保留模型生成结果的原始像素宽高。",
         "default_prompt": (
             "仅使用每张原图进行高清增强，保留原图内容、比例与边界。"
-            "使用 Nano Banana 2.1，不使用其他人物参考图；每张输出一张结果，保留模型生成结果的原始像素宽高。"
+            "使用 Nano Banana 3，不使用其他人物参考图；每张输出一张结果，保留模型生成结果的原始像素宽高。"
         )
     },
     {
@@ -1263,16 +1263,25 @@ FEATURES = [
     },
     {
         "key": "poster_fusion",
-        "name": "海报融合",
-        "summary": "以第1张海报为主体，融合1～3张参考图的风格与元素",
+        "name": "首屏定向参考",
+        "summary": "逐张指定文案、模特、文字风格等参考内容",
         "mode": "openrouter",
         "output_mode": "image",
         "min_images": 2,
         "max_input_images": 4,
         "max_output_images": 1,
         "fixed_output_count": 1,
-        "description": "1张主体海报与1～3张风格参考，自然融合光影、材质和装饰，生成一张丰富且连贯的海报。",
+        "description": "上传2～4张图，逐张多选需要参考的内容，生成一张首屏。",
         "default_prompt": "以第1张海报为主体，融合1～3张参考图的风格和辅助元素，统一光影与透视，禁止简单拼贴。",
+    },
+    {
+        "key": "hero_free_fusion",
+        "name": "首屏自由融合",
+        "summary": "自由组合多张参考图，按指定尺寸批量生成首屏",
+        "mode": "openrouter", "output_mode": "image",
+        "min_images": 2, "max_input_images": 6, "max_output_images": FEATURE_OUTPUT_COUNT_MAX,
+        "description": "上传2～6张参考图，无需指定主图，设置宽高和张数，一次生成多个方案。",
+        "default_prompt": "综合全部参考图，自由设计一张完整的商业首屏。",
     },
     {
         "key": MULTI_REFERENCE_COMPOSER_FEATURE_KEY,
@@ -4180,6 +4189,7 @@ def run_first_screen_selling_points_job(job_context: dict[str, Any]) -> dict[str
     return _first_screen_selling_points.run_first_screen_selling_points_job(
         job_context,
         AMAZON_A_PLUS_NATIVE_IMAGE_SIZE=AMAZON_A_PLUS_NATIVE_IMAGE_SIZE,
+        OMNIAKEY_MAX_INPUT_IMAGE_EDGE=OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
         Image=Image,
         ImageOps=ImageOps,
         build_a_plus_first_screen_user_override=build_a_plus_first_screen_user_override,
@@ -4833,7 +4843,7 @@ class OmniaImageOutcomeUnknown(ImageOutcomeUnknown):
 def call_omnia_sync_image_api(model: str, prompt: str, uploaded_files: list[Any] | None=None, aspect_ratio: str=DEFAULT_ASPECT_RATIO, resolution: str='', *, size: str='') -> dict[str, Any]:
     if is_ark_seedream_model(model):
         return call_seedream_official_image_api(prompt, uploaded_files, aspect_ratio, resolution, size=size)
-    return _call_omnia_sync_image_api(model, prompt, uploaded_files, aspect_ratio, resolution, size=size)
+    return _call_omnia_sync_image_api(resolve_nano_banana_model(model), prompt, uploaded_files, aspect_ratio, resolution, size=size)
 
 
 @limited_request("omnia_image")
@@ -6566,6 +6576,7 @@ SIDE_MENU_FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "a_plus_canvas",
             "poster_fusion",
+            "hero_free_fusion",
             A_PLUS_HERO_STYLE_REVERSE_FEATURE_KEY,
             AMAZON_TO_WALMART_A_PLUS_FEATURE_KEY,
             A_PLUS_STYLE_MODEL_REPLACE_FEATURE_KEY,

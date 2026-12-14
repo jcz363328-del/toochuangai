@@ -233,6 +233,9 @@ def _run_feature_job_once(
     if str((job_context.get("feature") or {}).get("mode") or "") == "seedream_tools":
         from Department.视觉设计部.xiaoha.features.seedream_tools import run_job
         return finalize_feature_job_result(job_context, run_job(capture_runtime(), job_context), job_id)
+    if feature_key == "hero_free_fusion":
+        from .features.hero_free_fusion import run_job
+        return finalize_feature_job_result(job_context, run_job(capture_runtime(), job_context), job_id)
     if feature_key == "poster_fusion":
         from Department.视觉设计部.xiaoha.poster_fusion import run_job
         return finalize_feature_job_result(job_context, run_job(capture_runtime(), job_context), job_id)
@@ -610,7 +613,7 @@ def run_queued_feature_job(
         labels = {"omnia_image": "OmniaKey 生图", "omnia_text": "OmniaKey 分析", "ark": "Seedream 生图", "jimeng": "即梦超清"}
         label = labels.get(group, "模型")
         if group == "omnia_image" and str((job_context.get("feature") or {}).get("key") or "") == "hd_batch":
-            label = "Nano Banana 2.1"
+            label = "Nano Banana 3"
         runtime = get_task_runtime()
         with runtime.lock:
             progress = runtime.progress.setdefault(job_id, {"percent": 3})

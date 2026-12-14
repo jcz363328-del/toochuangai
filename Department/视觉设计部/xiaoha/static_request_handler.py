@@ -275,7 +275,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                 {
                     "success": True,
                     "config": {
-                        "configVersion": "seedream-5-5-shared-queue-" + hashlib.sha256(canvas_token.encode()).hexdigest()[:12],
+                        "configVersion": "seedream-5-5-nano-banana-3-shared-queue-" + hashlib.sha256(canvas_token.encode()).hexdigest()[:12],
                         "channel": channels[0],
                         "channels": channels,
                         "imageModel": NANO_BANANA_MODEL,
@@ -352,6 +352,8 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                 if feature is None:
                     raise RuntimeError("模特高清功能未初始化")
                 method = str(payload.get("method") or INFINITE_CANVAS_MODEL_HD_METHOD_NANO).strip()
+                if method == "nano-banana-2":
+                    method = INFINITE_CANVAS_MODEL_HD_METHOD_NANO
                 if method not in INFINITE_CANVAS_MODEL_HD_METHODS:
                     raise ValueError("不支持的模特高清处理方式")
                 custom_prompt = str(payload.get("prompt") or "").strip()[:500]
@@ -410,7 +412,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                         ),
                         "width": width,
                         "height": height,
-                        "channel": str(result.get("channel") or "Nano Banana 2.1 模特高清"),
+                        "channel": str(result.get("channel") or "Nano Banana 3 模特高清"),
                     }
                 )
             except Exception as exc:
@@ -653,7 +655,8 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                     result = run_node(SimpleNamespace(**get_runtime()), feature, source_inputs,
                                       str(payload.get("prompt") or "").strip()[:10000], username, payload.get("method"), payload.get("fontBoxes"),
                                       primary_reference_percent=payload.get("posterFusionPrimaryReferencePercent", 80),
-                                      seedream_settings=payload.get("seedream"))
+                                      seedream_settings=payload.get("seedream"),
+                                      poster_selections=payload.get("posterFusionSelections"))
                     layer_document = None
                     if feature_key == "seedream_layers":
                         from Department.视觉设计部.xiaoha.features.seedream_layer_canvas import initial_document
@@ -679,6 +682,8 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                 if feature_key == "ai_qa_image" and not custom_prompt:
                     raise ValueError("AI问答生图需要填写文字要求")
                 method = str(payload.get("method") or INFINITE_CANVAS_MODEL_HD_METHOD_NANO).strip()
+                if method == "nano-banana-2":
+                    method = INFINITE_CANVAS_MODEL_HD_METHOD_NANO
                 if feature_key in {"product_retouch", "product_retouch_local"}:
                     method = INFINITE_CANVAS_MODEL_HD_METHOD_NANO
                 if method not in INFINITE_CANVAS_MODEL_HD_METHODS:

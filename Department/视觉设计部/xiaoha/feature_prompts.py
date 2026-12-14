@@ -20,6 +20,10 @@ def build_prompt(
     get_feature_min_output_edge,
     parse_size_text,
 ) -> str:
+    if feature.get("key") == A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY:
+        from .features.first_screen_selling_points import build_fusion_prompt
+        return build_fusion_prompt(build_a_plus_first_screen_user_override(custom_prompt), extra_notes)
+
     sections = [
         f"当前执行功能：{feature['name']}",
         feature.get("default_prompt", ""),
@@ -36,7 +40,7 @@ def build_prompt(
         return "\n\n".join(part for part in sections if part)
     if feature.get("key") in A_PLUS_IMAGES_API_FEATURE_KEYS:
         size_text = str(feature.get("target_size_text", "")).strip()
-        if not size_text and feature.get("key") != A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY:
+        if not size_text:
             target_size = feature.get("target_size")
             if isinstance(target_size, (tuple, list)) and len(target_size) == 2:
                 size_text = f"{int(target_size[0])}*{int(target_size[1])}"
@@ -85,12 +89,7 @@ def build_prompt(
     }:
         sections.append(f"目标画幅比例：{aspect_ratio}")
     if custom_prompt.strip():
-        if feature.get("key") == A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY:
-            user_override = build_a_plus_first_screen_user_override(custom_prompt)
-            sections.insert(0, user_override)
-            sections.append(user_override)
-        else:
-            sections.append(f"补充要求：{custom_prompt.strip()}")
+        sections.append(f"补充要求：{custom_prompt.strip()}")
     if extra_notes.strip():
         sections.append(f"附加说明：{extra_notes.strip()}")
     sections.append("请输出适合商业修图/电商展示的高质量结果。")

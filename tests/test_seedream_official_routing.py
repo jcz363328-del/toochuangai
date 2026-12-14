@@ -18,8 +18,8 @@ class SeedreamOfficialRoutingTests(unittest.TestCase):
                     keys.update(OPENROUTER_API_KEY='openrouter-test',OMNIAKEY_API_KEY='omnia-test')
                 result=api_infinite_canvas_bootstrap_config(username='tester',auth_token='signature',
                     _INFINITE_CANVAS_LEGACY_IMAGE_MODELS=['bytedance-seed/seedream-4.5'],
-                    _INFINITE_CANVAS_OMNIAKEY_IMAGE_MODELS=['gemini-nano-banana-2.1'],
-                    _INFINITE_CANVAS_OMNIAKEY_MODEL='gemini-nano-banana-2.1',
+                    _INFINITE_CANVAS_OMNIAKEY_IMAGE_MODELS=['gemini-nano-banana-3'],
+                    _INFINITE_CANVAS_OMNIAKEY_MODEL='gemini-nano-banana-3',
                     _INFINITE_CANVAS_OPENROUTER_IMAGE_MODELS=['bytedance-seed/seedream-4.5'],
                     _INFINITE_CANVAS_OPENROUTER_TEXT_MODELS=['google/gemini-2.5-flash'],env=keys.get,jsonify=lambda value:value)
                 config=result['config']

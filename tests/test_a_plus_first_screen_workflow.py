@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import inspect
 import io
+import json
 import re
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -68,6 +70,90 @@ class APlusFirstScreenWorkflowTests(unittest.TestCase):
         self.assertEqual(seedream_size_for_canvas(1024, 2048), "1024x2048")
         with self.assertRaises(ValueError):
             seedream_size_for_canvas(100, 1800)
+
+    def test_both_entries_send_full_template_and_same_layout_to_seedream(self):
+        feature = site.get_feature_by_key(site.A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY)
+        base = Image.new("RGB", (1464, 3600), "linen")
+        base.paste("navy", (0, 0, base.width, 1200))
+        files = [self.upload(base, "base.png"), self.upload(Image.new("RGB", (120, 60), "red"), "item.png")]
+        urls = [site.image_bytes_to_data_url(f["data"], f["type"]) for f in files]
+        notes = "保留暖棕色，强调自然过渡"
+        context = dict(feature=feature, model=site.ARK_SEEDREAM_MODEL, output_mode="image",
+                       uploaded_files=files, a_plus_first_screen_requirements=notes,
+                       prompt=site.build_prompt(dict(feature, target_size_text="1464*3600"), notes, "自动", ""))
+        payload = dict(feature=feature["key"], prompt=notes, method="seedream-5-5", images=urls)
+        raw = json.dumps(payload).encode()
+        handler = SimpleNamespace(headers={"Content-Length": str(len(raw))}, rfile=io.BytesIO(raw), send_json=Mock())
+        query = "auth_user=tester&auth_token=" + site.build_auth_token("tester")
+        with patch.object(site, "finalize_feature_job_result", side_effect=lambda c, r, j: r), \
+                patch.object(site, "call_ark_seedream_images_api", return_value={"images": urls[:1]}) as ark, \
+                patch.object(site, "call_openrouter_images_api") as nano:
+            self.assertEqual(site.run_feature_job(context)["images"], urls[:1])
+            site.JimengStaticRequestHandler.serve_infinite_canvas_image_feature(handler, query)
+            self.assertEqual(handler.send_json.call_args.args[0]["images"], urls[:1])
+        nano.assert_not_called()
+        self.assertEqual(ark.call_count, 2)
+        self.assertEqual(ark.call_args_list[0].args[0], ark.call_args_list[1].args[0])
+        for request in ark.call_args_list:
+            self.assertEqual(request.kwargs["size"], "1464x3600")
+            prompt, inputs = request.args
+            self.assertEqual([i["data"] for i in inputs], [i["data"] for i in files])
+            self.assertEqual(prompt.count(notes), 1)
+            for rule in ("第1张", "第2张", "边框", "首尾字母", "下半", "左右", "1464×3600"):
+                self.assertIn(rule, prompt)
+            self.assertNotIn("灰色补边", prompt)
+
+    def test_nano_does_not_crop_twice_when_result_already_matches_base(self):
+        # 9:16 needs only a few pixels of padding here. A ratio tolerance alone
+        # cannot tell a padded response from a native, unpadded one.
+        base = Image.new("RGB", (445, 800), "linen")
+        base.paste("red", (0, 0, 1, base.height))
+        base.paste("blue", (444, 0, 445, base.height))
+        template = self.upload(base, "base.png")
+        url = site.image_bytes_to_data_url(template["data"], template["type"])
+        with patch.object(site, "call_openrouter_images_api", return_value={"images": [url]}) as provider:
+            result = site.run_first_screen_selling_points_job(
+                {"model": site.NANO_BANANA_MODEL, "uploaded_files": [template, template]})
+        self.assertEqual(provider.call_args.kwargs["aspect_ratio"], "9:16")
+        self.assertEqual(result["images"], [url])
+
+    def test_long_template_recovers_all_corners_after_native_size_generation(self):
+        base = Image.new("RGB", (1464, 3600), "linen")
+        corners = [(0, 0), (1384, 0), (0, 3520), (1384, 3520)]
+        colors = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)]
+        for (x, y), color in zip(corners, colors):
+            base.paste(color, (x, y, x+80, y+80))
+        files = [self.upload(base, "base.png"), self.upload(Image.new("RGB", (80, 50)), "item.png")]
+        original = list(files)
+        feature = site.get_feature_by_key(site.A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY)
+
+        def generate(**request):
+            self.assertEqual(request["aspect_ratio"], "9:16")
+            self.assertIn("灰色补边", request["prompt"])
+            self.assertEqual(request["uploaded_files"][1:], files[1:])
+            with Image.open(io.BytesIO(request["uploaded_files"][0]["data"])) as canvas:
+                self.assertEqual(canvas.size, expected_size)
+                output = canvas.resize(native_size, Image.Resampling.NEAREST)
+            cx, cy = output.width // 2, output.height // 2
+            output.paste("black", (cx-8, cy-8, cx+8, cy+8))
+            data = self.upload(output, "result.png")["data"]
+            return {"images": [site.image_bytes_to_data_url(data, "image/png")], "usage": {"count": 1}}
+
+        for model, expected_size, native_size in (
+            (site.NANO_BANANA_MODEL, (2025, 3600), (1152, 2048)),
+            ("gpt-image-2.6-sunburst", (3600, 3600), (2048, 2048)),
+        ):
+            with self.subTest(model=model), patch.object(site, "call_openrouter_images_api", side_effect=generate) as call:
+                result = site.run_feature_job(dict(feature=feature, model=model, uploaded_files=files,
+                                                   output_mode="image", _defer_feature_finalize=True))
+                call.assert_called_once()
+                self.assertEqual(files, original)
+                self.assertEqual(result["usage"], {"count": 1})
+                with Image.open(io.BytesIO(site.load_image_bytes_from_url(result["images"][0])[0])) as output:
+                    self.assertEqual(output.size, base.size)
+                    for (x, y), color in zip(corners, colors):
+                        self.assertEqual(output.getpixel((x+10, y+10)), color)
+                    self.assertEqual(output.getpixel((732, 1800)), (0, 0, 0))
 
     def test_missing_materials_are_rejected_without_model_request(self):
         base = self.upload(Image.new('RGB', (80, 320), 'pink'), 'base.png')

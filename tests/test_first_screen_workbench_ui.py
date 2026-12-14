@@ -35,6 +35,7 @@ class FirstScreenWorkbenchUITests(unittest.TestCase):
 from Department.视觉设计部.xiaoha import openrouter_image_site as site
 site.ensure_state()
 feature = site.get_feature_by_key(site.A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY)
+site.st.session_state.selected_feature_key = feature["key"]
 site.render_openrouter_feature(feature, site.DEFAULT_MODEL, site.DEFAULT_ASPECT_RATIO)
 ''', default_timeout=30).run()
 
@@ -85,6 +86,7 @@ site.render_openrouter_feature(feature, site.DEFAULT_MODEL, site.DEFAULT_ASPECT_
         })
         with patch.object(site, "submit_feature_job") as submit:
             app = self.app()
+            app.selectbox(key=f"generation_model_{self.feature_key}").select(site.ARK_SEEDREAM_MODEL).run()
             app.number_input(key=f"output_count_{self.feature_key}").set_value(2).run()
             app.text_area[0].input("保留品牌色").run()
             app.button(key=f"process_{self.feature_key}").click().run()
@@ -94,6 +96,8 @@ site.render_openrouter_feature(feature, site.DEFAULT_MODEL, site.DEFAULT_ASPECT_
             self.assertEqual([item["name"] for item in context["uploaded_files"]], ["hero.png", "material.png"])
             self.assertEqual(context["max_output_images"], 2)
             self.assertEqual(context["a_plus_first_screen_requirements"], "保留品牌色")
+            self.assertEqual(context["prompt"].count("保留品牌色"), 1)
+            self.assertEqual(app.session_state["generation_choices"][self.feature_key]["model"], site.ARK_SEEDREAM_MODEL)
             self.assertNotIn("a_plus_first_screen_keep_height", context)
 
     def test_result_switch_and_zoom_render_without_changing_results(self):

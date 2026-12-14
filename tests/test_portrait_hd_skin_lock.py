@@ -72,7 +72,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         render_source = inspect.getsource(site._feature_workbench.render_openrouter_feature)
 
         self.assertNotIn("hd_skin_reference_", render_source)
-        self.assertIn("Nano Banana 2.1 · 仅使用原图", render_source)
+        self.assertIn("Nano Banana 3 · 仅使用原图", render_source)
         self.assertNotIn("当前使用 Nano Banana 2 做高清增强", render_source)
         self.assertNotIn("当前使用火山引擎即梦智能超清专用接口", render_source)
 

@@ -33,11 +33,11 @@ def is_seedream_model(model):
     return str(model or "").strip() in SEEDREAM_MODEL_ALIASES
 
 IMAGE_MODELS = {
-    "gemini-nano-banana-2.1": "Nano Banana 2.1",
+    "gemini-nano-banana-3": "Nano Banana 3",
     "gpt-image-2.6-sunburst": "GPT Image 2.6 Sunburst",
     SEEDREAM_MODEL: "Seedream 5.5（字节官方）",
 }
-DEFAULT_IMAGE_MODEL = "gemini-nano-banana-2.1"
+DEFAULT_IMAGE_MODEL = "gemini-nano-banana-3"
 DEFAULT_RESOLUTION = "2K"
 _current_settings = ContextVar("xiaoha_image_settings", default=None)
 

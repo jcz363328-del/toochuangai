@@ -182,6 +182,8 @@ def _image_options(site, payload):
 def generate_canvas_images(site, endpoint, payload, files):
     model = str(payload.get("model") or "")
     from .generation_settings import is_seedream_model
+    if model in {"google/gemini-nano-banana-2.1", "gemini-nano-banana-2.1"}:
+        model = site.NANO_BANANA_MODEL
     if model not in site.INFINITE_CANVAS_IMAGE_MODELS and not is_seedream_model(model):
         raise CanvasRequestError("画布不支持该图片模型")
     if payload.get("mask"):
