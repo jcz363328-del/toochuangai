@@ -181,8 +181,9 @@
             const ordered = unique.filter(item => item.allowed !== false).concat(unique.filter(item => item.allowed === false));
             let lockedDividerAdded = false;
             ordered.forEach(item => {
-                const card = document.createElement('div'); card.className = 'workspace-card'; card.tabIndex = 0; card.setAttribute('role', 'link');
+                const card = document.createElement('div'); card.className = 'workspace-card';
                 const locked = item.allowed === false;
+                const quickExport = !locked && key === 'hr_admin_dept' && item.href.endsWith('#innovation-quick-export');
                 if (locked && !lockedDividerAdded) {
                     const divider = document.createElement('div'); divider.className = 'workspace-locked-divider'; divider.setAttribute('role', 'separator'); divider.setAttribute('aria-label', '未开通功能');
                     grid.append(divider);
@@ -191,8 +192,14 @@
                 card.classList.toggle('locked', locked);
                 card.setAttribute('aria-disabled', String(locked));
                 const open = () => { if (locked) { window.alert('暂无该功能权限，请联系管理员开通。'); return; } if (typeof _logMenuClick === 'function') _logMenuClick(item.menu, item.href); window.location.href = item.href; };
-                card.addEventListener('click', event => { if (!event.target.closest('button')) open(); });
-                card.addEventListener('keydown', event => { if (event.target === card && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(); } });
+                if (quickExport) {
+                    card.classList.add('hr-quick-export');
+                } else {
+                    card.tabIndex = 0;
+                    card.setAttribute('role', 'link');
+                    card.addEventListener('click', event => { if (!event.target.closest('button')) open(); });
+                    card.addEventListener('keydown', event => { if (event.target === card && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(); } });
+                }
                 const icon = document.createElement('i'); icon.className = item.iconClass;
                 const title = document.createElement('strong'); title.textContent = item.menu;
                 const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = 'favorite-toggle';
@@ -211,6 +218,7 @@
                     refresh(); if (selected === 'favorites') render('favorites');
                 });
                 refresh(); card.append(icon, title);
+                if (quickExport) card.append(document.createElement('hr-innovation-export'));
                 if (locked) { const label = document.createElement('span'); label.className = 'workspace-lock'; label.textContent = '未开通权限'; card.append(label); }
                 else card.append(favorite);
                 grid.append(card);

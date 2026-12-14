@@ -159,6 +159,8 @@
         }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261210-unified">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/hr_innovation_export.css') }}">
+    <script defer src="{{ url_for('static', filename='js/hr_innovation_export.js') }}"></script>
 </head>
 <body>
 {% macro resolve_href(fname) -%}
@@ -1030,6 +1032,6 @@ window.dashboardControllerReady = (async function () {
 </script>
 
 <script id="workspaceCatalog" type="application/json">{{ (workspace_catalog or {})|tojson }}</script>
-<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261212-layout"></script>
+<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261214-hr-export"></script>
 </body>
 </html>

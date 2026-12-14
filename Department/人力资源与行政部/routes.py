@@ -1,7 +1,8 @@
-"""人力行政入口和创新数据查询导出。"""
-from datetime import date, datetime
+"""人力行政入口、目标达成和创新数据查询导出。"""
+from datetime import date, datetime, timedelta, timezone
 from flask import jsonify, render_template, request, send_file
 from bjc import sf_db
+from .achievement import load_achievement
 
 
 def register_hr_routes(app, require_permission):
@@ -9,6 +10,35 @@ def register_hr_routes(app, require_permission):
     @require_permission('hr_admin_dept')
     def hr_admin_modules():
         return render_template('人力资源与行政部/hr_admin_modules.html')
+
+
+    @app.get('/hr_admin/achievement')
+    @require_permission('hr_admin_dept')
+    def hr_admin_achievement():
+        return render_template('人力资源与行政部/hr_achievement.html')
+
+
+    @app.get('/api/hr/achievement')
+    @require_permission('hr_admin_dept')
+    def api_hr_achievement():
+        today = datetime.now(timezone(timedelta(hours=8))).date()
+        selected = None
+        if 'month' in request.args:
+            month = request.args['month']
+            try:
+                selected = date.fromisoformat(f'{month}-01')
+                if selected.isoformat()[:7] != month or selected > today:
+                    raise ValueError
+            except ValueError:
+                return jsonify(success=False, message='请选择有效的年月'), 400
+        try:
+            data = load_achievement(selected, today)
+        except Exception:
+            app.logger.exception('读取目标达成数据失败')
+            return jsonify(success=False, message='目标达成数据暂时无法读取，请稍后重试'), 503
+        response = jsonify(success=True, data=data)
+        response.cache_control.no_store = True
+        return response
 
 
     @app.route('/hr_admin/innovation_data')

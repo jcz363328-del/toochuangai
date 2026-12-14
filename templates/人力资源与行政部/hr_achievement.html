@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>目标达成 - 人力行政部</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/hr_achievement.css') }}?v=20261214-capsule">
+    <script src="{{ url_for('static', filename='js/hr_achievement.js') }}?v=20261214-capsule" defer></script>
+</head>
+<body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="download" viewBox="0 0 24 24">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+        </symbol>
+    </svg>
+    <header>
+        <nav aria-label="导航">
+            <a href="{{ url_for('hr_admin_modules') }}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>人力行政部
+            </a>
+            <span>目标达成</span>
+            <a href="{{ url_for('dashboard') }}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>返回主页
+            </a>
+        </nav>
+    </header>
+    <main data-api="{{ url_for('api_hr_achievement') }}">
+        <section class="toolbar" aria-label="统计条件">
+            <div>
+                <h1>部门销售目标达成率</h1>
+                <p id="status" role="status">正在查询销售额和目标…</p>
+            </div>
+            <div class="controls">
+                <div class="date-picker">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18"/>
+                    </svg>
+                    <select id="year" aria-label="年份" disabled></select>
+                    <select id="month" aria-label="月份" disabled></select>
+                </div>
+                <button id="refresh" aria-label="刷新数据" title="刷新数据">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5M4 19v-5h5M20 10a8.2 8.2 0 0 0-15.6-1M4 14a8.2 8.2 0 0 0 15.6 1"/></svg>
+                </button>
+                <button id="combined" class="primary" data-export="both" disabled>
+                    <svg aria-hidden="true"><use href="#download"/></svg>合并导出透明 PNG
+                </button>
+            </div>
+        </section>
+        <p id="notice" role="alert" hidden></p>
+        <div class="charts">
+            {% for key, title, formula in [
+                ('monthly', '月度达成率', '当月销售额 ÷ 整月目标'),
+                ('annual', '年度达成率', '财年累计销售额 ÷ 全年目标')
+            ] %}
+            <section class="panel" id="{{ key }}" aria-labelledby="{{ key }}-title">
+                <div class="panel-head">
+                    <h2 id="{{ key }}-title">{{ title }}<span class="period"></span></h2>
+                    <button data-export="{{ key }}" aria-label="导出{{ title }}透明 PNG" disabled>
+                        <svg aria-hidden="true"><use href="#download"/></svg>导出透明 PNG
+                    </button>
+                </div>
+                <div class="legend">
+                    <span class="actual" title="{{ formula }}">实际达成率</span>
+                    <span class="target">目标 100%</span>
+                    <span class="progress">时间进度 <b>—</b></span>
+                </div>
+                <canvas role="img" hidden></canvas>
+                <p class="empty">正在加载…</p>
+            </section>
+            {% endfor %}
+        </div>
+        <footer>
+            <p>财年从每年 6 月至次年 5 月。同一财年内切换月份，仅月度图更新。</p>
+            <p>虚线表示截至昨日的时间进度。缺少有效目标时显示“—”。</p>
+        </footer>
+    </main>
+</body>
+</html>

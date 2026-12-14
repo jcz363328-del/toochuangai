@@ -54,6 +54,17 @@ class WorkspaceIntegrationTests(unittest.TestCase):
                 with self.subTest(group=group['key'], feature=item['menu']):
                     adapter.match(urlsplit(item['href']).path, method='GET')
 
+    def test_hr_quick_export_is_one_permission_scoped_card(self):
+        for permissions, allowed in [([], False), (['hr_admin_dept'], True)]:
+            with self.subTest(permissions=permissions):
+                body = self.catalog(permissions)
+                hr = next(group for group in body['groups'] if group['key'] == 'hr_admin_dept')
+                self.assertEqual(hr['errors'], [])
+                cards = [item for item in hr['items'] if item['href'] == '/hr_admin_modules#innovation-quick-export']
+                self.assertEqual(len(cards), 1)
+                self.assertEqual(cards[0]['required_permissions'], ['hr_admin_dept'])
+                self.assertEqual(cards[0]['allowed'], allowed)
+
     def test_single_feature_grant_does_not_hide_other_features(self):
         denied = self.catalog([])
         scoped = self.catalog(['daily_replenishment'])

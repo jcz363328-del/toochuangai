@@ -437,6 +437,14 @@
         "path": "/hr_admin_modules"
       },
       {
+        "endpoint": "hr_admin_achievement",
+        "path": "/hr_admin/achievement"
+      },
+      {
+        "endpoint": "api_hr_achievement",
+        "path": "/api/hr/achievement"
+      },
+      {
         "endpoint": "hr_admin_innovation_data",
         "path": "/hr_admin/innovation_data"
       },
