@@ -33,7 +33,15 @@ body.innovation-app {
     text-decoration: none;
     border-bottom: 1px solid var(--innovation-line);
 }
-.innovation-brand > i { flex: 0 0 32px; font-size: 28px; color: var(--innovation-blue); text-align: center; }
+.innovation-bulb { flex: 0 0 32px; overflow: visible; pointer-events: none; }
+.innovation-bulb-light {
+    transform-origin: 16px 12px;
+    animation: innovation-breathe 3.6s ease-in-out infinite;
+}
+@keyframes innovation-breathe {
+    0%, 100% { opacity: .18; transform: scale(.84); }
+    50% { opacity: 1; transform: scale(1); }
+}
 .innovation-brand-copy { min-width: 0; max-width: 160px; white-space: nowrap; transition: opacity var(--innovation-nav-motion), max-width var(--innovation-nav-motion); }
 .innovation-brand strong { display: block; font-size: 18px; line-height: 1.2; }
 .innovation-brand small { display: block; margin-top: 4px; color: #8b95a7; font-size: 10px; line-height: 1.2; }
@@ -168,6 +176,7 @@ body.innovation-app .btn-primary { background: var(--innovation-blue); border-co
 }
 @media (prefers-reduced-motion: reduce) {
     body.innovation-app { --innovation-nav-motion: 0s; }
+    .innovation-bulb-light { animation: none; opacity: .8; }
     .innovation-nav-parent > .innovation-nav-chevron, .innovation-nav-item { transition: none; }
     .innovation-nav-flyout { animation: none; }
 }
@@ -188,8 +197,6 @@ body.innovation-app .innovation-management-surface .tab-pane > .mt-3 { margin-to
 .tier-rising { --honor: #328676; --honor-tint: #edf8f5; --honor-line: #d2eae4; }
 .leaderboard-honor { position: relative; overflow: hidden; text-align: center; padding: 20px; background: var(--honor-tint); border: 1px solid var(--honor-line); border-radius: 12px; }
 .leaderboard-honor::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(110deg, transparent 35%, #ffffff80 50%, transparent 65%); transform: translateX(-140%); animation: honor-shine 6s ease-in-out infinite; }
-.leaderboard-rank-icon { display: block; width: 140px; height: 140px; object-fit: contain; margin: -8px auto 4px; filter: drop-shadow(0 4px 8px var(--honor-line)); }
-.leaderboard-rank { color: var(--honor); font-size: 12px; }
 .leaderboard-honor h2 { margin: 8px 0; font-size: 20px; }
 .leaderboard-honor > strong { display: block; color: var(--honor); margin-top: 12px; font-size: 28px; }
 .leaderboard-list { border: 1px solid #e4eaf3; border-radius: 12px; background: #fff; overflow: hidden; }

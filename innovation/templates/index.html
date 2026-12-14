@@ -838,9 +838,10 @@ document.addEventListener('DOMContentLoaded', async function () {
         body.replaceChildren();
         payload.data.forEach(function (proposal) {
             const row = document.createElement('tr');
-            [proposal.title, proposal.initiator, proposal.initiation_time].forEach(function (value) {
+            [proposal.title, proposal.initiator, proposal.initiation_time].forEach(function (value, index) {
                 const cell = document.createElement('td');
                 cell.textContent = value || '—';
+                if (index === 1 && value) cell.dataset.person = '';
                 row.appendChild(cell);
             });
             const action = document.createElement('td');
@@ -954,7 +955,7 @@ rankings.forEach((item, index) => {
                             <span class="rank-number">${medalIcon}</span>
                         </div>
                         <div class="flex-grow-1">
-                            <h6 class="card-title mb-1">${item.user_name}</h6>
+                            <h6 class="card-title mb-1">${proposalPerson(item.user_name)}</h6>
                             <p class="card-text mb-1">
                                 <strong class="text-primary">${item.points}</strong> 积分
                             </p>
@@ -1080,7 +1081,37 @@ function setDashboardChartOption(id, option, hasData) {
     if (!chart) return;
     chart.hideLoading();
     chart.clear();
+    const element = chart.getDom();
+    element.querySelector('.people-axis')?.remove();
+    const horizontal = id === 'top-person';
+    const people = hasData && (horizontal || id === 'top-highest-scores' || id === 'top-proposal-counts');
+    if (people) {
+        // Keep ECharts tooltips and bars, but make name labels real, focusable buttons.
+        const axis = horizontal ? option.yAxis : option.xAxis;
+        axis.axisLabel.show = false;
+        if (horizontal) Object.assign(option.grid, {left: 92, bottom: 26, containLabel: false});
+        else option.grid.bottom = 70;
+    }
     chart.setOption(hasData ? option : dashboardEmptyOption(), true);
+    if (!people) return;
+    element.setAttribute('role', 'group');
+    const layer = document.createElement('div');
+    layer.className = horizontal ? 'people-axis axis-left' : 'people-axis axis-bottom';
+    if (horizontal) {
+        layer.style.top = option.grid.top + 'px';
+        layer.style.bottom = option.grid.bottom + 'px';
+    } else {
+        layer.style.left = option.grid.left + 'px';
+        layer.style.right = option.grid.right + 'px';
+    }
+    const names = horizontal ? [...option.yAxis.data].reverse() : option.xAxis.data;
+    for (const label of names) {
+        const item = document.createElement('span');
+        item.dataset.person = '';
+        item.textContent = label;
+        layer.append(item);
+    }
+    element.append(layer);
 }
 
 function showDashboardLoading() {
@@ -1091,6 +1122,7 @@ function showDashboardLoading() {
     dashboardChartIds.forEach(id => {
         const chart = getDashboardChart(id);
         if (chart) {
+            chart.getDom().querySelector('.people-axis')?.remove();
             chart.showLoading('default', {
                 text: '数据加载中',
                 color: '#4465d8',
@@ -1163,22 +1195,6 @@ function renderProposalPerformanceChart(items) {
             axisLabel: { color: '#8793a6' },
             splitLine: { lineStyle: { color: '#edf1f6', type: 'dashed' } }
         },
-        media: [
-            {
-                query: { maxWidth: 480 },
-                option: {
-                    grid: { bottom: 76 },
-                    xAxis: { axisLabel: { rotate: 40, width: 48, fontSize: 10 } }
-                }
-            },
-            {
-                query: { minWidth: 481 },
-                option: {
-                    grid: { bottom: 48 },
-                    xAxis: { axisLabel: { rotate: 0, width: 70, fontSize: 12 } }
-                }
-            }
-        ],
         series: [
             {
                 name: '提案总量',
@@ -1219,22 +1235,6 @@ function renderHighestScoreChart(items) {
             axisLabel: { color: '#8793a6' },
             splitLine: { lineStyle: { color: '#edf1f6', type: 'dashed' } }
         },
-        media: [
-            {
-                query: { maxWidth: 480 },
-                option: {
-                    grid: { bottom: 76 },
-                    xAxis: { axisLabel: { rotate: 40, width: 48, overflow: 'truncate', fontSize: 10 } }
-                }
-            },
-            {
-                query: { minWidth: 481 },
-                option: {
-                    grid: { bottom: 52 },
-                    xAxis: { axisLabel: { rotate: values.length > 5 ? 25 : 0, width: 70, overflow: 'truncate', fontSize: 12 } }
-                }
-            }
-        ],
         series: [{
             name: '最高分',
             type: 'bar',

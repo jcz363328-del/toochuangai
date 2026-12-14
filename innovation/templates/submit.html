@@ -108,7 +108,7 @@
 
                     <div class="mb-3">
                         <label for="initiator" class="form-label">发起人 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="initiator" name="initiator" required
+                        <input type="text" class="form-control" id="initiator" data-person-input data-self name="initiator" required
                                value="{{ feishu_user_name or '' }}" {% if feishu_user_name and feishu_user_name != '张雯' %}readonly{% endif %}>
                         <div class="invalid-feedback">
                             请输入发起人姓名

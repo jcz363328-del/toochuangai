@@ -625,7 +625,7 @@
                     <div class="row g-3 mb-3 d-none" id="deferredProjectFields">
                         <div class="col-md-6">
                             <label for="handleProjectResponsible" class="form-label">当前项目负责人 <span class="text-danger">*</span></label>
-                            <input type="text" class="form-control" id="handleProjectResponsible" name="project_responsible"
+                            <input type="text" class="form-control" id="handleProjectResponsible" data-person-input name="project_responsible"
                                    maxlength="50" autocomplete="off" placeholder="请输入当前项目负责人">
                         </div>
                         <div class="col-md-6">
@@ -636,7 +636,7 @@
 
                     <div class="mb-3">
                         <label for="handleHandler" class="form-label">处理人 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="handleHandler" name="handler" required
+                        <input type="text" class="form-control" id="handleHandler" data-person-input name="handler" required
                                value="{{ feishu_user_name or '' }}"
                                placeholder="请输入处理人姓名">
 
@@ -832,6 +832,7 @@
 {% block scripts %}
 <script src="/innovation/static/js/handle_auth.js?v=20261202-login"></script>
 <script src="/innovation/static/js/manage-filters.js?v=20261210-single-row"></script>
+
 <script>
 const handleLoginUserId = {{ feishu_user_id | tojson }};
 let allInnovations = [];
@@ -1292,6 +1293,7 @@ function updateHandleConditionalFields() {
     expectedCompletionDate.required = isDeferred;
     if (!isDeferred) {
         projectResponsible.value = '';
+        projectResponsible.dispatchEvent(new Event('input'));
         expectedCompletionDate.value = '';
     }
 
@@ -1322,7 +1324,7 @@ function updateHandleConditionalFields() {
 document.getElementById('handleStatus').addEventListener('change', updateHandleConditionalFields);
 
 // 图片预览
-document.getElementById('imageFile').addEventListener('change', function(e) {
+document.getElementById('imageFile')?.addEventListener('change', function(e) {
     const file = e.target.files[0];
     if (file) {
         const reader = new FileReader();
@@ -1490,7 +1492,7 @@ return `
                 <h6 class="card-title">${innovation.title}</h6>
                 <p class="card-text text-muted small">${innovation.content.substring(0, 100)}...</p>
                 <div class="mb-2">
-                    <small class="text-muted">发起人：${innovation.initiator}</small><br>
+                    <small class="text-muted">发起人：${proposalPerson(innovation.initiator)}</small><br>
                     <small class="text-muted">发起时间：${innovation.initiation_time}</small>
                 </div>
                 <div class="mb-2">
@@ -1730,7 +1732,7 @@ function renderInnovations() {
 
                             <div class="row text-muted small innovation-proposal-meta">
                                 <div class="col-sm-6">
-                                    <i class="bi bi-person"></i> 发起人：${innovation.initiator || '未知'}
+                                    发起人：${proposalPerson(innovation.initiator)}
                                 </div>
                                 <div class="col-sm-6">
                                     <i class="bi bi-calendar"></i> 发起时间：${formatSimpleDate(innovation.initiation_time)}
@@ -1740,12 +1742,14 @@ function renderInnovations() {
                                 </div>
                                 ${innovation.handler ? `
                                 <div class="col-sm-6">
-                                    <i class="bi bi-person-check"></i> 最新处理人：${innovation.handler}
+                                    ${innovation.assignees?.includes(innovation.handler)
+                                        ? '处理部门：' + escapeHtml(innovation.handler)
+                                        : '最新处理人：' + proposalPerson(innovation.handler)}
                                 </div>
                                 ` : ''}
                                 ${innovation.project_responsible ? `
                                 <div class="col-sm-6">
-                                    <i class="bi bi-person-badge-fill text-primary"></i> 当前项目负责人：${escapeHtml(innovation.project_responsible)}
+                                    当前项目负责人：${String(innovation.project_responsible).split(/[、,，;；]/).map(n => n.trim()).filter(Boolean).map(proposalPerson).join(' ')}
                                 </div>
                                 ` : ''}
                                 ${innovation.handle_time ? `
@@ -1772,7 +1776,7 @@ function renderInnovations() {
                             ${innovation.handler_notes ? `
                             <div class="mt-2">
                                 <small class="text-muted">最新处理备注：</small>
-                                <div class="bg-light p-2 rounded small">${innovation.handler_notes}</div>
+                                <div class="bg-light p-2 rounded small">${proposalNotes(innovation.handler_notes)}</div>
                             </div>
                             ` : ''}
                             <div class="border-top pt-2 mt-2 innovation-proposal-reactions">
@@ -1840,8 +1844,9 @@ function renderInnovations() {
 }
 
 function makeCompareRow(label, leftVal, rightVal){
-    const lv = escapeHtml((leftVal || '').toString());
-    const rv = escapeHtml((rightVal || '').toString());
+    const render = label === '发起人' ? proposalPerson : escapeHtml;
+    const lv = render((leftVal || '').toString());
+    const rv = render((rightVal || '').toString());
     return `
         <tr>
             <th style="width:90px;">${label}</th>
@@ -1931,9 +1936,11 @@ function loadReact(id, revealComments = false){
             const usersEl = document.getElementById(`like-users-${id}`);
             const listEl = document.getElementById(`comments-${id}`);
             if(likeEl) likeEl.innerText = likes;
-            if(usersEl) usersEl.innerText = likeUsers.length ? likeUsers.join('，') : '暂无';
+            if(usersEl) {
+                usersEl.innerHTML = likeUsers.length ? likeUsers.map(proposalPerson).join(' ') : '暂无';
+            }
             if(listEl) listEl.innerHTML = comments.length ? comments.map(it=>{
-                const op = escapeHtml((it.operator||'').trim());
+                const op = proposalPerson(it.operator);
                 const cm = escapeHtml((it.comment||'').trim());
                 const tm = escapeHtml(it.time);
                 const text = cm ? `${op}：${cm}（${tm}）` : `${op}（${tm}）`;
@@ -2294,7 +2301,7 @@ function openCommitteeScoreModal(innovationId) {
                             </div>
                             <h6 id="committeeProposalTitle">${escapeHtml(innovation.title || '未命名提案')}</h6>
                             <dl class="committee-proposal-meta">
-                                <div><dt>发起人</dt><dd>${escapeHtml(innovation.initiator || '未填写')}</dd></div>
+                                <div><dt>发起人</dt><dd>${proposalPerson(innovation.initiator, '未填写')}</dd></div>
                                 <div><dt>提案类别</dt><dd>${escapeHtml(innovation.project_type || '未填写')}</dd></div>
                                 <div><dt>发起时间</dt><dd>${escapeHtml(innovation.initiation_time || '未填写')}</dd></div>
                                 <div><dt>截止时间</dt><dd>${escapeHtml(innovation.deadline || '未设置')}</dd></div>
@@ -2328,7 +2335,7 @@ function openCommitteeScoreModal(innovationId) {
                             ${innovation.handler_notes ? `
                             <div class="committee-detail-section">
                                 <h6>最新处理备注</h6>
-                                <div class="committee-detail-text">${escapeHtml(innovation.handler_notes)}</div>
+                                <div class="committee-detail-text">${proposalNotes(innovation.handler_notes)}</div>
                             </div>` : ''}
 
                             ${(() => {
@@ -2579,7 +2586,7 @@ function openHandleModal(innovationId, draft = null) {
             <div class="row">
                 <div class="col-md-6">
                     <p><strong>提案标题：</strong>${innovation.title}</p>
-                    <p><strong>发起人：</strong>${innovation.initiator}</p>
+                    <p><strong>发起人：</strong>${proposalPerson(innovation.initiator)}</p>
                     <p><strong>发起时间：</strong>${innovation.initiation_time}</p>
                 </div>
                 <div class="col-md-6">

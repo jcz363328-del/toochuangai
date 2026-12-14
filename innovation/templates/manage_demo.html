@@ -787,8 +787,7 @@ main.container {
         </nav>
 
         <div class="demo-user">
-            <span class="demo-user-avatar"><i class="bi bi-person"></i></span>
-            <span>{{ feishu_user_name }}</span>
+            <span data-person data-self>{{ feishu_user_name }}</span>
         </div>
     </aside>
 
@@ -973,6 +972,8 @@ main.container {
     </div>
 </div>
 
+{% endblock %}
+{% block scripts %}
 <script>
 (() => {
     const proposalState = {
@@ -1081,7 +1082,7 @@ main.container {
                     </td>
                     <td class="demo-col-status"><span class="demo-status ${statusClass(item.status)}">${escapeHtml(item.status || '未知')}</span></td>
                     <td class="demo-col-dept" title="${escapeHtml(departments)}">${escapeHtml(compactText(departments, 18))}</td>
-                    <td class="demo-col-user">${escapeHtml(item.initiator || '-')}</td>
+                    <td class="demo-col-user">${proposalPerson(item.initiator, '-')}</td>
                     <td class="demo-col-score"><span class="demo-score">${score}</span></td>
                     <td class="demo-col-date">${escapeHtml(formatDate(item.initiation_time))}</td>
                 </tr>`;
@@ -1098,6 +1099,7 @@ main.container {
             const select = () => selectProposal(row.dataset.proposalId);
             row.addEventListener('click', select);
             row.addEventListener('keydown', (event) => {
+                if (event.target.closest('.proposal-person')) return;
                 if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); }
             });
         });
@@ -1166,7 +1168,7 @@ main.container {
             <h3 class="demo-detail-title">${escapeHtml(item.title || '无标题')}</h3>
             <div class="demo-detail-meta">
                 <div><span class="demo-detail-label">编号</span><span class="demo-detail-value">#${escapeHtml(item.bianhao || item.id || '-')}</span></div>
-                <div><span class="demo-detail-label">发起人</span><span class="demo-detail-value">${escapeHtml(item.initiator || '-')}</span></div>
+                <div><span class="demo-detail-label">发起人</span><span class="demo-detail-value">${proposalPerson(item.initiator, '-')}</span></div>
                 <div><span class="demo-detail-label">承接部门</span><span class="demo-detail-value" title="${escapeHtml(departments)}">${escapeHtml(departments)}</span></div>
                 <div><span class="demo-detail-label">项目得分</span><span class="demo-detail-value">${escapeHtml(item.score || 0)} 分</span></div>
                 <div><span class="demo-detail-label">发起时间</span><span class="demo-detail-value">${escapeHtml(formatDate(item.initiation_time))}</span></div>
@@ -1176,7 +1178,7 @@ main.container {
             ${item.solution ? `<div class="demo-section"><h4>解决方案</h4><p>${escapeHtml(item.solution)}</p></div>` : ''}
             <div class="demo-section"><h4>承接进度</h4><div class="demo-progress-list">${progressHtml}</div></div>
             ${similarity}
-            ${item.handler_notes ? `<div class="demo-section"><h4>最新处理备注</h4><p>${escapeHtml(item.handler_notes)}</p></div>` : ''}
+            ${item.handler_notes ? `<div class="demo-section"><h4>最新处理备注</h4><p>${proposalNotes(item.handler_notes)}</p></div>` : ''}
             ${image ? `<div class="demo-section"><h4>附件图片</h4><img class="demo-media" src="${escapeHtml(image)}" alt="提案附件" onerror="this.closest('.demo-section').remove()"></div>` : ''}`;
         footer.hidden = false;
     }

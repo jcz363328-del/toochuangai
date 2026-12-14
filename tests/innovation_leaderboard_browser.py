@@ -35,11 +35,9 @@ with sync_playwright() as runtime:
     assert page.locator('.leaderboard-row').count() == 20
     assert page.locator('.leaderboard-tier').count() == 0
     assert page.locator('.leaderboard-honor').count() == 3
-    for index, name in enumerate(('first', 'second', 'third')):
-        icon = page.locator('.leaderboard-rank-icon').nth(index)
-        assert icon.get_attribute('src').endswith('/' + name + '.png')
-        assert icon.evaluate('(image) => image.complete && image.naturalWidth > 0')
-        assert icon.evaluate('(image) => getComputedStyle(image).objectFit') == 'contain'
+    assert page.locator('.leaderboard-rank-icon, .leaderboard-rank').count() == 0
+    assert page.locator('.leaderboard-honor h2').all_text_contents() == ['测试成员2', '测试成员1', '测试成员3']
+    assert page.locator('.leaderboard-honor-copy > strong').count() == 3
     assert page.locator('.innovation-nav-item[aria-current="page"]').inner_text() == '创新星榜'
     assert page.locator('.innovation-nav-group h2').all_text_contents() == ['工作台', '提案协作', '创新星主场', '积分与激励']
     for link in page.locator('.innovation-star-link').all():

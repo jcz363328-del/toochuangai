@@ -50,13 +50,11 @@
         }).catch((error) => { loading = null; throw error; });
         return loading;
     }
-    async function prepare(api, report = () => {}) {
-        // Feishu documents RecorderManager for mobile only. Desktop needs
-        // browser recording on a secure origin instead of this native bridge.
-        if (isDesktop) throw new Error('电脑端飞书不支持此原生录音接口。请通过系统的 HTTPS 地址使用浏览器录音，也可以先输入文字。');
-        if (manager) return;
-        if (preparing) return preparing;
-        preparing = (async () => {
+    // Reuse one H5 authorization for the profile and mobile recording APIs.
+    let authorization;
+    function authorize(api, report = () => {}) {
+        if (authorization) return authorization;
+        authorization = (async () => {
             await loadSdk();
             const signed = await api('feishu-config', {method: 'POST', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({url: location.href.split('#')[0]})});
@@ -77,12 +75,21 @@
                     window.h5sdk.error?.(fail);
                     window.h5sdk.config({appId: signed.appId, timestamp: signed.timestamp,
                         nonceStr: signed.nonceStr, signature: signed.signature,
-                        jsApiList: ['getRecorderManager', 'getFileSystemManager', 'authorize'],
+                        jsApiList: isDesktop ? ['enterProfile'] : ['getRecorderManager', 'getFileSystemManager', 'authorize', 'enterProfile'],
                         onFail: fail,
                         onSuccess: () => { authorized = true; if (ready) finish(); }});
                     window.h5sdk.ready(() => { ready = true; if (authorized) finish(); });
                 } catch (error) { fail(error); }
             });
+        })().catch(error => { authorization = null; throw error; });
+        return authorization;
+    }
+    async function prepare(api, report = () => {}) {
+        if (isDesktop) throw new Error('电脑端飞书不支持此原生录音接口。请通过系统的 HTTPS 地址使用浏览器录音，也可以先输入文字。');
+        if (manager) return;
+        if (preparing) return preparing;
+        preparing = (async () => {
+            await authorize(api, report);
             if (!window.tt?.getRecorderManager || !window.tt?.getFileSystemManager || !window.tt?.authorize) {
                 throw new Error('当前飞书客户端暂不支持录音，请更新飞书后重试。');
             }
@@ -180,5 +187,5 @@
             }
         };
     }
-    window.InnovationFeishuRecorder = {isClient, isDesktop, prepare, start};
+    window.InnovationFeishuRecorder = {isClient, isDesktop, authorize, prepare, start};
 })();

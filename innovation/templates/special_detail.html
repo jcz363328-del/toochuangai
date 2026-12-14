@@ -346,6 +346,7 @@ document.getElementById('deleteSpecialButton').addEventListener('click', async (
             <div class="d-flex align-items-center gap-3"><h2>{{ special.biaoti }}</h2><span class="special-status-pill">{{ special.zhuangtai_label }}</span></div>
             <p class="special-summary-problem">{{ special.nanti_miaoshu }}</p>
             <div class="special-media">{% for image in special.images %}<img src="{{ image }}" alt="附件图片" data-special-image loading="lazy" tabindex="0">{% endfor %}{% for video in special.videos %}<video src="{{ video }}" controls preload="metadata"></video>{% endfor %}</div><div class="special-summary-meta">
+                {% if special.fabu_user_name %}<span class="special-meta-chip">发起人：<strong data-person>{{ special.fabu_user_name }}</strong></span>{% endif %}
                 <span class="special-meta-chip">承接部门：<strong>{{ special.chengjie_bumen or '未设置' }}</strong></span>
                 <span class="special-meta-chip">奖励积分：<strong>{{ special.jiangli_jifen }}</strong></span>
                 <span class="special-meta-chip">方案数量：<strong>{{ special.idea_count }}</strong></span>
@@ -381,19 +382,11 @@ document.getElementById('deleteSpecialButton').addEventListener('click', async (
             {% for idea in ideas %}
             <article class="special-feed-item" data-idea-id="{{ idea.id }}">
                 <span class="special-feed-node" aria-hidden="true"></span>
-                <div class="special-avatar-wrap">
-                    {% if idea.submitter_avatar %}
-                    <img class="special-avatar" src="{{ idea.submitter_avatar }}" alt="{{ idea.submitter }}的飞书头像" loading="lazy"
-                         onerror="this.classList.add('d-none'); this.nextElementSibling.classList.remove('d-none');">
-                    <span class="special-avatar-fallback d-none">{{ (idea.submitter or '创')[:1] }}</span>
-                    {% else %}
-                    <span class="special-avatar-fallback">{{ (idea.submitter or '创')[:1] }}</span>
-                    {% endif %}
-                </div>
+                <div class="special-avatar-wrap" data-person="{{ idea.submitter or '' }}" data-avatar-only data-avatar="{{ idea.submitter_avatar or '' }}"></div>
                 <div class="special-post">
                     <div class="special-post-head">
                         <div>
-                            <span class="special-post-author">{{ idea.submitter or '未知提交人' }}</span>
+                            <span class="special-post-author" data-person data-label-only>{{ idea.submitter or '未知提交人' }}</span>
                             <span class="special-post-id">#{{ idea.id }}</span>
                             <span class="special-post-time">{{ idea.submitted_at }}</span>
                         </div>
@@ -501,7 +494,7 @@ async function loadComments(ideaId) {
         const comments = (result.comments || []).filter((item) => item.comment);
         if (count) count.textContent = comments.length;
         container.innerHTML = comments.length
-            ? comments.map((item) => `<div class="mb-1"><strong>${escapeHtml(item.operator || '用户')}</strong><span class="ms-1">${escapeHtml(item.comment)}</span></div>`).join('')
+            ? comments.map((item) => `<div class="mb-1"><strong>${proposalPerson(item.operator, '用户')}</strong><span class="ms-1">${escapeHtml(item.comment)}</span></div>`).join('')
             : '暂无评论';
     } catch (error) {
         container.textContent = '评论加载失败';
@@ -527,7 +520,9 @@ async function submitComment(event, ideaId) {
     loadComments(ideaId);
 }
 
-document.querySelectorAll('[data-idea-id]').forEach((card) => loadComments(card.dataset.ideaId));
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-idea-id]').forEach(card => loadComments(card.dataset.ideaId));
+});
 
 if (specialEditForm) {
     specialEditForm.addEventListener('submit', async (event) => {

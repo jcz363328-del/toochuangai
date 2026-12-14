@@ -1635,6 +1635,7 @@ app.register_blueprint(review_analysis_bp)
 app.register_blueprint(influencer_management_bp)
 app.register_blueprint(model_management_bp)
 app.register_blueprint(innovation_proposals_bp)
+app.extensions['innovation_user_token'] = _get_feishu_user_access_token
 app.register_blueprint(innovation_bp)
 app.register_blueprint(tk_dashboard_bp)
 app.register_blueprint(listing_agent_bp)

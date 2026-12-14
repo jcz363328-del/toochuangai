@@ -46,7 +46,7 @@
                     <span class="case-stamp-score" aria-hidden="true"><strong>50</strong><span>分</span></span>
                     <span class="case-stamp-stars" aria-hidden="true">★ ★ ★</span>
                 </div>
-                <div class="case-card-meta"><span class="case-number">提案 #{{ case_no }}</span><span><i class="bi bi-building" aria-hidden="true"></i> {{ case_dept }}</span><span><i class="bi bi-person" aria-hidden="true"></i> {{ case_name }}</span></div>
+                <div class="case-card-meta"><span class="case-number">提案 #{{ case_no }}</span><span><i class="bi bi-building" aria-hidden="true"></i> {{ case_dept }}</span><span data-person>{{ case_name }}</span></div>
                 <h2>{{ case_content }}</h2>
                 {% if case_time %}<time class="case-time"><i class="bi bi-clock" aria-hidden="true"></i> 发起时间：{{ case_time }}</time>{% endif %}
             </header>

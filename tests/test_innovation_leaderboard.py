@@ -65,11 +65,10 @@ class InnovationLeaderboardTests(unittest.TestCase):
         self.assertNotIn('class="leaderboard-tier"', rendered)
         for label in ('创新领航者', '创新先锋', '创新能手', '创新精英', '创新新锐'):
             self.assertNotIn(label, rendered)
-        self.assertEqual(rendered.count('class="leaderboard-rank-icon"'), 3)
-        for name in ('first', 'second', 'third'):
-            self.assertIn('images/rank-icons/' + name + '.png', rendered)
-            asset = ROOT / 'innovation/static/images/rank-icons' / (name + '.png')
-            self.assertTrue(asset.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
+        self.assertNotIn('images/rank-icons/', rendered)
+        self.assertNotIn('class="leaderboard-rank"', rendered)
+        for rank in (1, 2, 3):
+            self.assertIn(f'data-rank="{rank}" aria-label="第 {rank} 名"', rendered)
 
     def test_podium_includes_every_tied_top_three_member(self):
         from test_innovation_sidebar import InnovationSidebarTests
@@ -79,8 +78,8 @@ class InnovationLeaderboardTests(unittest.TestCase):
         with setup.app.test_request_context('/innovation/leaderboard'):
             rendered = render_template('leaderboard.html', leaders=leaders, leaderboard_error=False)
         self.assertEqual(rendered.count('class="leaderboard-honor '), 3)
-        self.assertEqual(rendered.count('alt="第 3 名荣誉徽章"'), 1)
         third_place = rendered.split('data-rank="3"', 1)[1].split('</article>', 1)[0]
-        self.assertIn('<h2>丙</h2>', third_place)
-        self.assertIn('<h2>丁</h2>', third_place)
-        self.assertIn('并列第 3 名', third_place)
+        self.assertIn('<h2 data-person>丙</h2>', third_place)
+        self.assertIn('<h2 data-person>丁</h2>', third_place)
+        self.assertIn('aria-label="第 3 名（并列）"', third_place)
+        self.assertIn('80 <small>积分 / 人</small>', third_place)

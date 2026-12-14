@@ -25,6 +25,9 @@ from innovation.web_app import (
     innovation_meeting_draw_state, innovation_meeting_draw, innovation_meeting_new_round,
     innovation_meeting_cancel_draw
 )
+from innovation.leaderboard import EMBLEM_TIERS
+from innovation.participant_avatars import participant_avatars, participant_emblems
+from innovation.participant_contact import participant_contact, participant_schedule
 from innovation.specials import (
     specials_page, special_detail_page,
     get_specials, get_special_detail,
@@ -42,6 +45,11 @@ innovation_bp = Blueprint('innovation', __name__,
                          static_folder='static')
 
 innovation_bp.context_processor(reward_access_context)
+innovation_bp.context_processor(lambda: {'emblem_tiers': EMBLEM_TIERS})
+innovation_bp.add_url_rule('/api/participant-avatars', view_func=participant_avatars, methods=['POST'])
+innovation_bp.add_url_rule('/api/participant-emblems', view_func=participant_emblems, methods=['POST'])
+innovation_bp.add_url_rule('/api/participant-contact', view_func=participant_contact, methods=['POST'])
+innovation_bp.add_url_rule('/api/participant-schedule', view_func=participant_schedule, methods=['POST'])
 
 innovation_bp.add_url_rule('/api/voice/config', 'voice_config', voice_config, methods=['GET'])
 innovation_bp.add_url_rule('/api/voice/transcribe', 'voice_transcribe', voice_transcribe, methods=['POST'])

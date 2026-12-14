@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="180" viewBox="0 0 200 180" role="img" aria-label="青铜小萌星">
+  <title>青铜小萌星</title>
+  <defs>
+    <linearGradient id="spark-Iron-metal" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffdec1"/><stop offset="0.16" stop-color="#fff4cf"/><stop offset="0.35" stop-color="#f4b379"/><stop offset="0.55" stop-color="#ce7541"/><stop offset="0.68" stop-color="#9d4b2d"/><stop offset="0.84" stop-color="#f4b379"/><stop offset="1" stop-color="#fff4cf"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-edge" x1="0" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#ce7541"/><stop offset="0.27" stop-color="#fff4cf"/><stop offset="0.56" stop-color="#f4b379"/><stop offset="1" stop-color="#9d4b2d"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-trim" x2="1" y2="0">
+      <stop offset="0" stop-color="#9d4b2d"/><stop offset="0.14" stop-color="#f4b379"/><stop offset="0.36" stop-color="#fff4cf"/><stop offset="0.5" stop-color="#f4b379"/><stop offset="0.64" stop-color="#fff4cf"/><stop offset="0.86" stop-color="#f4b379"/><stop offset="1" stop-color="#9d4b2d"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-depth" x2="0" y2="1">
+      <stop offset="0" stop-color="#ce7541"/><stop offset="0.5" stop-color="#9d4b2d"/><stop offset="1" stop-color="#713624"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-night" x2="0" y2="1">
+      <stop offset="0" stop-color="#883320"/><stop offset="0.33" stop-color="#b84a20"/><stop offset="0.67" stop-color="#883320"/><stop offset="1" stop-color="#b84a20"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-glass" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe889"/><stop offset="0.24" stop-color="#ffb957"/><stop offset="0.52" stop-color="#e57932"/><stop offset="0.81" stop-color="#b84a20"/><stop offset="1" stop-color="#ffb957"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-wing" x1="0" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#baff74"/><stop offset="0.38" stop-color="#71d64b"/><stop offset="0.75" stop-color="#239855"/><stop offset="1" stop-color="#136447"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-feather" x2="0" y2="1">
+      <stop offset="0" stop-color="#baff74"/><stop offset="0.33" stop-color="#71d64b"/><stop offset="0.67" stop-color="#239855"/><stop offset="1" stop-color="#136447"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-shine" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.86"/><stop offset="1" stop-color="#fff" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="spark-Iron-gem" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe889"/><stop offset="0.33" stop-color="#ffb957"/><stop offset="0.67" stop-color="#e57932"/><stop offset="1" stop-color="#b84a20"/>
+    </linearGradient>
+    <clipPath id="spark-Iron-facets">
+      <path d="M96.23 38.79Q100 32 103.77 38.79L115.37 59.66Q117.63 63.73 122.2 64.62L145.64 69.21Q153.26 70.7 147.97 76.39L131.71 93.86Q128.53 97.27 129.09 101.9L131.98 125.59Q132.92 133.3 125.88 130.03L104.23 119.96Q100 118 95.77 119.96L74.12 130.03Q67.08 133.3 68.02 125.59L70.91 101.9Q71.47 97.27 68.29 93.86L52.03 76.39Q46.74 70.7 54.36 69.21L77.8 64.62Q82.37 63.73 84.63 59.66Z"/>
+    </clipPath>
+    <radialGradient id="spark-Iron-aura" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.63"/><stop offset="0.48" stop-color="#ffe889" stop-opacity="0.39"/><stop offset="1" stop-color="#ffe889" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <g transform="translate(-6 -7) scale(1.06)">
+      <g id="spark-Iron-shoots">
+        <path d="M57 122Q18 126 21 83Q50 84 57 122Z" fill="url(#spark-Iron-wing)" stroke="#226044" stroke-width="2.8"/>
+        <path d="M21 83Q46 98 57 122Q27 124 21 83Z" fill="#136447" opacity=".46"/>
+        <path d="M26 87Q37 89 44 95" fill="none" stroke="#fff" stroke-width="2.1" opacity="0.77"/>
+        <path d="M65 138Q42 156 24 126Q50 115 65 138Z" fill="url(#spark-Iron-feather)" stroke="#226044" stroke-width="2.8"/>
+        <path d="M25 126Q42 134 65 138Q42 155 25 126Z" fill="#136447" opacity=".46"/>
+        <path d="M30 127Q43 123 49 126" fill="none" stroke="#fff" stroke-width="2.1" opacity="0.77"/>
+        <g transform="translate(200 0) scale(-1 1)">
+          <path d="M57 122Q18 126 21 83Q50 84 57 122Z" fill="url(#spark-Iron-wing)" stroke="#226044" stroke-width="2.8"/>
+          <path d="M21 83Q46 98 57 122Q27 124 21 83Z" fill="#136447" opacity=".46"/>
+          <path d="M26 87Q37 89 44 95" fill="none" stroke="#fff" stroke-width="2.1" opacity="0.77"/>
+          <path d="M65 138Q42 156 24 126Q50 115 65 138Z" fill="url(#spark-Iron-feather)" stroke="#226044" stroke-width="2.8"/>
+          <path d="M25 126Q42 134 65 138Q42 155 25 126Z" fill="#136447" opacity=".46"/>
+          <path d="M30 127Q43 123 49 126" fill="none" stroke="#fff" stroke-width="2.1" opacity="0.77"/>
+        </g>
+      </g>
+      <path d="M100 28C122 28 149 44 161 62L157 109Q153 137 107 164Q100 169 93 164Q47 137 43 109L39 62C51 44 78 28 100 28Z" fill="url(#spark-Iron-depth)" stroke="#713624" stroke-width="3.3"/>
+      <path d="M100 23Q114 33 140 43L160 63 157 99Q154 133 104 158Q100 160 96 158Q46 133 43 99L40 63 60 43Q86 33 100 23Z" fill="url(#spark-Iron-metal)" stroke="#713624" stroke-width="2.6"/>
+      <circle cx="100" cy="90" r="59" fill="url(#spark-Iron-trim)" stroke="#9d4b2d" stroke-width="2"/>
+      <circle cx="100" cy="90" r="53.5" fill="url(#spark-Iron-night)" stroke="#713624" stroke-width="3"/>
+      <path d="M50 94A50 50 0 0 0 150 94" fill="none" stroke="#ffb957" stroke-width="2" opacity="0.66"/>
+      <path d="M33 95Q50 127 100 140Q150 127 167 95Q159 139 100 166Q41 139 33 95Z" fill="url(#spark-Iron-metal)" stroke="#713624" stroke-width="2.5"/>
+      <g id="spark-Iron-guard">
+        <path d="M39 105Q58 135 100 145V163Q51 141 39 105Z" fill="url(#spark-Iron-edge)"/>
+        <path d="M45 115Q60 135 95 144" fill="none" stroke="#fff4cf" stroke-width="2.6" opacity="0.94"/>
+        <path d="M61 136L100 152V163Q76 152 61 136Z" fill="#9d4b2d" opacity=".68"/>
+        <g transform="translate(200 0) scale(-1 1)">
+          <path d="M39 105Q58 135 100 145V163Q51 141 39 105Z" fill="url(#spark-Iron-edge)"/>
+          <path d="M45 115Q60 135 95 144" fill="none" stroke="#fff4cf" stroke-width="2.6" opacity="0.94"/>
+          <path d="M61 136L100 152V163Q76 152 61 136Z" fill="#9d4b2d" opacity=".68"/>
+        </g>
+      </g>
+      <g transform="translate(-2 -4.76) scale(1.02)">
+        <g transform="translate(0 4)">
+          <path d="M94.72 27.11Q100 18 105.28 27.11L119.4 51.46Q122.57 56.93 128.75 58.26L156.27 64.16Q166.57 66.37 159.54 74.21L140.74 95.17Q136.52 99.87 137.17 106.15L140.06 134.16Q141.14 144.63 131.51 140.36L105.78 128.96Q100 126.4 94.22 128.96L68.49 140.36Q58.86 144.63 59.94 134.16L62.83 106.15Q63.48 99.87 59.26 95.17L40.46 74.21Q33.43 66.37 43.73 64.16L71.25 58.26Q77.43 56.93 80.6 51.46Z" fill="url(#spark-Iron-depth)" stroke="#713624" stroke-width="5"/>
+        </g>
+        <path d="M94.72 27.11Q100 18 105.28 27.11L119.4 51.46Q122.57 56.93 128.75 58.26L156.27 64.16Q166.57 66.37 159.54 74.21L140.74 95.17Q136.52 99.87 137.17 106.15L140.06 134.16Q141.14 144.63 131.51 140.36L105.78 128.96Q100 126.4 94.22 128.96L68.49 140.36Q58.86 144.63 59.94 134.16L62.83 106.15Q63.48 99.87 59.26 95.17L40.46 74.21Q33.43 66.37 43.73 64.16L71.25 58.26Q77.43 56.93 80.6 51.46Z" fill="url(#spark-Iron-metal)" stroke="#713624" stroke-width="3.5"/>
+        <path d="M95.05 29.06Q100 20.3 104.95 29.06L118.54 53.13Q121.51 58.39 127.43 59.59L154.53 65.08Q164.39 67.08 157.59 74.49L138.89 94.86Q134.81 99.31 135.5 105.31L138.64 132.77Q139.79 142.77 130.64 138.59L105.49 127.11Q100 124.6 94.51 127.11L69.36 138.59Q60.21 142.77 61.36 132.77L64.5 105.31Q65.19 99.31 61.11 94.86L42.41 74.49Q35.61 67.08 45.47 65.08L72.57 59.59Q78.49 58.39 81.46 53.13Z" fill="none" stroke="#fff4cf" stroke-width="2.3" opacity="0.79"/>
+        <path d="M95.67 35.46Q100 27.5 104.33 35.46L116.21 57.33Q118.81 62.11 124.15 63.1L148.63 67.65Q157.54 69.3 151.3 75.88L134.17 93.94Q130.43 97.89 131.14 103.28L134.38 127.97Q135.56 136.95 127.38 133.05L104.91 122.34Q100 120 95.09 122.34L72.62 133.05Q64.44 136.95 65.62 127.97L68.86 103.28Q69.57 97.89 65.83 93.94L48.7 75.88Q42.46 69.3 51.37 67.65L75.85 63.1Q81.19 62.11 83.79 57.33Z" fill="url(#spark-Iron-depth)" stroke="#9d4b2d" stroke-width="1.4"/>
+        <path d="M96.23 38.79Q100 32 103.77 38.79L115.37 59.66Q117.63 63.73 122.2 64.62L145.64 69.21Q153.26 70.7 147.97 76.39L131.71 93.86Q128.53 97.27 129.09 101.9L131.98 125.59Q132.92 133.3 125.88 130.03L104.23 119.96Q100 118 95.77 119.96L74.12 130.03Q67.08 133.3 68.02 125.59L70.91 101.9Q71.47 97.27 68.29 93.86L52.03 76.39Q46.74 70.7 54.36 69.21L77.8 64.62Q82.37 63.73 84.63 59.66Z" fill="url(#spark-Iron-glass)" stroke="#883320" stroke-width="2.8"/>
+        <g clip-path="url(#spark-Iron-facets)">
+          <path d="M100 86L100 32 117.63 63.73Z" fill="#883320" opacity="0.26"/>
+          <path d="M100 86L117.63 63.73 153.26 70.7Z" fill="#fff" opacity="0.12"/>
+          <path d="M100 86L153.26 70.7 128.53 97.27Z" fill="#883320" opacity="0.22"/>
+          <path d="M100 86L128.53 97.27 132.92 133.3Z" fill="#fff" opacity="0.14"/>
+          <path d="M100 86L132.92 133.3 100 118Z" fill="#883320" opacity="0.36"/>
+          <path d="M100 86L100 118 67.08 133.3Z" fill="#fff" opacity="0.2"/>
+          <path d="M100 86L67.08 133.3 71.47 97.27Z" fill="#883320" opacity="0.07"/>
+          <path d="M100 86L71.47 97.27 46.74 70.7Z" fill="#fff" opacity="0.29"/>
+          <path d="M100 86L46.74 70.7 82.37 63.73Z" fill="#883320" opacity="0.09"/>
+          <path d="M100 86L82.37 63.73 100 32Z" fill="#fff" opacity="0.42"/>
+          <path d="M45 46H155V69Q109 100 45 80Z" fill="url(#spark-Iron-shine)" opacity=".52"/>
+        </g>
+        <path d="M95.89 42.96Q100 35.5 104.12 42.96L113.99 60.87Q116.46 65.35 121.48 66.31L141.56 70.17Q149.93 71.78 144.11 78L130.13 92.92Q126.63 96.65 127.26 101.72L129.8 122.02Q130.86 130.47 123.15 126.85L104.63 118.17Q100 116 95.37 118.17L76.86 126.85Q69.14 130.47 70.2 122.02L72.74 101.72Q73.37 96.65 69.88 92.92L55.9 78Q50.07 71.78 58.44 70.17L78.52 66.31Q83.54 65.35 86.01 60.87Z" fill="none" stroke="#ffe889" stroke-width="1.7" opacity="0.82"/>
+        <path d="M84 63L96 42Q100 35 104 42M61 89L53 80Q48 73 57 71L69 69" fill="none" stroke="#fff" stroke-width="2.7" opacity="0.89"/>
+        <circle cx="100" cy="81" r="33" fill="url(#spark-Iron-aura)"/>
+        <g transform="translate(0 2)">
+          <path d="M92 100C92 93 82.5 91.5 82.5 79.5A17.5 17.5 0 0 1 117.5 79.5C117.5 91.5 108 93 108 100Q108 102 106 102H94Q92 102 92 100ZM92 107Q92 105 94 105H106Q108 105 108 107Q108 112 100 113Q92 112 92 107Z" fill="#883320" stroke="#883320" stroke-width="3.7" opacity=".52"/>
+        </g>
+        <path d="M92 100C92 93 82.5 91.5 82.5 79.5A17.5 17.5 0 0 1 117.5 79.5C117.5 91.5 108 93 108 100Q108 102 106 102H94Q92 102 92 100ZM92 107Q92 105 94 105H106Q108 105 108 107Q108 112 100 113Q92 112 92 107Z" fill="#fffef6" stroke="#b84a20" stroke-width="1.8"/>
+        <g transform="translate(100 80) scale(1.37)">
+          <path d="M0 -10 Q.6 -.6 8 0 Q.6 .6 0 10 Q-.6 .6 -8 0 Q-.6 -.6 0 -10Z" fill="#e57932"/>
+        </g>
+        <g transform="translate(68 65) scale(1.17)">
+          <path d="M0 -10 Q.6 -.6 8 0 Q.6 .6 0 10 Q-.6 .6 -8 0 Q-.6 -.6 0 -10Z" fill="#fff"/>
+        </g>
+        <g transform="translate(139 82) scale(0.68)">
+          <path d="M0 -10 Q.6 -.6 8 0 Q.6 .6 0 10 Q-.6 .6 -8 0 Q-.6 -.6 0 -10Z" fill="#fff"/>
+        </g>
+      </g>
+      <g transform="translate(100 149) scale(0.77)">
+        <path d="M0 -17 18 -1 0 18 -18 -1Z" fill="url(#spark-Iron-metal)" stroke="#713624" stroke-width="2.5"/>
+        <g transform="translate(0 0) scale(1.05)">
+          <path d="M0 -12 10 0 0 12 -10 0Z" fill="url(#spark-Iron-gem)" stroke="#9d4b2d" stroke-width="2.2"/>
+          <path d="M0 -11 9 0 0 -3 -9 0Z" fill="url(#spark-Iron-shine)"/>
+          <path d="M0 -3 9 0 0 11Z" fill="#fff" opacity=".42"/>
+          <path d="M-9 0 0 -3 0 11Z" fill="#883320" opacity=".2"/>
+          <path d="M-7 -1 0 -10 3 -6" fill="none" stroke="#fff" stroke-width="1.25"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

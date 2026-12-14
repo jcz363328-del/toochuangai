@@ -137,6 +137,9 @@
         </div>
     </div>
 
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.7.2/font/bootstrap-icons.css" rel="stylesheet">
+    <script defer src="/innovation/static/js/feishu-voice-recorder.js?v=20261214-profile"></script>
+    {% include '_participant_card.html' %}
     <script>
         // 全局变量
         let currentPage = 1;
@@ -276,7 +279,7 @@
                         <div class="row mb-2">
                             <div class="col-md-3">
                                 <small class="text-muted">发起人:</small><br>
-                                <span>${escapeHtml(innovation.submitter || '未知')}</span>
+                                <span>${proposalPerson(innovation.initiator || innovation.submitter)}</span>
                             </div>
                             <div class="col-md-3">
                                 <small class="text-muted">部门:</small><br>
@@ -485,9 +488,9 @@
                     const usersEl = document.getElementById(`like-users-${id}`);
                     const listEl = document.getElementById(`comments-${id}`);
                     if(likeEl) likeEl.innerText = likes;
-                    if(usersEl) usersEl.innerText = likeUsers.length ? likeUsers.join('，') : '暂无';
+                    if(usersEl) usersEl.innerHTML = likeUsers.length ? likeUsers.map(proposalPerson).join(' ') : '暂无';
                     if(listEl) listEl.innerHTML = comments.length ? comments.map(it=>{
-                        const op = escapeHtml((it.operator||'').trim());
+                        const op = proposalPerson(it.operator);
                         const cm = escapeHtml((it.comment||'').trim());
                         const tm = escapeHtml(it.time);
                         const text = cm ? `${op}：${cm}（${tm}）` : `${op}（${tm}）`;

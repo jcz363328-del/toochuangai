@@ -1,0 +1,38 @@
+<link rel="stylesheet" href="{{ url_for('innovation.static', filename='css/participant-card.css') }}?v=20261214-compact">
+{% include '_emblem_symbols.html' %}
+<script type="application/json" id="innovationEmblems">{{ (emblem_tiers | default([])) | tojson }}</script>
+<dialog id="participantContact" aria-labelledby="contactName" data-viewer="{{ session.get('feishu_user_id') or '' }}">
+    <div class="person-cover">
+        <button type="button" class="person-close" aria-label="关闭名片" autofocus>×</button>
+    </div>
+    <div class="person-details">
+        <span id="contactAvatar" aria-hidden="true"></span>
+        <span id="contactEmblem"></span>
+        <h2 id="contactName"></h2>
+        <p id="contactStatus" role="status" aria-live="polite"></p>
+        <div id="contactContent" hidden>
+            <div class="person-actions">
+                <a target="_blank" rel="noopener noreferrer"><i aria-hidden="true" class="bi bi-chat-text-fill"></i>消息</a>
+                <button type="button" data-call="语音"><i aria-hidden="true" class="bi bi-telephone-fill"></i>语音</button>
+                <button type="button" data-call="视频"><i aria-hidden="true" class="bi bi-camera-video-fill"></i>视频</button>
+            </div>
+            <div id="contactCall" hidden>
+                <span></span>
+                <a target="_blank" rel="noopener noreferrer">打开飞书会话 ↗</a>
+            </div>
+            <dl>
+                <dt>日历</dt>
+                <dd><button id="contactCalendar" type="button" aria-expanded="false">查看日程</button>
+                    <div id="contactBusy" role="status" hidden></div>
+                </dd>
+                <dt>部门</dt><dd id="contactDepartment"></dd>
+                <dt>城市</dt><dd id="contactCity"></dd>
+                <dt>直属上级</dt><dd id="contactLeader"></dd>
+                <dt><label for="contactNote">备注</label></dt>
+                <dd><input id="contactNote" maxlength="100" autocomplete="off" placeholder="编辑内容" title="仅保存在此浏览器"><small id="contactNoteHint" hidden>仅保存在此浏览器</small></dd>
+            </dl>
+        </div>
+    </div>
+</dialog>
+<script src="{{ url_for('innovation.static', filename='js/participant-avatars.js') }}?v=20261214-stars"></script>
+<script src="{{ url_for('innovation.static', filename='js/participant-contact.js') }}?v=20261214-ranks"></script>

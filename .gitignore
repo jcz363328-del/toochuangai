@@ -62,6 +62,7 @@ outputs/architecture-template/
 # Binary media assets; this upload is intended for code files
 *.png
 !innovation/static/images/rank-icons/*.png
+!innovation/static/images/ranked-emblems/Emblem_*.png
 *.jpg
 *.jpeg
 *.gif

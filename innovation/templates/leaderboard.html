@@ -2,7 +2,7 @@
 {% block title %}创新星榜 - 创新提案{% endblock %}
 {% block page_label %}创新星主场 / 创新星榜{% endblock %}
 {% block content %}
-<link href="{{ url_for('innovation.static', filename='css/star-workspace.css') }}?v=20261209-honors" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/star-workspace.css') }}?v=20261214-compact" rel="stylesheet">
 <section class="innovation-leaderboard star-workspace star-leaderboard" aria-labelledby="leaderboardTitle">
     <header class="star-page-header">
         <div class="star-page-heading">
@@ -21,11 +21,9 @@
         {% set members = leaders | selectattr('rank', 'equalto', rank) | list %}
         {% set tier = {1: 'gold', 2: 'silver', 3: 'bronze'}[rank] %}
         <article class="leaderboard-honor tier-{{ tier }}{{ ' is-empty' if not members else '' }}" data-rank="{{ rank }}" aria-label="第 {{ rank }} 名{{ '（并列）' if members|length > 1 else '' }}">
-            <img class="leaderboard-rank-icon" src="{{ url_for('innovation.static', filename='images/rank-icons/' ~ {1: 'first', 2: 'second', 3: 'third'}[rank] ~ '.png') }}" alt="第 {{ rank }} 名荣誉徽章" width="140" height="140" decoding="async">
             <div class="leaderboard-honor-copy">
-                <span class="leaderboard-rank">{{ '并列' if members|length > 1 else '' }}第 {{ rank }} 名</span>
                 {% if members %}
-                <div class="leaderboard-honor-names">{% for member in members %}<h2>{{ member.name }}</h2>{% endfor %}</div>
+                <div class="leaderboard-honor-names">{% for member in members %}<h2 data-person>{{ member.name }}</h2>{% endfor %}</div>
                 <strong>{{ '{:g}'.format(members[0].score) }} <small>积分{{ ' / 人' if members|length > 1 else '' }}</small></strong>
                 {% else %}
                 <p class="leaderboard-honor-vacancy">该名次暂空</p>
@@ -34,6 +32,21 @@
         </article>
         {% endfor %}
     </div>
+    {% if emblem_tiers %}
+    <details class="emblem-guide">
+        <summary>查看段位规则</summary>
+        <p>头像右侧的段位按所有曾获积分成员的累计积分排名确定。同分同段，兑换不影响排名，暂无积分的成员归入{{ emblem_tiers[-1][2] }}。</p>
+        <ul>
+        {% for upper, key, label in emblem_tiers %}
+            <li data-tier="{{ key }}">
+                <svg aria-hidden="true"><use href="#innovation-star-{{ key }}"/></svg>
+                <span>{{ label }}</span>
+                <small>{% if loop.first %}前 {{ upper }}%{% elif loop.last %}其余成员{% else %}{{ loop.previtem[0] }}%–{{ upper }}%{% endif %}</small>
+            </li>
+        {% endfor %}
+        </ul>
+    </details>
+    {% endif %}
     <div class="leaderboard-list">
         <header class="leaderboard-list-title">
             <div><h2>积分排行</h2><p id="starResultCount" role="status" aria-live="polite">共 {{ leaders|length }} 位成员</p></div>
@@ -44,7 +57,7 @@
         {% for leader in leaders %}
         <article class="leaderboard-row tier-{{ leader.tier }}" data-filter-item data-search="{{ leader.name }}">
             <span class="leaderboard-position">{{ leader.rank }}</span>
-            <span class="leaderboard-name">{{ leader.name }}</span>
+            <span class="leaderboard-name" data-person>{{ leader.name }}</span>
             <div class="leaderboard-score">
                 <strong>{{ '{:g}'.format(leader.score) }} <small>积分</small></strong>
                 <span class="leaderboard-meter" aria-hidden="true"><span style="width: {{ (100 * leader.score / leaders[0].score)|round(1) if leaders[0].score > 0 else 0 }}%"></span></span>

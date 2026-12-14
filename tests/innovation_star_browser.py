@@ -264,8 +264,8 @@ with sync_playwright() as runtime:
     expect(page.locator('.leaderboard-honor')).to_have_count(3)
     expect(page.locator('.leaderboard-honor[data-rank="3"] h2')).to_have_text(['测试成员丙', '并列第三名'])
     expect(page.locator('.leaderboard-row')).to_have_count(5)
-    for icon in page.locator('.leaderboard-rank-icon').all():
-        assert icon.evaluate('(image) => image.complete && image.naturalWidth > 0')
+    expect(page.locator('.leaderboard-rank-icon, .leaderboard-rank')).to_have_count(0)
+    expect(page.locator('.leaderboard-honor-copy > strong')).to_have_count(3)
     page.locator('#starSearch').fill('并列')
     expect(page.locator('.leaderboard-row:visible')).to_have_count(1)
     expect(page.locator('.leaderboard-row:visible .leaderboard-position')).to_have_text('3')

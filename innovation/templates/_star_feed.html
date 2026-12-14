@@ -49,7 +49,7 @@
         {% endif %}
         {% if not item['copy'] and not item.images and not item.videos %}<p class="star-entry-empty">本条内容暂无媒体或文案</p>{% endif %}
         <footer class="star-entry-footer">
-            <div class="star-meta"><span class="star-author-avatar" aria-hidden="true">{{ (item.submitter or '创')[0] }}</span><span>{{ '发布人 · ' if section == 'share' else '' }}{{ item.submitter or '创新分享' }}</span></div>
+            <div class="star-meta">{{ '发布人 · ' if section == 'share' else '' }}{% if item.submitter %}<span data-person>{{ item.submitter }}</span>{% else %}创新分享{% endif %}</div>
             {% if can_edit %}
             <div class="star-item-actions">
                 <button class="btn btn-light btn-sm star-edit-button" type="button" title="编辑文字或图片" aria-label="编辑这条{{ label }}内容"

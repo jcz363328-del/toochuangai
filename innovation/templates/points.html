@@ -22,7 +22,7 @@
         </div>
     </section>
     <div class="points-account">
-        <span><i class="bi bi-person-circle" aria-hidden="true"></i> 当前登录：<strong id="currentUserName"></strong></span>
+        <span>当前登录：<strong id="currentUserName" data-person data-self>{{ feishu_user_name or '未登录' }}</strong></span>
         <span><i class="bi bi-info-circle" aria-hidden="true"></i> 积分来自创新项目评分，兑换后由人力部门安排发放</span>
     </div>
     <section class="points-shop" aria-labelledby="pointsShopTitle">
@@ -75,5 +75,5 @@
 {% endblock %}
 {% block scripts %}
 <script>const LOGGED_IN_USER = {{ (feishu_user_name or '') | tojson }};</script>
-<script src="{{ url_for('innovation.static', filename='js/points.js') }}?v=20261212-preview"></script>
+<script src="{{ url_for('innovation.static', filename='js/points.js') }}?v=20261214-profile"></script>
 {% endblock %}

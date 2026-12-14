@@ -9,7 +9,7 @@
     {% endif %}
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.7.2/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="{{ url_for('innovation.static', filename='css/workspace.css') }}?v=20261210-icon-nav" rel="stylesheet">
+    <link href="{{ url_for('innovation.static', filename='css/workspace.css') }}?v=20261214-bulb" rel="stylesheet">
     <link href="{{ url_for('innovation.static', filename='css/voice-assistant.css') }}?v=20261210-https-1" rel="stylesheet">
 </head>
 <body class="innovation-app">
@@ -62,7 +62,33 @@
     {%- endmacro %}
     <aside class="innovation-sidebar" id="innovationSidebar" aria-label="创新提案导航">
         <a class="innovation-brand" aria-label="图创AI系统首页" title="图创AI系统" href="{{ url_for('innovation.innovation_index') }}">
-            <i class="bi bi-lightbulb" aria-hidden="true"></i>
+            <svg class="innovation-bulb" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                <defs>
+                    <radialGradient id="innovation-glass" cx="45%" cy="36%" r="68%">
+                        <stop stop-color="#fff5bb"/>
+                        <stop offset=".66" stop-color="#ffca47"/>
+                        <stop offset="1" stop-color="#f39a21"/>
+                    </radialGradient>
+                    <radialGradient id="innovation-glow">
+                        <stop stop-color="#fffef0" stop-opacity=".48"/>
+                        <stop offset=".28" stop-color="#fff580" stop-opacity=".56"/>
+                        <stop offset=".47" stop-color="#ffce32" stop-opacity=".5"/>
+                        <stop offset="1" stop-color="#ffce32" stop-opacity="0"/>
+                    </radialGradient>
+                </defs>
+                <path d="M11 23C11 19 6 19 6 12.5a10 10 0 0 1 20 0C26 19 21 19 21 23Z"
+                      fill="url(#innovation-glass)" stroke="#e9921c" stroke-width="1.4"/>
+                <path d="M14 23v-5l-2.5-4.5 2.5 1 2-2 2 2 2.5-1L18 18v5"
+                      fill="none" stroke="#d67814" stroke-width="1.5" stroke-linejoin="round"/>
+                <g class="innovation-bulb-light">
+                    <circle cx="16" cy="12" r="27" fill="url(#innovation-glow)"/>
+                    <path d="M16-2v-3M6 2 3.8-.2M2 12h-3M26 2l2.2-2.2M30 12h3M5 21l-2 1.6M27 21l2 1.6"
+                          stroke="#f5a40c" stroke-width="1.8" stroke-linecap="round"/>
+                </g>
+                <path d="M9.5 11Q10 7.5 13 6.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+                <path d="M10.5 22.5h11V26a5.5 5.5 0 0 1-11 0Z" fill="#354a83"/>
+                <path d="M11 24h10m-9.5 3h9" stroke="#819bea" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
             <span class="innovation-brand-copy"><strong>图创AI系统</strong><small>创新提案管理</small></span>
         </a>
         <nav class="innovation-menu" aria-label="功能菜单">
@@ -96,7 +122,7 @@
         <div class="innovation-sidebar-footer">
             <a class="innovation-nav-item" href="{{ url_for('index') }}" aria-label="返回系统首页" title="返回系统首页"><i class="bi bi-house-door" aria-hidden="true"></i><span class="innovation-nav-label">返回系统首页</span></a>
             <a class="innovation-nav-item" href="{{ url_for('reauth') }}" aria-label="重新绑定身份" title="重新绑定身份"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span class="innovation-nav-label">重新绑定身份</span></a>
-            <div class="innovation-account" title="{{ feishu_user_name or session.get('feishu_user_name') or session.get('user_name') or '当前用户' }}"><i class="bi bi-person-circle" aria-hidden="true"></i><span class="innovation-nav-label">{{ feishu_user_name or session.get('feishu_user_name') or session.get('user_name') or '当前用户' }}</span></div>
+            <div class="innovation-account"><span data-person data-self>{{ feishu_user_name or session.get('feishu_user_name') or session.get('user_name') or '当前用户' }}</span></div>
         </div>
     </aside>
     <header class="innovation-topbar">
@@ -158,8 +184,9 @@
         }
     </script>
     <script src="{{ url_for('innovation.static', filename='js/workspace-nav.js') }}?v=20261210-icon-nav"></script>
-    <script defer src="{{ url_for('innovation.static', filename='js/feishu-voice-recorder.js') }}?v=20261210-feishu-4"></script>
+    <script defer src="{{ url_for('innovation.static', filename='js/feishu-voice-recorder.js') }}?v=20261214-profile"></script>
     <script defer src="{{ url_for('innovation.static', filename='js/voice-assistant.js') }}?v=20261210-https-1"></script>
+    {% include '_participant_card.html' %}
     {% block scripts %}{% endblock %}
 </body>
 </html>

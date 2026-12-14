@@ -1,0 +1,183 @@
+(() => {
+    const dialog = document.getElementById('participantContact');
+    const find = selector => dialog.querySelector(selector);
+    const content = find('#contactContent');
+    const avatar = find('#contactAvatar');
+    const name = find('#contactName');
+    const status = find('#contactStatus');
+    const note = find('#contactNote');
+    const hint = find('#contactNoteHint');
+    const call = find('#contactCall');
+    const calendar = find('#contactCalendar');
+    const busy = find('#contactBusy');
+    let active;
+
+    async function post(endpoint, body) {
+        const response = await fetch('/innovation/api/' + endpoint, {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+        });
+        return response.json();
+    }
+
+    function position() {
+        if (!dialog.open || !active) return;
+        const anchor = active.button.getBoundingClientRect();
+        const {offsetWidth: w, offsetHeight: h} = dialog;
+        const space = innerWidth - anchor.right;
+        const left = space > w + 20 ? anchor.right + 8 : anchor.left - w - 8;
+        const center = innerWidth <= 520 || left < 12;
+        dialog.style.left = (center ? (innerWidth - w) / 2 : left) + 'px';
+        dialog.style.top = Math.max(12, Math.min(innerHeight - h - 12,
+            center ? (innerHeight - h) / 2 : anchor.top - 96)) + 'px';
+    }
+
+    async function openNative(contact) {
+        const bridge = window.InnovationFeishuRecorder;
+        if (!bridge?.isClient) return false;
+        try {
+            await bridge.authorize(async (endpoint, options) => {
+                const config = await (await fetch('/innovation/api/voice/config')).json();
+                options.headers['X-Voice-CSRF'] = config.csrf;
+                const result = await (await fetch('/innovation/api/voice/' + endpoint, options)).json();
+                if (!result.success) throw new Error();
+                return result;
+            });
+            if (active !== contact || !dialog.open || !window.tt?.enterProfile) return false;
+            const rect = contact.button.getBoundingClientRect();
+            return await new Promise(resolve => {
+                const timeout = setTimeout(() => resolve(false), 3000);
+                const done = ok => { clearTimeout(timeout); resolve(ok); };
+                window.tt.enterProfile({
+                    openid: contact.open_id, left: Math.round(Math.max(0, Math.min(innerWidth - 320, rect.right + 6))),
+                    top: Math.round(Math.max(0, Math.min(innerHeight - 520, rect.top))),
+                    success: () => done(true), fail: () => done(false)
+                });
+            });
+        } catch { return false; }
+    }
+
+    function showDetails(contact, data) {
+        name.textContent = data.nickname && !data.name.includes(data.nickname)
+            ? data.nickname + '（' + data.name + '）' : data.name;
+        if (data.avatar) {
+            const photo = new Image();
+            photo.alt = '';
+            photo.referrerPolicy = 'no-referrer';
+            photo.onload = () => { if (active === contact) avatar.replaceChildren(photo); };
+            photo.src = data.avatar;
+        }
+        dialog.querySelectorAll('a').forEach(link => { link.href = data.chat_url; });
+        find('#contactDepartment').textContent = data.department || '未填写';
+        find('#contactCity').textContent = data.city || '未填写';
+        const leader = find('#contactLeader');
+        leader.replaceChildren();
+        if (data.leader) {
+            const holder = document.createElement('span');
+            holder.dataset.person = data.leader;
+            holder.dataset.avatar = data.leader_avatar;
+            leader.append(holder);
+        } else leader.textContent = '未设置';
+        contact.noteKey = 'innovation:note:' + dialog.dataset.viewer + ':' + data.open_id;
+        note.value = '';
+        hint.hidden = true;
+        try { note.value = localStorage.getItem(contact.noteKey) || ''; } catch {}
+        call.hidden = busy.hidden = true;
+        calendar.textContent = '查看日程';
+        calendar.setAttribute('aria-expanded', 'false');
+        status.textContent = '';
+        content.hidden = false;
+        position();
+    }
+
+    async function show(button) {
+        const target = button.closest('[data-self]') ? {me: true} : {name: button.dataset.name};
+        const contact = {button: dialog.contains(button) ? active.button : button, target};
+        active = contact;
+        content.hidden = true;
+        avatar.replaceChildren();
+        avatar.dataset.initial = Array.from(button.dataset.name)[0];
+        const thumbnail = button.querySelector('.proposal-avatar img');
+        if (thumbnail) avatar.append(thumbnail.cloneNode());
+        window.showParticipantEmblem(button, find('#contactEmblem'));
+        name.textContent = button.dataset.name;
+        status.textContent = '正在加载飞书名片…';
+        if (!dialog.open) {
+            // Keep keyboard focus inside an existing Bootstrap modal.
+            (button.closest('.modal.show, dialog[open]') || document.body).append(dialog);
+            dialog.showModal();
+        }
+        position();
+        try {
+            const data = await post('participant-contact', target);
+            if (active !== contact || !dialog.open) return;
+            if (!data.success) {
+                status.textContent = data.message || '暂时无法查看名片。';
+                return;
+            }
+            contact.open_id = data.open_id;
+            const opened = await openNative(contact);
+            if (active !== contact || !dialog.open) return;
+            if (opened) dialog.close();
+            else showDetails(contact, data);
+        } catch {
+            if (active === contact) status.textContent = '暂时无法加载飞书名片，请稍后重试。';
+        } finally { position(); }
+    }
+
+    document.addEventListener('click', event => {
+        const button = event.target.closest('button.proposal-person');
+        if (!button) return;
+        event.stopPropagation();
+        show(button);
+    }, true);
+    find('.person-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    dialog.addEventListener('click', event => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+        if (dialog.open) return;
+        active?.button.focus({preventScroll: true});
+        active = null;
+        document.body.append(dialog);
+    });
+    window.addEventListener('resize', position);
+    if (window.ResizeObserver) new ResizeObserver(position).observe(dialog);
+    dialog.querySelectorAll('[data-call]').forEach(button => button.addEventListener('click', () => {
+        const type = button.dataset.call;
+        call.hidden = !call.hidden && call.dataset.type === type;
+        call.dataset.type = type;
+        call.querySelector('span').textContent = '进入飞书会话后，在右上角选择「' + type + '通话」。';
+        position();
+    }));
+    calendar.addEventListener('click', async () => {
+        const contact = active;
+        busy.hidden = !busy.hidden;
+        calendar.setAttribute('aria-expanded', String(!busy.hidden));
+        calendar.textContent = busy.hidden ? '查看日程' : '收起日程';
+        if (busy.hidden) return;
+        busy.textContent = '正在查询今日忙闲…';
+        try {
+            const data = await post('participant-schedule', {...contact.target, open_id: contact.open_id});
+            if (contact !== active) return;
+            busy.textContent = !data.success ? data.message : data.busy.length
+                ? '今日忙碌（北京时间） ' + data.busy.join('、') : '今日暂无忙碌时段（北京时间）';
+        } catch {
+            if (contact === active) busy.textContent = '暂时无法读取日程。';
+        }
+    });
+    note.addEventListener('focus', () => {
+        hint.textContent = '仅保存在此浏览器';
+        hint.hidden = false;
+    });
+    note.addEventListener('input', () => {
+        try {
+            if (note.value.trim()) localStorage.setItem(active.noteKey, note.value);
+            else localStorage.removeItem(active.noteKey);
+            hint.textContent = '已保存到此浏览器';
+        } catch { hint.textContent = '浏览器未允许保存备注'; }
+    });
+})();

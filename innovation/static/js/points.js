@@ -26,7 +26,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (event.target === preview || event.target.closest('button')) preview.close();
     });
     document.getElementById('current-year').textContent = new Date().getFullYear() + '年总获得积分';
-    document.getElementById('currentUserName').textContent = currentUser || '未登录';
     document.getElementById('rewardSearch').addEventListener('input', applyRewardFilters);
     document.getElementById('rewardSort').addEventListener('change', applyRewardFilters);
     document.getElementById('redeemableOnly').addEventListener('change', applyRewardFilters);
