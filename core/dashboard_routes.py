@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from integrations.feishu.avatars import feishu_avatar_url
+
 
 def _build_dashboard_store_tier_index(
     snapshot,
@@ -266,6 +268,10 @@ def dashboard(
     can_value_evaluation = _current_user_has_permission('value_evaluation', user_id)
     tier_identity_name = permission_debug_state['current_user_name'] or user_name
     dashboard_store_tier_date, dashboard_store_tiers = _get_dashboard_store_tiers(tier_identity_name)
+    # The sign-in photo belongs to the operator, never to a simulated member.
+    user_avatar = ''
+    if not permission_debug_state['current_user_name'] and not str(user_id).startswith('dev_'):
+        user_avatar = feishu_avatar_url(session.get('feishu_avatar'))
 
     catalog_started_at = time.perf_counter()
     workspace_catalog = dashboard_workspace_catalog(workspace_accessible_functions).get_json() if user_id else {}
@@ -275,6 +281,7 @@ def dashboard(
                            workspace_catalog=workspace_catalog,
                            user_name=user_name,
                            user_id=user_id,
+                           user_avatar=user_avatar,
                            user_department=user_department,
                            accessible_functions=accessible_functions,
                            can_video_claw=can_video_claw,

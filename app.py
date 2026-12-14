@@ -73,6 +73,7 @@ import shared_modules.reports.submission as _report_submission
 import shared_modules.reports.delivery as _report_delivery
 import shared_modules.reports.persistence as _report_persistence
 import integrations.feishu.events as _feishu_events
+from integrations.feishu.avatars import feishu_avatar_url
 from core.permissions import identity_routes as _identity_routes
 import integrations.feishu.bitable as _feishu_bitable
 import shared_modules.reports.reminders as _report_reminders
@@ -3338,11 +3339,32 @@ def dashboard():
             workspace_catalog={}, can_access_ai_workspace=False,
             can_switch_identity=False, can_video_claw=False,
             can_business_analysis=False, can_value_evaluation=False,
-            permission_debug_departments=[], permission_debug_user_name='',
+            permission_debug_departments=[], permission_debug_user_name=_permission_debug_session_state()['current_user_name'],
             dashboard_store_tiers=[]))
         response.headers['Cache-Control'] = 'no-store'
         return response
     return _render_dashboard()
+
+
+@app.get('/api/dashboard/avatar')
+def dashboard_avatar():
+    """Look up only the active identity when its session photo is unavailable."""
+    user_id = session.get('feishu_user_id')
+    if not user_id:
+        return jsonify(avatar=''), 401
+    state = _permission_debug_session_state()
+    switched_name = state['current_user_name']
+    open_id = state['current_user_open_id'] if switched_name else user_id
+    avatar = ''
+    if str(open_id).startswith('ou_'):
+        try:
+            info = permission_manager.get_user_info_by_user_id(open_id) or {}
+            avatar = feishu_avatar_url(info.get('avatar') or info.get('avatar_url'))
+        except Exception:
+            app.logger.warning('Dashboard Feishu avatar unavailable')
+    response = jsonify(avatar=avatar, userKey=switched_name or user_id)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @app.route('/api/dashboard/bootstrap')

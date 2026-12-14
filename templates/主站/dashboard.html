@@ -19,6 +19,10 @@
         .search-wrap input { border: 0; outline: none; width: 100%; font-size: 14px; color: #111827; background: transparent; }
         .user-tag { min-width: 88px; padding: 8px 10px; border-radius: 8px; background: #f3f4f6; font-size: 12px; color: #4b5563; text-align: center; white-space: nowrap; }
         .user-tier-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+        .user-tier-group .user-tag { display: inline-flex; align-items: center; flex: none; gap: 7px; padding: 4px 10px 4px 5px; min-width: 0; max-width: 100%; }
+        .user-avatar { display: grid; place-items: center; flex: none; width: 26px; height: 26px; overflow: hidden; border-radius: 50%; background: #e2e8ff; color: #405dd8; font-weight: 600; }
+        .user-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .user-tag-name { overflow: hidden; text-overflow: ellipsis; }
         .store-tier-list { display: inline-flex; align-items: center; gap: 5px; max-width: 250px; overflow-x: auto; scrollbar-width: none; }
         .store-tier-list::-webkit-scrollbar { display: none; }
         .store-tier-chip { display: inline-flex; align-items: center; gap: 4px; padding: 7px 9px; border: 1px solid #c7d2fe; border-radius: 8px; background: #eef2ff; color: #4338ca; font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -152,7 +156,8 @@
             .dashboard-layout { grid-template-columns: 1fr; gap: 12px; }
             .side-nav { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .side-nav-title, .side-nav-divider { grid-column: 1 / -1; }
-            .search-wrap { width: 210px; }
+            .search-wrap { width: min(210px, 46vw); }
+            .search-wrap input { min-width: 0; }
             .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .panel-grid { grid-template-columns: 1fr; }
             .brand, .brand-title { font-size: 24px; }
@@ -227,8 +232,12 @@
                 <input id="featureSearch" type="text" placeholder="搜索功能">
             </label>
             {% if user_id %}
+            {% set display_name = permission_debug_user_name or user_name or '用户' %}
             <div class="user-tier-group">
-                <div class="user-tag">{{ permission_debug_user_name or user_name or '用户' }}</div>
+                <div class="user-tag" title="{{ display_name }}">
+                    <span class="user-avatar" aria-hidden="true">{{ display_name[0] }}</span>
+                    <span class="user-tag-name">{{ display_name }}</span>
+                </div>
                 {% if dashboard_store_tiers %}
                 <div class="store-tier-list" title="店铺等级数据日期：{{ dashboard_store_tier_date }}">
                     {% for item in dashboard_store_tiers %}
@@ -525,6 +534,8 @@
 <script id="dashboardClientConfig" type="application/json">{{ {
     'deferred': dashboard_deferred|default(false),
     'bootstrapUrl': url_for('dashboard_bootstrap'),
+    'userAvatar': user_avatar|default(''),
+    'avatarLookupUrl': url_for('dashboard_avatar') if permission_debug_user_name or (user_id and user_id.startswith('ou_')) else '',
     'userKey': permission_debug_user_name or user_id or user_name or 'guest',
     'allowedFunctions': dashboard_allowed_functions or [],
     'clearDebugUrl': url_for('permission_debug_clear')
@@ -534,6 +545,38 @@
 <script>
 window.dashboardControllerReady = (async function () {
     const bootstrap = await window.dashboardBootstrapReady;
+    // Bootstrap replaces the header. Load the photo on the final identity only.
+    async function loadUserAvatar() {
+        const slot = document.querySelector('.user-tier-group .user-avatar');
+        if (!slot) return;
+        async function showPhoto(url) {
+            if (!url || !url.startsWith('https://')) return false;
+            const image = new Image();
+            image.alt = '';
+            image.referrerPolicy = 'no-referrer';
+            image.src = url;
+            try {
+                await image.decode();
+            } catch {
+                return false;
+            }
+            slot.replaceChildren(image);
+            return true;
+        }
+        if (await showPhoto(bootstrap.userAvatar) || !bootstrap.avatarLookupUrl) return;
+        try {
+            const response = await fetch(bootstrap.avatarLookupUrl, {cache: 'no-store'});
+            if (!response.ok) return;
+            const data = await response.json();
+            if (data.userKey === bootstrap.userKey && data.avatar !== bootstrap.userAvatar) {
+                await showPhoto(data.avatar);
+            }
+        } catch {
+            // The initial remains visible when the directory is unavailable.
+        }
+    }
+    loadUserAvatar();
+
     function _logMenuClick(menu, href) {
         const payload = JSON.stringify({menu: menu || '', href: href || ''});
         try {
