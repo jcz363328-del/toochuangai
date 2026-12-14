@@ -102,7 +102,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
 
             {isModelHd ? (
                 <div className="mb-2 rounded-lg border px-3 py-2 text-xs leading-5" style={chipStyle}>
-                    Nano Banana 2.1 · 原图尺寸输出<br />锁定人物、肤色肤质、色温色调与构图，只提升清晰度
+                    Nano Banana 3 · 原图尺寸输出<br />锁定人物、肤色肤质、色温色调与构图，只提升清晰度
                 </div>
             ) : <div className={`mb-2 grid min-w-0 cursor-default items-center gap-2 ${mode === "image" || mode === "video" || mode === "audio" ? "grid-cols-[minmax(0,1fr)_148px]" : "grid-cols-1"}`} onMouseDown={(event) => event.stopPropagation()}>
                 <ModelPicker className="canvas-compact-control h-10" config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability={mode} onMissingConfig={() => openConfigDialog(true)} fullWidth />

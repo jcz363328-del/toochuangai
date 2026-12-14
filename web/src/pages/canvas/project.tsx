@@ -1,8 +1,8 @@
-import { canvasWorkspaceTitle, isAPlusWorkspace, WORKFLOW_START_ID } from "@/lib/canvas/workspace";
+import { canvasWorkspaceTitle, getStarterSlots, isAPlusWorkspace, POSTER_FUSION_ID, WORKFLOW_START_ID } from "@/lib/canvas/workspace";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent as ReactChangeEvent, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { BookOpen, Bot, ChevronLeft, ChevronRight, Group, Home, ImageIcon, Images, List, Menu, Music2, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, X } from "lucide-react";
+import { Blend, GalleryVerticalEnd, UserRound, Type, BookOpen, Bot, ChevronLeft, ChevronRight, Group, Home, ImageIcon, Images, List, Menu, Music2, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, X } from "lucide-react";
 import { saveAs } from "file-saver";
 
 import { requestEdit, requestGeneration, requestImageQuestion } from "@/services/api/image";
@@ -146,6 +146,15 @@ function createCanvasNode(type: CanvasNodeType, position: Position, metadata?: C
         metadata: { ...spec.metadata, ...metadata },
     };
 }
+
+const starterTools = [
+    { id: WORKFLOW_START_ID, feature: "a_plus_first_screen_selling_points", title: "首屏卖点融合", label: "卖点", icon: Blend },
+    { id: POSTER_FUSION_ID, feature: "poster_fusion", title: "海报融合", label: "海报", icon: GalleryVerticalEnd },
+    { id: "fixed-model-replace", feature: "a_plus_style_model_replace", title: "首屏风格复刻 · 替换模特", label: "模特", icon: UserRound },
+    { id: "fixed-font-editor", feature: "seedream_coordinate_edit", title: "精准字体替换", label: "字体", icon: Type },
+] as const;
+
+const starterIds = new Set<string>(starterTools.map(tool => tool.id));
 
 function replacementModule(nodes: CanvasNodeData[]) {
     return nodes.find(node => node.id !== WORKFLOW_START_ID && node.metadata?.imageFunction === "a_plus_style_model_replace" && !node.metadata?.generationType && !node.metadata?.content);
@@ -331,6 +340,7 @@ function InfiniteCanvasPage() {
     const [activeChatId, setActiveChatId] = useState<string | null>(null);
     const [viewport, setViewport] = useState<ViewportTransform>({ x: 0, y: 0, k: 1 });
     const [size, setSize] = useState({ width: 1200, height: 720 });
+    const [activeStarter, setActiveStarter] = useState<string | null>(null);
     const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
     const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
     const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
@@ -475,31 +485,15 @@ function InfiniteCanvasPage() {
 
         const restore = async () => {
             const restoredNodes = await hydrateCanvasImages(resetInterruptedGeneration(project.nodes));
-            if (isAPlusWorkspace && !restoredNodes.some((node) => node.id === WORKFLOW_START_ID)) {
-                const start = createCanvasNode(CanvasNodeType.Image, { x: 80, y: 100 }, {
-                    imageFunction: "a_plus_first_screen_selling_points", status: NODE_STATUS_IDLE, prompt: "",
-                });
-                start.id = WORKFLOW_START_ID;
-                start.title = "第一步 · 选择起始工具";
-                restoredNodes.push(start);
+            for (const node of restoredNodes) {
+                if (node.id === WORKFLOW_START_ID && node.title === "第一步 · 选择起始工具") node.title = starterTools[0].title;
+                if (String(node.metadata?.modelHdMethod) === "nano-banana-2" && node.metadata) {
+                    node.metadata.modelHdMethod = "nano-banana-3";
+                }
             }
-            if (isAPlusWorkspace && !replacementModule(restoredNodes)) {
-                const start = restoredNodes.find(node => node.id === WORKFLOW_START_ID)!;
-                const module = createCanvasNode(CanvasNodeType.Image, start.position, {
-                    imageFunction: "a_plus_style_model_replace", status: NODE_STATUS_IDLE, prompt: "",
-                });
-                module.position = { x: start.position.x + start.width + 96, y: start.position.y };
-                module.title = getXiaohaImageFeatureOption("a_plus_style_model_replace").label;
-                restoredNodes.push(module);
-            }
-            if (isAPlusWorkspace && !restoredNodes.some(n => n.id === "fixed-font-editor")) {
-                const anchor = replacementModule(restoredNodes)!;
-                const font = createCanvasNode(CanvasNodeType.Image, anchor.position, { imageFunction: "seedream_coordinate_edit", status: NODE_STATUS_IDLE });
-                font.id = "fixed-font-editor";
-                font.title = "精准字体替换";
-                font.position = { x: anchor.position.x + anchor.width + 96, y: anchor.position.y };
-                restoredNodes.push(font);
-            }
+            setActiveStarter(null);
+            setDialogNodeId(null);
+            setSelectedNodeIds(new Set());
             const restoredSessions = await hydrateAssistantImages(project.chatSessions || []);
             setNodes(restoredNodes);
             setConnections(project.connections);
@@ -624,6 +618,26 @@ function InfiniteCanvasPage() {
         };
     }, []);
 
+    const internalInputs = useMemo(() => {
+        const slotTargets = new Set([...starterIds, ...nodes.filter(node => node.metadata?.imageFunction === "a_plus_style_model_replace" && !node.metadata?.generationType).map(node => node.id)]);
+        const ids = new Set(connections.filter(edge => slotTargets.has(edge.toNodeId)).map(edge => edge.fromNodeId));
+        for (const edge of connections) {
+            ids.delete(edge.toNodeId);
+            if (!slotTargets.has(edge.toNodeId)) ids.delete(edge.fromNodeId);
+        }
+        for (const node of nodes) {
+            if (node.type !== CanvasNodeType.Image || node.metadata?.groupId || node.metadata?.batchRootId) ids.delete(node.id);
+        }
+        if (isAPlusWorkspace) {
+            for (const id of [...starterIds, replacementModule(nodes)?.id]) {
+                if (id && id !== activeStarter) ids.add(id);
+            }
+        }
+        return ids;
+    }, [connections, nodes, activeStarter]);
+    const hiddenIds = useRef(internalInputs);
+    useLayoutEffect(() => { hiddenIds.current = internalInputs; }, [internalInputs]);
+
     const getCanvasCenter = useCallback(() => {
         const rect = containerRef.current?.getBoundingClientRect();
         return screenToCanvas((rect?.left || 0) + (rect?.width || size.width) / 2, (rect?.top || 0) + (rect?.height || size.height) / 2);
@@ -700,7 +714,7 @@ function InfiniteCanvasPage() {
             let bestPriority = Number.POSITIVE_INFINITY;
 
             [...nodesRef.current]
-                .filter((node) => !isHiddenBatchChild(node, nodesRef.current))
+                .filter((node) => !hiddenIds.current.has(node.id) && !isHiddenBatchChild(node, nodesRef.current))
                 .reverse()
                 .forEach((node) => {
                     const anchor = getConnectionTargetAnchor(node, current);
@@ -726,18 +740,36 @@ function InfiniteCanvasPage() {
         [screenToCanvas],
     );
 
-    const internalInputs = useMemo(() => {
-        const slotTargets = new Set([WORKFLOW_START_ID, "fixed-font-editor", ...nodes.filter(node => node.metadata?.imageFunction === "a_plus_style_model_replace" && !node.metadata?.generationType).map(node => node.id)]);
-        const ids = new Set(connections.filter(edge => slotTargets.has(edge.toNodeId)).map(edge => edge.fromNodeId));
-        for (const edge of connections) {
-            ids.delete(edge.toNodeId);
-            if (!slotTargets.has(edge.toNodeId)) ids.delete(edge.fromNodeId);
+    const openStarter = (tool: typeof starterTools[number]) => {
+        const existing = tool.feature === "a_plus_style_model_replace" ? replacementModule(nodes) : nodes.find(n => n.id === tool.id);
+        const closing = existing?.id === activeStarter;
+        const id = closing ? null : existing?.id ?? tool.id;
+        setActiveStarter(id);
+        setToolbarNodeId(null);
+        setDialogNodeId(id);
+        setSelectedConnectionId(null);
+        setSelectedNodeIds(new Set(id ? [id] : []));
+        if (!id) return;
+        const node = existing ?? createCanvasNode(CanvasNodeType.Image, getCanvasCenter(), {
+            imageFunction: tool.feature, status: NODE_STATUS_IDLE, prompt: "",
+        });
+        if (!existing) {
+            node.id = id;
+            node.title = tool.title;
+            const occupied = nodes.filter(n => !internalInputs.has(n.id) || n.id === activeStarter);
+            if (occupied.length) node.position.y = Math.max(...occupied.map(n => n.position.y + n.height)) + 120;
+            setNodes(prev => [...prev, node]);
         }
-        for (const node of nodes) {
-            if (node.type !== CanvasNodeType.Image || node.metadata?.groupId || node.metadata?.batchRootId) ids.delete(node.id);
-        }
-        return ids;
-    }, [connections, nodes]);
+        const poster = id === POSTER_FUSION_ID;
+        const { width, height } = containerRef.current?.getBoundingClientRect() ?? size;
+        const top = poster ? 68 : Math.max(68, height * 0.12);
+        const k = poster
+            ? Math.max(0.4, Math.min(1, (width - 90) / 500, (height - top - 86) / (node.height + 476)))
+            : Math.min(1, (width - 90) / node.width, height * 0.46 / node.height);
+        setViewport({ x: (width + 64) / 2 - (node.position.x + node.width / 2) * k,
+                      y: top - node.position.y * k, k });
+    };
+
     const visibleNodes = useMemo(() => {
         const padding = 280;
         const rect = containerRef.current?.getBoundingClientRect();
@@ -951,7 +983,7 @@ function InfiniteCanvasPage() {
         const groups = feature === "reference_reverse" && sources.length ? sources.map((source) => [source]) : [sources];
         const center = getCanvasCenter();
         const modules = groups.map((inputs, index) => {
-            const node = createCanvasNode(CanvasNodeType.Image, { x: center.x, y: center.y + index * 350 }, { imageFunction: feature, model: "gemini-nano-banana-2.1", status: NODE_STATUS_IDLE, prompt: "" });
+            const node = createCanvasNode(CanvasNodeType.Image, { x: center.x, y: center.y + index * 350 }, { imageFunction: feature, model: "gemini-nano-banana-3", status: NODE_STATUS_IDLE, prompt: "" });
             node.title = getXiaohaImageFeatureOption(feature).label;
             return { node, inputs };
         });
@@ -969,8 +1001,7 @@ function InfiniteCanvasPage() {
             nodesRef.current.forEach((node) => {
                 if (ids.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => allIds.add(childId));
             });
-            allIds.delete(WORKFLOW_START_ID);
-            allIds.delete("fixed-font-editor");
+            for (const id of starterIds) allIds.delete(id);
             const fixed = isAPlusWorkspace && replacementModule(nodesRef.current);
             if (fixed) allIds.delete(fixed.id);
             setNodes((prev) => {
@@ -1033,8 +1064,9 @@ function InfiniteCanvasPage() {
     }, [cancelPendingConnectionCreate]);
 
     const clearCanvas = useCallback(() => {
+        setActiveStarter(null);
         setNodes(prev => isAPlusWorkspace
-            ? prev.filter(node => node.id === WORKFLOW_START_ID || node.id === "fixed-font-editor" || node === replacementModule(prev))
+            ? prev.filter(node => starterIds.has(node.id) || node === replacementModule(prev))
             : []);
         setConnections([]);
         setInfoNodeId(null);
@@ -1405,7 +1437,7 @@ function InfiniteCanvasPage() {
             const nextSelected = new Set<string>(currentSelection.additive ? currentSelection.initialSelectedNodeIds : []);
 
             nodesRef.current
-                .filter((node) => !isHiddenBatchChild(node, nodesRef.current))
+                .filter((node) => !hiddenIds.current.has(node.id) && !isHiddenBatchChild(node, nodesRef.current))
                 .forEach((node) => {
                     const intersects = rectX < node.position.x + node.width && rectX + rectW > node.position.x && rectY < node.position.y + node.height && rectY + rectH > node.position.y;
 
@@ -1495,8 +1527,10 @@ function InfiniteCanvasPage() {
         const previousBase = target?.metadata?.sellingBaseId === undefined ? inputs[0] : target.metadata.sellingBaseId;
         const hasConnectedBase = !!previousBase && inputs.includes(previousBase);
         if (role && files.some(file => !file.type.startsWith("image/"))) throw new Error("请选择图片文件");
-        if (role === "base" && files.length !== 1) throw new Error("首屏底稿只能选择一张");
-        if (role === "selling" && inputs.length - Number(hasConnectedBase && !target?.metadata?.content) + files.length > 9) throw new Error("卖点素材最多 9 张");
+        const slots = target && getStarterSlots(target);
+        if (role === "base" && files.length !== 1) throw new Error(`${slots?.base ?? "底稿"}只能选择一张`);
+        const materialCount = inputs.length - Number(hasConnectedBase && !target?.metadata?.content);
+        if (role === "selling" && slots && slots.max > 1 && materialCount + files.length > slots.max) throw new Error(`${slots.references}最多 ${slots.max} 张`);
         const targetModel = (feature === "seedream_coordinate_edit" || feature === "a_plus_style_model_replace") && role === "selling";
         if (targetModel && files.length !== 1) throw new Error("目标模特只能选择一张");
         const oldModel = targetModel ? inputs.find(id => id !== previousBase) : undefined;
@@ -1680,7 +1714,7 @@ function InfiniteCanvasPage() {
 
             if (isModifierShortcut && !event.altKey && key === "a") {
                 event.preventDefault();
-                setSelectedNodeIds(new Set(nodesRef.current.map((node) => node.id)));
+                setSelectedNodeIds(new Set(nodesRef.current.filter(node => !hiddenIds.current.has(node.id)).map(node => node.id)));
                 setSelectedConnectionId(null);
                 setContextMenu(null);
                 setSelectionBox(null);
@@ -2326,7 +2360,7 @@ function InfiniteCanvasPage() {
                   ? sourceNode.metadata.imageFunction
                   : DEFAULT_XIAOHA_IMAGE_FEATURE;
             const isReferenceNode = imageFeature === "reference_reverse" || imageFeature === "reference_compose";
-            const imageFeatureOption = getXiaohaImageFeatureOption(imageFeature);
+            const imageFeatureOption = getXiaohaImageFeatureOption(imageFeature, nodeId);
             const isSeedreamTool = imageFeature === "seedream_layers" || imageFeature === "seedream_mark_edit";
             const modelHdMethod = isSeedreamTool ? "seedream-5-5" : imageFeature === "poster_fusion" ? DEFAULT_MODEL_HD_METHOD : sourceNode?.metadata?.modelHdMethod || DEFAULT_MODEL_HD_METHOD;
             const posterFusionPrimaryReferencePercent = sourceNode?.metadata?.posterFusionPrimaryReferencePercent ?? DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT;
@@ -2348,11 +2382,14 @@ function InfiniteCanvasPage() {
                   ? [sourceImage, ...connectedSourceImages.filter((image) => image.id !== sourceImage.id)]
                   : isAPlusFeature(imageFeature) ? connectedSourceImages : [];
             const seedreamSettings = isSeedreamTool ? seedreamSettingsForSource(sourceNode?.metadata?.seedream, xiaohaSourceImages[0]?.id || "", xiaohaSourceImages[0]?.storageKey) : undefined;
-            if ((imageFeature === "seedream_coordinate_edit" || imageFeature === "a_plus_style_model_replace" || nodeId === WORKFLOW_START_ID && imageFeature === "a_plus_first_screen_selling_points") && !sourceImage && sourceNode?.metadata?.sellingBaseId !== undefined) {
+            const slots = sourceNode && getStarterSlots(sourceNode);
+            if (slots && !sourceImage && sourceNode?.metadata?.sellingBaseId !== undefined) {
                 const baseIndex = xiaohaSourceImages.findIndex(image => image.id === sourceNode.metadata?.sellingBaseId);
-                if (baseIndex < 0) { message.warning(imageFeature === "a_plus_style_model_replace" ? "请先上传首屏风格参考" : "请先上传首屏底稿"); return; }
+                if (baseIndex < 0) { message.warning(`请先上传${slots.base}`); return; }
                 xiaohaSourceImages.unshift(...xiaohaSourceImages.splice(baseIndex, 1));
             }
+            const posterFusionSelections = imageFeature === "poster_fusion"
+                ? xiaohaSourceImages.map(image => sourceNode?.metadata?.posterChoices?.[image.id] || []) : undefined;
             if (!isXiaohaImageRequest && !isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true);
                 return;
@@ -2468,11 +2505,12 @@ function InfiniteCanvasPage() {
                         width: imageConfig.width,
                         height: imageConfig.height,
                         metadata: {
-                            prompt: isSeedreamTool ? featurePrompt : featurePrompt || imageFeatureOption.label,
+                            prompt: isSeedreamTool || imageFeature === "poster_fusion" ? featurePrompt : featurePrompt || imageFeatureOption.label,
                             status: NODE_STATUS_LOADING,
                             generationType: "edit",
                             imageFunction: imageFeature,
                             seedream: seedreamSettings,
+                            posterFusionSelections,
                             posterFusionPrimaryReferencePercent: imageFeature === "poster_fusion" ? posterFusionPrimaryReferencePercent : undefined,
                             sourceTitle,
                             modelHdMethod,
@@ -2483,7 +2521,7 @@ function InfiniteCanvasPage() {
                                       ? "智能抠图专用接口"
                                       : modelHdMethod === "seedream-5-5"
                                         ? "doubao-seedream-5-5-261028"
-                                        : "gemini-nano-banana-2.1",
+                                        : "gemini-nano-banana-3",
                             size: imageFeature === "modelHd" ? "原图尺寸" : imageFeature === "jimeng_hd_upscale" ? "8K" : imageFeature === "outpaint" ? "扩展画布" : "自动",
                             count: 1,
                             references: xiaohaSourceImages.map(referenceUrl).filter((value): value is string => Boolean(value)),
@@ -2499,7 +2537,7 @@ function InfiniteCanvasPage() {
                     setSelectedConnectionId(null);
                     const controller = startGenerationRequest(outputId, nodeId, nodeId, runController);
                     try {
-                        const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(xiaohaSourceImages, imageFeature, featurePrompt, controller.signal, modelHdMethod, sourceNode?.metadata?.fontBoxes, posterFusionPrimaryReferencePercent, seedreamSettings) : null;
+                        const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(xiaohaSourceImages, imageFeature, featurePrompt, controller.signal, modelHdMethod, sourceNode?.metadata?.fontBoxes, posterFusionPrimaryReferencePercent, seedreamSettings, posterFusionSelections) : null;
                         if (imageFeature === "seedream_layers" && aPlusResult) {
                             const layerNode = await storeSeedreamLayerNode(aPlusResult, outputNode, controller.signal);
                             setNodes((prev) => prev.map((node) => node.id === outputId ? layerNode : node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node));
@@ -2534,7 +2572,7 @@ function InfiniteCanvasPage() {
                             setNodes((prev) => [...prev, { id: extraId, type: CanvasNodeType.Image,
                                 title: `${actionLabel} · 第${index + 2}张`,
                                 position: { x: parentPosition.x + (sourceNode?.width || imageConfig.width) + 96, y: parentPosition.y + (index + 1) * (imageConfig.height + 80) },
-                                width: size.width, height: size.height, metadata: { ...imageMetadata(extra), imageFunction: imageFeature, model: "gemini-nano-banana-2.1", sourceTitle } }]);
+                                width: size.width, height: size.height, metadata: { ...imageMetadata(extra), imageFunction: imageFeature, model: "gemini-nano-banana-3", sourceTitle } }]);
                             setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: extraId }]);
                         }
                         message.success(`${actionLabel}处理完成`);
@@ -2878,7 +2916,7 @@ function InfiniteCanvasPage() {
 
             const context = hasSavedImageMetadata ? null : await hydrateNodeGenerationContext(buildNodeGenerationContext(sourceNode.id, nodesRef.current, connectionsRef.current, sourceNode.metadata?.prompt || node.metadata?.prompt || ""));
             const prompt = (savedImageMetadata?.prompt || context?.prompt || "").trim();
-            if (!prompt && retryAPlusFeature !== "seedream_layers" && !(retryAPlusFeature === "seedream_mark_edit" && hasSeedreamEditInstructions(prompt, savedImageMetadata?.seedream || {}))) {
+            if (!prompt && !retrySellingPoints && retryAPlusFeature !== "poster_fusion" && retryAPlusFeature !== "seedream_layers" && !(retryAPlusFeature === "seedream_mark_edit" && hasSeedreamEditInstructions(prompt, savedImageMetadata?.seedream || {}))) {
                 message.warning("找不到提示词，无法重试");
                 return;
             }
@@ -2912,7 +2950,7 @@ function InfiniteCanvasPage() {
 
             try {
                 if (retryAPlusFeature || retryXiaohaFeature) {
-                    const aPlusResult = retryAPlusFeature ? await requestXiaohaAPlusFeature(retryImages, retryAPlusFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, undefined, savedImageMetadata?.posterFusionPrimaryReferencePercent, savedImageMetadata?.seedream) : null;
+                    const aPlusResult = retryAPlusFeature ? await requestXiaohaAPlusFeature(retryImages, retryAPlusFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, undefined, savedImageMetadata?.posterFusionPrimaryReferencePercent, savedImageMetadata?.seedream, savedImageMetadata?.posterFusionSelections) : null;
                     if (retryAPlusFeature === "seedream_layers" && aPlusResult) {
                         const layerNode = await storeSeedreamLayerNode(aPlusResult, { ...node, metadata: savedImageMetadata }, controller.signal);
                         setNodes((prev) => prev.map((item) => item.id === node.id ? layerNode : item));
@@ -3147,7 +3185,7 @@ function InfiniteCanvasPage() {
                             .filter((connection) => {
                                 const from = nodeById.get(connection.fromNodeId);
                                 const to = nodeById.get(connection.toNodeId);
-                                return Boolean(from && to && !internalInputs.has(from.id) && !isHiddenBatchConnectionEndpoint(from, nodes) && !isHiddenBatchConnectionEndpoint(to, nodes));
+                                return Boolean(from && to && !internalInputs.has(from.id) && !internalInputs.has(to.id) && !isHiddenBatchConnectionEndpoint(from, nodes) && !isHiddenBatchConnectionEndpoint(to, nodes));
                             })
                             .map((connection) => {
                                 const from = nodeById.get(connection.fromNodeId);
@@ -3333,6 +3371,21 @@ function InfiniteCanvasPage() {
                     onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}
                     onDelete={(node) => deleteNodes(new Set([node.id]))}
                 />
+
+                {isAPlusWorkspace && <nav aria-label="首屏工具" onPointerDown={event => event.stopPropagation()}
+                    className="absolute left-4 top-1/2 z-50 flex -translate-y-1/2 flex-col gap-1 rounded-xl border p-1"
+                    style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}>
+                    {starterTools.map(tool => {
+                        const Icon = tool.icon;
+                        const id = tool.feature === "a_plus_style_model_replace" ? replacementModule(nodes)?.id : tool.id;
+                        return <button type="button" key={tool.id} aria-label={tool.title} title={tool.title}
+                            aria-pressed={activeStarter === id} onClick={() => openStarter(tool)}
+                            className="flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-xs hover:opacity-75"
+                            style={activeStarter === id ? { background: theme.node.text, color: theme.node.panel } : undefined}>
+                            <Icon size={19} />{tool.label}
+                        </button>;
+                    })}
+                </nav>}
 
                 <CanvasToolbar
                     selectedCount={selectedNodeIds.size}

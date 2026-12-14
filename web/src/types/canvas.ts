@@ -52,7 +52,7 @@ export type CanvasXiaohaImageFeature =
     | "reference_reverse"
     | "reference_compose";
 export type CanvasImageFunction = "generate" | CanvasXiaohaImageFeature;
-export type CanvasModelHdMethod = "nano-banana-2" | "seedream-5-5";
+export type CanvasModelHdMethod = "nano-banana-3" | "seedream-5-5";
 
 export type SeedreamMark = {
     type: "point" | "rect" | "arrow" | "ellipse" | "brush";
@@ -80,6 +80,8 @@ export type CanvasNodeMetadata = {
     seedream?: CanvasSeedreamSettings;
     seedreamLayerProject?: SeedreamLayerProject;
     posterFusionPrimaryReferencePercent?: number;
+    posterChoices?: Record<string, string[]>;
+    posterFusionSelections?: string[][];
     fontBoxes?: number[][];
     referenceAnalysis?: Record<string, string>;
     referenceFields?: string[];

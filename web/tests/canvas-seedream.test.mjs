@@ -138,6 +138,20 @@ test("canceled or incomplete layer results do not become successful nodes", asyn
     }
 });
 
+test("A+ poster starter keeps its own slots without changing ordinary poster or result nodes", () => {
+    const workspace = load("../src/lib/canvas/workspace.ts", {}, { window: { location: { search: "?workspace=a_plus" } } });
+    const api = load("../src/services/api/xiaoha.ts", { "@/lib/canvas/workspace": workspace, "@/services/image-storage": {} });
+    const node = { id: workspace.POSTER_FUSION_ID, metadata: { imageFunction: "poster_fusion" } };
+    const slots = workspace.getStarterSlots(node);
+    assert.equal(slots.base, "主体海报");
+    assert.equal(slots.references, "参考图");
+    assert.equal(slots.max, api.getAPlusImageInputRule("poster_fusion").max - 1);
+    assert.equal(api.getXiaohaImageFeatureOption("poster_fusion", node.id).label, "海报融合");
+    assert.equal(api.getXiaohaImageFeatureOption("poster_fusion").label, "首屏定向参考");
+    assert.equal(workspace.getStarterSlots({ ...node, id: "normal" }), undefined);
+    assert.equal(workspace.getStarterSlots({ id: "result", metadata: { ...node.metadata, generationType: "edit" } }), undefined);
+});
+
 test("A+ requests include mark and layer settings and reject invalid image counts before fetch", async () => {
     const calls = [];
     const api = load("../src/services/api/xiaoha.ts", {
@@ -159,4 +173,11 @@ test("A+ requests include mark and layer settings and reject invalid image count
     await assert.rejects(api.requestXiaohaAPlusFeature([...references, ...references], "seedream_layers", ""), /需要 1 张/);
     await assert.rejects(api.requestXiaohaAPlusFeature(Array(10).fill(references[0]), "seedream_mark_edit", "edit"), /需要 1–9 张/);
     assert.equal(calls.length, 2);
+    const selections = [["产品"], ["文案", "模特"], ["模特", "文字风格"]];
+    const inputs = [...references, { id: "second", dataUrl: "copy" }, { id: "third", dataUrl: "style" }];
+    await api.requestXiaohaAPlusFeature(inputs, "poster_fusion", "", undefined, api.DEFAULT_MODEL_HD_METHOD,
+        undefined, 100, undefined, selections);
+    assert.equal(calls[2].method, "nano-banana-3");
+    assert.deepEqual(calls[2].posterFusionSelections, selections);
+    assert.deepEqual(calls[2].images, ["source", "copy", "style"]);
 });

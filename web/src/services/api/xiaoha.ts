@@ -1,16 +1,16 @@
-import { isAPlusWorkspace } from "@/lib/canvas/workspace";
+import { isAPlusWorkspace, POSTER_FUSION_ID } from "@/lib/canvas/workspace";
 import { imageToDataUrl } from "@/services/image-storage";
 import type { CanvasModelHdMethod, CanvasSeedreamSettings, CanvasXiaohaImageFeature, SeedreamLayer, SeedreamLayerDocument } from "@/types/canvas";
 import type { ReferenceImage } from "@/types/image";
 
-export const DEFAULT_MODEL_HD_METHOD: CanvasModelHdMethod = "nano-banana-2";
+export const DEFAULT_MODEL_HD_METHOD: CanvasModelHdMethod = "nano-banana-3";
 export const DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT = 80;
 export const MODEL_HD_METHOD_OPTIONS: Array<{ value: CanvasModelHdMethod; label: string }> = [
-    { value: "nano-banana-2", label: "Nano Banana 2.1 · 模特高清" },
+    { value: "nano-banana-3", label: "Nano Banana 3 · 模特高清" },
     { value: "seedream-5-5", label: "Seedream 5.5 · 模特高清" },
 ];
 export const IMAGE_PROCESSING_MODEL_OPTIONS: Array<{ value: CanvasModelHdMethod; label: string }> = [
-    { value: "nano-banana-2", label: "Nano Banana 2.1" },
+    { value: "nano-banana-3", label: "Nano Banana 3" },
     { value: "seedream-5-5", label: "Seedream 5.5" },
 ];
 
@@ -29,7 +29,7 @@ export const A_PLUS_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
     { value: "reference_reverse", label: "参考图反推", fixedEngine: true },
     { value: "reference_compose", label: "文案组合生图", fixedEngine: true },
     { value: "main_image_a_plus", label: "主图生A+", fixedEngine: true },
-    { value: "poster_fusion", label: "海报融合", fixedEngine: true, requiresReference: true },
+    { value: "poster_fusion", label: "首屏定向参考", fixedEngine: true, requiresReference: true },
     { value: "a_plus_reference_lab", label: "A+版式参考实验室", fixedEngine: true },
     { value: "a_plus_style_model_replace", label: "A+首屏风格复刻—替换模特", fixedEngine: true, requiresReference: true },
     { value: "a_plus_first_screen_selling_points", label: "首屏+卖点融合", fixedEngine: false, requiresReference: true },
@@ -43,7 +43,7 @@ export function getAPlusImageInputRule(feature: CanvasXiaohaImageFeature) {
     if (!isAPlusFeature(feature)) return undefined;
     if (feature === "seedream_layers") return { min: 1, max: 1, hint: "连接1张原图，拆分要求可留空；在同一个图层编辑器中调整层级、大小和显隐，保存合成图后连入下一节点。" };
     if (feature === "seedream_mark_edit") return { min: 1, max: 9, hint: "第1张为待编辑原图，可添加最多8张辅助参考；在原图上绘制标记并填写编辑要求，也可使用已有标记的图片。" };
-    if (feature === "poster_fusion") return { min: 2, max: 4, hint: "第 1 张为主体海报，第 2–4 张仅作风格参考；按下方顺序确定首图，后续参考图共享剩余比例。" };
+    if (feature === "poster_fusion") return { min: 2, max: 4, hint: "第 1 张为底稿，逐图多选参考内容，留空自动参考。" };
     if (feature === "reference_compose") return { min: 0, max: 0, hint: "连接逆向文案节点，按已选文字组合生图，不上传图片。" };
     if (feature === "reference_reverse" || feature === "a_plus_hero_style_reverse" || feature === "amazon_to_walmart_a_plus") {
         return { min: 1, max: 1, hint: feature === "amazon_to_walmart_a_plus" ? "连接 1 张完整 A+，输出沃尔玛版本。" : "每个节点使用 1 张参考图；多图请分别创建反推节点。" };
@@ -64,8 +64,8 @@ export function getAPlusImageInputError(feature: CanvasXiaohaImageFeature, count
 export const DEFAULT_XIAOHA_IMAGE_FEATURE: CanvasXiaohaImageFeature = isAPlusWorkspace ? "main_image_a_plus" : "modelHd";
 export const XIAOHA_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
     ...A_PLUS_IMAGE_FEATURE_OPTIONS,
-    { value: "product_retouch", label: "产品图精修 · Nano Banana 2.1", fixedEngine: true, requiresReference: true },
-    { value: "product_retouch_local", label: "局部瑕疵修复 · Nano Banana 2.1", fixedEngine: true, promptRequired: true },
+    { value: "product_retouch", label: "产品图精修 · Nano Banana 3", fixedEngine: true, requiresReference: true },
+    { value: "product_retouch_local", label: "局部瑕疵修复 · Nano Banana 3", fixedEngine: true, promptRequired: true },
     { value: "modelHd", label: "模特高清" },
     { value: "jimeng_hd_upscale", label: "即梦超清 8K", fixedEngine: true },
     { value: "background_cutout", label: "智能抠图", fixedEngine: true },
@@ -83,8 +83,9 @@ export const XIAOHA_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
 
 export const workspaceImageFeatureOptions = isAPlusWorkspace ? A_PLUS_IMAGE_FEATURE_OPTIONS : XIAOHA_IMAGE_FEATURE_OPTIONS;
 
-export function getXiaohaImageFeatureOption(value: CanvasXiaohaImageFeature) {
-    return XIAOHA_IMAGE_FEATURE_OPTIONS.find((option) => option.value === value) || XIAOHA_IMAGE_FEATURE_OPTIONS[0];
+export function getXiaohaImageFeatureOption(value: CanvasXiaohaImageFeature, nodeId?: string) {
+    const option = XIAOHA_IMAGE_FEATURE_OPTIONS.find((option) => option.value === value) || XIAOHA_IMAGE_FEATURE_OPTIONS[0];
+    return nodeId && nodeId === POSTER_FUSION_ID ? { ...option, label: "海报融合" } : option;
 }
 
 type ModelHdResponse = {
@@ -168,7 +169,7 @@ export async function requestXiaohaImageFeature(
     return payload.image;
 }
 
-export async function requestXiaohaAPlusFeature(references: ReferenceImage[], feature: CanvasXiaohaImageFeature, prompt: string, signal?: AbortSignal, method?: CanvasModelHdMethod, fontBoxes?: number[][], posterFusionPrimaryReferencePercent = DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT, seedream?: CanvasSeedreamSettings) {
+export async function requestXiaohaAPlusFeature(references: ReferenceImage[], feature: CanvasXiaohaImageFeature, prompt: string, signal?: AbortSignal, method?: CanvasModelHdMethod, fontBoxes?: number[][], posterFusionPrimaryReferencePercent = DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT, seedream?: CanvasSeedreamSettings, posterFusionSelections?: string[][]) {
     const inputError = getAPlusImageInputError(feature, references.length);
     if (inputError) throw new Error(inputError);
     const images = await Promise.all(references.map((reference) => imageToDataUrl({ dataUrl: reference.dataUrl, storageKey: reference.storageKey })));
@@ -176,7 +177,7 @@ export async function requestXiaohaAPlusFeature(references: ReferenceImage[], fe
     const response = await fetch(xiaohaApiUrl("image-feature"), {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ feature, images, prompt: prompt.trim(), method, fontBoxes,
-            ...(feature === "poster_fusion" ? { posterFusionPrimaryReferencePercent } : {}),
+            ...(feature === "poster_fusion" ? { posterFusionPrimaryReferencePercent, posterFusionSelections } : {}),
             ...(feature === "seedream_layers" || feature === "seedream_mark_edit" ? { seedream } : {}),
         }), signal,
     });

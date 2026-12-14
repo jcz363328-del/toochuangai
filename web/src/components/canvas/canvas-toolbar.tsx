@@ -165,7 +165,7 @@ export function CanvasToolbar({
                         <Sparkles className="mt-0.5 size-5 shrink-0" />
                         <span className="min-w-0">
                             <strong className="block text-sm">模特高清</strong>
-                            <span className="mt-1 block text-xs leading-5 opacity-60">Nano Banana 2.1 锁定人物、肤色与构图，只提升清晰度</span>
+                            <span className="mt-1 block text-xs leading-5 opacity-60">Nano Banana 3 锁定人物、肤色与构图，只提升清晰度</span>
                         </span>
                     </button> : null}
                 </div>

@@ -1,5 +1,5 @@
 import { LoadingRing } from "@/components/loading-ring";
-import { WORKFLOW_START_ID } from "@/lib/canvas/workspace";
+import { getStarterSlots, POSTER_FUSION_ID, WORKFLOW_START_ID } from "@/lib/canvas/workspace";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { saveAs } from "file-saver";
 import { useEffect, useState } from "react";
@@ -61,7 +61,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
         node.metadata?.imageFunction && node.metadata.imageFunction !== "generate"
             ? node.metadata.imageFunction
             : DEFAULT_XIAOHA_IMAGE_FEATURE;
-    const imageFeatureOption = getXiaohaImageFeatureOption(imageFeature);
+    const imageFeatureOption = getXiaohaImageFeatureOption(imageFeature, node.id);
     const isModelHd = imageFeature === "modelHd";
     const primaryReferencePercent = node.metadata?.posterFusionPrimaryReferencePercent ?? DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT;
     const modelHdMethod = node.metadata?.modelHdMethod || DEFAULT_MODEL_HD_METHOD;
@@ -76,8 +76,8 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const fontSlot = node.id === "fixed-font-editor";
     const [drag,setDrag] = useState<number[] | null>(null);
     const boxes = node.metadata?.fontBoxes || [];
-    const replaceSlots = fontSlot || imageFeature === "a_plus_style_model_replace" && !node.metadata?.generationType;
-    const sellingSlots = replaceSlots || node.id === WORKFLOW_START_ID && imageFeature === "a_plus_first_screen_selling_points";
+    const posterSlot = node.id === POSTER_FUSION_ID;
+    const slots = getStarterSlots(node);
     const images = mentionReferences.filter(ref => ref.kind === "image" && ref.nodeId !== node.id);
     const markSource = hasImageContent ? { nodeId: node.id, previewUrl: node.metadata?.content, storageKey: node.metadata?.storageKey } : images[0];
     const seedreamSettings = seedreamSettingsForSource(node.metadata?.seedream, markSource?.nodeId || "", markSource?.storageKey);
@@ -86,7 +86,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const base = hasImageContent ? { nodeId: node.id, previewUrl: node.metadata?.content, title: "首屏底稿" }
         : node.metadata?.sellingBaseId === undefined ? images[0] : images.find(ref => ref.nodeId === node.metadata?.sellingBaseId);
     const materials = images.filter(ref => ref.nodeId !== base?.nodeId);
-    const hasRequiredReference = (!sellingSlots || !!base) && !aPlusInputError && (!imageFeatureOption.requiresReference || connectedImageCount >= (hasImageContent ? 1 : 2));
+    const hasRequiredReference = (!slots || !!base) && !aPlusInputError && (!imageFeatureOption.requiresReference || connectedImageCount >= (hasImageContent ? 1 : 2));
     const outpaintTotal =
         Number(node.metadata?.outpaintTop ?? 100) +
         Number(node.metadata?.outpaintBottom ?? 100) +
@@ -148,7 +148,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
         >
             {isXiaohaImage ? (
                 <div className="mb-2 flex min-w-0 items-center gap-2">
-                    {(fontSlot || imageFeature === "a_plus_style_model_replace") && node.id !== WORKFLOW_START_ID ? <span className="text-sm font-medium">{imageFeatureOption.label}</span> : <Select
+                    {(posterSlot || fontSlot || imageFeature === "a_plus_style_model_replace") && node.id !== WORKFLOW_START_ID ? <span className="text-sm font-medium">{imageFeatureOption.label}</span> : <Select
                         className="min-w-0 flex-1"
                         value={imageFeature}
                         options={workspaceImageFeatureOptions.filter((option) => option.value !== "seedream_coordinate_edit" && option.value !== "a_plus_style_model_replace" && (node.id !== WORKFLOW_START_ID || option.value === "a_plus_first_screen_selling_points" || option.value === "reference_reverse")).map((option) => ({
@@ -184,7 +184,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 <Button type="primary" disabled={isRunning} onClick={() => onEditLayers(node.id)}>编辑图层 · {node.metadata.seedreamLayerProject.assets.length} 层</Button>
                 <p className="mt-2 text-xs opacity-70">调整层级、位置、大小和显隐，保存合成图后连入下一节点。</p>
             </div> : null}
-            {sellingSlots && <div className={replaceSlots ? "mb-3 grid grid-cols-2 gap-2" : "mb-3 grid gap-2"}>
+            {slots && <div className={node.id === WORKFLOW_START_ID ? "mb-3 grid gap-2" : "mb-3 grid grid-cols-2 gap-2"}>
                 {(["base", "selling"] as const).map(role => {
                     const isBase = role === "base";
                     const previews = isBase ? (base ? [base] : []) : materials;
@@ -192,12 +192,13 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                         onDragOver={e => { e.preventDefault(); e.stopPropagation(); }}
                         onDrop={e => { e.preventDefault(); e.stopPropagation(); onSlotUpload(role, Array.from(e.dataTransfer.files)); }}
                         onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); e.stopPropagation(); onSlotUpload(role, Array.from(e.clipboardData.files)); } }}>
-                        <label className="block cursor-pointer"><strong>{fontSlot ? (isBase ? "待编辑原图" : "字体参考图") : replaceSlots ? (isBase ? "首屏风格参考" : "目标模特") : isBase ? "首屏底稿 · 1 张" : `卖点素材 · ${materials.length}/9 张`}</strong>
-                        <input type="file" className="sr-only" accept="image/*" multiple={!isBase && !replaceSlots}
+                        <label className="block cursor-pointer"><strong>{isBase ? slots.base : slots.references}
+                            {slots.max > 1 && (isBase ? " · 1 张" : ` · ${materials.length}/${slots.max} 张`)}</strong>
+                        <input type="file" className="sr-only" accept="image/*" multiple={!isBase && slots.max > 1}
                             onChange={e => { onSlotUpload(role, Array.from(e.target.files || [])); e.target.value = ""; }} />
-                        <span className="mt-1 block opacity-70">{isBase && base ? "点击替换底稿" : "点击选图"} · 拖入或 Ctrl+V 粘贴</span></label>
+                        <span className="mt-1 block opacity-70">{isBase && base ? "点击替换" : "点击选图"} · 拖入或 Ctrl+V 粘贴</span></label>
                         <div className="mt-1 flex flex-wrap gap-1">{previews.map((ref, index) => <button type="button" key={ref.nodeId}
-                            aria-label={replaceSlots ? (isBase ? "选择首屏风格参考" : "选择目标模特") : isBase ? "选择首屏底稿" : `选择第 ${index + 1} 张卖点素材`} aria-pressed={selectedImage === ref.nodeId}
+                            aria-label={isBase ? `选择${slots.base}` : slots.max === 1 ? `选择${slots.references}` : `选择第 ${index + 1} 张${slots.references}`} aria-pressed={selectedImage === ref.nodeId}
                             className={selectedImage === ref.nodeId ? "rounded ring-2 ring-blue-500" : "rounded"}
                             aria-keyshortcuts="Delete" title="选中后按 Delete 删除"
                             onBlur={() => setSelectedImage(null)}
@@ -215,11 +216,11 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     </div>;
                 })}
             </div>}
-            {!sellingSlots && isXiaohaImage && isAPlusFeature(imageFeature) ? <p className="mb-2 text-xs" style={{ color: theme.node.text }}>
+            {!slots && isXiaohaImage && isAPlusFeature(imageFeature) ? <p className="mb-2 text-xs" style={{ color: theme.node.text }}>
                 {aPlusRule?.hint} {aPlusRule && aPlusRule.max > 0 ? `已接入 ${inputImageCount} 张；可批量上传，素材会按选择顺序连入此节点。` : ""}
                 {aPlusInputError ? <span className="mt-1 block">{aPlusInputError}</span> : null}
             </p> : null}
-            {!sellingSlots && isXiaohaImage && aPlusRule && aPlusRule.max > 0 && inputImageCount > 0 ? <div className="mb-2 flex max-h-32 flex-col gap-1 overflow-y-auto text-xs">
+            {!slots && isXiaohaImage && aPlusRule && aPlusRule.max > 0 && inputImageCount > 0 ? <div className="mb-2 flex max-h-32 flex-col gap-1 overflow-y-auto text-xs">
                 {hasImageContent ? <span>1. 当前节点图片</span> : null}
                 {mentionReferences.filter((reference) => reference.kind === "image" && reference.nodeId !== node.id).map((reference, index) => <span key={reference.nodeId} className="truncate" title={reference.title}>{index + 1 + Number(hasImageContent)}. {reference.title}</span>)}
             </div> : null}
@@ -242,7 +243,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 {imageFeature === "seedream_mark_edit" && markSource?.previewUrl ? <CanvasSeedreamMarkEditor key={seedreamSettings.markSource} dataUrl={markSource.previewUrl}
                     settings={seedreamSettings} disabled={isRunning} onChange={(seedream) => onConfigChange(node.id, { seedream })} /> : null}
             </div> : null}
-            {isXiaohaImage && imageFeature === "poster_fusion" ? <div className="mb-3 text-xs">
+            {isXiaohaImage && imageFeature === "poster_fusion" ? <div className={`mb-3 text-xs ${posterSlot ? "thin-scrollbar max-h-[170px] overflow-y-auto pr-1" : ""}`}>
                 <div className="flex flex-wrap justify-between gap-1">
                     <span>第1张图参考 {primaryReferencePercent}%</span>
                     <span>其余参考图合计 {100 - primaryReferencePercent}%</span>
@@ -250,7 +251,18 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 <Slider min={0} max={100} step={1} value={primaryReferencePercent} disabled={isRunning}
                     ariaLabelForHandle="第1张图参考程度" tooltip={{ formatter: (value) => `${value}%` }}
                     onChange={(value) => onConfigChange(node.id, { posterFusionPrimaryReferencePercent: value })} />
-                <p className="mb-2 opacity-65">比例调节构图与风格；主体、品牌和核心文案始终来自第1张图。</p>
+                <p className="mb-2 opacity-65">比例只影响未指定项，已选内容逐项参考。</p>
+                {[...(base ? [base] : []), ...materials].map((ref, i) => {
+                    const selected = node.metadata?.posterChoices?.[ref.nodeId] || [];
+                    return <details key={ref.nodeId} className="mb-2">
+                        <summary className="cursor-pointer break-words">{posterSlot && !base ? `参考图 ${i + 1}` : i + 1} · {ref.nodeId === node.id ? node.title : ref.title} · {selected.join("、") || "自动参考"}</summary>
+                        <div className="grid grid-cols-3 gap-2 py-2">{["文案", "文字风格", "模特", "姿势", "产品", "品牌标识", "背景", "构图", "配色", "光影", "材质", "装饰"].map(item =>
+                            <label key={item}><input type="checkbox" disabled={isRunning} checked={selected.includes(item)}
+                                onChange={e => onConfigChange(node.id, { posterChoices: { ...node.metadata?.posterChoices,
+                                    [ref.nodeId]: e.target.checked ? [...selected, item] : selected.filter(v => v !== item) } })} /> {item}</label>
+                        )}</div>
+                    </details>;
+                })}
                 <details>
                     <summary className="cursor-pointer">固定设计要求（每次生成自动应用）</summary>
                     <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 opacity-75">
@@ -287,7 +299,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                 references={mentionReferences}
                 onChange={updatePrompt}
                 onSubmit={submit}
-                className="thin-scrollbar h-24 w-full resize-none rounded-xl border px-3 py-2 text-sm leading-5 outline-none"
+                className={`thin-scrollbar ${posterSlot ? "h-14" : "h-24"} w-full resize-none rounded-xl border px-3 py-2 text-sm leading-5 outline-none`}
                 style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}
                 placeholder={imageFeature === "seedream_layers" ? "拆分要求（选填）：例如将商品、标题和装饰分别拆成独立图层" : imageFeature === "seedream_mark_edit" ? "编辑要求：例如将箭头指向的商品改为蓝色；已逐项填写时可留空" : promptPlaceholder(mode, hasInputImage, hasTextContent, imageFeature, imageFeatureOption.label, hasRequiredReference)}
             />
@@ -297,7 +309,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     {!isXiaohaImage ? <CanvasPromptLibrary onSelect={updatePrompt} /> : (
                         <span className="truncate text-xs opacity-60">{hasRequiredReference ? imageFeatureOption.label : "请先连接参考图"}</span>
                     )}
-                    {isXiaohaImage && isAPlusFeature(imageFeature) ? imageFeature === "a_plus_first_screen_selling_points" ? null : <span className="text-xs opacity-60">{fontSlot || isSeedreamTool ? "Seedream 5.5" : isReferenceReverse ? "视觉反推" : "Nano Banana 2.1"}</span> : mode === "video" ? (
+                    {isXiaohaImage && isAPlusFeature(imageFeature) ? imageFeature === "a_plus_first_screen_selling_points" ? null : <span className="text-xs opacity-60">{fontSlot || isSeedreamTool ? "Seedream 5.5" : isReferenceReverse ? "视觉反推" : "Nano Banana 3"}</span> : mode === "video" ? (
                         <>
                             <ModelPicker config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability="video" onMissingConfig={() => openConfigDialog(true)} />
                             <CanvasVideoSettingsPopover config={config} buttonClassName="!h-10 !max-w-[170px] !justify-start !rounded-full !px-3" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />
@@ -378,6 +390,7 @@ function promptPlaceholder(
     if (mode === "audio") return "描述要生成的音频内容";
     if (mode === "image" && imageFeature === "reference_compose") return "可选：补充构图、风格或画面文案要求；连入的文本会一起参与生成";
     if (mode === "image" && imageFeature === "reference_reverse") return "可选：填写这张图的分析侧重点";
+    if (mode === "image" && imageFeature === "poster_fusion") return "可选：补充海报融合要求，例如沿用主体海报文案，参考第二张图的配色";
     if (mode === "image" && !hasImageContent) return "请先上传或生成一张待处理原图";
     if (mode === "image" && !hasRequiredReference) return `${featureLabel}需要把至少 1 张参考图连接到当前图片节点`;
     if (imageFeature === "modelHd") return "可选：补充模特高清要求；人物、肤色、色调和构图会保持不变";
