@@ -5,6 +5,7 @@ from __future__ import annotations
 from .waiting_animation import waiting_status
 
 from .action_dock import create_action_dock
+from .features.background_texture import BACKGROUND_TEXTURE_STYLES, BACKGROUND_TEXTURE_UPLOAD_KEY, apply_first_texture
 
 from types import SimpleNamespace
 from typing import Any
@@ -74,7 +75,6 @@ def render_openrouter_feature(
     analyze_main_image_a_plus_elements = runtime.analyze_main_image_a_plus_elements
     analyze_main_image_a_plus_replacement_matches = runtime.analyze_main_image_a_plus_replacement_matches
     build_a_plus_reference_lab_instruction = runtime.build_a_plus_reference_lab_instruction
-    build_background_texture_instruction = runtime.build_background_texture_instruction
     build_jimeng_prompt = runtime.build_jimeng_prompt
     build_main_image_a_plus_element_preview = runtime.build_main_image_a_plus_element_preview
     build_main_image_a_plus_element_replacement_notes = runtime.build_main_image_a_plus_element_replacement_notes
@@ -356,9 +356,8 @@ def render_openrouter_feature(
     elif feature.get("key") == "hd_batch":
         meta_items.append('<span class="meta-pill">输出尺寸与原图完全一致 · 无补边 · 无拉伸</span>')
     elif supports_background_texture:
-        meta_items.append(f'<span class="meta-pill">{len(BACKGROUND_TEXTURE_PRESETS)} 种预设质感 · 支持多选</span>')
-        meta_items.append('<span class="meta-pill">支持直接提示词描述</span>')
-        meta_items.append('<span class="meta-pill">人物、商品与场景结构锁定</span>')
+        meta_items.append(f'<span class="meta-pill">最多 {BATCH_MULTI_IMAGE_MAX_FILES} 张 · 逐图设置</span>')
+        meta_items.append(f'<span class="meta-pill">{len(BACKGROUND_TEXTURE_PRESETS)} 种质感 · 支持多选和自定义</span>')
     elif supports_image_smart_analysis:
         meta_items.append('<span class="meta-pill">单图深度识别 · 只分析不改图</span>')
         meta_items.append('<span class="meta-pill">分区域简析 · 原图真实取色</span>')
@@ -392,7 +391,7 @@ def render_openrouter_feature(
     elif feature.get("key") == "hd_batch":
         workflow_steps = ("上传图片", "专用超清", "查看结果")
     elif supports_background_texture:
-        workflow_steps = ("上传原图", "选择背景质感", "补充描述", "开始生成", "查看结果")
+        workflow_steps = ("上传原图", "逐张选择质感", "补充描述", "开始生成", "对比结果")
     elif supports_image_smart_analysis:
         workflow_steps = ("上传主图", "识别内容", "解析视觉", "生成报告", "查看与下载")
     else:
@@ -456,8 +455,7 @@ def render_openrouter_feature(
         a_plus_lab_resolved_style_key = "fashion_editorial"
         pose_reference_files: list[Any] = []
         scene_reference_files: list[Any] = []
-        background_texture_presets: list[str] = ["高级哑光"]
-        background_texture_prompt = ""
+        texture_settings: dict[str, tuple[list[str], str]] = {}
         local_retouch_prompt = ""
         batch_source_files: list[Any] = []
         outpaint_top_px = OUTPAINT_DEFAULT_EXTENSION_PX
@@ -476,7 +474,11 @@ def render_openrouter_feature(
         )
 
         if supports_batch_multi_upload:
-            st.markdown(
+            if supports_background_texture:
+                title_slot, copy_slot = st.columns([1, 1], vertical_alignment="center")
+            else:
+                title_slot = st
+            title_slot.markdown(
                 f'<div class="panel-subtitle">原图（最多 {BATCH_MULTI_IMAGE_MAX_FILES} 张）</div>',
                 unsafe_allow_html=True,
             )
@@ -485,6 +487,9 @@ def render_openrouter_feature(
             outpaint_left_key = f"outpaint_left_{feature['key']}"
             outpaint_right_key = f"outpaint_right_{feature['key']}"
             outpaint_drag_mode_key = f"outpaint_drag_mode_v2_{feature['key']}"
+            preview_renderer = None
+            preview_slot_count = None
+            upload_key = f"batch_uploader_{feature['key']}"
             if supports_outpaint:
                 outpaint_defaults_key = f"outpaint_defaults_{OUTPAINT_MAX_CANVAS_MULTIPLIER}x_{OUTPAINT_DEFAULT_EXTENSION_PX}_{feature['key']}"
                 if not st.session_state.get(outpaint_defaults_key):
@@ -524,17 +529,61 @@ def render_openrouter_feature(
                             "mode": outpaint_drag_mode_key,
                         },
                     )
-            else:
-                outpaint_preview_renderer = None
+                preview_renderer = outpaint_preview_renderer
+                preview_slot_count = 1
+            elif supports_background_texture:
+                upload_key = BACKGROUND_TEXTURE_UPLOAD_KEY
+                preview_slot_count = 2
+                saved_textures = st.session_state.get("background_texture_settings", {})
+                st.markdown(BACKGROUND_TEXTURE_STYLES, unsafe_allow_html=True)
+                st.caption("在每张原图下选择质感，可多选。也可以清空预设，只填写描述。")
+                texture_warning = st.empty()
+                preset_help = "\n\n".join(f"**{name}**　{detail}" for name, detail in BACKGROUND_TEXTURE_PRESETS.items())
+
+                def render_texture_settings(uploaded_input: dict[str, Any], item_index: int, component_key: str) -> None:
+                    upload_id = uploaded_input["upload_id"]
+                    presets_key = f"background_texture_presets_{upload_id}"
+                    prompt_key = f"background_texture_prompt_{upload_id}"
+                    previous_presets, previous_prompt = saved_textures.get(upload_id, (["高级哑光"], ""))
+                    st.session_state.setdefault(presets_key, previous_presets)
+                    st.session_state.setdefault(prompt_key, previous_prompt)
+                    presets = st.multiselect(
+                        f"第 {item_index + 1} 张 · 背景质感",
+                        options=list(BACKGROUND_TEXTURE_PRESETS),
+                        key=presets_key,
+                        placeholder="选择一种或多种质感",
+                        help=preset_help,
+                    )
+                    description = st.text_area(
+                        "质感描述（可选）",
+                        key=prompt_key,
+                        placeholder="例如：暖灰墙面，细颗粒、低反光",
+                        height=80,
+                    )
+                    texture_settings[upload_id] = (presets, description.strip())
+
+                preview_renderer = render_texture_settings
             batch_source_files = render_multi_image_uploader(
                 "上传原图",
-                key=f"batch_uploader_{feature['key']}",
+                key=upload_key,
                 help_text=f"可上传 JPG / PNG / WEBP。当前功能最多使用 {BATCH_MULTI_IMAGE_MAX_FILES} 张原图，系统会逐张处理并返回对应结果。",
                 max_files=BATCH_MULTI_IMAGE_MAX_FILES,
-                preview_renderer=outpaint_preview_renderer,
-                preview_slot_count=1 if supports_outpaint else None,
+                preview_renderer=preview_renderer,
+                preview_slot_count=preview_slot_count,
                 show_clear_button=not supports_outpaint,
             )
+            if supports_background_texture:
+                st.session_state["background_texture_settings"] = texture_settings
+                if len(texture_settings) > 1:
+                    first_presets, first_description = next(iter(texture_settings.values()))
+                    copy_slot.button(
+                        "将首图设置应用到全部",
+                        key="apply_first_background_texture",
+                        help="覆盖其他图片的质感和描述，之后仍可逐张调整。",
+                        disabled=not (first_presets or first_description),
+                        on_click=apply_first_texture,
+                        args=(st.session_state, tuple(texture_settings)),
+                    )
             if supports_remove_eyelashes:
                 preserve_basic_eyelashes = dock_parameters.checkbox(
                     "保留基础原生睫毛",
@@ -1345,36 +1394,6 @@ def render_openrouter_feature(
                 label_visibility="collapsed",
             )
             st.caption("PSD 中的文字和视觉元素为独立像素图层，可在 Photoshop 中移动、隐藏、缩放或替换。")
-        elif supports_background_texture:
-            st.markdown('<div class="panel-subtitle">原图（1 张）</div>', unsafe_allow_html=True)
-            uploaded_file = render_single_image_uploader(
-                "上传需要调整背景质感的原图",
-                key=f"uploader_{feature['key']}",
-                help_text="上传 JPG / PNG / WEBP。人物、商品和构图会保持不变，只编辑场景背景表面。",
-            )
-            st.markdown('<div class="panel-subtitle">选择背景质感（可多选）</div>', unsafe_allow_html=True)
-            background_texture_presets = dock_parameters.multiselect(
-                "背景质感预设",
-                options=list(BACKGROUND_TEXTURE_PRESETS),
-                default=["高级哑光"],
-                key=f"background_texture_presets_{feature['key']}",
-                placeholder="选择一种或多种质感",
-                label_visibility="visible", width=260)
-            if background_texture_presets:
-                selected_texture_details = "；".join(
-                    f"{name}：{BACKGROUND_TEXTURE_PRESETS[name]}"
-                    for name in background_texture_presets
-                )
-                st.caption(selected_texture_details)
-            st.markdown('<div class="panel-subtitle">直接描述想要的质感（可选）</div>', unsafe_allow_html=True)
-            background_texture_prompt = st.text_area(
-                "输入背景质感描述",
-                key=f"background_texture_prompt_{feature['key']}",
-                placeholder="例如：背景墙改成偏暖灰色的细腻微水泥，纹理轻一些、低反光，保留原来的光影和空间结构。",
-                height=108,
-                label_visibility="collapsed",
-            )
-            st.caption("可以只选预设、只写描述，也可以组合使用；文字描述会优先控制具体颜色与纹理强弱。")
         elif supports_pose_references or supports_scene_references or supports_dual_reference_upload:
             subject_label = "主体图（1 张）" if supports_dual_reference_upload else "主模特图（1 张）"
             st.markdown(f'<div class="panel-subtitle">{subject_label}</div>', unsafe_allow_html=True)
@@ -1521,10 +1540,13 @@ def render_openrouter_feature(
         if not supports_a_plus_first_screen_selling_points:
             if str(feature.get("output_mode") or "") == "image" and not supports_image_resize and not supports_a_plus_reference_lab:
                 selected_output_count = int(dock_parameters.number_input(
-                    "生成数量", min_value=FEATURE_OUTPUT_COUNT_MIN, max_value=FEATURE_OUTPUT_COUNT_MAX,
+                    "每图生成数量" if supports_background_texture else "生成数量",
+                    min_value=FEATURE_OUTPUT_COUNT_MIN, max_value=FEATURE_OUTPUT_COUNT_MAX,
                     value=default_output_count, step=1, disabled=bool(fixed_output_count),
                     key=f"output_count_{feature['key']}", width=150,
                 ))
+            if supports_background_texture and batch_source_files:
+                process_button_label += f" · 共 {len(batch_source_files) * selected_output_count} 张"
             with shared_action_dock:
                 if supports_outpaint:
                     upload_key = f"batch_uploader_{feature['key']}"
@@ -1968,6 +1990,15 @@ def render_openrouter_feature(
                     st.warning(f"无法读取已生成首屏，请重新生成首屏后再试：{format_user_facing_error_message(exc)}")
             else:
                 a_plus_first_screen_locked_hero_ready = False
+        background_textures = []
+        missing_textures = []
+        if supports_background_texture:
+            for index, source in enumerate(files, start=1):
+                presets, description = texture_settings.get(source["upload_id"], ([], ""))
+                if not presets and not description:
+                    missing_textures.append(str(index))
+                else:
+                    background_textures.append({"presets": list(presets), "description": description})
         custom_prompt = (
             ai_qa_prompt
             if supports_ai_qa_image
@@ -1979,11 +2010,6 @@ def render_openrouter_feature(
             if supports_main_image_a_plus
             else amazon_a_plus_prompt
             if supports_amazon_a_plus
-            else build_background_texture_instruction(
-                background_texture_presets,
-                background_texture_prompt,
-            )
-            if supports_background_texture
             else local_retouch_prompt
             if feature.get("key") == "product_retouch_local"
             else ""
@@ -2085,12 +2111,8 @@ def render_openrouter_feature(
             st.warning("请输入你的文字要求。")
         elif feature.get("key") == "product_retouch_local" and not local_retouch_prompt.strip():
             st.warning("请输入要修复的区域和瑕疵。")
-        elif (
-            supports_background_texture
-            and not background_texture_presets
-            and not background_texture_prompt.strip()
-        ):
-            st.warning("请至少选择一种背景质感，或直接填写质感描述。")
+        elif supports_background_texture and missing_textures:
+            texture_warning.warning(f"请为第 {'、'.join(missing_textures)} 张原图选择背景质感或填写描述。")
         elif (
             supports_main_image_a_plus
             and main_image_a_plus_mode in MAIN_IMAGE_A_PLUS_TEMPLATE_MODES
@@ -2356,6 +2378,7 @@ def render_openrouter_feature(
                     "model": active_model,
                     "prompt": final_prompt,
                     "custom_prompt": custom_prompt,
+                    **({"background_textures": background_textures} if supports_background_texture else {}),
                     "uploaded_files": [prepare_uploaded_input(item) for item in files] if not supports_batch_multi_upload else [],
                     "batch_groups": (
                         [

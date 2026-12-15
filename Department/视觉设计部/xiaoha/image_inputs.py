@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 
 def prepare_openrouter_uploaded_input(
@@ -158,6 +159,7 @@ def save_upload_cache(
     uploaded_files,
     account_name,
     *,
+    track_upload_ids=False,
     Any,
     Path,
     get_current_account_name,
@@ -186,13 +188,12 @@ def save_upload_cache(
         cached_name = f"{index:02d}_{sanitize_file_name(Path(file_name).stem)}{extension}"
         cached_path = cache_dir / cached_name
         cached_path.write_bytes(bytes(normalized["data"]))
-        entries.append(
-            {
-                "file_name": file_name,
-                "mime_type": normalized["type"],
-                "cached_name": cached_name,
-            }
-        )
+        entry = {"file_name": file_name, "mime_type": normalized["type"], "cached_name": cached_name}
+        if track_upload_ids:
+            # 同一文件可重复上传并设置不同参数。删除或追加图片时保留已有的标识。
+            previous_id = uploaded_file.get("upload_id") if isinstance(uploaded_file, dict) else None
+            entry["upload_id"] = previous_id or uuid4().hex
+        entries.append(entry)
     manifest_path.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
     return load_upload_cache(widget_key, account_name=normalized_account)
 
@@ -202,6 +203,7 @@ def load_upload_cache(
     account_name,
     max_files,
     *,
+    track_upload_ids=False,
     Any,
     get_current_account_name,
     get_upload_cache_dir,
@@ -225,13 +227,15 @@ def load_upload_cache(
         cached_path = cache_dir / cached_name
         if not cached_path.exists() or not cached_path.is_file():
             continue
-        results.append(
-            {
-                "data": cached_path.read_bytes(),
-                "name": str(entry.get("file_name") or cached_path.name),
-                "type": str(entry.get("mime_type") or mimetypes.guess_type(cached_path.name)[0] or "application/octet-stream"),
-            }
-        )
+        item = {
+            "data": cached_path.read_bytes(),
+            "name": str(entry.get("file_name") or cached_path.name),
+            "type": str(entry.get("mime_type") or mimetypes.guess_type(cached_path.name)[0] or "application/octet-stream"),
+        }
+        if track_upload_ids:
+            # 兼容原单图缓存，第一次追加图片前的多次渲染也需使用相同标识。
+            item["upload_id"] = entry.get("upload_id") or uuid5(NAMESPACE_URL, str(cached_path)).hex
+        results.append(item)
         if max_files is not None and len(results) >= max_files:
             break
     return results

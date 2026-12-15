@@ -97,7 +97,12 @@ from Department.视觉设计部.xiaoha.features import image_matting as _image_m
 from Department.视觉设计部.xiaoha.static_request_handler import create_static_request_handler
 from Department.视觉设计部.xiaoha.task_runtime import JIMENG_HD_GLOBAL_QUEUE_KEY, TaskRuntime
 from Department.视觉设计部.xiaoha.features import outpaint as _outpaint
-from Department.视觉设计部.xiaoha.features.background_texture import BACKGROUND_TEXTURE_PRESETS, build_background_texture_instruction
+from Department.视觉设计部.xiaoha.features.background_texture import (
+    BACKGROUND_TEXTURE_FEATURE_KEY,
+    BACKGROUND_TEXTURE_PRESETS,
+    BACKGROUND_TEXTURE_UPLOAD_KEY,
+    build_background_texture_instruction,
+)
 from Department.视觉设计部.xiaoha.features.prompt_builders import (
     build_ai_lash_tray_cutout_prompt,
     build_hero_style_reverse_analysis_prompt,
@@ -425,6 +430,7 @@ GEMINI_IMAGE_ASPECT_RATIOS = {
 }
 GEMINI_IMAGE_SIZES = {"1K", "2K", "4K"}
 BATCH_MULTI_IMAGE_FEATURE_KEYS = {
+    BACKGROUND_TEXTURE_FEATURE_KEY,
     "hd_batch",
     JIMENG_HD_FEATURE_KEY,
     "remove_eyelashes",
@@ -543,7 +549,6 @@ PUBLIC_FIGURE_DETECTION_PROMPT = (
     "能认出具体身份时把姓名放进 names；强烈怀疑是公众人物但说不准名字时返回 detected=true、names 留空。\n"
     '只输出一行 JSON，不要输出 Markdown：{"detected":true|false,"names":[]}。'
 )
-BACKGROUND_TEXTURE_FEATURE_KEY = "background_texture"
 MAIN_IMAGE_A_PLUS_MAX_ELEMENT_GROUPS = 20
 MAIN_IMAGE_A_PLUS_MODE_FREE = "free_create"
 MAIN_IMAGE_A_PLUS_MODE_HERO_DESIGN = "hero_design"
@@ -997,12 +1002,12 @@ FEATURES = [
     {
         "key": BACKGROUND_TEXTURE_FEATURE_KEY,
         "name": "场景背景质感",
-        "summary": "只改变背景表面质感，人物、商品与构图不变",
+        "summary": "逐张设置背景质感，保持人物、商品与原图构图不变",
         "mode": "openrouter",
         "output_mode": "image",
         "min_images": 1,
         "max_output_images": 1,
-        "description": "上传 1 张原图，选择预设质感或直接用提示词描述；只重塑场景背景的材质与纹理，不替换人物、商品和空间结构。",
+        "description": f"一次可上传 1–{BATCH_MULTI_IMAGE_MAX_FILES} 张原图。每张图可独立选择背景质感、填写描述，逐张生成并对比效果。",
         "default_prompt": (
             "请严格基于第 1 张原图执行局部背景材质编辑，只允许改变场景背景表面的材质、纹理、粗糙度、反射特性和与材质直接相关的细微光影。"
             "必须保留原场景的空间结构、墙面与地面边界、家具和道具的位置、透视、景深、机位、画幅、构图、光线方向与整体色彩关系。"
@@ -2890,6 +2895,7 @@ def save_upload_cache(widget_key: str, uploaded_files: list[Any], account_name: 
         widget_key,
         uploaded_files,
         account_name,
+        track_upload_ids=widget_key == BACKGROUND_TEXTURE_UPLOAD_KEY,
         Any=Any,
         Path=Path,
         get_current_account_name=get_current_account_name,
@@ -2918,6 +2924,7 @@ def load_upload_cache(widget_key: str, account_name: str | None=None, max_files:
         widget_key,
         account_name,
         max_files,
+        track_upload_ids=widget_key == BACKGROUND_TEXTURE_UPLOAD_KEY,
         Any=Any,
         get_current_account_name=get_current_account_name,
         get_upload_cache_dir=get_upload_cache_dir,

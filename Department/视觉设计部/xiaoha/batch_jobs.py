@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .features.background_texture import BACKGROUND_TEXTURE_FEATURE_KEY, build_background_texture_instruction
+
 
 def process_batch_group(
     job_context,
@@ -52,6 +54,26 @@ def process_batch_group(
     request_prompt = str(job_context["prompt"])
     request_uploaded_group = list(uploaded_group)
     outpaint_alignment: dict[str, int] = {}
+    if feature_key == BACKGROUND_TEXTURE_FEATURE_KEY:
+        textures = job_context.get("background_textures") or []
+        if (
+            len(uploaded_group) != 1
+            or len(textures) != len(job_context.get("batch_groups") or [])
+            or not 1 <= group_index <= len(textures)
+        ):
+            raise ValueError(f"第 {group_index} 张原图与背景质感设置不匹配，请重新提交。")
+        texture = textures[group_index - 1]
+        presets = texture.get("presets") or []
+        description = str(texture.get("description") or "").strip()
+        if not presets and not description:
+            raise ValueError(f"第 {group_index} 张原图缺少背景质感设置。")
+        # 只修改本次请求，避免并发任务或同一原图的其他候选互相影响。
+        request_prompt += "\n\n补充要求：" + build_background_texture_instruction(presets, description)
+        request_aspect_ratio = get_uploaded_input_closest_aspect_ratio(
+            uploaded_group[0], fallback=request_aspect_ratio,
+        )
+        texture_name = "、".join(presets) or "自定义质感"
+        source_name = " · ".join(filter(None, (f"第 {group_index} 张", texture_name, source_name)))
     if feature_key == "outpaint" and uploaded_group:
         outpaint_settings = dict(job_context.get("outpaint_settings") or {})
         top_px, bottom_px, left_px, right_px = clamp_outpaint_extensions(
@@ -232,6 +254,8 @@ def process_batch_group(
             else:
                 batch_result = generate_once(request_prompt)
         except Exception as exc:
+            if feature_key == BACKGROUND_TEXTURE_FEATURE_KEY:
+                raise RuntimeError(f"{source_name} 处理失败：{exc}") from exc
             if feature_key == "remove_eyelashes":
                 source_label = f"第 {group_index} 张"
                 if source_name:
@@ -346,7 +370,9 @@ def process_batch_group(
                     )
                     if part
                 )
-        elif feature_key not in {"hd_batch", JIMENG_HD_FEATURE_KEY, "background_cutout", "outpaint"}:
+        elif feature_key not in {"hd_batch", JIMENG_HD_FEATURE_KEY, "background_cutout", "outpaint"} and not (
+            feature_key == BACKGROUND_TEXTURE_FEATURE_KEY and job_context.get("generation_settings")
+        ):
             batch_result["images"] = [
                 upscale_image_to_min_edge(
                     image_url,
