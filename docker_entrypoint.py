@@ -7,6 +7,7 @@ from innovation.home_snapshots import start_home_snapshot_worker
 from lunch_push import lunch_push
 from department_permissions import permission_manager
 from integrations.feishu.token_refresh import start_token_refresh_worker
+from innovation.contact_cache import start_contact_cache_worker
 
 app.config["SESSION_COOKIE_NAME"] = os.environ.get("TC_SESSION_COOKIE_NAME", "tc_docker_session")
 
@@ -22,6 +23,7 @@ if __name__ == "__main__":
         raise RuntimeError("Set FLASK_SECRET_KEY and INNOVATION_SECRET_KEY in .env.docker")
     start_home_snapshot_worker(app)
     start_token_refresh_worker(app, permission_manager)
+    start_contact_cache_worker(app)
     if os.environ.get('TC_BACKGROUND_JOBS', '1') == '1':
         lunch_push.start()
     serve(application, host=os.environ.get("TC_WEB_HOST", "0.0.0.0"), port=int(os.environ.get("TC_WEB_PORT", "8000")),

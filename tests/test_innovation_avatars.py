@@ -56,3 +56,21 @@ def test_self_lookup_when_directory_unavailable(client, monkeypatch):
                         lambda uid: {'avatar': {'avatar_240': 'https://example.com/' + uid}})
     response = client.post(URL, json={'me': True, 'names': ['甲']})
     assert response.json == {'me': 'https://example.com/ou_me', 'avatars': {}}
+
+
+def test_daily_cache_supplies_avatars_without_sql_or_feishu(client, monkeypatch, tmp_path):
+    from innovation.contact_cache import ContactCache, EXTENSION
+    store = ContactCache(tmp_path / 'contacts.sqlite3')
+    store.replace_directory({'甲': 'ou_a'}, {'ou_a'}, 'cycle')
+    store.save('ou_a', dict(open_id='ou_a', name='甲', avatar='https://example.com/cached'))
+    client.application.extensions[EXTENSION] = store
+    sql = MagicMock(side_effect=AssertionError('Must not query SQL for a prewarmed person'))
+    lookup = MagicMock(side_effect=AssertionError('Must not query Feishu for a prewarmed person'))
+    monkeypatch.setattr(avatars.pytds, 'connect', sql)
+    monkeypatch.setattr(avatars.permission_manager, 'get_user_info_by_user_id', lookup)
+    with client.session_transaction() as login:
+        login['feishu_user_id'] = 'ou_viewer'
+    response = client.post(URL, json={'names': ['甲']})
+    assert response.json == {'me': '', 'avatars': {'甲': 'https://example.com/cached'}}
+    sql.assert_not_called()
+    lookup.assert_not_called()

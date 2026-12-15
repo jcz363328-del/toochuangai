@@ -3,16 +3,18 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import re
+import sqlite3
 from threading import Lock
 from time import monotonic
 
 import pytds
-from flask import abort, jsonify, request, session, current_app
+from flask import abort, jsonify, request, session, current_app, has_app_context
 from bjc import sf_db
 from department_permissions import permission_manager
 from innovation.leaderboard import EMBLEM_TIERS, load_emblem_ranks
 from integrations.feishu.avatars import feishu_avatar_url as _avatar
 from secret_settings import sql_server_config
+from innovation.contact_cache import cache_store
 
 _workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="innovation-avatar")
 _rank_lock = Lock()
@@ -40,12 +42,27 @@ def _directory(names):
     matches = defaultdict(set)
     if not names:
         return {}
+    known = {}
+    remaining = []
+    store = cache_store() if has_app_context() else None
+    for name in names:
+        try:
+            found, uid = store.resolve(name) if store else (False, None)
+        except (OSError, sqlite3.Error):
+            found, uid = False, None
+        if found:
+            if uid:
+                known[name] = uid
+        else:
+            remaining.append(name)
+    if not remaining:
+        return known
     with closing(pytds.connect(**sql_server_config())) as connection:
         cursor = connection.cursor()
         cursor.execute("SELECT OBJECT_ID(N'dbo.feishu_id_tc', N'U')")
         tables = ['feishu_id_tc', 'feishu_id'] if cursor.fetchone()[0] else ['feishu_id']
         for table in tables:
-            pending = [name for name in names if name not in matches]
+            pending = [name for name in remaining if name not in matches]
             if not pending:
                 break
             placeholders = ','.join(['%s'] * len(pending))
@@ -58,7 +75,7 @@ def _directory(names):
                 uid = (uid or '').strip()
                 if re.fullmatch(r'ou[_-][a-zA-Z0-9_-]+', uid):
                     matches[name.strip()].add(uid)
-    return {name: next(iter(ids)) for name, ids in matches.items() if len(ids) == 1}
+    return {**known, **{name: next(iter(ids)) for name, ids in matches.items() if len(ids) == 1}}
 
 
 def _lookup(uid):
@@ -107,7 +124,15 @@ def participant_avatars():
     if body.get('me') and not me and uid.startswith('ou_'):
         ids.add(uid)
     profiles = {}
-    jobs = {key: _workers.submit(_lookup, key) for key in ids}
+    store = cache_store()
+    for key in ids:
+        try:
+            cached = store.card(key) if store else None
+        except (OSError, sqlite3.Error, ValueError):
+            cached = None
+        if cached:
+            profiles[key] = (cached['name'].split('（', 1)[0].strip(), _avatar(cached.get('avatar')))
+    jobs = {key: _workers.submit(_lookup, key) for key in ids if key not in profiles}
     for key, job in jobs.items():
         try:
             profiles[key] = job.result()

@@ -6205,7 +6205,9 @@ def reauth():
 
 if __name__ == '__main__':
     from integrations.feishu.token_refresh import start_token_refresh_worker
+    from innovation.contact_cache import start_contact_cache_worker
     start_token_refresh_worker(app, permission_manager)
+    start_contact_cache_worker(app)
     start_home_snapshot_worker(app)
     local_superadmin = env('TC_LOCAL_SUPERADMIN', '0') == '1'
     app.config['LOCAL_SUPERADMIN_LOOPBACK_BOUND'] = local_superadmin

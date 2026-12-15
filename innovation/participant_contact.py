@@ -1,39 +1,24 @@
 """Read-only Feishu profile cards shared by the innovation pages."""
 from datetime import datetime, timedelta, timezone
-from collections import OrderedDict
 import re
-from threading import Lock
-from time import monotonic
+import sqlite3
 
 import requests
 from flask import current_app, jsonify, request, session
 
 from department_permissions import permission_manager
 from innovation.participant_avatars import _avatar, _directory
+from innovation.contact_cache import cache_store
 
 _BEIJING = timezone(timedelta(hours=8))
-_cards = OrderedDict()
-_card_lock = Lock()
-_CARD_TTL = 60
-_CARD_LIMIT = 256
 
 
-def _cached_card(key):
-    with _card_lock:
-        entry = _cards.get(key)
-        if entry and entry[0] > monotonic():
-            _cards.move_to_end(key)
-            return entry[1]
-        _cards.pop(key, None)
-    return None
+class UnverifiedContact(Exception):
+    pass
 
 
-def _remember_card(key, fields):
-    with _card_lock:
-        _cards[key] = (monotonic() + _CARD_TTL, fields)
-        _cards.move_to_end(key)
-        while len(_cards) > _CARD_LIMIT:
-            _cards.popitem(last=False)
+class ContactUnavailable(Exception):
+    pass
 
 
 def _response(status=200, **fields):
@@ -60,7 +45,13 @@ def _target():
         return None, _response(400, message='姓名有误。')
     name = name.strip()
     try:
-        uid = _directory([name]).get(name)
+        store = cache_store()
+        try:
+            found, uid = store.resolve(name) if store else (False, None)
+        except (OSError, sqlite3.Error):
+            found, uid = False, None
+        if not found:
+            uid = _directory([name]).get(name)
     except Exception:
         return None, _response(503, message='暂时无法查询通讯录，请稍后重试。')
     if not uid or not uid.startswith('ou_'):
@@ -82,23 +73,14 @@ def _public_profile(uid):
     return result['data']['user']
 
 
-def participant_contact():
-    target, error = _target()
-    if error:
-        return error
-    uid, name = target
-    key = (session['feishu_user_id'], uid)
-    cached = _cached_card(key)
-    if cached and (not name or name == cached['name'].split('（', 1)[0].strip()):
-        return _response(**cached)
-    try:
-        user = _public_profile(uid)
-    except (requests.RequestException, KeyError, ValueError, TypeError):
-        return _response(503, message='暂时无法读取飞书名片，请稍后重试。')
+def _fetch_card(uid):
+    user = _public_profile(uid)
+    if not user:
+        raise ContactUnavailable()
     actual = str(user.get('name') or '').strip()
-    if (not actual or user.get('open_id') != uid or (name and name != actual.split('（', 1)[0].strip())
+    if (not actual or user.get('open_id') != uid
             or (user.get('status') or {}).get('is_resigned')):
-        return _response(409, message='无法核实飞书身份，暂时无法查看名片。')
+        raise UnverifiedContact()
 
     departments = []
     for dept_id in user.get('department_ids') or []:
@@ -110,7 +92,7 @@ def participant_contact():
     if leader_id.startswith('ou_') and leader_id != uid:
         leader = permission_manager.get_user_info_by_user_id(leader_id) or {}
     avatars = user.get('avatar') or {}
-    fields = dict(
+    return dict(
         name=actual, nickname=user.get('nickname') or '', open_id=uid,
         avatar=_avatar(avatars.get('avatar_240')) or _avatar(avatars),
         department=' / '.join(departments), city=user.get('city') or '',
@@ -118,7 +100,33 @@ def participant_contact():
         leader_avatar=_avatar(leader.get('avatar')),
         chat_url=f'https://applink.feishu.cn/client/chat/open?openId={uid}',
     )
-    _remember_card(key, fields)
+
+
+def participant_contact():
+    target, error = _target()
+    if error:
+        return error
+    uid, name = target
+    store = cache_store()
+    try:
+        cached = store.card(uid) if store else None
+    except (OSError, sqlite3.Error, ValueError):
+        cached = None
+    if cached and (not name or name == cached['name'].split('（', 1)[0].strip()):
+        return _response(**cached)
+    try:
+        fields = _fetch_card(uid)
+        if name and name != fields['name'].split('（', 1)[0].strip():
+            raise UnverifiedContact()
+    except UnverifiedContact:
+        return _response(409, message='无法核实飞书身份，暂时无法查看名片。')
+    except (ContactUnavailable, requests.RequestException, KeyError, ValueError, TypeError):
+        return _response(503, message='暂时无法读取飞书名片，请稍后重试。')
+    if store:
+        try:
+            store.save(uid, fields)
+        except (OSError, sqlite3.Error):
+            current_app.logger.warning('Innovation card could not be cached')
     return _response(**fields)
 
 
