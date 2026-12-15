@@ -71,7 +71,7 @@ def test_restart_does_not_repeat_completed_cycle_and_next_day_is_due(store):
     assert restarted.claim(timestamp(day=16, hour=3)) is not None
 
 
-def test_staff_source_keeps_primary_table_precedence_and_all_account_ids(monkeypatch):
+def test_staff_source_keeps_primary_table_precedence_without_other_app_duplicates(monkeypatch):
     db = MagicMock()
     cursor = db.cursor.return_value
     cursor.fetchone.return_value = (1,)
@@ -82,7 +82,7 @@ def test_staff_source_keeps_primary_table_precedence_and_all_account_ids(monkeyp
     monkeypatch.setattr(cache.pytds, 'connect', lambda **kwargs: db)
     names, accounts = cache.staff_directory()
     assert names == {'A': 'ou_a', 'Ambiguous': None, 'New': 'ou_new'}
-    assert accounts == {'ou_a', 'ou_b', 'ou_c', 'ou_old', 'ou_other', 'ou_new'}
+    assert accounts == {'ou_a', 'ou_b', 'ou_c', 'ou_new'}
 
 
 def test_full_warmup_is_reused_and_only_failed_people_retry(store, monkeypatch):

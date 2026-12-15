@@ -141,11 +141,15 @@ def staff_directory():
             matches = defaultdict(set)
             cursor.execute(f'SELECT yonghu,feishu_id FROM dbo.{table}')
             for name, uid in cursor.fetchall():
+                name = str(name or '').strip()
+                # Legacy IDs for a name already bound in the portal table can
+                # belong to another Feishu app and cannot be read with this app.
+                if name in names or (not name and table == 'feishu_id' and len(tables) > 1):
+                    continue
                 uid = str(uid or '').strip()
                 if not re.fullmatch(r'ou_[a-zA-Z0-9_-]+', uid):
                     continue
                 accounts.add(uid)
-                name = str(name or '').strip()
                 if name:
                     matches[name].add(uid)
             for name, ids in matches.items():
