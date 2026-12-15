@@ -1,6 +1,9 @@
 """Read-only Feishu profile cards shared by the innovation pages."""
 from datetime import datetime, timedelta, timezone
+from collections import OrderedDict
 import re
+from threading import Lock
+from time import monotonic
 
 import requests
 from flask import current_app, jsonify, request, session
@@ -9,6 +12,28 @@ from department_permissions import permission_manager
 from innovation.participant_avatars import _avatar, _directory
 
 _BEIJING = timezone(timedelta(hours=8))
+_cards = OrderedDict()
+_card_lock = Lock()
+_CARD_TTL = 60
+_CARD_LIMIT = 256
+
+
+def _cached_card(key):
+    with _card_lock:
+        entry = _cards.get(key)
+        if entry and entry[0] > monotonic():
+            _cards.move_to_end(key)
+            return entry[1]
+        _cards.pop(key, None)
+    return None
+
+
+def _remember_card(key, fields):
+    with _card_lock:
+        _cards[key] = (monotonic() + _CARD_TTL, fields)
+        _cards.move_to_end(key)
+        while len(_cards) > _CARD_LIMIT:
+            _cards.popitem(last=False)
 
 
 def _response(status=200, **fields):
@@ -62,6 +87,10 @@ def participant_contact():
     if error:
         return error
     uid, name = target
+    key = (session['feishu_user_id'], uid)
+    cached = _cached_card(key)
+    if cached and (not name or name == cached['name'].split('（', 1)[0].strip()):
+        return _response(**cached)
     try:
         user = _public_profile(uid)
     except (requests.RequestException, KeyError, ValueError, TypeError):
@@ -81,7 +110,7 @@ def participant_contact():
     if leader_id.startswith('ou_') and leader_id != uid:
         leader = permission_manager.get_user_info_by_user_id(leader_id) or {}
     avatars = user.get('avatar') or {}
-    return _response(
+    fields = dict(
         name=actual, nickname=user.get('nickname') or '', open_id=uid,
         avatar=_avatar(avatars.get('avatar_240')) or _avatar(avatars),
         department=' / '.join(departments), city=user.get('city') or '',
@@ -89,6 +118,8 @@ def participant_contact():
         leader_avatar=_avatar(leader.get('avatar')),
         chat_url=f'https://applink.feishu.cn/client/chat/open?openId={uid}',
     )
+    _remember_card(key, fields)
+    return _response(**fields)
 
 
 def participant_schedule():

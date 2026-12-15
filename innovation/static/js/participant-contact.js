@@ -10,11 +10,33 @@
     const call = find('#contactCall');
     const calendar = find('#contactCalendar');
     const busy = find('#contactBusy');
+    const contacts = new Map();
     let active;
+    let hoverTimer;
 
-    async function post(endpoint, body) {
+    const targetOf = button => button.closest('[data-self]') ? {me: true} : {name: button.dataset.name};
+
+    function loadContact(target) {
+        const key = target.me ? 'me' : 'name:' + target.name;
+        const cached = contacts.get(key);
+        if (cached && cached.expires > performance.now()) return cached.promise;
+        const entry = {expires: Infinity};
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        const discard = () => { if (contacts.get(key) === entry) contacts.delete(key); };
+        entry.promise = post('participant-contact', target, controller.signal).then(data => {
+            if (data.success) entry.expires = performance.now() + 60000;
+            else discard();
+            return data;
+        }, error => { discard(); throw error; }).finally(() => clearTimeout(timeout));
+        contacts.set(key, entry);
+        if (contacts.size > 64) contacts.delete(contacts.keys().next().value);
+        return entry.promise;
+    }
+
+    async function post(endpoint, body, signal) {
         const response = await fetch('/innovation/api/' + endpoint, {
-            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal
         });
         return response.json();
     }
@@ -35,13 +57,23 @@
         const bridge = window.InnovationFeishuRecorder;
         if (!bridge?.isClient) return false;
         try {
-            await bridge.authorize(async (endpoint, options) => {
+            const authorization = bridge.authorize(async (endpoint, options) => {
                 const config = await (await fetch('/innovation/api/voice/config')).json();
                 options.headers['X-Voice-CSRF'] = config.csrf;
                 const result = await (await fetch('/innovation/api/voice/' + endpoint, options)).json();
                 if (!result.success) throw new Error();
                 return result;
             });
+            // A cold SDK must not hold up the card or open a native popup much later.
+            let timer;
+            let ready;
+            try {
+                ready = await Promise.race([
+                    authorization.then(() => true),
+                    new Promise(resolve => { timer = setTimeout(() => resolve(false), 1200); })
+                ]);
+            } finally { clearTimeout(timer); }
+            if (!ready) return false;
             if (active !== contact || !dialog.open || !window.tt?.enterProfile) return false;
             const rect = contact.button.getBoundingClientRect();
             return await new Promise(resolve => {
@@ -90,7 +122,7 @@
     }
 
     async function show(button) {
-        const target = button.closest('[data-self]') ? {me: true} : {name: button.dataset.name};
+        const target = targetOf(button);
         const contact = {button: dialog.contains(button) ? active.button : button, target};
         active = contact;
         content.hidden = true;
@@ -108,17 +140,17 @@
         }
         position();
         try {
-            const data = await post('participant-contact', target);
+            const data = await loadContact(target);
             if (active !== contact || !dialog.open) return;
             if (!data.success) {
                 status.textContent = data.message || '暂时无法查看名片。';
                 return;
             }
             contact.open_id = data.open_id;
+            showDetails(contact, data);
             const opened = await openNative(contact);
             if (active !== contact || !dialog.open) return;
             if (opened) dialog.close();
-            else showDetails(contact, data);
         } catch {
             if (active === contact) status.textContent = '暂时无法加载飞书名片，请稍后重试。';
         } finally { position(); }
@@ -130,6 +162,21 @@
         event.stopPropagation();
         show(button);
     }, true);
+    document.addEventListener('pointerover', event => {
+        if (event.pointerType !== 'mouse') return;
+        const button = event.target.closest('button.proposal-person');
+        if (!button || button.contains(event.relatedTarget)) return;
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => loadContact(targetOf(button)).catch(() => {}), 160);
+    });
+    document.addEventListener('pointerout', event => {
+        const button = event.target.closest('button.proposal-person');
+        if (button && !button.contains(event.relatedTarget)) clearTimeout(hoverTimer);
+    });
+    document.addEventListener('focusin', event => {
+        const button = event.target.closest('button.proposal-person');
+        if (button) loadContact(targetOf(button)).catch(() => {});
+    });
     find('.person-close').addEventListener('click', () => dialog.close());
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('click', event => {

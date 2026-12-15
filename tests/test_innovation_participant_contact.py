@@ -13,6 +13,8 @@ TARGET = {'name': '小李'}
 
 @pytest.fixture
 def client(monkeypatch):
+    contact._cards.clear()
+    monkeypatch.setattr(contact, '_CARD_LIMIT', 256)
     app = Flask(__name__)
     app.secret_key = 'participant-contact-test'
     app.register_blueprint(innovation_blueprint.innovation_bp)
@@ -34,7 +36,8 @@ def client(monkeypatch):
     browser = app.test_client()
     with browser.session_transaction() as login:
         login.update(feishu_user_id='ou_wang', feishu_user_name='小王')
-    return browser, post
+    yield browser, post
+    contact._cards.clear()
 
 
 def test_contact_has_only_card_fields_and_no_message_action(client):
@@ -103,3 +106,60 @@ def test_calendar_uses_viewer_scope_and_only_exposes_busy_intervals(client):
         login['feishu_user_id'] = 'dev_admin'
     assert browser.post(SCHEDULE, json=data).status_code == 403
     assert post.call_count == 2
+
+
+def test_card_cache_reuses_verified_fields_and_expires(client, monkeypatch):
+    browser, _ = client
+    clock = [100.0]
+    monkeypatch.setattr(contact, 'monotonic', lambda: clock[0])
+    lookup = contact.permission_manager._feishu_request
+    first = browser.post(CONTACT, json=TARGET)
+    assert browser.post(CONTACT, json=TARGET).json == first.json
+    assert lookup.call_count == 1
+    # The name-to-account mapping is still checked on every server request.
+    assert contact._directory.call_count == 2
+    clock[0] += 61
+    assert browser.post(CONTACT, json=TARGET).status_code == 200
+    assert lookup.call_count == 2
+
+
+def test_card_cache_requires_login_and_keeps_viewers_separate(client):
+    browser, _ = client
+    lookup = contact.permission_manager._feishu_request
+    assert browser.post(CONTACT, json=TARGET).status_code == 200
+    with browser.session_transaction() as login:
+        login['feishu_user_id'] = 'ou_another_viewer'
+    assert browser.post(CONTACT, json=TARGET).status_code == 200
+    assert lookup.call_count == 2
+    with browser.session_transaction() as login:
+        login.clear()
+    assert browser.post(CONTACT, json=TARGET).status_code == 401
+    assert lookup.call_count == 2
+
+
+def test_cached_card_cannot_bypass_changed_or_ambiguous_directory(client):
+    browser, _ = client
+    assert browser.post(CONTACT, json=TARGET).status_code == 200
+    contact._directory.return_value = {}
+    assert browser.post(CONTACT, json=TARGET).status_code == 409
+    contact._directory.return_value = {'小李': 'ou_new_identity'}
+    assert browser.post(CONTACT, json=TARGET).status_code == 409
+
+
+def test_invalid_profiles_are_not_cached(client):
+    browser, _ = client
+    lookup = contact.permission_manager._feishu_request
+    good = lookup.return_value.json.return_value
+    lookup.return_value.json.return_value = {'code': 999}
+    assert browser.post(CONTACT, json=TARGET).status_code == 409
+    lookup.return_value.json.return_value = good
+    assert browser.post(CONTACT, json=TARGET).status_code == 200
+    assert lookup.call_count == 2
+
+
+def test_card_cache_has_a_bounded_size(client, monkeypatch):
+    monkeypatch.setattr(contact, '_CARD_LIMIT', 2)
+    for uid in ('ou_a', 'ou_b', 'ou_c'):
+        contact._remember_card(('viewer', uid), {'name': uid})
+    assert len(contact._cards) == 2
+    assert contact._cached_card(('viewer', 'ou_a')) is None
