@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from threading import Lock, Thread
 
 from bjc import sf_db
+from .tk_tracking import fill_tracking
 from innovation.message_service import MessageService
 
 
@@ -38,55 +39,29 @@ def load_yesterday_tracking_records(now_dt=None, query_fn=sf_db):
     start_text = target_date.strftime("%Y-%m-%d")
     end_text = next_date.strftime("%Y-%m-%d")
     rows = query_fn(f"""
+        SET NOCOUNT ON;
+        DECLARE @recent TABLE (Dian INT, DanHao NVARCHAR(50), PRIMARY KEY (Dian, DanHao));
+        IF OBJECT_ID(N'dbo.TK_MCF_Tracking', N'U') IS NOT NULL
+            INSERT @recent
+            SELECT DISTINCT t.Dian,t.FaYangDingDanHao
+            FROM dbo.TK_MCF_Tracking t JOIN dbo.TK_MCF_ImportBatch b ON b.ID=t.BatchID
+            WHERE t.IsActive=1 AND b.DaoRuShiJian >= '{start_text}' AND b.DaoRuShiJian < '{end_text}';
         SELECT DISTINCT
             hz.SKU,
             zd.dian,
             hz.ID,
             hz.DaoRuRen,
             hz.DaoRuShiJian,
-            hz.FaYangDingDanHao,
-            COALESCE(NULLIF(dd_exact.GenZongHao, ''), dd_order.GenZongHao, '') AS GenZongHao,
-            CASE
-                WHEN NULLIF(dd_exact.GenZongHao, '') IS NOT NULL THEN dd_exact.fahuoshijian
-                ELSE dd_order.fahuoshijian
-            END AS fahuoshijian,
-            dd_exact.kefubeizhu
+            hz.FaYangDingDanHao
         FROM TK_WangHong_HeZuo hz
-        LEFT JOIN ZiDian zd
-            ON hz.SKU = zd.SKU
-        LEFT JOIN (
-            SELECT
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(DanHao AS NVARCHAR(100)), '')))) AS join_danhao,
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(SKU AS NVARCHAR(100)), '')))) AS join_sku,
-                MAX(ISNULL(GenZongHao, '')) AS GenZongHao,
-                MAX(fahuoshijian) AS fahuoshijian,
-                MAX(ISNULL(kefubeizhu, '')) AS kefubeizhu
-            FROM TK_DingDan_shouhou
-            GROUP BY
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(DanHao AS NVARCHAR(100)), '')))),
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(SKU AS NVARCHAR(100)), ''))))
-        ) dd_exact
-            ON UPPER(LTRIM(RTRIM(ISNULL(CAST(hz.FaYangDingDanHao AS NVARCHAR(100)), '')))) = dd_exact.join_danhao
-           AND UPPER(LTRIM(RTRIM(ISNULL(CAST(hz.SKU AS NVARCHAR(100)), '')))) = dd_exact.join_sku
-        LEFT JOIN (
-            SELECT
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(DanHao AS NVARCHAR(100)), '')))) AS join_danhao,
-                MAX(LTRIM(RTRIM(ISNULL(CAST(GenZongHao AS NVARCHAR(500)), '')))) AS GenZongHao,
-                MAX(fahuoshijian) AS fahuoshijian
-            FROM TK_DingDan_shouhou
-            WHERE LTRIM(RTRIM(ISNULL(CAST(GenZongHao AS NVARCHAR(500)), ''))) <> ''
-            GROUP BY
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(DanHao AS NVARCHAR(100)), ''))))
-            HAVING COUNT(DISTINCT UPPER(LTRIM(RTRIM(CAST(GenZongHao AS NVARCHAR(500)))))) = 1
-        ) dd_order
-            ON UPPER(LTRIM(RTRIM(ISNULL(CAST(hz.FaYangDingDanHao AS NVARCHAR(100)), '')))) = dd_order.join_danhao
-        WHERE hz.DaoRuShiJian >= CONVERT(date, '{start_text}', 23)
-          AND hz.DaoRuShiJian < CONVERT(date, '{end_text}', 23)
+        JOIN ZiDian zd ON hz.SKU = zd.SKU
+        WHERE ((hz.DaoRuShiJian >= CONVERT(date, '{start_text}', 23)
+          AND hz.DaoRuShiJian < CONVERT(date, '{end_text}', 23))
+          OR EXISTS (SELECT 1 FROM @recent r WHERE r.Dian=zd.dian AND r.DanHao=hz.FaYangDingDanHao))
           AND LTRIM(RTRIM(ISNULL(CAST(hz.DaoRuRen AS NVARCHAR(200)), ''))) <> ''
           AND ISNULL(hz.FaYangDingDanHao, '') <> ''
           AND CHARINDEX('57', ISNULL(CAST(hz.FaYangDingDanHao AS NVARCHAR(100)), '')) = 0
           AND CHARINDEX('TKWS', UPPER(ISNULL(CAST(hz.SKU AS NVARCHAR(100)), ''))) = 0
-          AND COALESCE(NULLIF(dd_exact.GenZongHao, ''), dd_order.GenZongHao, '') <> ''
         ORDER BY hz.DaoRuRen ASC, hz.ID DESC
     """) or []
     columns = [
@@ -96,9 +71,6 @@ def load_yesterday_tracking_records(now_dt=None, query_fn=sf_db):
         "DaoRuRen",
         "DaoRuShiJian",
         "FaYangDingDanHao",
-        "GenZongHao",
-        "fahuoshijian",
-        "kefubeizhu",
     ]
     records = []
     for row in rows:
@@ -114,6 +86,10 @@ def load_yesterday_tracking_records(now_dt=None, query_fn=sf_db):
             }
         else:
             continue
+        records.append(item)
+    filled = fill_tracking(records, query_fn)
+    records = []
+    for item in filled:
         importer = _normalize_importer_name(item.get("DaoRuRen"))
         tracking_no = str(item.get("GenZongHao") or "").strip()
         if not importer or not tracking_no:
@@ -158,7 +134,7 @@ def build_tracking_messages(importer, records, target_date, batch_size=DEFAULT_B
         lines = [
             f"【客服跟踪号通知｜{date_text}】{batch_tip}",
             "",
-            f"{importer}，你前一天导入的 {len(items)} 条记录已有跟踪号：",
+            f"{importer}，以下 {len(items)} 条记录已有关联的跟踪号：",
             "",
         ]
         for index, item in enumerate(batch, start=batch_index * safe_batch_size + 1):

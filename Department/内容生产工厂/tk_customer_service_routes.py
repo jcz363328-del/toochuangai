@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .tk_tracking import fill_tracking
+
 
 DEFAULT_PAGE_SIZE = 100
 
@@ -524,89 +526,6 @@ def _tk_parse_order_nos_from_request(*, request):
     return result
 
 
-def _tk_customer_service_join_key(value):
-    return str(value or '').strip().upper()
-
-
-def _tk_customer_service_fill_complete_tracking_numbers(
-    items,
-    query_fn,
-    *,
-    _tk_customer_service_join_key,
-):
-    """Replace aggregate placeholders with every distinct available tracking number.
-
-    Tracking belongs to the shipment order for display purposes. Show every
-    non-empty tracking number found for that order, even when Saihu converted the
-    SKU or the order was shipped in multiple packages.
-    """
-    if not items:
-        return items
-
-    order_values = {}
-    for item in items:
-        raw_order = str(item.get('FaYangDingDanHao') or '').strip()
-        order_key = _tk_customer_service_join_key(raw_order)
-        if raw_order and order_key not in order_values:
-            order_values[order_key] = raw_order
-    if not order_values:
-        return items
-
-    order_tracks = {}
-
-    def add_tracking(mapping, key, tracking_no):
-        values = mapping.setdefault(key, [])
-        normalized = _tk_customer_service_join_key(tracking_no)
-        if normalized and all(
-            _tk_customer_service_join_key(existing) != normalized
-            for existing in values
-        ):
-            values.append(tracking_no)
-
-    raw_orders = list(order_values.values())
-    batch_size = 400
-    for start in range(0, len(raw_orders), batch_size):
-        batch = raw_orders[start:start + batch_size]
-        in_clause = ', '.join(
-            "N'" + value.replace("'", "''") + "'"
-            for value in batch
-        )
-        rows = query_fn(f"""
-            SELECT DanHao, SKU, GenZongHao
-            FROM TK_DingDan_shouhou WITH (NOLOCK)
-            WHERE DanHao IN ({in_clause})
-              AND LTRIM(RTRIM(ISNULL(CAST(GenZongHao AS NVARCHAR(500)), ''))) <> ''
-            ORDER BY ID ASC
-        """) or []
-        for row in rows:
-            if isinstance(row, dict):
-                order_no = row.get('DanHao') if 'DanHao' in row else row.get('danhao')
-                sku = row.get('SKU') if 'SKU' in row else row.get('sku')
-                tracking_no = (
-                    row.get('GenZongHao')
-                    if 'GenZongHao' in row
-                    else row.get('genzonghao')
-                )
-            elif isinstance(row, (list, tuple)):
-                order_no = row[0] if len(row) > 0 else ''
-                sku = row[1] if len(row) > 1 else ''
-                tracking_no = row[2] if len(row) > 2 else ''
-            else:
-                continue
-            order_key = _tk_customer_service_join_key(order_no)
-            tracking_text = str(tracking_no or '').strip()
-            if not order_key or not tracking_text:
-                continue
-            add_tracking(order_tracks, order_key, tracking_text)
-
-    for item in items:
-        order_key = _tk_customer_service_join_key(item.get('FaYangDingDanHao'))
-        tracking_values = order_tracks.get(order_key)
-        if tracking_values:
-            item['GenZongHao'] = ' / '.join(tracking_values)
-    return items
-
-
 def _tk_customer_service_filter_sql(
     start_date,
     end_date,
@@ -614,11 +533,17 @@ def _tk_customer_service_filter_sql(
     importer_names=None,
     order_nos=None,
 ):
-    start_safe = start_date.replace("'", "''")
-    end_safe = end_date.replace("'", "''")
     shop_names = shop_names or []
     importer_names = importer_names or []
-    order_nos = order_nos or []
+    order_nos = [str(v).strip() for v in order_nos or [] if v and str(v).strip()]
+    date_filter = ""
+    if not order_nos:
+        start_safe = start_date.replace("'", "''")
+        end_safe = end_date.replace("'", "''")
+        date_filter = f"""
+            AND hz.DaoRuShiJian >= CONVERT(date, '{start_safe}', 23)
+            AND hz.DaoRuShiJian < DATEADD(day, 1, CONVERT(date, '{end_safe}', 23))
+        """
     shop_filter = ""
     importer_filter = ""
     order_filter = ""
@@ -648,13 +573,12 @@ def _tk_customer_service_filter_sql(
         for s in order_nos:
             s_safe = str(s).replace("'", "''")
             conds.append(
-                f"CHARINDEX('{s_safe}', ISNULL(CAST(hz.FaYangDingDanHao AS NVARCHAR(100)), '')) > 0"
+                f"CHARINDEX(N'{s_safe}', ISNULL(CAST(hz.FaYangDingDanHao AS NVARCHAR(100)), '')) > 0"
             )
         order_filter = " AND (" + " OR ".join(conds) + ")"
     return f"""
-        hz.DaoRuShiJian >= CONVERT(date, '{start_safe}', 23)
-        AND hz.DaoRuShiJian < DATEADD(day, 1, CONVERT(date, '{end_safe}', 23))
-        AND ISNULL(hz.FaYangDingDanHao, '') <> ''
+        ISNULL(hz.FaYangDingDanHao, '') <> ''
+        {date_filter}
         AND CHARINDEX('57', ISNULL(CAST(hz.FaYangDingDanHao AS NVARCHAR(100)), '')) = 0
         AND CHARINDEX('TKWS', UPPER(ISNULL(CAST(hz.SKU AS NVARCHAR(100)), ''))) = 0
         {shop_filter}
@@ -704,11 +628,12 @@ def _tk_customer_service_query_total(
 def _tk_customer_service_query_shops(
     start_date,
     end_date,
+    order_nos=None,
     *,
     _tk_customer_service_filter_sql,
     sf_db,
 ):
-    where_sql = _tk_customer_service_filter_sql(start_date, end_date)
+    where_sql = _tk_customer_service_filter_sql(start_date, end_date, order_nos=order_nos)
     rows = sf_db(f"""
         SELECT DISTINCT LTRIM(RTRIM(CAST(zd.dian AS NVARCHAR(100)))) AS dian
         FROM TK_WangHong_HeZuo hz
@@ -759,128 +684,19 @@ def _tk_customer_service_query_rows(
         safe_page_size = max(int(page_size), 1)
         offset = (safe_page - 1) * safe_page_size
         pagination_sql = f"OFFSET {offset} ROWS FETCH NEXT {safe_page_size} ROWS ONLY"
-    after_sale_exact_page_filter = ""
-    after_sale_order_page_filter = ""
-    if page is not None:
-        after_sale_exact_page_filter = """
-            WHERE EXISTS (
-                SELECT 1
-                FROM page_rows
-                WHERE sh.DanHao = page_rows.FaYangDingDanHao
-                  AND sh.SKU = page_rows.SKU
-            )
-        """
-        after_sale_order_page_filter = """
-            AND EXISTS (
-                SELECT 1
-                FROM page_rows
-                WHERE sh.DanHao = page_rows.FaYangDingDanHao
-            )
-        """
-    after_sale_exact_sql = f"""
-            SELECT
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(sh.DanHao AS NVARCHAR(100)), '')))) AS join_danhao,
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(sh.SKU AS NVARCHAR(100)), '')))) AS join_sku,
-                MAX(ISNULL(sh.GenZongHao, '')) AS GenZongHao,
-                MAX(ISNULL(sh.kefubeizhu, '')) AS kefubeizhu,
-                MAX(sh.fahuoshijian) AS fahuoshijian
-            FROM TK_DingDan_shouhou sh
-            {after_sale_exact_page_filter}
-            GROUP BY
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(sh.DanHao AS NVARCHAR(100)), '')))),
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(sh.SKU AS NVARCHAR(100)), ''))))
+    # 先分页，再按这一页的订单批量读取两种物流来源。导出不分页。
+    sql = f"""
+        SELECT hz.SKU, zl.wanghongdizhi, zd.dian, hz.ID, hz.DaoRuRen,
+               hz.DaoRuShiJian, hz.FaYangDingDanHao
+        FROM TK_WangHong_HeZuo hz
+        LEFT JOIN TK_WangHong_ZiLiao zl ON hz.BianHao = zl.BianHao
+        LEFT JOIN ZiDian zd ON hz.SKU = zd.SKU
+        WHERE {where_sql}
+        ORDER BY hz.ID DESC, hz.SKU ASC, hz.FaYangDingDanHao ASC
+        {pagination_sql}
     """
-    # Some Saihu sample/after-sale rows use a converted SKU while retaining the
-    # same order-level tracking number. Fall back by order whenever a non-empty
-    # tracking number exists; the final fill step expands multi-package orders to
-    # every distinct tracking number.
-    after_sale_order_sql = f"""
-            SELECT
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(sh.DanHao AS NVARCHAR(100)), '')))) AS join_danhao,
-                MAX(LTRIM(RTRIM(ISNULL(CAST(sh.GenZongHao AS NVARCHAR(500)), '')))) AS GenZongHao,
-                MAX(sh.fahuoshijian) AS fahuoshijian
-            FROM TK_DingDan_shouhou sh
-            WHERE LTRIM(RTRIM(ISNULL(CAST(sh.GenZongHao AS NVARCHAR(500)), ''))) <> ''
-            {after_sale_order_page_filter}
-            GROUP BY
-                UPPER(LTRIM(RTRIM(ISNULL(CAST(sh.DanHao AS NVARCHAR(100)), ''))))
-    """
-    if page is not None:
-        # Page the filtered cooperation rows before joining the aggregated after-sale
-        # table. This keeps the expensive join limited to the 100 visible rows.
-        sql = f"""
-            WITH page_rows AS (
-                SELECT
-                    hz.SKU,
-                    zl.wanghongdizhi,
-                    zd.dian,
-                    hz.ID,
-                    hz.DaoRuRen,
-                    hz.DaoRuShiJian,
-                    hz.FaYangDingDanHao
-                FROM TK_WangHong_HeZuo hz
-                LEFT JOIN TK_WangHong_ZiLiao zl
-                    ON hz.BianHao = zl.BianHao
-                LEFT JOIN ZiDian zd
-                    ON hz.SKU = zd.SKU
-                WHERE {where_sql}
-                ORDER BY hz.ID DESC, hz.SKU ASC, hz.FaYangDingDanHao ASC
-                {pagination_sql}
-            )
-            SELECT
-                page_rows.SKU,
-                page_rows.wanghongdizhi,
-                page_rows.dian,
-                page_rows.ID,
-                page_rows.DaoRuRen,
-                page_rows.DaoRuShiJian,
-                page_rows.FaYangDingDanHao,
-                COALESCE(NULLIF(dd_exact.GenZongHao, ''), dd_order.GenZongHao, '') AS GenZongHao,
-                dd_exact.kefubeizhu,
-                CASE
-                    WHEN NULLIF(dd_exact.GenZongHao, '') IS NOT NULL THEN dd_exact.fahuoshijian
-                    ELSE dd_order.fahuoshijian
-                END AS fahuoshijian
-            FROM page_rows
-            LEFT JOIN ({after_sale_exact_sql}) dd_exact
-                ON UPPER(LTRIM(RTRIM(ISNULL(CAST(page_rows.FaYangDingDanHao AS NVARCHAR(100)), '')))) = dd_exact.join_danhao
-               AND UPPER(LTRIM(RTRIM(ISNULL(CAST(page_rows.SKU AS NVARCHAR(100)), '')))) = dd_exact.join_sku
-            LEFT JOIN ({after_sale_order_sql}) dd_order
-                ON UPPER(LTRIM(RTRIM(ISNULL(CAST(page_rows.FaYangDingDanHao AS NVARCHAR(100)), '')))) = dd_order.join_danhao
-            ORDER BY page_rows.ID DESC, page_rows.SKU ASC, page_rows.FaYangDingDanHao ASC
-        """
-    else:
-        # Export intentionally remains unpaged so users still receive all matching rows.
-        sql = f"""
-            SELECT
-                hz.SKU,
-                zl.wanghongdizhi,
-                zd.dian,
-                hz.ID,
-                hz.DaoRuRen,
-                hz.DaoRuShiJian,
-                hz.FaYangDingDanHao,
-                COALESCE(NULLIF(dd_exact.GenZongHao, ''), dd_order.GenZongHao, '') AS GenZongHao,
-                dd_exact.kefubeizhu,
-                CASE
-                    WHEN NULLIF(dd_exact.GenZongHao, '') IS NOT NULL THEN dd_exact.fahuoshijian
-                    ELSE dd_order.fahuoshijian
-                END AS fahuoshijian
-            FROM TK_WangHong_HeZuo hz
-            LEFT JOIN TK_WangHong_ZiLiao zl
-                ON hz.BianHao = zl.BianHao
-            LEFT JOIN ZiDian zd
-                ON hz.SKU = zd.SKU
-            LEFT JOIN ({after_sale_exact_sql}) dd_exact
-                ON UPPER(LTRIM(RTRIM(ISNULL(CAST(hz.FaYangDingDanHao AS NVARCHAR(100)), '')))) = dd_exact.join_danhao
-               AND UPPER(LTRIM(RTRIM(ISNULL(CAST(hz.SKU AS NVARCHAR(100)), '')))) = dd_exact.join_sku
-            LEFT JOIN ({after_sale_order_sql}) dd_order
-                ON UPPER(LTRIM(RTRIM(ISNULL(CAST(hz.FaYangDingDanHao AS NVARCHAR(100)), '')))) = dd_order.join_danhao
-            WHERE {where_sql}
-            ORDER BY hz.ID DESC, hz.SKU ASC, hz.FaYangDingDanHao ASC
-        """
     rows = sf_db(sql) or []
-    cols = ['SKU', 'wanghongdizhi', 'dian', 'ID', 'DaoRuRen', 'DaoRuShiJian', 'FaYangDingDanHao', 'GenZongHao', 'kefubeizhu', 'fahuoshijian']
+    cols = ['SKU', 'wanghongdizhi', 'dian', 'ID', 'DaoRuRen', 'DaoRuShiJian', 'FaYangDingDanHao']
     items = []
     for r in rows:
         if isinstance(r, dict):
@@ -899,6 +715,15 @@ def _tk_customer_service_query_rows(
             import_tail = import_user.split('@')[-1].strip()
             if import_tail:
                 item['DaoRuRen'] = import_tail
+        t_import = item.get('DaoRuShiJian')
+        if isinstance(t_import, datetime):
+            item['DaoRuShiJian'] = t_import.strftime('%Y-%m-%d %H:%M:%S')
+        else:
+            item['DaoRuShiJian'] = '' if t_import is None else str(t_import)
+        item['fahuoshijian'] = ''
+        items.append(item)
+    _tk_customer_service_fill_complete_tracking_numbers(items)
+    for item in items:
         if not (item.get('kefubeizhu') or '').strip():
             id_text = '' if item.get('ID') is None else str(item.get('ID')).strip()
             importer_text = (item.get('DaoRuRen') or '').strip()
@@ -908,18 +733,24 @@ def _tk_customer_service_query_rows(
             if importer_text:
                 fallback_parts.append(f"导入人:{importer_text}")
             item['kefubeizhu'] = ' '.join(fallback_parts)
-        t_import = item.get('DaoRuShiJian')
-        if isinstance(t_import, datetime):
-            item['DaoRuShiJian'] = t_import.strftime('%Y-%m-%d %H:%M:%S')
-        else:
-            item['DaoRuShiJian'] = '' if t_import is None else str(t_import)
-        t_ship = item.get('fahuoshijian')
-        if isinstance(t_ship, datetime):
-            item['fahuoshijian'] = t_ship.strftime('%Y-%m-%d %H:%M:%S')
-        else:
-            item['fahuoshijian'] = '' if t_ship is None else str(t_ship)
-        items.append(item)
-    return _tk_customer_service_fill_complete_tracking_numbers(items)
+    return items
+
+
+def _search_dates(request, order_nos, datetime, timedelta):
+    """订单号查询覆盖所有导入日期，空白输入仍使用普通日期范围。"""
+    if order_nos:
+        return None, None
+    default_day = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
+    start = (request.args.get('start_date') or default_day).strip()
+    end = (request.args.get('end_date') or default_day).strip()
+    try:
+        first = datetime.strptime(start, '%Y-%m-%d')
+        last = datetime.strptime(end, '%Y-%m-%d')
+    except ValueError:
+        raise ValueError('日期格式错误，应为YYYY-MM-DD') from None
+    if first > last:
+        raise ValueError('开始日期不能晚于结束日期')
+    return first.strftime('%Y-%m-%d'), last.strftime('%Y-%m-%d')
 
 
 def api_tk_customer_service_list(
@@ -936,9 +767,6 @@ def api_tk_customer_service_list(
     timedelta,
 ):
     try:
-        default_day = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-        start_date = (request.args.get('start_date') or default_day).strip()
-        end_date = (request.args.get('end_date') or default_day).strip()
         try:
             page = max(int(request.args.get('page') or 1), 1)
         except (TypeError, ValueError):
@@ -948,12 +776,9 @@ def api_tk_customer_service_list(
         importer_names = _tk_parse_importers_from_request()
         order_nos = _tk_parse_order_nos_from_request()
         try:
-            datetime.strptime(start_date, '%Y-%m-%d')
-            datetime.strptime(end_date, '%Y-%m-%d')
-        except Exception:
-            return jsonify({'success': False, 'message': '日期格式错误，应为YYYY-MM-DD'}), 400
-        if start_date > end_date:
-            return jsonify({'success': False, 'message': '开始日期不能晚于结束日期'}), 400
+            start_date, end_date = _search_dates(request, order_nos, datetime, timedelta)
+        except ValueError as exc:
+            return jsonify({'success': False, 'message': str(exc)}), 400
         total = _tk_customer_service_query_total(
             start_date,
             end_date,
@@ -993,17 +818,12 @@ def api_tk_customer_service_shops(
     timedelta,
 ):
     try:
-        default_day = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-        start_date = (request.args.get('start_date') or default_day).strip()
-        end_date = (request.args.get('end_date') or default_day).strip()
+        order_nos = _tk_parse_order_nos_from_request(request=request)
         try:
-            datetime.strptime(start_date, '%Y-%m-%d')
-            datetime.strptime(end_date, '%Y-%m-%d')
-        except Exception:
-            return jsonify({'success': False, 'message': '日期格式错误，应为YYYY-MM-DD'}), 400
-        if start_date > end_date:
-            return jsonify({'success': False, 'message': '开始日期不能晚于结束日期'}), 400
-        shops = _tk_customer_service_query_shops(start_date, end_date)
+            start_date, end_date = _search_dates(request, order_nos, datetime, timedelta)
+        except ValueError as exc:
+            return jsonify({'success': False, 'message': str(exc)}), 400
+        shops = _tk_customer_service_query_shops(start_date, end_date, order_nos=order_nos)
         return jsonify({'success': True, 'shops': shops})
     except Exception as e:
         return jsonify({'success': False, 'message': f'获取店铺列表失败: {str(e)}'}), 500
@@ -1174,19 +994,13 @@ def api_tk_customer_service_export(
     sf_db=None,
 ):
     try:
-        default_day = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-        start_date = (request.args.get('start_date') or default_day).strip()
-        end_date = (request.args.get('end_date') or default_day).strip()
         shop_names = _tk_parse_shop_names_from_request()
         importer_names = _tk_parse_importers_from_request()
         order_nos = _tk_parse_order_nos_from_request()
         try:
-            datetime.strptime(start_date, '%Y-%m-%d')
-            datetime.strptime(end_date, '%Y-%m-%d')
-        except Exception:
-            return jsonify({'success': False, 'message': '日期格式错误，应为YYYY-MM-DD'}), 400
-        if start_date > end_date:
-            return jsonify({'success': False, 'message': '开始日期不能晚于结束日期'}), 400
+            start_date, end_date = _search_dates(request, order_nos, datetime, timedelta)
+        except ValueError as exc:
+            return jsonify({'success': False, 'message': str(exc)}), 400
         items = _tk_customer_service_query_rows(start_date, end_date, shop_names, importer_names, order_nos)
         headers = [
             '*订单号', '*店铺名称', '*sku', '*数量', '*单价', '买家运费', '币种（默认USD）', '买家指定物流', '下单时间', '发货截止时间', '发货仓库', 'IOSS税号', '买家留言',
@@ -1229,7 +1043,8 @@ def api_tk_customer_service_export(
                     sheet.column_dimensions[column[0].column_letter].width = 24
         output.seek(0)
         now_str = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filename = f"TK客服{'MCF' if is_mcf else ''}导出_{start_date}_to_{end_date}_{now_str}.xlsx"
+        scope = '订单号全局搜索' if order_nos else f'{start_date}_to_{end_date}'
+        filename = f"TK客服{'MCF' if is_mcf else ''}导出_{scope}_{now_str}.xlsx"
         return send_file(
             output,
             as_attachment=True,
@@ -1255,28 +1070,23 @@ def api_tk_customer_service_update_note(
             return jsonify({'success': False, 'message': '发样订单号不能为空'}), 400
         if not sku:
             return jsonify({'success': False, 'message': 'SKU不能为空'}), 400
-        order_no_safe = order_no.replace("'", "''")
-        sku_safe = sku.replace("'", "''")
-        note_safe = note.replace("'", "''")
-        upsert_sql = (
-            "IF EXISTS ("
-            "    SELECT 1 FROM TK_DingDan_shouhou "
-            f"    WHERE UPPER(LTRIM(RTRIM(ISNULL(CAST(DanHao AS NVARCHAR(100)), '')))) = UPPER(LTRIM(RTRIM('{order_no_safe}'))) "
-            f"      AND UPPER(LTRIM(RTRIM(ISNULL(CAST(SKU AS NVARCHAR(100)), '')))) = UPPER(LTRIM(RTRIM('{sku_safe}')))"
-            ") "
-            "BEGIN "
-            "    UPDATE TK_DingDan_shouhou "
-            f"    SET kefubeizhu = '{note_safe}' "
-            f"    WHERE UPPER(LTRIM(RTRIM(ISNULL(CAST(DanHao AS NVARCHAR(100)), '')))) = UPPER(LTRIM(RTRIM('{order_no_safe}'))) "
-            f"      AND UPPER(LTRIM(RTRIM(ISNULL(CAST(SKU AS NVARCHAR(100)), '')))) = UPPER(LTRIM(RTRIM('{sku_safe}'))) "
-            "END "
-            "ELSE "
-            "BEGIN "
-            "    INSERT INTO TK_DingDan_shouhou (DanHao, SKU, kefubeizhu) "
-            f"    VALUES ('{order_no_safe}', '{sku_safe}', '{note_safe}') "
-            "END"
-        )
-        dui_db(upsert_sql)
+        shop = str(data.get('dian') or '').strip()
+        if not shop.isdecimal() or len(shop) > 6 or not int(shop):
+            return jsonify({'success': False, 'message': '缺少有效的店铺，无法保存备注'}), 400
+        if len(note) > 1000:
+            return jsonify({'success': False, 'message': '客服备注最多 1000 字'}), 400
+        dui_db("""
+            IF NOT EXISTS (
+                SELECT 1 FROM TK_WangHong_HeZuo hz JOIN ZiDian zd ON zd.SKU=hz.SKU
+                WHERE hz.FaYangDingDanHao=%s AND hz.SKU=%s AND zd.Dian=%s
+            ) THROW 50001, N'订单与店铺不匹配', 1;
+            UPDATE TK_DingDan_shouhou WITH (UPDLOCK,HOLDLOCK) SET kefubeizhu=%s
+            WHERE Dian=%s AND DanHao=%s AND SKU=%s;
+            IF @@ROWCOUNT=0
+                INSERT INTO TK_DingDan_shouhou (Dian, DanHao, SKU, kefubeizhu)
+                VALUES (%s,%s,%s,%s);
+        """, params=(order_no, sku, int(shop), note, int(shop), order_no, sku,
+                     int(shop), order_no, sku, note))
         return jsonify({'success': True, 'message': '客服备注保存成功'})
     except Exception as e:
         return jsonify({'success': False, 'message': f'更新客服备注失败: {str(e)}'}), 500

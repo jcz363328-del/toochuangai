@@ -14,7 +14,7 @@ NOW = datetime(2026, 7, 29, 11, 30, 0)
 
 
 def _tracking_rows(_sql):
-    return [
+    rows = [
         (
             "SKU-1",
             "83",
@@ -49,6 +49,11 @@ def _tracking_rows(_sql):
             "",
         ),
     ]
+    if "TK_DingDan_shouhou" in _sql:
+        return [(r[5],r[0],r[6],r[1],r[7],r[8],0,0) for r in rows] + [
+            ("ORDER-1", "SKU-1", "OTHER-SHOP", "88", None, "", 1, 0),
+            ("ORDER-1", None, "MCF-1", "83", None, "", 1, 0)]
+    return [r[:6] for r in rows]
 
 
 class FakeMessageService:
@@ -87,11 +92,11 @@ class TkCustomerServiceReminderTests(unittest.TestCase):
         self.assertEqual(records[0]["DaoRuRen"], "张三")
         self.assertIn("2026-07-28", captured[0])
         self.assertIn("2026-07-29", captured[0])
-        self.assertIn("GenZongHao", captured[0])
-        self.assertIn("<> ''", captured[0])
-        self.assertIn("dd_exact.GenZongHao", captured[0])
-        self.assertIn("dd_order.GenZongHao", captured[0])
-        self.assertIn("HAVING COUNT(DISTINCT", captured[0])
+        self.assertEqual(records[0]["GenZongHao"], "TRACK-1 / MCF-1")
+        self.assertIn("r.Dian=zd.dian", captured[0])
+        self.assertIn("b.DaoRuShiJian >=", captured[0])
+        self.assertIn("GenZongHao", captured[1])
+        self.assertIn("HAVING COUNT(DISTINCT zd.Dian)=1", captured[1])
         self.assertIn("hz.DaoRuShiJian >=", captured[0])
         self.assertIn("hz.DaoRuShiJian <", captured[0])
 

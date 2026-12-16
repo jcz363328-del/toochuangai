@@ -89,6 +89,7 @@ import core.dashboard_routes as _dashboard_routes
 import Department.内容生产工厂.tk_invite_monitor_routes as _tk_invite_monitor_routes
 import Department.内容生产工厂.tk_dashboard_routes as _tk_dashboard_routes
 import Department.内容生产工厂.tk_customer_service_routes as _tk_customer_service_routes
+from Department.内容生产工厂.tk_mcf_routes import make_blueprint as make_tk_mcf_blueprint
 import shared_modules.reports.report_analysis_routes as _report_analysis_routes
 import integrations.feishu.session_identity as _feishu_session_identity
 import shared_modules.reports.feishu_documents as _report_feishu_documents
@@ -1654,6 +1655,7 @@ app.register_blueprint(bd_metrics_bp)
 app.register_blueprint(seedance_web_bp, url_prefix="/seedance-web")
 app.register_blueprint(yangban_inventory_bp)
 app.register_blueprint(tk_gmv_authorization_bp)
+app.register_blueprint(make_tk_mcf_blueprint(require_permission))
 
 
 def get_message_service():
@@ -4596,16 +4598,8 @@ def _tk_parse_order_nos_from_request():
 _TK_CUSTOMER_SERVICE_PAGE_SIZE = _tk_customer_service_routes.DEFAULT_PAGE_SIZE
 
 
-def _tk_customer_service_join_key(value):
-    return _tk_customer_service_routes._tk_customer_service_join_key(value)
-
-
 def _tk_customer_service_fill_complete_tracking_numbers(items, query_fn=sf_db):
-    return _tk_customer_service_routes._tk_customer_service_fill_complete_tracking_numbers(
-        items,
-        query_fn,
-        _tk_customer_service_join_key=_tk_customer_service_join_key,
-    )
+    return _tk_customer_service_routes.fill_tracking(items, query_fn)
 
 
 def _tk_customer_service_filter_sql(start_date, end_date, shop_names=None, importer_names=None, order_nos=None):
@@ -4630,10 +4624,11 @@ def _tk_customer_service_query_total(start_date, end_date, shop_names=None, impo
     )
 
 
-def _tk_customer_service_query_shops(start_date, end_date):
+def _tk_customer_service_query_shops(start_date, end_date, order_nos=None):
     return _tk_customer_service_routes._tk_customer_service_query_shops(
         start_date,
         end_date,
+        order_nos=order_nos,
         _tk_customer_service_filter_sql=_tk_customer_service_filter_sql,
         sf_db=sf_db,
     )

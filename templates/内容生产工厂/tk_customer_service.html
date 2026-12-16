@@ -3,266 +3,241 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TK客服</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <style>
-        :root { --ink:#18181b; --muted:#71717a; --line:#e4e4e7; --soft:#f7f7f8; --surface:#fff; }
-        body { background:var(--soft); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; }
-        .app-nav { min-height:54px; background:var(--surface); border-bottom:1px solid var(--line); }
-        .app-nav .navbar-brand { color:var(--ink); font-size:15px; font-weight:650; letter-spacing:-0.01em; }
-        .app-nav .nav-link { color:var(--muted); font-size:13px; }
-        .app-nav .nav-link:hover { color:var(--ink); }
-        .page-container { width:calc(100vw - 32px); max-width:none; padding:0; }
-        .header-card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
-        .page-title { font-size:18px; font-weight:650; letter-spacing:-0.02em; }
-        .page-subtitle { margin-top:3px; color:var(--muted); font-size:12px; }
-        .table-wrap { background:var(--surface); border:1px solid var(--line); border-radius:12px; margin:12px 0 18px; overflow:hidden; }
-        .table-responsive { max-height:calc(100vh - 280px); min-height:260px; }
-        .table { table-layout: fixed; margin-bottom: 0; }
-        .table thead { position:sticky; top:0; z-index:5; }
-        .table thead th { white-space:nowrap; background:#fafafa; color:#52525b; font-size:11px; font-weight:650; padding:9px 8px; border-top:0; }
-        .table tbody td { vertical-align:middle; font-size:12px; padding:8px; color:#27272a; }
-        .table td, .table th { border-color:#ededf0; }
-        .table tbody tr:hover { background:#fafafa; }
-        .form-label { margin-bottom:5px; color:#52525b; font-size:11px; font-weight:600; }
-        .form-control { min-height:36px; border-color:#d4d4d8; border-radius:8px; font-size:12px; box-shadow:none !important; }
-        .form-control:focus { border-color:#71717a; }
-        .note-input { min-width:160px; min-height:30px; border-radius:7px; }
-        .status-tip { color:var(--muted); font-size:12px; }
-        .action-btn { min-height:36px; border-radius:8px; padding:7px 14px; font-size:12px; font-weight:600; white-space:nowrap; }
-        .ios-save-btn { border:1px solid #d4d4d8; border-radius:7px; background:#fff; color:#27272a; padding:4px 9px; font-size:11px; font-weight:600; white-space:nowrap; }
-        .ios-save-btn:hover { border-color:#a1a1aa; background:#f4f4f5; color:#18181b; }
-        .cell-wrap { word-break: break-word; line-height:1.35; }
-        .multiselect { position: relative; }
-        .multiselect .dropdown-toggle-shop { width:100%; display:flex; align-items:center; justify-content:space-between; padding:8px 10px; border:1px solid #d4d4d8; border-radius:8px; background:#fff; cursor:pointer; height:36px; box-sizing:border-box; color:#3f3f46; font-size:12px; }
-        .multiselect .dropdown-panel { position:absolute; top:40px; left:0; right:0; background:#fff; border:1px solid #d4d4d8; border-radius:8px; box-shadow:0 12px 24px rgba(0,0,0,0.08); padding:8px; display:none; z-index:15; max-height:240px; overflow:auto; }
-        .multiselect .tags { display:none; }
-        .multiselect .shop-row { display:flex; align-items:center; gap:8px; padding:5px 3px; font-size:12px; }
-        .multiselect .select-all { display:flex; align-items:center; justify-content:flex-start; gap:6px; margin-bottom:6px; font-size:12px; }
-        .multiselect #selectAll { width:14px; height:14px; transform: scale(0.85); transform-origin: center; }
-        .multiselect .shop-item { width:14px; height:14px; transform: scale(0.85); transform-origin: center; }
-        .pagination-bar { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:52px; padding:9px 12px; border-top:1px solid var(--line); background:#fff; }
-        .pagination-meta { color:var(--muted); font-size:12px; white-space:nowrap; }
-        .pagination-controls { display:flex; align-items:center; gap:4px; }
-        .page-btn { min-width:32px; height:32px; border:1px solid transparent; border-radius:7px; background:transparent; color:#52525b; font-size:12px; }
-        .page-btn:hover:not(:disabled) { background:#f4f4f5; color:#18181b; }
-        .page-btn.active { background:#18181b; color:#fff; }
-        .page-btn:disabled { color:#c4c4ca; cursor:not-allowed; }
-        .empty-state { height:180px; vertical-align:middle !important; color:#a1a1aa !important; }
-        .col-sku { width:70px; }
-        .col-address { width:300px; }
-        .col-shop { width:46px; }
-        .col-id { width:54px; }
-        .col-importer { width:88px; }
-        .col-import-time { width:150px; }
-        .col-order { width:175px; }
-        .col-track { width:190px; }
-        .col-note { width:210px; }
-        .col-ship-time { width:140px; }
-        .col-action { width:68px; text-align:center; }
-        @media (max-width: 768px) {
-            .page-container { width:calc(100vw - 16px); }
-            .table-responsive { max-height:none; }
-            .pagination-bar { align-items:flex-start; flex-direction:column; gap:8px; }
-        }
-    </style>
+    <title>客服订单 - 图创AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='tk_customer_service/orders.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='tk_customer_service/mcf.css') }}">
 </head>
 <body>
-    <nav class="navbar navbar-expand app-nav">
-        <div class="container">
-            <a class="navbar-brand" href="{{ url_for('dashboard') }}">
-                图创AI
-            </a>
-            <div class="navbar-nav ms-auto">
-                <a class="nav-link" href="{{ url_for('tk_project') }}">
-                    内容生产工厂
-                </a>
-                <a class="nav-link" href="{{ url_for('dashboard') }}">
-                    首页
-                </a>
-            </div>
-        </div>
+    <nav class="app-nav" aria-label="页面导航">
+        <a class="brand" href="{{ url_for('dashboard') }}">
+            <svg width="27" height="27" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                <rect width="28" height="28" rx="8" fill="currentColor"/>
+                <path d="M6 9.5 14 5l8 4.5-8 4.6-8-4.6Z" fill="white"/>
+                <path d="m6 14 8 4.6 8-4.6m-16 4.5 8 4.6 8-4.6" stroke="white" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+            </svg>
+            图创AI
+        </a>
+        <a href="{{ url_for('tk_project') }}">内容生产工厂</a>
+        <span class="crumb"><i aria-hidden="true" class="fas fa-angle-right"></i> 客服订单</span>
+        <a href="{{ url_for('dashboard') }}" class="home"><i aria-hidden="true" class="fas fa-house"></i> 返回首页</a>
     </nav>
 
-    <div class="container-fluid page-container">
-        <div class="header-card">
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <div>
-                    <div class="page-title">客服订单</div>
-                    <div class="page-subtitle">每页展示 100 条，修改备注后单独保存</div>
-                </div>
-                <div class="status-tip" id="statusText">准备加载数据</div>
+    <main class="workspace">
+        <div class="page-heading">
+            <div class="title-group">
+                <h1>客服订单</h1>
+                <span id="statusText" role="status">正在加载…</span>
             </div>
-            <div class="row g-2 mt-1">
-                <div class="col-md-2">
-                    <label class="form-label">开始日期</label>
-                    <input id="startDate" type="date" class="form-control" value="{{ start_date }}">
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">结束日期</label>
-                    <input id="endDate" type="date" class="form-control" value="{{ end_date }}">
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">店铺筛选</label>
-                    <div id="shopMultiselect" class="multiselect">
-                        <div class="dropdown-toggle-shop" onclick="openShopPanel()">
-                            <span>选择店铺</span>
-                            <i class="fas fa-chevron-down"></i>
-                        </div>
-                        <div id="shopPanel" class="dropdown-panel">
-                            <label class="select-all">
-                                <input type="checkbox" id="selectAll" onchange="toggleSelectAll(this)">
-                                <span>全选</span>
-                            </label>
-                            <div id="shopsList"></div>
-                        </div>
-                        <div id="shopTags" class="tags"></div>
-                    </div>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">导入人筛选</label>
-                    <input id="importerFilter" type="text" class="form-control" placeholder="支持多个，逗号分隔">
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">发样订单号</label>
-                    <input id="orderNoFilter" type="text" class="form-control" placeholder="支持多个，逗号分隔">
-                </div>
-                <div class="col-md-1 d-flex align-items-end">
-                    <button id="searchButton" class="btn btn-dark action-btn w-100" onclick="applyFilters()">查询</button>
-                </div>
-                <div class="col-md-1 d-flex flex-column justify-content-end gap-2">
-                    <button class="btn btn-outline-secondary action-btn w-100" onclick="exportExcel()">导出</button>
-                    <button class="btn btn-outline-primary action-btn w-100" onclick="exportExcel('mcf')">MCF导出</button>
-                </div>
+            <div class="actions">
+                <button id="mcfHistory" class="btn quiet" type="button"><i aria-hidden="true" class="fas fa-clock-rotate-left"></i>导入记录</button>
+                <button class="btn" type="button" onclick="exportExcel()"><i aria-hidden="true" class="fas fa-download"></i>导出</button>
+                <button class="btn" type="button" onclick="exportExcel('mcf')"><i aria-hidden="true" class="far fa-file-excel"></i>MCF 导出</button>
+                <button id="mcfOpen" class="btn primary" type="button"><i aria-hidden="true" class="fas fa-arrow-up-from-bracket"></i>导入跟踪号</button>
             </div>
         </div>
-
+        <form id="filters" class="filters" novalidate>
+            <div class="field search-field">
+                <label for="orderNoFilter">发样订单号 <span class="scope" id="searchScope">全局搜索</span></label>
+                <div class="control">
+                    <i aria-hidden="true" class="fas fa-magnifying-glass"></i>
+                    <input id="orderNoFilter" type="search" placeholder="输入订单号，多个用逗号分隔" autocomplete="off">
+                </div>
+            </div>
+            <div class="field">
+                <label for="startDate">导入日期</label>
+                <div class="control dates">
+                    <input id="startDate" type="date" aria-label="开始日期" value="{{ start_date }}">
+                    <span>至</span>
+                    <input id="endDate" type="date" aria-label="结束日期" value="{{ end_date }}">
+                    <span class="all-dates"><i aria-hidden="true" class="far fa-calendar"></i> 全部日期</span>
+                </div>
+            </div>
+            <div id="shopMultiselect" class="field multiselect">
+                <label for="shopToggle">店铺</label>
+                <button id="shopToggle" class="control" type="button" aria-expanded="false" aria-controls="shopPanel">
+                    <span>全部店铺</span><i aria-hidden="true" class="fas fa-chevron-down"></i>
+                </button>
+                <div id="shopPanel" class="dropdown-panel" hidden>
+                    <label class="select-all"><input type="checkbox" id="selectAll" onchange="toggleSelectAll(this)">全选</label>
+                    <div id="shopsList"></div>
+                </div>
+            </div>
+            <div class="field">
+                <label for="importerFilter">导入人</label>
+                <div class="control"><input type="text" id="importerFilter" placeholder="姓名，多个用逗号分隔" autocomplete="off"></div>
+            </div>
+            <div class="actions">
+                <button id="searchButton" class="btn primary" type="submit">查询</button>
+                <button id="resetButton" class="btn" type="button">重置</button>
+            </div>
+        </form>
         <div class="table-wrap">
-            <div class="table-responsive">
-                <table class="table table-bordered table-hover align-middle">
-                    <thead class="table-light">
+            <div class="table-responsive" id="orderScroll">
+                <table class="orders">
+                    <thead>
                         <tr>
-                            <th class="col-sku">SKU</th>
-                            <th class="col-address">网红地址</th>
-                            <th class="col-shop">店铺</th>
-                            <th class="col-id">ID</th>
-                            <th class="col-importer">导入人</th>
-                            <th class="col-import-time">导入时间</th>
                             <th class="col-order">发样订单号</th>
+                            <th class="col-shop">店铺</th>
+                            <th class="col-sku">SKU</th>
                             <th class="col-track">跟踪号</th>
+                            <th class="col-shipped">发货时间</th>
+                            <th class="col-address">达人地址</th>
+                            <th class="col-importer">导入人 / 导入时间</th>
                             <th class="col-note">客服备注</th>
-                            <th class="col-ship-time">发货时间</th>
-                            <th class="col-action">操作</th>
                         </tr>
                     </thead>
-                    <tbody id="tableBody">
-                        <tr><td colspan="11" class="text-center text-muted py-4">正在加载...</td></tr>
-                    </tbody>
+                    <tbody id="tableBody"></tbody>
                 </table>
             </div>
             <div class="pagination-bar">
-                <div class="pagination-meta" id="paginationMeta">每页 100 条</div>
+                <div id="paginationMeta">每页 100 条</div>
                 <div class="pagination-controls">
-                    <button class="page-btn" id="firstPageButton" type="button" onclick="goToPage(1)" aria-label="第一页"><i class="fas fa-angles-left"></i></button>
-                    <button class="page-btn" id="prevPageButton" type="button" onclick="goToPage(currentPage - 1)" aria-label="上一页"><i class="fas fa-angle-left"></i></button>
+                    <button class="page-btn" id="firstPageButton" type="button" onclick="goToPage(1)" aria-label="第一页"><i aria-hidden="true" class="fas fa-angles-left"></i></button>
+                    <button class="page-btn" id="prevPageButton" type="button" onclick="goToPage(currentPage - 1)" aria-label="上一页"><i aria-hidden="true" class="fas fa-angle-left"></i></button>
                     <div class="pagination-controls" id="pageNumbers"></div>
-                    <button class="page-btn" id="nextPageButton" type="button" onclick="goToPage(currentPage + 1)" aria-label="下一页"><i class="fas fa-angle-right"></i></button>
-                    <button class="page-btn" id="lastPageButton" type="button" onclick="goToPage(totalPages)" aria-label="最后一页"><i class="fas fa-angles-right"></i></button>
+                    <button class="page-btn" id="nextPageButton" type="button" onclick="goToPage(currentPage + 1)" aria-label="下一页"><i aria-hidden="true" class="fas fa-angle-right"></i></button>
+                    <button class="page-btn" id="lastPageButton" type="button" onclick="goToPage(totalPages)" aria-label="最后一页"><i aria-hidden="true" class="fas fa-angles-right"></i></button>
                 </div>
             </div>
         </div>
-    </div>
-
+    </main>
+    <div id="toast" role="status" hidden></div>
+    {% include '内容生产工厂/tk_mcf_dialog.html' %}
+    <script defer src="{{ url_for('static', filename='tk_customer_service/mcf.js', v='20261216-shops') }}"></script>
     <script>
         const PAGE_SIZE = 100;
+        const $ = id => document.getElementById(id);
         let rowData = [];
         let selectedShops = [];
         let currentPage = 1;
         let totalPages = 1;
         let totalItems = 0;
-        let activeListRequest = null;
+        let activeListRequest, activeShopRequest, orderTimer, toastTimer;
+        const drafts = new Map();
 
-        function setStatus(text) {
-            const el = document.getElementById('statusText');
-            if (el) el.textContent = text || '';
+        function notify(text, success = true) {
+            const toast = $('toast');
+            toast.textContent = text;
+            toast.classList.toggle('error', !success);
+            toast.hidden = false;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.hidden = true, 2600);
         }
 
-        function tdText(tr, val) {
-            const td = document.createElement('td');
-            td.className = 'cell-wrap';
-            td.textContent = val || '';
-            tr.appendChild(td);
+        function element(tag, text, cls = '') {
+            const node = document.createElement(tag);
+            node.className = cls;
+            node.textContent = text ?? '';
+            return node;
+        }
+
+        function numberWithCopy(value, label) {
+            const line = element('div', '', 'copy-line');
+            const text = element('span', value);
+            const copy = element('button', '', 'copy-btn');
+            copy.type = 'button';
+            copy.title = '复制' + label;
+            copy.setAttribute('aria-label', copy.title);
+            copy.append(element('i', '', 'far fa-copy'));
+            copy.onclick = async () => {
+                try {
+                    await navigator.clipboard.writeText(value);
+                    notify(label + '已复制');
+                } catch {
+                    const range = document.createRange();
+                    range.selectNodeContents(text);
+                    const selection = window.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    notify('已选中' + label + '，请手动复制');
+                }
+            };
+            line.append(text, copy);
+            return line;
+        }
+
+        function noteEditor(row, idx) {
+            const box = element('div', '', 'note-editor');
+            const input = element('input', '', 'note-input');
+            const key = JSON.stringify([row.dian, row.FaYangDingDanHao, row.SKU]);
+            input.id = 'note_' + idx;
+            input.setAttribute('aria-label', '客服备注 ' + row.FaYangDingDanHao);
+            input.maxLength = 1000;
+            const original = row.kefubeizhu || '';
+            input.value = drafts.get(key) ?? original;
+            input.placeholder = '添加备注';
+            const btn = element('button', '保存', 'save-btn');
+            btn.type = 'button';
+            function update() {
+                const changed = input.value !== (row.kefubeizhu || '');
+                if (changed) drafts.set(key, input.value);
+                else drafts.delete(key);
+                btn.disabled = !changed;
+                box.classList.toggle('edited', changed);
+            }
+            input.oninput = update;
+            input.onkeydown = event => {
+                if (event.key === 'Enter' && !event.isComposing) btn.click();
+            };
+            update();
+            btn.onclick = async () => {
+                const val = input.value;
+                btn.disabled = input.disabled = true;
+                try {
+                    const resp = await fetch('/api/tk_customer_service/update_note', {
+                        method:'POST', headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify({FaYangDingDanHao:row.FaYangDingDanHao, dian:row.dian, SKU:row.SKU, kefubeizhu:val})
+                    });
+                    const data = await resp.json();
+                    if (!data.success) throw new Error(data.message || '保存失败');
+                    row.kefubeizhu = val;
+                    notify('备注已保存');
+                } catch (error) {
+                    notify(error.message || '备注保存失败', false);
+                } finally {
+                    input.disabled = false;
+                    update();
+                }
+            };
+            box.append(input, btn);
+            return box;
+        }
+
+        function stateRow(text) {
+            const tr = element('tr');
+            const td = element('td', text, 'empty-state');
+            td.colSpan = 8;
+            tr.append(td);
+            $('tableBody').replaceChildren(tr);
         }
 
         function renderTable(items) {
-            const tbody = document.getElementById('tableBody');
-            tbody.innerHTML = '';
-            if (!Array.isArray(items) || items.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="11" class="text-center empty-state">没有符合条件的数据</td></tr>';
-                return;
-            }
+            if (!items.length) return stateRow('没有符合条件的订单，请调整筛选条件');
+            const fragment = document.createDocumentFragment();
             items.forEach((row, idx) => {
-                const tr = document.createElement('tr');
-                tdText(tr, row.SKU);
-                tdText(tr, row.wanghongdizhi);
-                tdText(tr, row.dian);
-                tdText(tr, row.ID);
-                tdText(tr, row.DaoRuRen);
-                tdText(tr, row.DaoRuShiJian);
-                tdText(tr, row.FaYangDingDanHao);
-                tdText(tr, row.GenZongHao);
-
-                const tdNote = document.createElement('td');
-                const noteInput = document.createElement('input');
-                noteInput.type = 'text';
-                noteInput.className = 'form-control form-control-sm note-input';
-                noteInput.value = row.kefubeizhu || '';
-                noteInput.id = 'note_' + idx;
-                tdNote.appendChild(noteInput);
-                tr.appendChild(tdNote);
-
-                tdText(tr, row.fahuoshijian);
-
-                const tdAction = document.createElement('td');
-                const btn = document.createElement('button');
-                btn.className = 'btn btn-sm ios-save-btn';
-                btn.textContent = '保存';
-                btn.onclick = async function () {
-                    const val = document.getElementById('note_' + idx).value || '';
-                    btn.disabled = true;
-                    try {
-                        const resp = await fetch('/api/tk_customer_service/update_note', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                FaYangDingDanHao: row.FaYangDingDanHao || '',
-                                SKU: row.SKU || '',
-                                kefubeizhu: val
-                            })
-                        });
-                        const data = await resp.json();
-                        if (data.success) {
-                            row.kefubeizhu = val;
-                            setStatus('备注已保存');
-                        } else {
-                            alert(data.message || '保存失败');
-                        }
-                    } catch (e) {
-                        alert('网络错误，保存失败');
-                    } finally {
-                        btn.disabled = false;
-                    }
+                const tr = element('tr');
+                const cell = (text, cls) => {
+                    const td = element('td', text, cls);
+                    tr.append(td);
+                    return td;
                 };
-                tdAction.appendChild(btn);
-                tr.appendChild(tdAction);
-                tbody.appendChild(tr);
+                cell('', 'order').append(numberWithCopy(row.FaYangDingDanHao, '订单号'), element('small', 'ID ' + row.ID));
+                cell().append(element('span', row.dian || '—', 'store'));
+                cell(row.SKU || '—', 'sku');
+                const tracking = cell('', 'track');
+                if (row.GenZongHao) {
+                    row.GenZongHao.split(' / ').forEach(no => tracking.append(numberWithCopy(no, '跟踪号')));
+                } else tracking.append(element('span', '暂无跟踪号', 'pending'));
+                const [day, time] = (row.fahuoshijian || '').split(' ');
+                const shipped = cell(day || '—', 'shipped');
+                if (time) shipped.append(element('small', time));
+                cell(row.wanghongdizhi || '—', 'address');
+                cell(row.DaoRuRen || '—', 'person').append(element('small', row.DaoRuShiJian));
+                cell().append(noteEditor(row, idx));
+                fragment.append(tr);
             });
-        }
-
-        function renderLoading() {
-            const tbody = document.getElementById('tableBody');
-            tbody.innerHTML = '<tr><td colspan="11" class="text-center empty-state">正在加载...</td></tr>';
+            $('tableBody').replaceChildren(fragment);
         }
 
         function renderPagination() {
@@ -290,7 +265,7 @@
             Array.from(visiblePages).sort((a, b) => a - b).forEach(page => {
                 if (previous && page - previous > 1) {
                     const dots = document.createElement('span');
-                    dots.className = 'page-btn d-inline-flex align-items-center justify-content-center';
+                    dots.className = 'page-dots';
                     dots.textContent = '…';
                     pageNumbers.appendChild(dots);
                 }
@@ -306,105 +281,96 @@
         }
 
         function getSelectedShops() {
-            return Array.from(document.querySelectorAll('.shop-item:checked')).map(cb => cb.value);
-        }
-
-        function openShopPanel() {
-            const panel = document.getElementById('shopPanel');
-            if (panel) panel.style.display = 'block';
+            return Array.from(document.querySelectorAll('.shop-item:checked'), cb => cb.value);
         }
 
         function closeShopPanel() {
-            const panel = document.getElementById('shopPanel');
-            if (panel) panel.style.display = 'none';
+            $('shopPanel').hidden = true;
+            $('shopToggle').setAttribute('aria-expanded','false');
         }
 
         function updateShopTags() {
             selectedShops = getSelectedShops();
-            const tagsBox = document.getElementById('shopTags');
-            if (tagsBox) {
-                tagsBox.innerHTML = '';
-                selectedShops.forEach(s => {
-                    const el = document.createElement('span');
-                    el.className = 'tag';
-                    el.textContent = s;
-                    tagsBox.appendChild(el);
-                });
-            }
-            const titleEl = document.querySelector('#shopMultiselect .dropdown-toggle-shop span');
-            if (titleEl) titleEl.textContent = selectedShops.length ? ('已选' + selectedShops.length + '个') : '选择店铺';
-            const selectAll = document.getElementById('selectAll');
-            const allItems = document.querySelectorAll('.shop-item');
-            if (selectAll) selectAll.checked = allItems.length > 0 && selectedShops.length === allItems.length;
+            const total = document.querySelectorAll('.shop-item').length;
+            $('shopToggle').querySelector('span').textContent = selectedShops.length
+                ? selectedShops.length <= 3 ? selectedShops.join('、') : '已选 ' + selectedShops.length + ' 家店铺'
+                : '全部店铺';
+            $('selectAll').checked = total > 0 && selectedShops.length === total;
+            $('selectAll').indeterminate = selectedShops.length > 0 && selectedShops.length < total;
         }
 
         function toggleSelectAll(ele) {
-            const checked = !!(ele && ele.checked);
-            document.querySelectorAll('.shop-item').forEach(cb => { cb.checked = checked; });
+            document.querySelectorAll('.shop-item').forEach(cb => cb.checked = ele.checked);
             updateShopTags();
         }
 
-        async function loadShops() {
-            const startDate = document.getElementById('startDate').value;
-            const endDate = document.getElementById('endDate').value;
-            if (!startDate || !endDate) return;
-            const prevVals = selectedShops.slice();
-            const listBox = document.getElementById('shopsList');
-            const selectAll = document.getElementById('selectAll');
-            try {
-                const url = `/api/tk_customer_service/shops?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`;
-                const resp = await fetch(url);
-                const data = await resp.json();
-                if (!data.success) return;
-                const shops = Array.isArray(data.shops) ? data.shops : [];
-                if (!listBox) return;
-                listBox.innerHTML = '';
-                shops.forEach(shop => {
-                    const label = document.createElement('label');
-                    label.className = 'shop-row';
-                    const cb = document.createElement('input');
-                    cb.type = 'checkbox';
-                    cb.value = shop;
-                    cb.className = 'shop-item';
-                    cb.checked = prevVals.includes(shop);
-                    cb.addEventListener('change', updateShopTags);
-                    const span = document.createElement('span');
-                    span.textContent = shop;
-                    label.appendChild(cb);
-                    label.appendChild(span);
-                    listBox.appendChild(label);
-                });
-                if (selectAll) {
-                    selectAll.checked = shops.length > 0 && shops.every(s => prevVals.includes(s));
-                }
-                updateShopTags();
-            } catch (e) {
-            }
-        }
+        const splitValues = text => [...new Set(text.split(/[,，]/).map(s => s.trim()).filter(Boolean))];
 
         function getFilters() {
-            const startDate = document.getElementById('startDate').value;
-            const endDate = document.getElementById('endDate').value;
-            const shops = getSelectedShops();
-            const importerRaw = (document.getElementById('importerFilter')?.value || '').trim();
-            const importers = importerRaw ? importerRaw.replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean) : [];
-            const orderRaw = (document.getElementById('orderNoFilter')?.value || '').trim();
-            const orderNos = orderRaw ? orderRaw.replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean) : [];
-            return { startDate, endDate, shops, importers, orderNos };
+            return {
+                startDate:$('startDate').value, endDate:$('endDate').value,
+                shops:selectedShops.slice(),
+                importers:splitValues($('importerFilter').value),
+                orderNos:splitValues($('orderNoFilter').value)
+            };
         }
 
-        function buildFilterParams(filters) {
+        function buildFilterParams(filters, forShops = false) {
             const params = new URLSearchParams();
-            params.set('start_date', filters.startDate);
-            params.set('end_date', filters.endDate);
-            filters.shops.forEach(value => params.append('shops', value));
-            filters.importers.forEach(value => params.append('importers', value));
-            filters.orderNos.forEach(value => params.append('order_nos', value));
+            if (filters.orderNos.length) {
+                filters.orderNos.forEach(value => params.append('order_nos', value));
+            } else {
+                params.set('start_date', filters.startDate);
+                params.set('end_date', filters.endDate);
+            }
+            if (!forShops) {
+                filters.shops.forEach(value => params.append('shops', value));
+                filters.importers.forEach(value => params.append('importers', value));
+            }
             return params;
         }
 
+        function dateError(filters) {
+            if (filters.orderNos.length) return '';
+            if (!filters.startDate || !filters.endDate) return '请选择开始日期和结束日期';
+            return filters.startDate > filters.endDate ? '开始日期不能晚于结束日期' : '';
+        }
+
+        async function loadShops(filters = getFilters()) {
+            activeShopRequest?.abort();
+            if (dateError(filters)) return;
+            const controller = new AbortController();
+            activeShopRequest = controller;
+            const params = buildFilterParams(filters, true);
+            try {
+                const resp = await fetch('/api/tk_customer_service/shops?' + params, {signal:controller.signal});
+                const data = await resp.json();
+                if (controller.signal.aborted) return;
+                if (!data.success) throw new Error();
+                const entries = new Set([...data.shops, ...selectedShops]);
+                const box = $('shopsList');
+                box.replaceChildren();
+                for (const shop of entries) {
+                    const label = element('label', '', 'shop-row');
+                    const cb = element('input', '', 'shop-item');
+                    cb.type = 'checkbox';
+                    cb.value = shop;
+                    cb.checked = selectedShops.includes(shop);
+                    cb.onchange = updateShopTags;
+                    label.append(cb, element('span', shop));
+                    box.append(label);
+                }
+                if (!entries.size) box.append(element('span', '暂无匹配店铺'));
+                updateShopTags();
+            } catch (error) {
+                if (!controller.signal.aborted) notify('店铺选项加载失败，请重新查询', false);
+            }
+        }
+
         function applyFilters() {
+            clearTimeout(orderTimer);
             closeShopPanel();
+            loadShops();
             loadData(1);
         }
 
@@ -416,93 +382,95 @@
 
         async function loadData(page = 1) {
             const filters = getFilters();
-            const { startDate, endDate } = filters;
-            if (!startDate || !endDate) {
-                alert('请选择开始日期和结束日期');
+            const error = dateError(filters);
+            activeListRequest?.abort();
+            if (error) {
+                $('searchButton').disabled = false;
+                $('statusText').textContent = '日期无效';
+                stateRow(error);
+                totalItems = 0;
+                currentPage = totalPages = 1;
+                renderPagination();
                 return;
             }
-            if (startDate > endDate) {
-                alert('开始日期不能晚于结束日期');
-                return;
-            }
-            if (activeListRequest) activeListRequest.abort();
-            const requestController = new AbortController();
-            activeListRequest = requestController;
-            const searchButton = document.getElementById('searchButton');
-            searchButton.disabled = true;
-            setStatus('正在加载数据...');
-            renderLoading();
+            const controller = new AbortController();
+            activeListRequest = controller;
+            $('searchButton').disabled = true;
+            $('statusText').textContent = '查询中…';
+            stateRow('正在查询订单…');
             try {
                 const params = buildFilterParams(filters);
                 params.set('page', Math.max(Number(page) || 1, 1));
-                const url = `/api/tk_customer_service/list?${params.toString()}`;
-                const resp = await fetch(url, { signal: requestController.signal });
+                const resp = await fetch('/api/tk_customer_service/list?' + params, {signal:controller.signal});
                 const data = await resp.json();
-                if (!data.success) {
-                    alert(data.message || '加载失败');
-                    setStatus('加载失败');
-                    return;
-                }
+                if (controller.signal.aborted) return;
+                if (!data.success) throw new Error(data.message || '查询失败');
                 rowData = data.items || [];
                 currentPage = Number(data.page) || 1;
                 totalPages = Math.max(Number(data.total_pages) || 1, 1);
                 totalItems = Math.max(Number(data.total) || 0, 0);
                 renderTable(rowData);
-                renderPagination();
-                setStatus(`第 ${currentPage} / ${totalPages} 页 · 共 ${totalItems} 条`);
+                $('orderScroll').scrollTop = 0;
+                $('statusText').textContent = (filters.orderNos.length ? '全部日期 · ' : '') + totalItems.toLocaleString() + ' 条';
             } catch (e) {
-                if (e && e.name === 'AbortError') return;
-                alert('网络错误，加载失败');
-                setStatus('加载失败');
-                renderTable([]);
+                if (controller.signal.aborted) return;
+                rowData = [];
+                totalItems = 0;
+                totalPages = currentPage = 1;
+                $('statusText').textContent = '查询失败';
+                stateRow('查询失败，请稍后重新查询');
             } finally {
-                if (activeListRequest === requestController) {
-                    activeListRequest = null;
-                    searchButton.disabled = false;
+                if (activeListRequest === controller) {
+                    $('searchButton').disabled = false;
+                    renderPagination();
                 }
             }
         }
 
         function exportExcel(format = '') {
             const filters = getFilters();
-            const { startDate, endDate } = filters;
-            if (!startDate || !endDate) {
-                alert('请选择开始日期和结束日期');
-                return;
-            }
-            if (startDate > endDate) {
-                alert('开始日期不能晚于结束日期');
-                return;
-            }
+            const error = dateError(filters);
+            if (error) return notify(error, false);
             const params = buildFilterParams(filters);
             if (format) params.set('format', format);
-            const url = `/api/tk_customer_service/export?${params.toString()}`;
-            window.location.href = url;
+            window.location.href = '/api/tk_customer_service/export?' + params;
         }
 
-        window.addEventListener('DOMContentLoaded', function () {
-            renderPagination();
-            loadShops().then(() => loadData(1));
-            document.getElementById('startDate').addEventListener('change', loadShops);
-            document.getElementById('endDate').addEventListener('change', loadShops);
-            ['importerFilter', 'orderNoFilter'].forEach(id => {
-                document.getElementById(id).addEventListener('keydown', event => {
-                    if (event.key === 'Enter') applyFilters();
-                });
-            });
-            const ms = document.getElementById('shopMultiselect');
-            if (ms) {
-                ms.addEventListener('click', function (e) {
-                    const panel = document.getElementById('shopPanel');
-                    if (panel && !panel.contains(e.target)) openShopPanel();
-                });
-            }
-            window.addEventListener('click', function (e) {
-                const msEl = document.getElementById('shopMultiselect');
-                const panel = document.getElementById('shopPanel');
-                if (msEl && panel && !msEl.contains(e.target)) closeShopPanel();
-            });
+        function syncDateMode() {
+            const global = splitValues($('orderNoFilter').value).length > 0;
+            $('filters').classList.toggle('global-search', global);
+            $('startDate').disabled = $('endDate').disabled = global;
+            $('searchScope').textContent = global ? '全局搜索中' : '全局搜索';
+        }
+
+        $('filters').onsubmit = e => { e.preventDefault(); applyFilters(); };
+        $('orderNoFilter').oninput = e => {
+            clearTimeout(orderTimer);
+            syncDateMode();
+            if (!e.isComposing) orderTimer = setTimeout(applyFilters, 450);
+        };
+        $('resetButton').onclick = () => {
+            $('filters').reset();
+            selectedShops = [];
+            toggleSelectAll({checked:false});
+            syncDateMode();
+            applyFilters();
+        };
+        $('shopToggle').onclick = () => {
+            const panel = $('shopPanel');
+            panel.hidden = !panel.hidden;
+            $('shopToggle').setAttribute('aria-expanded', String(!panel.hidden));
+        };
+        document.addEventListener('click', e => {
+            if (!$('shopMultiselect').contains(e.target)) closeShopPanel();
         });
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') closeShopPanel();
+        });
+        ['startDate', 'endDate'].forEach(id => $(id).onchange = () => loadShops());
+        syncDateMode();
+        renderPagination();
+        applyFilters();
     </script>
 </body>
 </html>

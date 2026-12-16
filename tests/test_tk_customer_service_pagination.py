@@ -16,11 +16,7 @@ TEMPLATE_PATH = ROOT / "templates" / "内容生产工厂/tk_customer_service.htm
 
 def _load_query_helpers(fake_sf_db):
     filter_sql = routes._tk_customer_service_filter_sql
-    fill_tracking = partial(
-        routes._tk_customer_service_fill_complete_tracking_numbers,
-        query_fn=fake_sf_db,
-        _tk_customer_service_join_key=routes._tk_customer_service_join_key,
-    )
+    fill_tracking = partial(routes.fill_tracking, query=fake_sf_db)
     return {
         "_tk_customer_service_fill_complete_tracking_numbers": fill_tracking,
         "_tk_customer_service_filter_sql": filter_sql,
@@ -57,16 +53,16 @@ class TkCustomerServicePaginationTests(unittest.TestCase):
             ("ORDER-2", "SOURCE-SKU", "TRACK-FALLBACK-2"),
             ("ORDER-2", "SOURCE-SKU", "track-fallback-2"),
         ]
-        helpers = _load_query_helpers(lambda _sql: source_rows)
+        helpers = _load_query_helpers(lambda _sql: [(*r, 83) for r in source_rows])
         items = [
             {
                 "FaYangDingDanHao": "order-1",
-                "SKU": "sku-a",
+                "SKU": "sku-a", "dian": "83",
                 "GenZongHao": "TRACK-2",
             },
             {
                 "FaYangDingDanHao": "ORDER-2",
-                "SKU": "DIFFERENT-SKU",
+                "SKU": "DIFFERENT-SKU", "dian": "83",
                 "GenZongHao": "",
             },
         ]
@@ -97,11 +93,10 @@ class TkCustomerServicePaginationTests(unittest.TestCase):
         )
 
         sql = captured[-1]
-        self.assertIn("WITH page_rows AS", sql)
+        self.assertIn("FROM TK_WangHong_HeZuo hz", sql)
         self.assertIn("OFFSET 100 ROWS FETCH NEXT 100 ROWS ONLY", sql)
-        self.assertIn("FROM page_rows", sql)
-        self.assertIn("LEFT JOIN (", sql)
-        self.assertIn("WHERE EXISTS", sql)
+        self.assertNotIn("TK_DingDan_shouhou", sql)
+        self.assertEqual(len(captured), 1)
 
     def test_export_query_stays_unpaged(self):
         captured = []
@@ -161,24 +156,24 @@ class TkCustomerServicePaginationTests(unittest.TestCase):
 
         def fake_sf_db(sql):
             captured.append(sql)
-            return []
+            if "TK_DingDan_shouhou" in sql:
+                return [
+                    ("SAME", "converted", "A1", 83, None, "", 0, 0),
+                    ("SAME", "sku", "B1", 84, None, "店铺84备注", 0, 0),
+                    ("SAME", None, "A2", 83, "2026-07-28 12:00:00", None, 1, 0),
+                    ("SAME", "sku", "UNKNOWN", None, None, "无店铺", 0, 0),
+                ]
+            return [("sku", "", 83, 1, "A", None, "SAME"), ("sku", "", 84, 2, "B", None, "SAME")]
 
-        helpers = _load_query_helpers(fake_sf_db)
-        helpers["_tk_customer_service_query_rows"](
-            "2026-07-01",
-            "2026-07-29",
-            page=1,
-        )
-
-        sql = captured[-1]
-        self.assertIn("dd_exact.GenZongHao", sql)
-        self.assertIn("dd_order.GenZongHao", sql)
-        self.assertIn(
-            "COALESCE(NULLIF(dd_exact.GenZongHao, ''), "
-            "dd_order.GenZongHao, '') AS GenZongHao",
-            sql,
-        )
-        self.assertNotIn("HAVING COUNT(DISTINCT", sql)
+        rows = _load_query_helpers(fake_sf_db)["_tk_customer_service_query_rows"](
+            "2026-07-01", "2026-07-29", page=1)
+        self.assertEqual(len(captured), 2)
+        self.assertIn("OFFSET 0 ROWS FETCH NEXT 100 ROWS ONLY", captured[0])
+        self.assertIn("sh.DanHao IN (N'SAME')", captured[1])
+        self.assertEqual([r["GenZongHao"] for r in rows], ["A1 / A2", "B1"])
+        self.assertEqual(rows[0]["fahuoshijian"], "2026-07-28 12:00:00")
+        self.assertNotIn("店铺84备注", rows[0]["kefubeizhu"])
+        self.assertEqual(rows[1]["kefubeizhu"], "店铺84备注")
 
     def test_date_filter_is_sargable_and_escapes_values(self):
         helpers = _load_query_helpers(lambda _sql: [])
@@ -210,6 +205,54 @@ class TkCustomerServicePaginationTests(unittest.TestCase):
         self.assertEqual(len(captured), 1)
         self.assertIn("SELECT DISTINCT", captured[0])
         self.assertNotIn("TK_DingDan_shouhou", captured[0])
+
+    def test_global_order_matching_preserves_scopes_and_business_filters(self):
+        sql = routes._tk_customer_service_filter_sql(
+            "2026-12-16", "2026-12-01", ["81"], ["张三"], ["ORD01", "A'B"])
+        self.assertNotIn("DaoRuShiJian", sql)
+        self.assertNotIn("2026-12", sql)
+        for fragment in ["'81'", "'张三'", "N'ORD01'", "N'A''B'", " OR ", "'TKWS'", "'57'"]:
+            self.assertIn(fragment, sql)
+        normal = routes._tk_customer_service_filter_sql(
+            "2026-01-01", "2026-01-02", order_nos=[" ", ""])
+        self.assertIn("hz.DaoRuShiJian >=", normal)
+
+    def test_list_and_shops_search_all_dates_with_multiple_order_numbers(self):
+        app = Flask(__name__)
+        statements = []
+
+        def query(sql):
+            statements.append(sql)
+            if "COUNT(1)" in sql:
+                return [104]
+            return []
+
+        helpers = _load_query_helpers(query)
+        common = dict(request=request, jsonify=jsonify, datetime=datetime, timedelta=timedelta)
+        with app.test_request_context('/?start_date=invalid&order_no=ABC，XYZ&order_nos=ABC&page=2'):
+            listing = routes.api_tk_customer_service_list(
+                **common,
+                _TK_CUSTOMER_SERVICE_PAGE_SIZE=100,
+                _tk_parse_shop_names_from_request=lambda: [],
+                _tk_parse_importers_from_request=lambda: [],
+                _tk_parse_order_nos_from_request=partial(routes._tk_parse_order_nos_from_request, request=request),
+                _tk_customer_service_query_total=partial(
+                    routes._tk_customer_service_query_total,
+                    sf_db=query, _tk_customer_service_filter_sql=routes._tk_customer_service_filter_sql),
+                _tk_customer_service_query_rows=helpers["_tk_customer_service_query_rows"])
+            self.assertEqual(listing.get_json()["page"], 2)
+            self.assertTrue(routes.api_tk_customer_service_shops(
+                **common, _tk_customer_service_query_shops=helpers["_tk_customer_service_query_shops"]
+            ).get_json()["success"])
+        self.assertEqual(len(statements), 3)
+        for sql in statements:
+            self.assertNotIn("hz.DaoRuShiJian >=", sql)
+            self.assertIn("N'ABC'", sql)
+            self.assertIn("N'XYZ'", sql)
+        with app.test_request_context('/?start_date=invalid&order_nos=,，'):
+            self.assertEqual(routes.api_tk_customer_service_shops(
+                **common, _tk_customer_service_query_shops=helpers["_tk_customer_service_query_shops"]
+            )[1], 400)
 
     def test_frontend_sends_page_and_renders_pagination(self):
         template = TEMPLATE_PATH.read_text(encoding="utf-8")

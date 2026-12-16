@@ -1,0 +1,72 @@
+<dialog id="mcfDialog" aria-labelledby="mcfTitle">
+    <div class="mcf-head">
+        <h2 id="mcfTitle">批量导入跟踪号</h2>
+        <button id="mcfClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="mcf-body">
+        <div id="mcfSetup">
+            <input id="mcfFiles" type="file" accept=".xlsx" multiple hidden>
+            <button id="mcfDrop" type="button">
+                <strong>选择文件或拖放到这里</strong>
+                <span>可多选 MCF 原始 .xlsx 文件，每个文件指定一家店铺。最多 20 个文件，合计 10,000 行。</span>
+            </button>
+            <div id="mcfShopError" class="mcf-options mcf-error" role="alert" hidden>
+                <span id="mcfShopProblem"></span>
+                <button id="mcfRetryShops" type="button" class="mcf-link">重新加载店铺</button>
+            </div>
+            <datalist id="mcfShopList"></datalist>
+            <div id="mcfQueue"></div>
+            <div class="mcf-options">
+                <label><input id="mcfSync" type="checkbox" checked> 同步发货时间</label>
+                <label>已有跟踪号时
+                    <select id="mcfMode">
+                        <option value="skip">跳过冲突</option>
+                        <option value="append">追加为新包裹</option>
+                        <option value="replace">替换订单全部跟踪号</option>
+                    </select>
+                </label>
+            </div>
+            <p class="mcf-muted" id="mcfHint">按店铺和发样订单号精确匹配，不受列表日期限制。重复的跟踪号会自动跳过。</p>
+        </div>
+        <div id="mcfResults" hidden>
+            <div id="mcfSummary"></div>
+            <div class="mcf-options">
+                <select id="mcfFileFilter" aria-label="筛选导入文件"></select>
+                <select id="mcfStatus" aria-label="筛选匹配结果">
+                    <option value="all">全部结果</option>
+                    <option value="valid">可导入</option>
+                    <option value="duplicate">重复跳过</option>
+                    <option value="issue">异常与冲突</option>
+                </select>
+                <button id="mcfDownload" class="mcf-link" type="button">下载异常明细</button>
+            </div>
+            <div class="mcf-scroll">
+                <table><thead><tr><th>文件 / 行</th><th>店铺</th><th>发样订单号</th>
+                    <th>原跟踪号</th><th>文件跟踪号</th><th>发货时间</th><th>处理结果</th></tr></thead>
+                    <tbody id="mcfRows"></tbody>
+                </table>
+            </div>
+            <div class="mcf-options" id="mcfPages">
+                <span id="mcfPageInfo"></span>
+                <button id="mcfPrev" class="mcf-link" type="button">上一页</button>
+                <button id="mcfNext" class="mcf-link" type="button">下一页</button>
+            </div>
+        </div>
+        <div id="mcfRecords" hidden>
+            <p class="mcf-muted">每个文件单独保存为一个批次。可撤销本人导入的批次，其他文件、原始售后数据和备注不受影响。</p>
+            <div class="mcf-scroll">
+                <table><thead><tr><th>批次 / 导入时间</th><th>文件</th><th>店铺</th><th>导入人</th>
+                    <th>总数</th><th>导入</th><th>重复</th><th>异常</th><th>操作</th></tr></thead>
+                    <tbody id="mcfHistoryRows"></tbody>
+                </table>
+            </div>
+            <button id="mcfMore" class="mcf-link" type="button" hidden>加载更早记录</button>
+        </div>
+        <div id="mcfMessage" role="status" aria-live="polite"></div>
+    </div>
+    <div class="mcf-foot">
+        <button id="mcfBack" type="button" class="btn btn-outline-secondary action-btn" hidden>返回修改</button>
+        <button id="mcfCancel" type="button" class="btn btn-outline-secondary action-btn">取消</button>
+        <button id="mcfGo" type="button" class="btn btn-success action-btn">解析并预览</button>
+    </div>
+</dialog>

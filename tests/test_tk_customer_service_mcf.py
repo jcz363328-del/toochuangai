@@ -82,7 +82,25 @@ class McfExportTests(unittest.TestCase):
         self.assertEqual(sheet['E4'].value, '00123')
         self.assertEqual(sheet['O4'].value, 1)
         self.assertEqual(sheet['O4'].data_type, 'n')
-        self.assertEqual(calls[0][2:], (['SHOP'], ['Alice'], ['ORDER']))
+        self.assertEqual(calls[0], (None, None, ['SHOP'], ['Alice'], ['ORDER']))
+
+    def test_order_export_ignores_invalid_date_in_both_formats(self):
+        app = Flask(__name__)
+        for fmt in ('', 'mcf'):
+            calls = []
+            with app.test_request_context('/?format=' + fmt + '&start_date=invalid&order_nos=ABC'):
+                response = routes.api_tk_customer_service_export(
+                    _tk_customer_service_build_export_rows=self.builder,
+                    _tk_customer_service_query_rows=lambda *args: calls.append(args) or self.items,
+                    _tk_parse_importers_from_request=lambda: [],
+                    _tk_parse_order_nos_from_request=lambda: routes._tk_parse_order_nos_from_request(request=request),
+                    _tk_parse_shop_names_from_request=lambda: [],
+                    datetime=datetime, jsonify=jsonify, request=request,
+                    send_file=send_file, timedelta=timedelta, sf_db=self.database)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(calls, [(None, None, [], [], ['ABC'])])
+                self.assertNotIn('invalid', response.headers['Content-Disposition'])
+                response.close()
 
 
 if __name__ == '__main__':
