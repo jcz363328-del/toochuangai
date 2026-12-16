@@ -1,0 +1,14 @@
+<div class="innovation-delete-tool">
+    <label for="deleteTargetType">删除范围</label>
+    <select id="deleteTargetType">
+        <option value="proposal">单条提案</option>
+        <option value="special">整个专项（含关联提案）</option>
+    </select>
+    <label for="deleteProjectId" id="deleteProjectLabel">提案编号</label>
+    <input id="deleteProjectId" type="text" inputmode="numeric" autocomplete="off"
+           placeholder="请输入提案编号" {% if in_delete_dialog|default(false) %}autofocus{% endif %}>
+    <div class="delete-warning">请在预览中核对编号和内容，确认删除后无法恢复。</div>
+    <div id="deleteProjectStatus" role="status"></div>
+    <button id="deleteProjectBtn" type="button" onclick="deleteInnovationProject()">预览并确认删除</button>
+</div>
+<script defer src="{{ url_for('static', filename='js/innovation_deletion.js') }}?v=20261216"></script>

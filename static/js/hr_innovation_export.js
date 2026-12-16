@@ -1,7 +1,7 @@
 (() => {
     'use strict';
 
-    // 与创新提案管理页的快捷导出使用相同的操作类型和接口。
+    // 提报明细包含以下处理类型，统计报告按日期汇总。
     const operationTypes = [
         '采纳，立即执行', '采纳，计划执行', '采纳，长期规划',
         '部分采纳', '不予采纳', '重复提案', '需要补充信息'
@@ -9,22 +9,44 @@
     const dateFormat = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Shanghai'});
 
     class InnovationExport extends HTMLElement {
-        connectedCallback() {
-            if (this.querySelector('form')) return;
+        showModal() {
+            if (!this.querySelector('dialog')) this.createDialog();
+            const dialog = this.querySelector('dialog');
+            if (!dialog.querySelector('button[type="submit"]').disabled) {
+                dialog.querySelector('output').textContent = '';
+            }
+            dialog.showModal();
+        }
+
+        createDialog() {
             this.innerHTML = `
-                <form aria-label="创新提案快捷导出">
-                    <label>从<input type="date" name="start_date" aria-label="开始日期" required></label>
-                    <label>到<input type="date" name="end_date" aria-label="结束日期" required></label>
-                    <div class="export-actions">
-                        <button type="submit" value="innovations" title="快捷导出提报信息">
-                            <i class="fas fa-file-excel" aria-hidden="true"></i> 提报
-                        </button>
-                        <button type="submit" value="statistics" title="快捷导出统计信息">
-                            <i class="fas fa-chart-column" aria-hidden="true"></i> 统计
-                        </button>
+                <dialog aria-labelledby="hrExportTitle">
+                    <div class="export-body">
+                        <header>
+                            <i class="fas fa-file-export" aria-hidden="true"></i>
+                            <h2 id="hrExportTitle">创新快捷导出</h2>
+                            <button type="button" aria-label="关闭"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+                        </header>
+                        <form aria-label="创新提案快捷导出">
+                            <label>开始日期<input type="date" name="start_date" required autofocus></label>
+                            <label>结束日期<input type="date" name="end_date" required></label>
+                            <output role="status" aria-live="polite"></output>
+                            <div class="export-actions">
+                                <button type="submit" value="innovations">
+                                    <i class="fas fa-file-excel" aria-hidden="true"></i> 导出提报
+                                </button>
+                                <button type="submit" value="statistics">
+                                    <i class="fas fa-chart-column" aria-hidden="true"></i> 导出统计
+                                </button>
+                            </div>
+                        </form>
                     </div>
-                    <output role="status" aria-live="polite"></output>
-                </form>`;
+                </dialog>`;
+            const dialog = this.querySelector('dialog');
+            dialog.querySelector('header button').addEventListener('click', () => dialog.close());
+            dialog.addEventListener('click', event => {
+                if (event.target === dialog) dialog.close();
+            });
             const form = this.querySelector('form');
             const now = Date.now();
             form.elements.start_date.value = dateFormat.format(now - 7 * 86400000);

@@ -6,6 +6,7 @@
     <title>AI功能模块 - 图创AI系统</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/dashboard_secondary_favorites.css') }}" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/innovation_deletion.css') }}?v=20261216">
     <script defer src="{{ url_for('static', filename='js/dashboard_favorites_store.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/dashboard_secondary_favorites.js') }}?v=20261130-favorites"></script>
     <style>
@@ -593,6 +594,12 @@
                 </ul>
                 <a href="{{ url_for('video_claw') }}" style="display:inline-block;background:linear-gradient(135deg,#0f766e,#2563eb);color:white;padding:12px 30px;border-radius:25px;text-decoration:none;font-weight:600"><i class="fas fa-play"></i> 打开 VideoClaw</a>
             </div>
+            <div class="module-card" data-permission="ai_dept" data-allowed="{{ 'true' if can_toonflow else 'false' }}">
+                <div class="module-icon"><i class="fas fa-clapperboard"></i></div>
+                <h3>Toonflow AI短剧创作</h3>
+                <p>编写剧本、预演分镜，制作短剧和漫剧。</p>
+                <a href="{{ url_for('toonflow') }}">打开 Toonflow</a>
+            </div>
             <div class="module-card" data-permission="ai_dept" data-allowed="true">
                 <div class="module-icon"><i class="fas fa-palette"></i></div>
                 <h3>彩妆偏好调研</h3>
@@ -686,21 +693,7 @@
                             <li>仅限 AI部 和 总经办人员使用</li>
                             <li>操作不可撤销，请谨慎输入编号</li>
                         </ul>
-                        <div style="margin-top: 10px;">
-                            <label for="deleteTargetType">删除范围</label>
-                            <select id="deleteTargetType" onchange="updateInnovationDeleteType()" style="width:100%;max-width:260px;padding:8px 10px;border-radius:8px;border:1px solid #d1d5db;margin-bottom:8px;">
-                                <option value="proposal">单条提案</option>
-                                <option value="special">整个专项（含关联提案）</option>
-                            </select>
-                            <input id="deleteProjectId" type="text" placeholder="请输入要删除的项目编号" style="width: 100%; max-width: 260px; padding: 8px 10px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 0.9rem;">
-                            <div style="font-size: 0.8rem; color: #dc2626; margin-top: 6px;">确认编号无误后再执行，删除后无法恢复</div>
-                            <div id="deleteProjectStatus" style="font-size: 0.85rem; margin-top: 6px;"></div>
-                        </div>
-                        <div style="text-align: center; margin-top: 16px;">
-                            <button id="deleteProjectBtn" onclick="deleteInnovationProject()" style="display: inline-block; background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: white; padding: 10px 26px; border-radius: 25px; border:none; font-weight:600; cursor:pointer;">
-                                <i class="fas fa-trash"></i> 执行删除
-                            </button>
-                        </div>
+                        {% include '流程与AI部/_innovation_delete_tool.html' %}
                     </div>
                 </details>
             </div>
@@ -1042,112 +1035,6 @@
                 }
             });
         }
-        function updateInnovationDeleteType(){
-            document.getElementById('deleteProjectId').value = '';
-            document.getElementById('deleteProjectId').placeholder = document.getElementById('deleteTargetType').value === 'special' ? '请输入专项编号，例如 003' : '请输入要删除的提案编号';
-            document.getElementById('deleteProjectStatus').textContent = '';
-        }
-        function deleteInnovationProject(){
-            var input = document.getElementById('deleteProjectId');
-            var typeSelect = document.getElementById('deleteTargetType');
-            var targetType = typeSelect.value;
-            var targetLabel = targetType === 'special' ? '专项' : '提案';
-            var status = document.getElementById('deleteProjectStatus');
-            var btn = document.getElementById('deleteProjectBtn');
-            if(!input || !btn){
-                return;
-            }
-            var projectId = (input.value || '').trim();
-            if(!projectId){
-                alert('请输入要删除的' + targetLabel + '编号');
-                return;
-            }
-            if(!/^\d+$/.test(projectId)){
-                alert('编号必须为数字');
-                return;
-            }
-            var oldText = btn.textContent;
-            btn.disabled = true;
-            typeSelect.disabled = true;
-            input.disabled = true;
-            btn.textContent = '正在读取' + targetLabel + '...';
-            if(status){
-                status.textContent = '';
-                status.style.color = '#374151';
-            }
-            fetch('/api/ai/innovation_project_preview?project_id=' + encodeURIComponent(projectId) + '&target_type=' + targetType)
-            .then(function(r){
-                return r.json().then(function(j){
-                    return {ok: r.ok, data: j};
-                });
-            }).then(function(result){
-                var previewResult = result.data || {};
-                if(!result.ok || !previewResult.success){
-                    throw new Error(previewResult.message || '未能读取项目内容');
-                }
-
-                var project = previewResult.data || {};
-                var title = (project.title || '').trim() || '（无标题）';
-                var content = (project.content || '').trim() || '（无内容）';
-                if(content.length > 500){
-                    content = content.slice(0, 500) + '\n……（内容较长，已展示前500字）';
-                }
-
-                var confirmed = confirm(
-                    '请确认要彻底删除的' + targetLabel + '：\n\n' +
-                    targetLabel + '编号：' + project.display_number + '\n' +
-                    '标题：' + title + '\n' +
-                    '内容：' + content + '\n\n' +
-                    (project.already_deleted ? '该专项此前已标记删除，本次将清理残留记录。\n' : '') +
-                    '将删除 ' + project.proposal_count + ' 条提案，以及关联流转、评分、积分和收藏等记录。\n' +
-                    (targetType === 'special' ? '关联提案编号：' + (project.proposal_ids.join('、') || '无') + '\n' : '') +
-                    '删除后无法恢复，是否继续？'
-                );
-                if(!confirmed){
-                    if(status){
-                        status.textContent = '已取消删除';
-                        status.style.color = '#374151';
-                    }
-                    return null;
-                }
-
-                btn.textContent = '删除中...';
-                return fetch('/api/ai/delete_innovation_project', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({project_id: projectId, target_type: targetType, target_id: project.target_id, proposal_ids: project.proposal_ids})
-                }).then(function(r){
-                    return r.json();
-                });
-            }).then(function(j){
-                if(!j){
-                    return;
-                }
-                if(j && j.success){
-                    if(status){
-                        status.textContent = j.message || '删除成功';
-                        status.style.color = '#16a34a';
-                    }
-                    input.value = '';
-                }else{
-                    if(status){
-                        status.textContent = (j && j.message) ? j.message : '删除失败';
-                        status.style.color = '#b91c1c';
-                    }
-                }
-            }).catch(function(err){
-                if(status){
-                    status.textContent = '删除异常：' + (err && err.message ? err.message : err);
-                    status.style.color = '#b91c1c';
-                }
-            }).finally(function(){
-                btn.disabled = false;
-                typeSelect.disabled = false;
-                input.disabled = false;
-                btn.textContent = oldText;
-            });
-        }
-
         function renderPermissionDebugStatus(data){
             var box = document.getElementById('permissionDebugStatus');
             var sel = document.getElementById('permissionDebugDept');
@@ -1303,6 +1190,14 @@
                 function openCard(event) {
                     if (event && event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
                     if (event && event.target.closest('a, button, input, select, textarea, summary, details')) return;
+                    const deleteTool = card.querySelector('#deleteProjectId');
+                    if (deleteTool) {
+                        event.preventDefault();
+                        const details = deleteTool.closest('details');
+                        if (!details.open) details.querySelector('summary').click();
+                        deleteTool.focus();
+                        return;
+                    }
                     const link = card.querySelector('a[href]');
                     const button = card.querySelector('button[onclick]');
                     if (link) link.click();

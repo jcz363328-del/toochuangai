@@ -163,9 +163,10 @@
             .brand, .brand-title { font-size: 24px; }
         }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261210-unified">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/hr_innovation_export.css') }}">
-    <script defer src="{{ url_for('static', filename='js/hr_innovation_export.js') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261215-stable">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/hr_innovation_export.css') }}?v=20261215-dialog">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/innovation_deletion.css') }}?v=20261216">
+    <script defer src="{{ url_for('static', filename='js/hr_innovation_export.js') }}?v=20261215-dialog"></script>
 </head>
 <body>
 {% macro resolve_href(fname) -%}
@@ -440,6 +441,10 @@
                     <div class="nav-left"><i class="fa-solid fa-clapperboard"></i><span class="nav-name">VideoClaw AI视频创作</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                 </div>
+                <div class="nav-item available" data-allowed="{{ 'true' if can_access_ai_workspace and 'ai_dept' in (dashboard_allowed_functions or []) else 'false' }}" data-menu="Toonflow AI短剧创作" data-href="{{ url_for('toonflow') }}" data-search="Toonflow AI短剧创作 漫剧 剧本 分镜 3D预演 视频生成">
+                    <div class="nav-left"><i class="fa-solid fa-clapperboard"></i><span class="nav-name">Toonflow AI短剧创作</span></div>
+                    <div class="nav-right"><i class="fas fa-angle-right"></i></div>
+                </div>
                 <div class="nav-item available" data-allowed="{{ 'true' if can_user_research else 'false' }}" data-overview-visible="true" data-menu="用研智能体" data-href="/ai/user-research" data-search="用研智能体 用户研究 问卷 深访 项目组">
                     <div class="nav-left"><i class="fa-solid fa-book-open"></i><span class="nav-name">用研智能体</span></div>
                     <div class="nav-right"><i class="fas fa-angle-right"></i></div>
@@ -680,6 +685,7 @@ window.dashboardControllerReady = (async function () {
             '智能补货中心-Tiktok': 'daily_replenishment_tiktok',
             '组别经营数据': 'ai_group_performance',
             'VideoClaw AI视频创作': 'video_claw',
+            'Toonflow AI短剧创作': 'ai_dept',
             '用研智能体': 'user_research',
             'MAGIC AD 广告监控': 'ads_monitor',
             '历史销售数据曲线': 'historical_sales',
@@ -1075,6 +1081,19 @@ window.dashboardControllerReady = (async function () {
 </script>
 
 <script id="workspaceCatalog" type="application/json">{{ (workspace_catalog or {})|tojson }}</script>
-<script src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261214-hr-export"></script>
+<hr-innovation-export></hr-innovation-export>
+<dialog id="innovationDeleteDialog" aria-labelledby="innovationDeleteTitle">
+    <div class="delete-dialog-body">
+        <header>
+            <i class="fas fa-trash-alt" aria-hidden="true"></i>
+            <h2 id="innovationDeleteTitle">创新项目删除</h2>
+            <button type="button" aria-label="关闭" onclick="this.closest('dialog').close()">×</button>
+        </header>
+        {% with in_delete_dialog=true %}
+            {% include '流程与AI部/_innovation_delete_tool.html' %}
+        {% endwith %}
+    </div>
+</dialog>
+<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261216-delete-dialog"></script>
 </body>
 </html>

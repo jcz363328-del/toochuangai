@@ -1,0 +1,58 @@
+#innovationDeleteDialog {
+    width: min(420px, calc(100% - 32px));
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 16px;
+    color: #182033;
+    background: #fff;
+    box-shadow: 0 20px 64px #16254230;
+    font: 14px/1.5 "Microsoft YaHei", sans-serif;
+}
+#innovationDeleteDialog::backdrop { background: rgb(15 23 42 / 36%); }
+#innovationDeleteDialog .delete-dialog-body { padding: 22px 24px 24px; }
+#innovationDeleteDialog header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+#innovationDeleteDialog header i { color: #dc2626; font-size: 18px; }
+#innovationDeleteDialog h2 { margin: 0; font-size: 18px; }
+#innovationDeleteDialog header button {
+    margin-left: auto;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #64748b;
+    font-size: 24px;
+    cursor: pointer;
+}
+#innovationDeleteDialog header button:hover { background: #f1f5f9; }
+.innovation-delete-tool { display: grid; gap: 8px; color: #475569; font-size: 13px; }
+.innovation-delete-tool input, .innovation-delete-tool select {
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    padding: 0 10px;
+    margin-bottom: 6px;
+    border: 1px solid #d9e1ef;
+    border-radius: 8px;
+    background: #fff;
+    color: #17243b;
+    font: 14px "Microsoft YaHei", sans-serif;
+}
+.innovation-delete-tool :focus { outline: 2px solid #8198ff; outline-offset: 1px; }
+.innovation-delete-tool .delete-warning, #deleteProjectStatus.error { color: #b91c1c; }
+#deleteProjectStatus { overflow-wrap: anywhere; }
+#deleteProjectStatus:empty { display: none; }
+#deleteProjectStatus.success { color: #147349; }
+#deleteProjectBtn {
+    margin-top: 10px;
+    height: 40px;
+    border: 0;
+    border-radius: 8px;
+    background: #dc2626;
+    color: white;
+    font: 600 14px "Microsoft YaHei", sans-serif;
+    cursor: pointer;
+}
+#deleteProjectBtn:hover:enabled { background: #b91c1c; }
+#deleteProjectBtn:disabled { cursor: progress; opacity: .65; }

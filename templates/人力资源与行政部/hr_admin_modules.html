@@ -6,11 +6,10 @@
     <title>人力行政部功能 - 图创AI系统</title>
     <link href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/dashboard_secondary_favorites.css') }}" rel="stylesheet">
-    <link href="{{ url_for('static', filename='css/hr_innovation_export.css') }}" rel="stylesheet">
-    <script defer src="{{ url_for('static', filename='js/hr_innovation_export.js') }}"></script>
+    <link href="{{ url_for('static', filename='css/hr_innovation_export.css') }}?v=20261215-dialog" rel="stylesheet">
+    <script defer src="{{ url_for('static', filename='js/hr_innovation_export.js') }}?v=20261215-dialog"></script>
     <script defer src="{{ url_for('static', filename='js/dashboard_favorites_store.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/dashboard_secondary_favorites.js') }}?v=20261130-favorites"></script>
-    <link href="{{ url_for('static', filename='css/unified_theme.css') }}" rel="stylesheet">
     <style>
         body { margin:0; font-family:'Microsoft YaHei', Arial, sans-serif; background:#f5f7fb; color:#182033; }
         .header { background:#ffffff; border-bottom:1px solid #e6eaf2; }
@@ -59,13 +58,14 @@
                 <h3>视频推送</h3>
                 <p>上传 MP4 视频并推送到飞书，接收方可直接查看和播放。</p>
             </div>
-            <div class="module-card hr-quick-export" id="innovation-quick-export" data-href="{{ url_for('hr_admin_modules') }}#innovation-quick-export" data-menu="人力行政部-创新快捷导出" data-permission="hr_admin_dept">
+            <div class="module-card" id="innovation-quick-export" data-href="{{ url_for('hr_admin_modules') }}#innovation-quick-export" data-menu="人力行政部-创新快捷导出" data-permission="hr_admin_dept" role="button" tabindex="0" aria-haspopup="dialog">
                 <div class="module-icon"><i class="fas fa-file-export"></i></div>
                 <h3>创新快捷导出</h3>
-                <hr-innovation-export></hr-innovation-export>
+                <p>按日期范围导出创新提报明细或统计报告。</p>
             </div>
         </div>
     </section></main>
+    <hr-innovation-export></hr-innovation-export>
     <script>
         function logMenuClick(menu, href) {
             const payload = JSON.stringify({ menu: menu || '', href: href || '' });
@@ -77,11 +77,25 @@
             } catch (e) {}
             fetch('/api/menu_click', { method:'POST', headers:{'Content-Type':'application/json'}, body:payload, keepalive:true }).catch(() => {});
         }
-        document.querySelectorAll('[data-href]:not(.hr-quick-export)').forEach(card => {
+        const exportCard = document.getElementById('innovation-quick-export');
+        const openExport = () => document.querySelector('hr-innovation-export').showModal();
+        exportCard.addEventListener('keydown', event => {
+            if (event.target === exportCard && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                exportCard.click();
+            }
+        });
+        function openExportFromLink() {
+            if (location.hash === '#' + exportCard.id) openExport();
+        }
+        document.addEventListener('DOMContentLoaded', openExportFromLink);
+        window.addEventListener('hashchange', openExportFromLink);
+        document.querySelectorAll('[data-href]').forEach(card => {
             card.addEventListener('click', () => {
                 const href = card.getAttribute('data-href');
                 logMenuClick(card.getAttribute('data-menu'), href);
-                if (href) window.location.href = href;
+                if (card === exportCard) openExport();
+                else if (href) window.location.href = href;
             });
         });
     </script>
