@@ -13,6 +13,8 @@
     const ink = '#162542';
     const muted = '#586b86';
     const progressColor = '#dd8026';
+    const capsuleColor = getComputedStyle(document.documentElement).getPropertyValue('--capsule-color').trim();
+    const chartAspect = 16 / 9;
     let report;
     let request;
 
@@ -40,48 +42,40 @@
         ctx.restore();
     }
 
-    function capsule(ctx, x, y, width, height, colors, ghost = false) {
+    function capsule(ctx, x, y, width, height, ghost = false) {
         const left = x - width / 2;
         ctx.save();
         const shape = new Path2D();
         shape.roundRect(left, y, width, height, Math.min(width, height) / 2);
+        ctx.fillStyle = capsuleColor;
+        if (ghost) ctx.globalAlpha = 0.2;
+        ctx.fill(shape);
         if (ghost) {
-            ctx.fillStyle = colors.highlight;
-            ctx.globalAlpha = 0.16;
-            ctx.fill(shape);
-            ctx.strokeStyle = colors.accent;
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = capsuleColor;
             ctx.lineWidth = 1;
             ctx.stroke(shape);
-        } else {
-            const fill = ctx.createLinearGradient(left, y, left + width, y + height);
-            fill.addColorStop(0, colors.highlight);
-            fill.addColorStop(1, colors.accent);
-            ctx.fillStyle = fill;
-            ctx.fill(shape);
         }
         ctx.restore();
         return shape;
     }
 
-    function panelColors(panel) {
-        const style = getComputedStyle(panel);
-        return {
-            accent: style.getPropertyValue('--accent').trim(),
-            highlight: style.getPropertyValue('--highlight').trim()
-        };
-    }
-
     // 目标始终位于 100% 刻度，超额达成时向上扩展纵轴。页面和透明 PNG 共用此绘图逻辑。
-    function drawColumns(ctx, width, height, chart, colors) {
+    function drawColumns(ctx, width, height, chart) {
         const compact = width < 420;
         const values = chart.rows.map(row => row.rate).filter(Number.isFinite);
         const peak = Math.max(1, chart.progress, ...values);
-        const extent = Math.max(peak, -Math.min(...values));
-        const step = [0.2, 0.25, 0.5, 1].find(n => n * 6 >= extent) || Math.ceil(extent / 6);
-        const high = Math.ceil(peak / step);
-        const low = Math.floor(Math.min(0, ...values) / step);
+        const minimum = Math.min(0, ...values);
         const top = compact ? 20 : 26;
-        const bottom = height - (compact ? 52 : 62) - (low < 0 ? 20 : 0);
+        const bottom = height - (compact ? 52 : 62) - (minimum < 0 ? 20 : 0);
+        // 窄屏的横版图高度有限，同时包含负值和超额达成时也要留足刻度间距。
+        const tickLimit = Math.max(2, Math.floor((bottom - top) / (compact ? 14 : 18)));
+        const extent = Math.max(peak, -minimum);
+        const step = [0.2, 0.25, 0.5, 1].find(n =>
+            n * 6 >= extent && Math.ceil(peak / n) - Math.floor(minimum / n) <= tickLimit
+        ) || Math.ceil(Math.max(extent / 6, (peak - minimum) / (tickLimit - 1)));
+        const high = Math.ceil(peak / step);
+        const low = Math.floor(minimum / step);
         const left = compact ? 36 : 48;
         const right = width - (compact ? 1 : 6);
         const slot = (right - left) / chart.rows.length;
@@ -122,12 +116,12 @@
 
         for (const {x, y, rate} of columns) {
             if (!Number.isFinite(rate)) continue;
-            const track = capsule(ctx, x, target, barWidth, zero - target, colors, true);
+            const track = capsule(ctx, x, target, barWidth, zero - target, true);
             if (rate === 0) continue;
             ctx.save();
             // 极低达成率时，实色部分也应贴合胶囊的圆底。
             if (rate > 0 && zero - y < barWidth) ctx.clip(track);
-            capsule(ctx, x, Math.min(zero, y), barWidth, Math.abs(zero - y), colors);
+            capsule(ctx, x, Math.min(zero, y), barWidth, Math.abs(zero - y));
             ctx.restore();
         }
         ctx.save();
@@ -154,28 +148,29 @@
         const canvas = panel.querySelector('canvas');
         const chart = chartFor(panel);
         if (canvas.hidden || !chart) return;
-        const width = canvas.clientWidth;
+        const width = canvas.getBoundingClientRect().width;
         if (!width) return;
-        const height = Math.max(288, Math.min(422, Math.round(width * 0.66)));
-        const ratio = Math.max(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.round(width * ratio);
-        canvas.height = height * ratio;
-        canvas.style.height = height + 'px';
+        // 位图宽度取 16 的倍数，让不同屏幕密度下的画布都保持精确的 16:9。
+        const pixelWidth = width * Math.max(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.ceil(pixelWidth / 16) * 16;
+        canvas.height = canvas.width / chartAspect;
         const ctx = canvas.getContext('2d');
-        ctx.scale(ratio, ratio);
-        drawColumns(ctx, width, height, chart, panelColors(panel));
+        const scale = canvas.width / width;
+        ctx.scale(scale, scale);
+        drawColumns(ctx, width, width / chartAspect, chart);
     }
 
     function exportImage(type) {
         const selected = panels.filter(panel => type === 'both' || panel.id === type);
-        // 单图为竖版，合并后正好是 16:9，导出尺寸不依赖屏幕宽度。
-        const width = 640;
-        const height = 720;
+        // 单图和双图都导出为 3840 × 2160，双图沿用原来的左右并排布局。
+        const width = selected.length === 1 ? 960 : 640;
+        const totalWidth = width * selected.length;
+        const height = totalWidth / chartAspect;
         const padding = 30;
         const innerWidth = width - padding * 2;
-        const scale = 3;
+        const scale = 3840 / totalWidth;
         const output = document.createElement('canvas');
-        output.width = width * selected.length * scale;
+        output.width = totalWidth * scale;
         output.height = height * scale;
         const ctx = output.getContext('2d');
         ctx.scale(scale, scale);
@@ -183,15 +178,14 @@
         const plotTop = warning ? 134 : 106;
         selected.forEach((panel, index) => {
             const chart = chartFor(panel);
-            const colors = panelColors(panel);
             ctx.save();
             ctx.translate(index * width + padding, 0);
             text(ctx, panel.querySelector('.period').textContent + '销售目标达成率',
                 0, 41, 26, ink, 'left', 700);
             text(ctx, '销售数据截至 ' + chart.asOf, 0, 80, 15, muted);
-            capsule(ctx, 215, 71, 10, 18, colors);
+            capsule(ctx, 215, 71, 10, 18);
             text(ctx, '实际达成率', 228, 80, 15, muted);
-            capsule(ctx, 330, 71, 10, 18, colors, true);
+            capsule(ctx, 330, 71, 10, 18, true);
             text(ctx, '目标 100%', 343, 80, 15, muted);
             const progress = '时间进度 ' + percent(chart.progress);
             text(ctx, progress, innerWidth, 80, 15, '#995015', 'right', 600);
@@ -201,7 +195,7 @@
                 text(ctx, warning, 0, 109, 15, '#995015', 'left', 600);
             }
             ctx.translate(0, plotTop);
-            drawColumns(ctx, innerWidth, height - plotTop - padding, chart, colors);
+            drawColumns(ctx, innerWidth, height - plotTop - padding, chart);
             ctx.restore();
         });
         const filename = type === 'annual' ? report.fiscalYear + '财年达成率'
