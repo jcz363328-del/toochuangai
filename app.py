@@ -113,6 +113,7 @@ import shared_modules.training_media as _training_media
 import integrations.feishu.chat_resources as _feishu_chat_resources
 import shared_modules.reports.document_pages as _report_document_pages
 import Department.流程与AI部.proxy_routes as _ai_proxy_routes
+import Department.流程与AI部.toonflow as _toonflow
 import Department.流程与AI部.catalog_pages as _ai_catalog_pages
 import Department.运营部.amazon_reply_routes as _amazon_reply_routes
 import Department.运营部.fba_shipping_columns as _fba_shipping_columns
@@ -5314,6 +5315,15 @@ def replenishment_vben_config():
         session=session,
         url_for=url_for,
     )
+
+
+@app.route('/ai/toonflow/', defaults={'subpath': ''})
+@app.route('/ai/toonflow/<path:subpath>', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
+@require_permission('ai_dept')
+def toonflow(subpath):
+    if not _can_access_ai_workspace():
+        return jsonify(code=403, message='仅限流程与AI部成员访问 Toonflow。'), 403
+    return _toonflow.proxy(subpath)
 
 
 @app.route('/ai/video-claw', defaults={'subpath': ''}, methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])

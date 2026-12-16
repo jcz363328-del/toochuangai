@@ -1,4 +1,5 @@
 import concurrent.futures
+from pathlib import Path
 import sys
 import subprocess
 import urllib.request
@@ -12,6 +13,7 @@ CHECKS = {
     "xiaoha-static": "http://127.0.0.1:8502/infinite-canvas/",
     "videoclaw-backend": "http://127.0.0.1:18000/api/health",
     "videoclaw-frontend": "http://127.0.0.1:3000/ai/video-claw",
+    "toonflow": "http://127.0.0.1:18300/",
     "ads-api": "http://127.0.0.1:4174/api/diagnostic/health",
 }
 
@@ -19,7 +21,11 @@ CHECKS = {
 def check_service(item):
     name, url = item
     try:
-        with urllib.request.urlopen(url, timeout=5) as response:
+        if name == "toonflow":
+            key = Path("/toonflow-state/proxy.key").read_text(encoding="ascii").strip()
+            url = urllib.request.Request(url, headers={"X-Portal-Key": key})
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with client.open(url, timeout=5) as response:
             return name if response.status != 200 else ""
     except Exception:
         return name

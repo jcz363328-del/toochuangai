@@ -18,15 +18,10 @@ from bjc import dui_db, sf_db
 from department_permissions import permission_manager
 from secret_settings import env, relocate_storage_path
 from tools import preview_text
+from Department.内容生产工厂.seedance_models import MODEL_SEEDANCE_2, MODEL_SEEDANCE_2_FAST, MODEL_ALLOWED_RESOLUTIONS
 
 api_key = env("SEEDANCE_API_KEY") or env("VOLCENGINE_API_KEY")
 base_url = env("SEEDANCE_BASE_URL", "https://ark.cn-beijing.volces.com/api/v3")
-MODEL_SEEDANCE_2 = "doubao-seedance-2-0-260128"
-MODEL_SEEDANCE_2_FAST = "doubao-seedance-2-0-fast-260128"
-MODEL_ALLOWED_RESOLUTIONS = {
-    MODEL_SEEDANCE_2: {"720p", "1080p"},
-    MODEL_SEEDANCE_2_FAST: {"720p"},
-}
 model = MODEL_SEEDANCE_2
 seedance_web_bp = Blueprint("seedance_web", __name__, template_folder=str(Path(__file__).resolve().parents[2] / "templates"))
 PROJECT_ROOT = Path(__file__).resolve().parents[2]

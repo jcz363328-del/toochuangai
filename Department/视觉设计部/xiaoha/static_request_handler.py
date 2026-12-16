@@ -97,6 +97,10 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
 
             request_url = urllib.parse.urlsplit(self.path)
             request_path = urllib.parse.unquote(request_url.path or "/").rstrip("/")
+            if request_path.startswith("/_toonflow/v1/"):
+                from Department.流程与AI部.toonflow_models import serve
+                serve(self, SimpleNamespace(**runtime), request_path.removeprefix("/_toonflow/v1/"))
+                return
             proxy_prefix = f"{INFINITE_CANVAS_STATIC_ROUTE_PREFIX}/api/omnia/v1"
             if request_path.startswith(proxy_prefix + "/"):
                 from Department.视觉设计部.xiaoha.canvas_api_proxy import serve_canvas_api

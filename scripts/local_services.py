@@ -10,6 +10,11 @@ import socket
 import subprocess
 import time
 
+if __package__:
+    from . import setup_toonflow as toonflow
+else:
+    import setup_toonflow as toonflow
+
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / 'logs' / 'local_services.json'
 SERVICES = {
@@ -21,6 +26,7 @@ SERVICES = {
         '--server.fileWatcherType', 'none',
     ]),
     'xiaoha-static': (8502, ROOT / '.venv-xiaoha/Scripts/python.exe', [str(ROOT / 'docker/xiaoha_static.py')]),
+    'toonflow': (18300, toonflow.BUN, [str(toonflow.SERVER)]),
     'gateway': (8000, Path(shutil.which('node') or 'node.exe'), [str(ROOT / 'scripts/local_gateway.mjs')]),
 }
 
@@ -87,9 +93,21 @@ def start(name, state):
         LASHFORGE_PUBLIC_APP_URL='http://localhost:8000/lashforge',
         JIMENG_PUBLIC_UPLOAD_BASE_URL='http://localhost:8000/jimeng_uploads',
     )
+    cwd = ROOT
+    if name == 'toonflow':
+        if not Path(arguments[0]).is_file():
+            raise RuntimeError('Build Toonflow first with scripts/setup_toonflow.py')
+        cwd = toonflow.APP
+        child_env = {key: value for key, value in os.environ.items() if key.upper() in {
+            'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'USERPROFILE',
+            'APPDATA', 'LOCALAPPDATA', 'PATHEXT', 'PROGRAMFILES', 'SYSTEMDRIVE',
+        }}
+        child_env.update(NODE_ENV='production', TOONFLOW_SERVER_PORT=str(port),
+                         TOONFLOW_DATA_DIR=str(toonflow.HOME / 'data'),
+                         TOONFLOW_PROXY_KEY=(toonflow.HOME / 'proxy.key').read_text(encoding='ascii').strip())
     STATE.parent.mkdir(parents=True, exist_ok=True)
     with (STATE.parent / f'{name}.stdout.log').open('ab') as out, (STATE.parent / f'{name}.stderr.log').open('ab') as err:
-        process = subprocess.Popen([str(executable), *arguments], cwd=ROOT, stdout=out, stderr=err, env=child_env,
+        process = subprocess.Popen([str(executable), *arguments], cwd=cwd, stdout=out, stderr=err, env=child_env,
                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
     state[name] = process.pid
     save_state(state)
@@ -111,6 +129,8 @@ def main():
     args = parser.parse_args()
     state = read_state()
     names = list(SERVICES) if args.service == 'all' else [args.service]
+    if args.service == 'all' and 'toonflow' not in state and not (toonflow.BUN.is_file() and toonflow.SERVER.is_file()):
+        names.remove('toonflow')
     if args.action in ('start', 'restart') and 'gateway' in names and listening(8000) and not state.get('gateway'):
         parser.exit(1, 'Port 8000 is already in use. Stop the previous local launcher first.\n')
     for name in names:

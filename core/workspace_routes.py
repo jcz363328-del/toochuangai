@@ -58,7 +58,7 @@ def dashboard_workspace_catalog(
     route_permissions[url_for('seedance_web.seedance_web_index')] = ['seedance_video']
     # These views still check AI membership in addition to any function grant.
     ai_only_paths = {url_for(endpoint) for endpoint in (
-        'ai_modules', 'replenishment_vben_page', 'video_claw', 'lunch_push_page')}
+        'ai_modules', 'replenishment_vben_page', 'video_claw', 'toonflow', 'lunch_push_page')}
     public_listing_paths = {url_for('listing_agent.index'), url_for('listing_agent.aba_ranking_dashboard')}
     joint_allowed = allowed('tk_dashboard_full') or allowed('tk_joint_dashboard_all') or any(permission.startswith('tk_joint_shop_') for permission in permission_names)
     operation_ids = sorted(_OPERATION_DEPT_FUNCTIONS) + ['newcomer_group']

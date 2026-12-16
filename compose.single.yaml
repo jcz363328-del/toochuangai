@@ -40,6 +40,7 @@ services:
       - "${DOCKER_XIAOHA_HISTORY_PATH:-xiaoha-history}:/app/Department/视觉设计部/xiaoha/history"
       - "${DOCKER_XIAOHA_OUTPUTS_PATH:-xiaoha-outputs}:/app/Department/视觉设计部/xiaoha/outputs"
       - "${DOCKER_VIDEO_STATE_PATH:-./docker-data/videoclaw}:/video-state"
+      - "toonflow-state:/toonflow-state"
       - "${DOCKER_VIDEO_DATA_PATH:-video-data}:/app/backend/code/data"
       - "${DOCKER_VIDEO_RESULTS_PATH:-video-results}:/app/backend/code/result"
       - "${DOCKER_VIDEO_TEMP_PATH:-video-temp}:/app/backend/temp"
@@ -55,6 +56,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 60s
 volumes:
+  toonflow-state:
   listing-data:
     external: true
     name: toochuangai-docker_listing-data

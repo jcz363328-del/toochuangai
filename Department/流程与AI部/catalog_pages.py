@@ -35,6 +35,7 @@ def ai_modules(
         can_business_analysis=has_permission('business_analysis'),
         can_ads_monitor=has_permission('ads_monitor'),
         can_video_claw=has_permission('video_claw'),
+        can_toonflow=has_permission('ai_dept'),
         can_value_evaluation=has_permission('value_evaluation'),
         can_value_evaluation_admin=has_permission('value_evaluation_admin'),
         can_historical_sales=has_permission('historical_sales'),

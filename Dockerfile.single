@@ -1,3 +1,10 @@
+FROM oven/bun:1.4.5 AS toonflow-runtime
+WORKDIR /opt/toonflow
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3
+COPY scripts/setup_toonflow.py ./
+COPY scripts/toonflow/ ./toonflow/
+RUN python3 setup_toonflow.py
+
 FROM toochuangai-docker-web:latest AS web-runtime
 FROM toochuangai-docker-xiaoha:latest AS xiaoha-runtime
 FROM toochuangai-docker-videoclaw-backend:latest AS video-runtime
@@ -14,6 +21,10 @@ COPY --from=video-runtime /root/.cache/ms-playwright /root/.cache/ms-playwright
 COPY --from=video-ui-runtime /video/frontend /opt/video-frontend
 COPY --from=sales-runtime /app/business_analysis /app/business_analysis
 COPY --from=xiaoha-runtime /opt/infinite-canvas /opt/infinite-canvas
+COPY --from=toonflow-runtime /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=toonflow-runtime /opt/toonflow /opt/toonflow
+COPY docker/toonflow_entrypoint.py /opt/toonflow/
+RUN useradd --system --user-group --home-dir /toonflow-state toonflow && install -d -m 0700 -o toonflow -g toonflow /toonflow-state
 RUN apt-get update && apt-get install -y --no-install-recommends nginx libnginx-mod-stream supervisor libatomic1 && /opt/video/bin/python -m playwright install-deps chromium && rm -rf /var/lib/apt/lists/*
 COPY *.py ./
 COPY Department/ ./Department/

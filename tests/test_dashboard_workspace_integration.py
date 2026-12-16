@@ -102,16 +102,18 @@ class WorkspaceIntegrationTests(unittest.TestCase):
     def test_assigned_ai_links_match_their_actual_route_guards(self):
         self.placements.return_value = {
             '/ai/video-claw': ['tech_dept'], '/ai/replenishment-vben': ['tech_dept'],
+            '/ai/toonflow/': ['tech_dept'],
             '/seedance-web/': ['tech_dept'], '/ai/daily-replenishment': ['tech_dept'],
             '/review_analysis': ['tech_dept', 'rd_dept'],
         }
-        grants = ['video_claw', 'replenishment_vben', 'daily_replenishment', 'seedance_video']
+        grants = ['video_claw', 'replenishment_vben', 'daily_replenishment', 'seedance_video', 'ai_dept']
         for ai_member, permissions in [(True, []), (False, grants), (True, grants)]:
             with self.subTest(ai_member=ai_member, permissions=permissions):
                 body = self.catalog(permissions, ai_member=ai_member)
                 tech = next(g for g in body['groups'] if g['key'] == 'tech_dept')
                 items = {i['href']: i for i in tech['items']}
-                for path in ('/ai/video-claw', '/ai/replenishment-vben'):
+                self.assertEqual(items['/ai/toonflow/']['required_permissions'], ['ai_dept'])
+                for path in ('/ai/video-claw', '/ai/replenishment-vben', '/ai/toonflow/'):
                     self.assertEqual(items[path]['allowed'], ai_member and bool(permissions))
                 self.assertEqual(items['/seedance-web/']['required_permissions'], ['seedance_video'])
                 for path in ('/seedance-web/', '/ai/daily-replenishment'):
