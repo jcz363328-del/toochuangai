@@ -108,6 +108,9 @@ with sync_playwright() as p:
             calls['draft'] += 1
             route.fulfill(json={'success': True, 'draft': {'title': '自动核单', 'problem': '人工核单容易漏单', 'solution': '自动比对并列出异常',
                                                        'departments': ['流程与AI部'], 'category': '工作内容及流程创新'}})
+        elif url.path in ('/innovation/api/participant-avatars', '/innovation/api/participant-emblems'):
+            assert req.method == 'POST' and set(req.post_data_json) == {'names', 'me'}
+            route.fulfill(json={'success': True, 'avatars': {}, 'emblems': {}})
         elif url.path.startswith('/innovation/api/') or url.path == '/api/menu_click':
             assert req.method == 'GET' or url.path == '/api/menu_click', 'No proposal writes allowed'
             route.fulfill(json={'success': True, 'data': {}})
@@ -126,6 +129,7 @@ with sync_playwright() as p:
     expect(page.locator('#ivRecord')).to_be_enabled()
     assert page.evaluate('mock.auth === 0 && mock.starts === 0')  # Opening is not consent to record.
     assert page.evaluate("mock.signed.jsApiList.includes('getRecorderManager') && mock.signed.jsApiList.includes('authorize')")
+    assert page.evaluate("mock.signed.jsApiList.includes('enterProfile') && mock.signed.jsApiList.includes('enterChat')")
     page.locator('#ivRecord').click()
     expect(page.locator('#ivDialog')).to_have_class('iv-dialog is-recording')
     assert page.evaluate("mock.scope === 'scope.record' && mock.options.duration === 120000 && mock.options.sampleRate === 16000")

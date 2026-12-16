@@ -13,6 +13,8 @@
     const contacts = new Map();
     let active;
     let hoverTimer;
+    let chatAccess = 'idle';
+    let preconnected = false;
 
     const targetOf = button => button.closest('[data-self]') ? {me: true} : {name: button.dataset.name};
 
@@ -53,28 +55,58 @@
             center ? (innerHeight - h) / 2 : anchor.top - 96)) + 'px';
     }
 
-    async function openNative(contact) {
+    function prepareChat(appID) {
+        const tt = window.tt;
+        if (chatAccess !== 'idle' || !appID || !tt?.enterChat) return;
+        chatAccess = 'pending';
+        const success = () => { chatAccess = 'ready'; };
+        const fail = () => { chatAccess = 'unavailable'; };
+        const legacy = () => {
+            if (!tt.requestAuthCode) return fail();
+            try { tt.requestAuthCode({appId: appID, success, fail}); } catch { fail(); }
+        };
+        if (!tt.requestAccess) return legacy();
+        try {
+            // No extra scopes or code exchange. Only an unsupported API (103)
+            // may fall back to the old login API, never a denial.
+            tt.requestAccess({
+                appID, scopeList: [], success,
+                fail: error => error?.errno === 103 ? legacy() : fail()
+            });
+        } catch { fail(); }
+    }
+
+    async function prepareNative() {
         const bridge = window.InnovationFeishuRecorder;
         if (!bridge?.isClient) return false;
         try {
-            const authorization = bridge.authorize(async (endpoint, options) => {
+            return await bridge.authorize(async (endpoint, options) => {
                 const config = await (await fetch('/innovation/api/voice/config')).json();
                 options.headers['X-Voice-CSRF'] = config.csrf;
                 const result = await (await fetch('/innovation/api/voice/' + endpoint, options)).json();
                 if (!result.success) throw new Error();
                 return result;
             });
+        } catch { return false; }
+    }
+
+    async function openNative(contact, authorization) {
+        try {
             // A cold SDK must not hold up the card or open a native popup much later.
             let timer;
             let ready;
             try {
                 ready = await Promise.race([
-                    authorization.then(() => true),
+                    authorization.then(appID => {
+                        if (appID === false || active !== contact || !dialog.open || contact.chat) return false;
+                        prepareChat(appID);
+                        return true;
+                    }),
                     new Promise(resolve => { timer = setTimeout(() => resolve(false), 1200); })
                 ]);
             } finally { clearTimeout(timer); }
             if (!ready) return false;
-            if (active !== contact || !dialog.open || !window.tt?.enterProfile) return false;
+            if (active !== contact || !dialog.open || contact.chat || !window.tt?.enterProfile) return false;
             const rect = contact.button.getBoundingClientRect();
             return await new Promise(resolve => {
                 const timeout = setTimeout(() => resolve(false), 3000);
@@ -88,6 +120,47 @@
         } catch { return false; }
     }
 
+    function openChat(event) {
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey) return;
+        const contact = active;
+        if (!dialog.open || !contact?.open_id || contact.chat === 'opening') {
+            event.preventDefault();
+            return;
+        }
+        // Preserve the original, user-initiated link when the bridge is cold or unavailable.
+        if (chatAccess !== 'ready' || !window.tt?.enterChat || contact.chat === 'link') {
+            contact.chat = 'link';
+            dialog.close();
+            return;
+        }
+        event.preventDefault();
+        contact.chat = 'opening';
+        const url = event.currentTarget.href;
+        status.textContent = '正在打开飞书会话…';
+        const finish = result => {
+            clearTimeout(timer);
+            if (active !== contact || !dialog.open || contact.chat !== 'opening') return;
+            contact.chat = 'link';
+            if (result === 'success') {
+                dialog.close();
+            } else if (result === 'fail' && navigator.userActivation?.isActive) {
+                window.open(url, '_blank', 'noopener,noreferrer');
+                dialog.close();
+            } else {
+                // A missing callback is ambiguous. Never launch a second window on a timer.
+                status.textContent = '若会话未打开，请再点一次「消息」使用飞书链接。';
+            }
+        };
+        const timer = setTimeout(() => finish('timeout'), 3000);
+        try {
+            window.tt.enterChat({
+                openid: contact.open_id,
+                success: () => finish('success'), fail: () => finish('fail')
+            });
+        } catch { finish('fail'); }
+    }
+
     function showDetails(contact, data) {
         name.textContent = data.nickname && !data.name.includes(data.nickname)
             ? data.nickname + '（' + data.name + '）' : data.name;
@@ -99,6 +172,14 @@
             photo.src = data.avatar;
         }
         dialog.querySelectorAll('a').forEach(link => { link.href = data.chat_url; });
+        if (!preconnected && chatAccess !== 'ready') {
+            // Warm only the AppLink origin. Never prefetch a person's chat URL.
+            const link = document.createElement('link');
+            link.rel = 'preconnect';
+            link.href = new URL(data.chat_url).origin;
+            document.head.append(link);
+            preconnected = true;
+        }
         find('#contactDepartment').textContent = data.department || '未填写';
         find('#contactCity').textContent = data.city || '未填写';
         const leader = find('#contactLeader');
@@ -140,6 +221,7 @@
         }
         position();
         try {
+            const authorization = prepareNative();
             const data = await loadContact(target);
             if (active !== contact || !dialog.open) return;
             if (!data.success) {
@@ -148,8 +230,8 @@
             }
             contact.open_id = data.open_id;
             showDetails(contact, data);
-            const opened = await openNative(contact);
-            if (active !== contact || !dialog.open) return;
+            const opened = await openNative(contact, authorization);
+            if (active !== contact || !dialog.open || contact.chat) return;
             if (opened) dialog.close();
         } catch {
             if (active === contact) status.textContent = '暂时无法加载飞书名片，请稍后重试。';
@@ -177,6 +259,7 @@
         const button = event.target.closest('button.proposal-person');
         if (button) loadContact(targetOf(button)).catch(() => {});
     });
+    dialog.querySelectorAll('a').forEach(link => link.addEventListener('click', openChat));
     find('.person-close').addEventListener('click', () => dialog.close());
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('click', event => {

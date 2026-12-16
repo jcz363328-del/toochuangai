@@ -50,7 +50,7 @@
         }).catch((error) => { loading = null; throw error; });
         return loading;
     }
-    // Reuse one H5 authorization for the profile and mobile recording APIs.
+    // Reuse one H5 authorization for profiles, chat and mobile recording.
     let authorization;
     function authorize(api, report = () => {}) {
         if (authorization) return authorization;
@@ -75,12 +75,14 @@
                     window.h5sdk.error?.(fail);
                     window.h5sdk.config({appId: signed.appId, timestamp: signed.timestamp,
                         nonceStr: signed.nonceStr, signature: signed.signature,
-                        jsApiList: isDesktop ? ['enterProfile'] : ['getRecorderManager', 'getFileSystemManager', 'authorize', 'enterProfile'],
+                        jsApiList: isDesktop ? ['enterProfile', 'enterChat']
+                            : ['getRecorderManager', 'getFileSystemManager', 'authorize', 'enterProfile', 'enterChat'],
                         onFail: fail,
                         onSuccess: () => { authorized = true; if (ready) finish(); }});
                     window.h5sdk.ready(() => { ready = true; if (authorized) finish(); });
                 } catch (error) { fail(error); }
             });
+            return signed.appId;
         })().catch(error => { authorization = null; throw error; });
         return authorization;
     }
