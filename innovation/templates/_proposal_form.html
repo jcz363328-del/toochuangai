@@ -1,0 +1,139 @@
+{% set editable_author = not feishu_user_name or feishu_user_name == '张雯' %}
+<form class="proposal-form" id="submitForm" action="/innovation/api/submit_innovation" method="post" enctype="multipart/form-data" novalidate>
+    <header class="proposal-heading">
+        <h1>
+            <svg aria-hidden="true" viewBox="0 0 44 44" width="44" height="44" fill="none">
+                <rect width="44" height="44" rx="13" fill="#e4ebff"/>
+                <path fill="#91a9ff" d="M8 19.8 35 8.5l-8.6 26.7-7.3-9.6L8 21a.65.65 0 0 1 0-1.2Z"/>
+                <path fill="#4363da" d="m35 8.5-8 26.2a.9.9 0 0 1-1.5.4l-7.1-8.6L35 8.5Z"/>
+                <path fill="#fff" d="M35 8.5 15.8 24l1.4 8.2 2.8-6.4Z"/>
+                <path fill="#304cb6" d="m17.2 32.2 2.8-6.4 2.9 3.6Z"/>
+            </svg>
+            改善创新提案
+        </h1>
+        <div class="proposal-author">
+            <label for="initiator">发起人{% if editable_author %} <span class="required-mark">*</span>{% endif %}</label>
+            <div>
+                <input class="form-control" id="initiator" name="initiator" data-person-input data-self required
+                       value="{{ feishu_user_name or '' }}" {% if not editable_author %}readonly{% endif %}
+                       placeholder="请输入发起人姓名" aria-describedby="authorError">
+                <div class="invalid-feedback" id="authorError">请填写发起人姓名</div>
+            </div>
+        </div>
+    </header>
+
+    <div class="proposal-columns">
+        <section class="proposal-panel proposal-details" aria-labelledby="detailsHeading">
+            <div class="proposal-section-title">
+                <h2 id="detailsHeading"><i class="bi bi-pencil-square" aria-hidden="true"></i>提案详情</h2>
+                <button class="proposal-example-btn" type="button" id="openProposalExample" aria-haspopup="dialog" aria-controls="proposalExample">
+                    <i class="bi bi-book" aria-hidden="true"></i>填写示例
+                </button>
+            </div>
+            <div class="proposal-field">
+                <label for="title">提案标题 <span class="required-mark">*</span></label>
+                <input type="text" class="form-control" id="title" name="title" required aria-describedby="titleError"
+                       placeholder="用一句话概括想要改善的事项">
+                <div class="invalid-feedback" id="titleError">请填写提案标题</div>
+            </div>
+            <div class="proposal-field proposal-writing">
+                <div class="proposal-label-row">
+                    <label for="content">提案内容 <span class="required-mark">*</span></label>
+                    <span class="proposal-meta" id="contentCount">0 字</span>
+                </div>
+                <textarea class="form-control" id="content" name="content" rows="5" required aria-describedby="contentError"
+                          placeholder="目前遇到了什么问题？对工作有哪些影响？希望达到什么效果？"></textarea>
+                <div class="invalid-feedback" id="contentError">请描述希望改善的问题</div>
+            </div>
+            <div class="proposal-field proposal-writing">
+                <div class="proposal-label-row">
+                    <label for="solution">解决方案 <span class="required-mark">*</span></label>
+                    <span class="proposal-meta" id="solutionCount">0 字</span>
+                </div>
+                <textarea class="form-control" id="solution" name="solution" rows="5" required aria-describedby="solutionError"
+                          placeholder="打算怎样解决？可以分步骤说明具体做法、需要的支持和验证方式。"></textarea>
+                <div class="invalid-feedback" id="solutionError">请填写解决方案</div>
+            </div>
+            <fieldset class="proposal-attachments">
+                <legend>补充材料 <span class="proposal-meta">选填</span></legend>
+                <div class="proposal-uploads">
+                    {% for key, kind, label, icon, limit, size in [('images', 'image', '图片', 'image', 5, 5), ('videos', 'video', '视频', 'camera-video', 2, 100)] %}
+                    <div>
+                        <label class="proposal-drop" for="{{ key }}">
+                            <input id="{{ key }}" type="file" name="{{ key }}" accept="{{ kind }}/*" multiple
+                                   data-limit="{{ limit }}" data-size="{{ size }}" data-kind="{{ kind }}" data-label="{{ label }}">
+                            <i class="bi bi-{{ icon }}" aria-hidden="true"></i>
+                            <span>
+                                <strong>上传{{ label }}</strong>
+                                <small>最多 {{ limit }} {{ '张' if kind == 'image' else '个' }}，单个 ≤ {{ size }} MB</small>
+                            </span>
+                        </label>
+                        <div class="proposal-previews image-preview" id="{{ kind }}Preview" aria-live="polite"></div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </fieldset>
+        </section>
+        <section class="proposal-panel proposal-routing" aria-labelledby="routingHeading">
+            <div class="proposal-section-title">
+                <h2 id="routingHeading"><i class="bi bi-sliders" aria-hidden="true"></i>提报设置</h2>
+            </div>
+            <div class="proposal-field">
+                <label for="category">创新类别 <span class="required-mark">*</span></label>
+                <select class="form-select" id="category" name="category" required aria-describedby="categoryError">
+                    <option value="">请选择创新类别</option>
+                    <option value="产品改善及创新">产品改善及创新</option>
+                    <option value="工作内容及流程创新">工作内容及流程创新</option>
+                    <option value="个性化主题创新">个性化主题创新</option>
+                </select>
+                <div class="invalid-feedback" id="categoryError">请选择创新类别</div>
+            </div>
+            <fieldset id="department" class="department-picker" aria-describedby="departmentHint departmentError">
+                <legend>
+                    <span>承接部门 <span class="required-mark">*</span> <span class="proposal-meta" id="departmentHint">可多选</span></span>
+                    <span id="departmentCount" aria-live="polite">已选 0 个</span>
+                </legend>
+                <div class="department-options">
+                    {% for dept in departments %}
+                    <label class="department-option">
+                        <input type="checkbox" name="department" value="{{ dept }}" {% if loop.first %}required{% endif %}>
+                        <span>{{ dept }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <div class="invalid-feedback" id="departmentError">请选择至少一个承接部门</div>
+            </fieldset>
+            <div class="proposal-field proposal-date">
+                <label for="deadline">期望完成时间 <span class="proposal-meta">选填</span></label>
+                <input type="date" class="form-control" id="deadline" name="deadline" aria-describedby="deadlineError">
+                <div class="invalid-feedback" id="deadlineError">请选择有效日期或清空日期</div>
+            </div>
+        </section>
+    </div>
+    <footer class="proposal-actions">
+        <div class="proposal-progress">
+            <span id="requiredCount" role="status"></span>
+            <span class="proposal-track" aria-hidden="true"><span></span></span>
+        </div>
+        <span class="proposal-notice"><i class="bi bi-bell" aria-hidden="true"></i>提交后将通过飞书通知承接部门</span>
+        <div class="proposal-buttons">
+            <button type="button" id="resetProposal"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>重置</button>
+            <button type="submit"><i class="bi bi-send" aria-hidden="true"></i>提交创新</button>
+        </div>
+    </footer>
+</form>
+
+<dialog id="proposalExample" aria-labelledby="exampleHeading">
+    <form method="dialog" class="proposal-section-title">
+        <h2 id="exampleHeading"><i class="bi bi-book" aria-hidden="true"></i>填写示例</h2>
+        <button class="btn-close" aria-label="关闭示例" autofocus></button>
+    </form>
+    <dl>
+        <dt>提案标题</dt>
+        <dd>自动核对订单和发货记录，减少漏单</dd>
+        <dt>提案内容</dt>
+        <dd>每周一，运营同事需要逐条比对两张表，平均耗时两小时。订单量大时容易遗漏未发货的订单，希望把核对时间缩短到半小时以内。</dd>
+        <dt>解决方案</dt>
+        <dd>按订单号自动匹配订单表和发货表，把未匹配的订单汇总成清单，发给运营同事复核。先在一个店铺试用两周，记录每次的核对时长和漏单数量，再决定是否推广。</dd>
+    </dl>
+</dialog>

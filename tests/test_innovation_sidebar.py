@@ -75,6 +75,20 @@ class InnovationSidebarTests(unittest.TestCase):
             self.assertEqual(rendered.count('aria-current="page"'), 1)
             self.assertNotIn('id="manageTabs"', rendered)
             self.assertNotIn('id="rewards-tab"', rendered)
+            self.assertEqual('class="innovation-manage-tools"' in rendered, expected == 'innovations')
+
+    def test_proposal_management_keeps_filters_and_guides_without_quick_export(self):
+        with self.app.test_request_context('/innovation/manage?section=innovations'):
+            rendered = render_template('manage.html', is_committee_member=True, feishu_user_name='测试人员', feishu_user_id='test-user')
+        for control in ('quickStartDate', 'quickEndDate', 'quickExportInnovations', 'quickExportStatistics'):
+            self.assertNotIn(control, rendered)
+        self.assertIn('id="dateRangeFilterBtn"', rendered)
+        self.assertNotIn('innovation-manage-toolbar', rendered)
+        self.assertNotIn('innovation-manage-title', rendered)
+        toolbar = rendered.split('<header class="innovation-topbar">', 1)[1].split('</header>', 1)[0]
+        self.assertLess(toolbar.index('innovation-manage-tools'), toolbar.index('innovation-global-search'))
+        self.assertIn('data-bs-target="#scoreGuideModal"', toolbar)
+        self.assertIn('data-bs-target="#supplementalRulesModal"', toolbar)
 
     def test_star_sections_are_nested_and_select_one_panel(self):
         for tab in ('excellent', 'rank', 'share', 'talk', 'invalid'):

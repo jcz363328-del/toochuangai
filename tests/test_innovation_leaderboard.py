@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from flask import Flask, redirect, render_template, session, url_for
 from jinja2 import FileSystemLoader
 
-from innovation.leaderboard import load_points_leaderboard
+from innovation.leaderboard import EMBLEM_TIERS, load_points_leaderboard
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,3 +83,23 @@ class InnovationLeaderboardTests(unittest.TestCase):
         self.assertIn('<h2 data-person>丁</h2>', third_place)
         self.assertIn('aria-label="第 3 名（并列）"', third_place)
         self.assertIn('80 <small>积分 / 人</small>', third_place)
+
+    def test_tied_rows_have_individual_emblem_slots_and_equal_score_bars(self):
+        from test_innovation_sidebar import InnovationSidebarTests
+        setup = InnovationSidebarTests()
+        setup.setUp()
+        leaders = load_points_leaderboard(lambda sql: [('甲', 100), ('乙', 100), ('丙', 50)])
+        with setup.app.test_request_context('/innovation/leaderboard'):
+            rendered = render_template('leaderboard.html', leaders=leaders, emblem_tiers=EMBLEM_TIERS)
+        self.assertIn('并列第 1 名', rendered)
+        self.assertIn('该名次暂空', rendered)
+        rows = rendered.split('id="leaderboardRows"', 1)[1].split('<article ')[1:]
+        self.assertEqual(len(rows), 3)
+        for index, (row, percentage) in enumerate(zip(rows, (100, 100, 50)), 1):
+            self.assertIn(f'data-emblem-target="rowEmblem{index}"', row)
+            self.assertIn(f'id="rowEmblem{index}"', row)
+            self.assertIn(f'width: {percentage}.0%', row)
+        self.assertEqual(rendered.count('id="ivLaunch"'), 1)
+        toolbar = rendered.split('<header class="innovation-topbar">', 1)[1].split('</header>', 1)[0]
+        self.assertIn('id="ivLaunch"', toolbar)
+        self.assertIn('新建提案', toolbar)

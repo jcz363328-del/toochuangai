@@ -6,6 +6,24 @@
 {% set management_title = {'innovations': '创新提案管理', 'rewards': '奖品管理', 'meeting-draw': '会议抽签'}[management_section] %}
 {% block page_label %}{{ management_title }}{% endblock %}
 
+{% block page_styles %}
+<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261215-topbar-2" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/manage-filters.css') }}?v=20261215-sticky" rel="stylesheet">
+{% endblock %}
+
+{% block before_topbar_search %}
+{% if management_section == 'innovations' %}
+<div class="innovation-manage-tools">
+    <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#scoreGuideModal">
+        <i class="bi bi-info-circle" aria-hidden="true"></i> 评分标准说明
+    </button>
+    <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#supplementalRulesModal">
+        <i class="bi bi-journal-text" aria-hidden="true"></i> 补充条例
+    </button>
+</div>
+{% endif %}
+{% endblock %}
+
 {% block content %}
 <style>
 .innovation-action-group {
@@ -35,8 +53,6 @@
     margin-top: .45rem;
 }
 </style>
-<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261210-score-stamp" rel="stylesheet">
-<link href="{{ url_for('innovation.static', filename='css/manage-filters.css') }}?v=20261210-single-row" rel="stylesheet">
 {% if management_section == 'meeting-draw' %}
 <link href="{{ url_for('innovation.static', filename='css/meeting-draw.css') }}?v=20261210-meeting-workspace" rel="stylesheet">
 {% endif %}
@@ -51,40 +67,6 @@
                     <!-- 创新提案管理选项卡 -->
                     <div class="tab-pane fade{{ ' show active' if management_section == 'innovations' else '' }}" id="innovations" role="region" aria-label="{{ management_title }}">
                         <div class="mt-3">
-<div class="d-flex justify-content-between align-items-center mb-3 innovation-manage-toolbar">
-    <h5 class="innovation-manage-title">创新提案管理</h5>
-    <div class="d-flex gap-2 flex-wrap justify-content-end innovation-manage-tools">
-        <!-- 快捷导出区域 -->
-        <div class="d-flex align-items-center gap-2 flex-wrap innovation-export-controls">
-            <label class="form-label mb-0 text-muted small">快捷导出:</label>
-            <div class="d-flex align-items-center gap-1 innovation-export-date">
-                <label for="quickStartDate" class="form-label mb-0 small">从</label>
-                <input type="date" class="form-control form-control-sm" id="quickStartDate" style="width: 140px;" title="开始日期">
-            </div>
-            <div class="d-flex align-items-center gap-1 innovation-export-date">
-                <label for="quickEndDate" class="form-label mb-0 small">到</label>
-                <input type="date" class="form-control form-control-sm" id="quickEndDate" style="width: 140px;" title="结束日期">
-            </div>
-            <div class="btn-group" role="group">
-                <button class="btn btn-success btn-sm" onclick="quickExportInnovations()" title="快捷导出提报信息">
-                    <i class="bi bi-file-earmark-excel"></i> 提报
-                </button>
-                <button class="btn btn-warning btn-sm" onclick="quickExportStatistics()" title="快捷导出统计信息">
-                    <i class="bi bi-bar-chart"></i> 统计
-                </button>
-            </div>
-        </div>
-
-        <!-- 原有按钮 -->
-        <button class="btn btn-outline-info btn-sm" data-bs-toggle="modal" data-bs-target="#scoreGuideModal">
-            <i class="bi bi-info-circle"></i> 评分标准说明
-        </button>
-        <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#supplementalRulesModal">
-            <i class="bi bi-journal-text"></i> 补充条例
-        </button>
-    </div>
-</div>
-
 <!-- 导出选项模态框 -->
 <div class="modal fade" id="exportModal" tabindex="-1" aria-labelledby="exportModalLabel" aria-hidden="true">
     <div class="modal-dialog">
@@ -3442,123 +3424,6 @@ function deleteReward(rewardId) {
 }
 {% endif %}
 
-// ==================== 快捷导出功能 ====================
-
-// 快捷导出提报信息
-function quickExportInnovations() {
-    const startDate = document.getElementById('quickStartDate').value;
-    const endDate = document.getElementById('quickEndDate').value;
-
-    if (!startDate || !endDate) {
-        InnovationApp.showMessage('请先选择开始日期和结束日期', 'error');
-        return;
-    }
-
-    if (startDate > endDate) {
-        InnovationApp.showMessage('开始日期不能晚于结束日期', 'error');
-        return;
-    }
-
-    // 显示加载状态
-    const exportBtn = document.querySelector('button[onclick="quickExportInnovations()"]');
-    const originalText = exportBtn.innerHTML;
-    exportBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> 导出中...';
-    exportBtn.disabled = true;
-
-    // 构建查询参数 - 使用选择的日期范围
-    const params = new URLSearchParams();
-    params.append('start_date', startDate);
-    params.append('end_date', endDate);
-
-    // 添加所有操作类型（快捷导出包含所有类型）
-    const allOperationTypes = [
-        '采纳，立即执行', '采纳，计划执行', '采纳，长期规划',
-        '部分采纳', '不予采纳', '重复提案', '需要补充信息'
-    ];
-    allOperationTypes.forEach(type => {
-        params.append('operation_types', type);
-    });
-
-    // 发起导出请求
-    fetch(`/innovation/api/export_innovations?${params.toString()}`, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' }
-    })
-    .then(response => {
-        if (response.ok) return response.blob();
-        throw new Error('导出失败');
-    })
-    .then(blob => {
-        // 创建下载链接
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.style.display = 'none';
-        a.href = url;
-
-        // 文件名
-        const filename = `创新提案_${startDate}_to_${endDate}.xlsx`;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-
-        InnovationApp.showMessage('提报信息导出成功！', 'success');
-    })
-    .catch(error => {
-        console.error('导出失败:', error);
-        InnovationApp.showMessage('导出失败，请重试', 'error');
-    })
-    .finally(() => {
-        // 恢复按钮状态
-        exportBtn.innerHTML = originalText;
-        exportBtn.disabled = false;
-    });
-}
-
-// 快捷导出统计信息
-function quickExportStatistics() {
-    const startDate = document.getElementById('quickStartDate').value;
-    const endDate = document.getElementById('quickEndDate').value;
-
-    if (!startDate || !endDate) {
-        InnovationApp.showMessage('请先选择开始日期和结束日期', 'error');
-        return;
-    }
-
-    if (startDate > endDate) {
-        InnovationApp.showMessage('开始日期不能晚于结束日期', 'error');
-        return;
-    }
-
-    // 显示加载状态
-    const exportBtn = document.querySelector('button[onclick="quickExportStatistics()"]');
-    const originalText = exportBtn.innerHTML;
-    exportBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> 导出中...';
-    exportBtn.disabled = true;
-
-    // 构建查询参数 - 使用选择的日期范围
-    const params = new URLSearchParams();
-    params.append('start_date', startDate);
-    params.append('end_date', endDate);
-
-    // 创建下载链接
-    const downloadUrl = `/innovation/api/export_statistics?${params.toString()}`;
-    const link = document.createElement('a');
-    link.href = downloadUrl;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    // 延迟恢复按钮状态和显示成功消息
-    setTimeout(() => {
-        exportBtn.innerHTML = originalText;
-        exportBtn.disabled = false;
-        InnovationApp.showMessage('统计信息导出成功！', 'success');
-    }, 2000);
-}
-
 // 导出统计报告
 function exportStatisticsReport() {
     const startDate = document.getElementById('statsStartDate').value;
@@ -3592,23 +3457,6 @@ function exportStatisticsReport() {
         InnovationApp.showMessage('统计报告导出成功！请检查下载文件。', 'success');
     }, 2000);
 }
-
-// ==================== 页面初始化 ====================
-// 初始化快捷导出日期选择器
-function initQuickExportDates() {
-    const today = new Date();
-    const oneWeekAgo = new Date(today);
-    oneWeekAgo.setDate(today.getDate() - 7);
-
-    // 设置默认日期范围为过去一周到今天
-    document.getElementById('quickStartDate').value = oneWeekAgo.toISOString().split('T')[0];
-    document.getElementById('quickEndDate').value = today.toISOString().split('T')[0];
-}
-
-// 页面加载完成后初始化
-document.addEventListener('DOMContentLoaded', function() {
-    initQuickExportDates();
-});
 
 </script>
 {% endblock %}

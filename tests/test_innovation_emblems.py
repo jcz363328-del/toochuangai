@@ -48,7 +48,7 @@ def test_all_tiers_use_the_two_original_star_sheets():
         assert html.count(f'ranked-emblems/{filename}') == 1
 
     assert [label for _, _, label in EMBLEM_TIERS] == [
-        '元梦超新星', '元梦领航星', '元梦启明星', '至尊梦想星', '钻石永恒星',
+        '图创超新星', '图创领航星', '图创启明星', '至尊梦想星', '钻石永恒星',
         '铂金典藏星', '黄金幸运星', '白银启明星', '青铜小萌星',
     ]
     assert '暂无积分的成员归入青铜小萌星' in html

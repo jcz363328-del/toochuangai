@@ -1,18 +1,31 @@
 /* Compact filter controls, scoped to proposal management. */
-.innovation-filter-panel { padding: 10px 12px; margin-bottom: 16px; background: #fff; border: 1px solid var(--innovation-line); border-radius: 12px; }
+body.innovation-app .innovation-shell:has(#innovations.active),
+body.innovation-app .innovation-management-surface:has(#innovations.active) > .card-body {
+    padding: 0 0 8px;
+}
+#innovationsList, #innovations #paginationContainer { margin-inline: 16px; }
+.innovation-filter-panel {
+    position: sticky;
+    top: var(--innovation-topbar-height);
+    z-index: 1010;
+    padding: 10px 28px;
+    margin-bottom: 16px;
+    background: #fff;
+    border-bottom: 1px solid var(--innovation-line);
+}
 .innovation-filter-panel [hidden] { display: none !important; }
-.innovation-filter-grid { position: relative; display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #dce3ef transparent; }
-.innovation-filter-grid > .innovation-filter-field { flex: 0 1 142px; min-width: 94px; }
-.innovation-filter-grid > .innovation-filter-search { position: relative; flex: 1 1 230px; min-width: 140px; max-width: 280px; }
-.innovation-filter-grid > :has(#statusFilter) { flex-basis: 104px; min-width: 80px; }
-.innovation-filter-grid > :has(#operationTypeFilter) { flex-basis: 138px; min-width: 100px; }
-.innovation-filter-grid > :has(#scoreFilterBtn) { flex-basis: 116px; min-width: 86px; }
-.innovation-filter-grid > :has(#favoriteFilter) { flex-basis: 124px; min-width: 90px; }
-.innovation-filter-grid > .innovation-filter-date-range { flex: 0 1 200px; min-width: 128px; }
+.innovation-filter-grid { position: relative; display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; width: fit-content; max-width: 100%; margin-left: auto; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #dce3ef transparent; }
+.innovation-filter-grid > .innovation-filter-field { width: 142px; min-width: 94px; }
+.innovation-filter-grid > .innovation-filter-search { position: relative; width: 280px; min-width: 140px; }
+.innovation-filter-grid > :has(#statusFilter) { width: 104px; min-width: 80px; }
+.innovation-filter-grid > :has(#operationTypeFilter) { width: 138px; min-width: 100px; }
+.innovation-filter-grid > :has(#scoreFilterBtn) { width: 116px; min-width: 86px; }
+.innovation-filter-grid > :has(#favoriteFilter) { width: 124px; min-width: 90px; }
+.innovation-filter-grid > .innovation-filter-date-range { width: 200px; min-width: 128px; }
 .innovation-filter-search > i { position: absolute; left: 10px; top: 9px; color: #98a3b4; font-size: 13px; }
 .innovation-filter-search > input { min-height: 36px; padding: 7px 10px 7px 30px; border: 1px solid #e6eaf1; border-radius: 8px; font-size: 12px; background: #fafbfd; }
 .innovation-filter-search > input::placeholder { color: #929daf; }
-.innovation-filter-panel .innovation-filter-actions { display: flex; flex: 0 0 auto; margin-left: auto; align-items: center; gap: 2px; }
+.innovation-filter-panel .innovation-filter-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; }
 .innovation-filter-actions .btn { min-height: 36px; padding: 7px 6px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #7c889c; font-size: 12px; white-space: nowrap; }
 .innovation-filter-actions .btn:hover { color: #5064c8; background: #f2f5fc; }
 .filter-control { min-width: 0; width: 100%; }
@@ -73,7 +86,11 @@
 .filter-calendar-day.is-endpoint { border-radius: 6px; background: #596cdd; color: #fff; }
 .filter-date-hint { margin: 10px 4px 0; min-height: 16px; color: #9aa5b5; font-size: 10px; }
 .filter-date-hint.is-error { color: #cc6574; }
+@media (max-width: 1160px) {
+    .innovation-filter-panel { padding-inline: 12px; }
+}
 @media (max-width: 575px) {
+    .innovation-filter-panel { padding-inline: 8px; }
     .innovation-filter-grid > .innovation-filter-search { flex: 0 0 180px; }
     .innovation-filter-grid > .innovation-filter-field { flex: 0 0 124px; }
     .innovation-filter-grid > .innovation-filter-date-range { flex: 0 0 180px; }

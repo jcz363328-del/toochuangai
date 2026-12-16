@@ -1,0 +1,347 @@
+/* The regular form keeps the voice shortcut in the top bar, away from the submit button. */
+.innovation-topbar #innovationVoice { flex: none; }
+.innovation-topbar .iv-launcher {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+    flex-direction: row;
+    gap: 5px;
+    width: auto;
+    height: 38px;
+    padding: 0 12px 0 5px;
+    background: #f2f5ff;
+    border: 1px solid #dce4ff;
+    border-radius: 9px;
+    filter: none;
+    color: #3953bc;
+}
+.innovation-topbar .iv-launcher:hover { background: #e9efff; border-color: #bfcdfb; }
+.innovation-topbar .iv-launcher .iv-pet {
+    margin: 0 -6px;
+    width: 48px;
+    height: 52px;
+    transform: scale(.68);
+    transform-origin: center;
+    background-size: 384px 468px;
+    background-position-y: 0;
+    animation: iv-idle-small 1.5s steps(6) infinite;
+}
+.innovation-topbar .iv-launcher .iv-launch-label {
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    font-size: 13px;
+    font-weight: 600;
+    transform: none;
+}
+.innovation-topbar .iv-bubble { display: none; }
+
+.proposal-form {
+    --p-muted: #697991;
+    --p-stroke: #d9e1ee;
+    --p-gap: 20px;
+    --p-inset: 24px;
+    --p-shadow: 0 2px 5px #21386104;
+    max-width: 1264px;
+    margin: 0 auto;
+    padding: 16px 20px 12px;
+    scroll-margin-top: 64px;
+    font-size: 14px;
+    color: #1c2940;
+}
+.proposal-heading, .proposal-section-title, .proposal-label-row, .proposal-form #department legend,
+.proposal-actions, .proposal-buttons, .proposal-author, .proposal-progress, .proposal-notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.proposal-heading, .proposal-section-title, .proposal-label-row, .proposal-form #department legend { justify-content: space-between; }
+.proposal-heading { margin-bottom: 20px; flex-wrap: wrap; }
+.proposal-heading h1, .proposal-section-title h2 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+.proposal-heading h1 { letter-spacing: .3px; gap: 12px; }
+.proposal-author { font-size: 13px; color: var(--p-muted); }
+.proposal-author #initiator { width: 212px; max-width: 100%; }
+.proposal-author #initiator[readonly] {
+    width: auto;
+    field-sizing: content;
+    min-width: 116px;
+    max-width: 228px;
+    background: transparent;
+    border-color: transparent;
+    padding-right: 0;
+    font-weight: 600;
+    text-overflow: ellipsis;
+}
+.proposal-author .person-field:has(.proposal-person) #initiator { padding-left: 72px; }
+.proposal-author .person-field [data-person] { left: 4px; }
+.proposal-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(376px, 1fr);
+    gap: 18px;
+}
+.proposal-panel, .proposal-actions {
+    background: #fff;
+    border: 1px solid var(--innovation-line);
+    border-radius: 14px;
+    box-shadow: var(--p-shadow);
+    min-width: 0;
+}
+.proposal-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--p-gap);
+    padding: var(--p-inset);
+}
+.proposal-section-title h2 { font-size: 17px; gap: 9px; }
+.proposal-section-title h2 i { color: var(--innovation-blue); font-size: 18px; display: flex; }
+.proposal-section-title { min-height: 28px; }
+.proposal-example-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--innovation-blue);
+    background: none;
+    border: none;
+    border-radius: 6px;
+    font-size: 13px;
+    padding: 4px 7px;
+    margin: -4px -7px -4px 0;
+}
+.proposal-example-btn:hover { background: #f1f5ff; }
+.proposal-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.proposal-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.proposal-form .proposal-field label, .proposal-form legend {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 22px;
+    padding: 0;
+    margin: 0;
+}
+.proposal-form legend { float: none; margin-bottom: 9px; }
+.proposal-meta, #departmentCount { font-size: 12px; font-weight: 400; color: var(--p-muted); }
+.proposal-meta { margin-left: 6px; }
+.required-mark { color: #e45563; }
+.proposal-form :is(input, textarea, select) { scroll-margin: 94px 0 114px; }
+.proposal-form :is(.form-control, .form-select) {
+    min-height: 42px;
+    border: 1px solid var(--p-stroke);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 14px;
+    color: #1c2940;
+    background-color: #fff;
+}
+.proposal-form .form-select { padding-right: 38px; cursor: pointer; }
+.proposal-form :is(input, textarea)::placeholder, .proposal-form select:invalid { color: #8b99ad; opacity: 1; }
+.proposal-form option { color: #1c2940; }
+.proposal-form :is(.form-control,.form-select):hover { border-color: #abbde2; }
+.proposal-form :is(.form-control,.form-select):focus { border-color: #6984f2; box-shadow: 0 0 0 3px #4664df16; }
+.proposal-form :is(.form-control,.form-select).is-invalid { border-color: #da4b56; }
+.proposal-form .invalid-feedback { margin: 0; font-size: 12px; }
+.proposal-form .proposal-writing { flex: 1 0 auto; }
+.proposal-form .proposal-writing textarea { flex: 1 0 auto; resize: vertical; min-height: 104px; line-height: 1.75; }
+.proposal-form .department-options { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px 8px; }
+.proposal-form .department-option {
+    font-size: 13px;
+    min-height: 36px;
+    line-height: 1.45;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border-color: #e5eaf3;
+    background: #fbfcfe;
+}
+.proposal-form .department-option input {
+    appearance: none;
+    background: white;
+    border: 1px solid #bfcbde;
+    border-radius: 4px;
+    width: 15px;
+    height: 15px;
+}
+.proposal-form .department-option input:checked {
+    background: var(--innovation-blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='m3 7 2.6 2.7L11 4.3' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center no-repeat;
+    border-color: var(--innovation-blue);
+}
+.proposal-form .department-option:hover { border-color: #adc0ff; background: #f6f8ff; }
+.proposal-form .department-option:focus-within { outline: none; }
+.proposal-form .department-option:has(:focus-visible), .proposal-drop:focus-within { outline: 2px solid #6f89ee; outline-offset: 1px; }
+.proposal-form .department-option:has(:checked) { color: #2f4bc0; border-color: #94aafa; background: #eff3ff; }
+.proposal-form #department:has(:checked) #departmentCount { color: var(--innovation-blue); }
+#department.is-invalid .invalid-feedback { display: block; margin-top: 6px; }
+#department.is-invalid .department-option { border-color: #fac6ca; }
+.proposal-date { margin-top: auto; }
+
+.proposal-uploads { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.proposal-uploads > div { min-width: 0; }
+.proposal-drop {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 16px 8px;
+    border-radius: 9px;
+    border: 1px dashed #c4d1e9;
+    background: #f9fbff;
+    cursor: pointer;
+}
+.proposal-drop:hover, .proposal-drop.is-dragging { border-color: var(--innovation-blue); background: #f0f4ff; }
+.proposal-drop input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.proposal-drop input::file-selector-button { cursor: pointer; }
+.proposal-drop i { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: #466be3; background: #e9efff; font-size: 18px; }
+.proposal-drop .bi-camera-video { color: #8261d1; background: #f0ebff; }
+.proposal-drop strong, .proposal-drop small { display: block; }
+.proposal-drop strong { font-weight: 600; font-size: 13px; }
+.proposal-drop small { color: var(--p-muted); font-size: 12px; margin-top: 2px; }
+.proposal-previews:not(:empty) { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.proposal-previews figure { position: relative; max-width: 100%; margin: 0; }
+.proposal-previews img { width: 68px; height: 68px; object-fit: cover; border-radius: 8px; }
+.proposal-previews video { width: 210px; max-width: 100%; border-radius: 8px; background: #172239; }
+.proposal-previews button {
+    position: absolute;
+    top: -5px;
+    right: -6px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #354363;
+    color: white;
+    width: 24px;
+    padding: 0;
+    line-height: 20px;
+    font-size: 18px;
+}
+.proposal-actions {
+    position: sticky;
+    bottom: 12px;
+    z-index: 20;
+    margin-top: 16px;
+    padding: 14px var(--p-inset);
+    box-shadow: 0 4px 18px #22375e0a, 0 14px 0 #f5f7fb;
+    gap: 22px;
+}
+.proposal-progress { color: #55657e; font-size: 13px; font-variant-numeric: tabular-nums; }
+.proposal-track { height: 5px; background: #e8edf7; border-radius: 4px; overflow: hidden; width: 92px; }
+.proposal-track span { display: block; height: 100%; background: var(--innovation-blue); border-radius: inherit; }
+.proposal-progress.is-ready { color: #078561; }
+.proposal-progress.is-ready .proposal-track span { background-color: #149e79; }
+.proposal-notice { gap: 7px; font-size: 13px; color: var(--p-muted); }
+.proposal-notice::before { content: ""; width: 1px; height: 16px; background: #dce3f0; margin-right: 12px; }
+.proposal-buttons { margin-left: auto; }
+.proposal-buttons button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 18px;
+    border: 1px solid var(--p-stroke);
+    border-radius: 8px;
+    color: #44536c;
+    background: #fff;
+    font-weight: 500;
+}
+.proposal-buttons button:hover { background: #f5f7fc; }
+.proposal-buttons button[type="submit"] { color: white; font-weight: 600; background: var(--innovation-blue); border-color: var(--innovation-blue); padding: 0 23px; }
+.proposal-buttons button[type="submit"]:hover { background: #3656d3; }
+.proposal-buttons button:disabled { opacity: .65; cursor: wait; }
+#proposalExample {
+    border: 0;
+    border-radius: 16px;
+    padding: 26px;
+    width: min(510px, calc(100% - 28px));
+    max-height: 85vh;
+    color: #1c2940;
+    box-shadow: 0 16px 80px #12204430;
+}
+#proposalExample::backdrop { background: #17254555; }
+#proposalExample dl { margin: 20px 0 0; }
+#proposalExample dd { line-height: 1.8; color: #566780; font-size: 14px; margin: 6px 0 0; }
+#proposalExample dt { font-size: 14px; margin-top: 16px; }
+
+@media (min-width: 1120px) and (max-height: 940px) {
+    .proposal-form { --p-gap: 18px; --p-inset: 22px; padding-block: 12px 6px; }
+    .proposal-heading { margin-bottom: 16px; }
+    .proposal-form .proposal-writing textarea { height: clamp(96px, 20vh - 48px, 144px); min-height: 96px; }
+}
+@media (min-width: 1120px) and (max-height: 865px) {
+    .proposal-form { --p-gap: 12px; --p-inset: 16px; padding-block: 6px 2px; }
+    .proposal-heading { margin-bottom: 10px; }
+    .proposal-heading h1 { font-size: 22px; }
+    .proposal-heading svg { width: 38px; height: 38px; }
+    .proposal-field { gap: 6px; }
+    .proposal-form .department-options { row-gap: 4px; }
+    .proposal-form .department-option { min-height: 30px; padding-block: 4px; }
+    .proposal-drop { padding-block: 12px; }
+    .proposal-actions { padding-block: 9px; margin-top: 12px; bottom: 8px; }
+}
+@media (max-width: 1230px) {
+    .proposal-form { padding-inline: 8px; --p-inset: 18px; }
+    .proposal-columns { gap: 12px; }
+    .proposal-uploads { gap: 8px; }
+    .proposal-drop { gap: 7px; }
+}
+@media (min-width: 1120px) and (max-height: 748px) {
+    .proposal-form { --p-gap: 10px; padding-top: 4px; }
+    .proposal-panel { padding-block: 12px; }
+    .proposal-form :is(.form-control,.form-select) { min-height: 38px; padding-block: 6px; }
+    .proposal-form .department-options { row-gap: 3px; }
+    .proposal-heading { margin-bottom: 8px; }
+}
+@media (max-width: 1119px) {
+    .proposal-form { max-width: 840px; }
+    .proposal-columns { grid-template-columns: minmax(0,1fr); }
+    .proposal-form .department-options { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+    .proposal-actions { flex-wrap: wrap; row-gap: 8px; }
+    .proposal-notice { order: 1; width: 100%; font-size: 12px; }
+    .proposal-notice::before { display: none; }
+}
+@media (min-width: 768px) and (max-width: 930px) {
+    .innovation-global-search input { width: 110px; }
+    .innovation-topbar { padding: 0 14px; gap: 9px; }
+}
+@media (max-width: 640px) {
+    .proposal-form { --p-gap: 16px; --p-inset: 16px; padding: 6px 3px 12px; }
+    .proposal-heading { margin-bottom: 12px; gap: 6px; }
+    .proposal-heading h1 { font-size: 19px; gap: 8px; }
+    .proposal-heading h1 svg { width: 32px; height: 32px; }
+    .proposal-section-title h2 { font-size: 16px; }
+    .proposal-author #initiator[readonly] { max-width: 166px; }
+    .proposal-author { font-size: 12px; gap: 4px; }
+    .proposal-form .department-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .proposal-form .department-option { min-height: 40px; gap: 6px; padding: 7px; }
+    .proposal-drop { flex-direction: column; text-align: center; padding: 10px 4px; }
+    .proposal-drop i { background: none; height: auto; }
+    .proposal-drop small { font-size: 11px; text-wrap: balance; }
+    .proposal-actions { bottom: max(env(safe-area-inset-bottom), 6px); padding: 10px; gap: 8px; }
+    .proposal-notice { justify-content: center; }
+    .proposal-progress { align-items: flex-start; flex-direction: column; gap: 5px; font-size: 12px; }
+    .proposal-track { width: 70px; }
+    .proposal-buttons { gap: 6px; }
+    .proposal-buttons button, .proposal-buttons button[type="submit"] { padding: 0 12px; gap: 5px; font-size: 13px; }
+    .innovation-topbar { gap: 10px; padding-inline: 10px; }
+    .innovation-menu-toggle { padding: 0; }
+    .innovation-breadcrumb > span { margin-inline: 3px; }
+    .innovation-topbar .iv-launcher { gap: 2px; padding-right: 7px; }
+    .innovation-topbar .iv-launcher .iv-pet { transform: scale(.59); }
+    .innovation-topbar .iv-launcher .iv-launch-label { font-size: 12px; }
+}
+@media (max-width: 370px) {
+    .innovation-topbar .iv-launcher .iv-pet, .proposal-buttons #resetProposal i { display: none; }
+    .innovation-topbar .iv-launcher { padding-inline: 7px; }
+    .innovation-breadcrumb { font-size: 12px; }
+    .proposal-form .department-option { font-size: 12px; }
+}
+@media (forced-colors: active) {
+    .proposal-form .department-option input { appearance: auto; }
+}

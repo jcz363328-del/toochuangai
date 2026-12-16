@@ -1,0 +1,50 @@
+{# One silhouette, with the metal palette inherited from the podium position. #}
+<svg class="podium-cup" viewBox="0 0 180 156" aria-hidden="true" focusable="false">
+    <defs>
+        <linearGradient id="metal{{ rank }}">
+            <stop stop-color="var(--metal-mid)"/>
+            <stop offset=".18" stop-color="var(--metal-light)"/>
+            <stop offset=".29" stop-color="#fff" stop-opacity=".96"/>
+            <stop offset=".44" stop-color="var(--metal-light)"/>
+            <stop offset=".7" stop-color="var(--metal-mid)"/>
+            <stop offset=".88" stop-color="var(--metal-dark)"/>
+            <stop offset="1" stop-color="var(--metal-light)"/>
+        </linearGradient>
+        <linearGradient id="rim{{ rank }}" x2="0" y2="1">
+            <stop stop-color="#fff"/>
+            <stop offset=".4" stop-color="var(--metal-light)"/>
+            <stop offset="1" stop-color="var(--metal-dark)"/>
+        </linearGradient>
+        <path id="glint{{ rank }}" d="M0-10Q1-1 8 0Q1 1 0 10Q-1 1-8 0Q-1-1 0-10"/>
+    </defs>
+    <g fill="var(--metal-mid)">
+        <use href="#glint{{ rank }}" x="28" y="22"/>
+        <use href="#glint{{ rank }}" transform="translate(149 96) scale(.8)"/>
+        <circle cx="142" cy="26" r="2.5"/><circle cx="43" cy="102" r="2"/>
+    </g>
+    <g fill="#fff">
+        <use href="#glint{{ rank }}" x="159" y="47"/>
+        <use href="#glint{{ rank }}" x="25" y="83"/>
+        <use href="#glint{{ rank }}" transform="translate(131 121) scale(.6)"/>
+    </g>
+    <g transform="rotate(10 90 80)" fill="url(#metal{{ rank }})">
+        <path d="M57 43H34C28 43 30 76 67 81M123 43H146C152 43 150 76 113 81"
+              fill="none" stroke="var(--metal-dark)" stroke-width="10" stroke-linejoin="round"/>
+        <path d="M57 41H34C28 41 30 74 67 79M123 41H146C152 41 150 74 113 79"
+              fill="none" stroke="url(#rim{{ rank }})" stroke-width="8" stroke-linejoin="round"/>
+        <path d="M82 87H98C95 111 100 112 113 117V121H67V117C80 112 85 111 82 87Z"/>
+        <ellipse cx="90" cy="94" rx="13" ry="5" fill="url(#rim{{ rank }})"/>
+        <rect x="64" y="118" width="52" height="16" rx="4" fill="var(--metal-dark)"/>
+        <rect x="64" y="117" width="52" height="14" rx="4"/>
+        <rect x="58" y="130" width="64" height="8" rx="4" fill="url(#rim{{ rank }})"/>
+        <path d="M50 31H130C130 73 114 94 90 94S50 73 50 31Z" stroke="var(--metal-mid)" stroke-width="1.5"/>
+        <path d="M52 34Q53 54 57 65L128 40L129 34Z" fill="#fff" opacity=".28"/>
+        <path d="M62 71Q90 88 122 69Q112 93 90 93Q72 93 62 71" fill="var(--metal-dark)" opacity=".18"/>
+        <rect x="45" y="24" width="90" height="13" rx="6" fill="url(#rim{{ rank }})"/>
+        <rect x="45" y="23" width="90" height="11" rx="5.5"/>
+        <path d="M51 25H128" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".82"/>
+        <text x="90" y="78" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="43"
+              fill="#fff" stroke="var(--metal-dark)" stroke-width="3" paint-order="stroke">{{ rank }}</text>
+        <use href="#glint{{ rank }}" x="62" y="26" fill="#fff"/>
+    </g>
+</svg>

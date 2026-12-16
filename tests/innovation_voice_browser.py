@@ -86,8 +86,13 @@ with sync_playwright() as runtime:
             else: route.fulfill(json={'success': True, 'text': '每周人工核对订单要花两个小时，还容易漏单。我想系统自动对比订单和发货记录，把异常订单单独列出来。'})
         elif path == '/innovation/api/submit_innovation':
             calls['mock_submits'] += 1
-            assert b'name="department"' in req.post_data_buffer
+            payload = req.post_data_buffer
+            assert payload.count(b'name="department"') == 1 and '流程与AI部'.encode() in payload
+            assert b'filename="keep.png"' in payload and b'filename="remove.png"' not in payload
             route.fulfill(json={'success': True, 'notify': {'status': 'queued'}})
+        elif path in ('/innovation/api/participant-avatars', '/innovation/api/participant-emblems'):
+            assert req.method == 'POST'
+            route.fulfill(json={'avatars': {}, 'emblems': {}})
         elif path.startswith('/innovation/api/') or path == '/api/menu_click':
             assert req.method == 'GET' or path == '/api/menu_click'
             route.fulfill(json={'success': True, 'data': {}})
@@ -122,11 +127,29 @@ with sync_playwright() as runtime:
     expect(page.locator('#content')).to_have_value(draft['problem'])
     expect(page.locator('#solution')).to_have_value(draft['solution'])
     expect(page.locator('#category')).to_have_value('')
+    expect(page.locator('#requiredCount')).to_have_text('必填项 4 / 6')
     assert calls['mock_submits'] == 0
+    page.locator('#openProposalExample').click()
+    expect(page.locator('#proposalExample')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(page.locator('#title')).to_have_value(draft['title'])
+    page.locator('#submitForm button[type=submit]').click()
+    expect(page.locator('#category')).to_be_focused()
+    expect(page.locator('#departmentError')).to_be_visible()
+    assert calls['mock_submits'] == 0
+    # Attachments can be added in separate picks. The payload must follow the preview.
+    for filename in ('remove.png', 'keep.png'):
+        page.locator('#images').set_input_files({'name': filename, 'mimeType': 'image/png', 'buffer': b'png'})
+    expect(page.locator('#imagePreview img')).to_have_count(2)
+    page.locator('#imagePreview button').first.click()
     page.locator('#department input[value="流程与AI部"]').check()
     page.locator('#category').select_option('工作内容及流程创新')
+    expect(page.locator('#requiredCount')).to_have_text('必填项 6 / 6')
     page.locator('#submitForm button[type=submit]').click()
     expect(page.locator('#title')).to_have_value('')
+    expect(page.locator('#requiredCount')).to_have_text('必填项 1 / 6')
+    expect(page.locator('#departmentCount')).to_have_text('已选 0 个')
+    expect(page.locator('#imagePreview img')).to_have_count(0)
     assert calls['mock_submits'] == 1
 
     # Existing form data needs a separate explicit replacement confirmation.
@@ -223,6 +246,7 @@ with sync_playwright() as runtime:
     expect(page.locator('#department input:checked')).to_have_count(2)
     expect(page.locator('#department input[value="流程与AI部"]')).to_be_checked()
     expect(page.locator('#department input[value="供应链中心"]')).to_be_checked()
+    expect(page.locator('#departmentCount')).to_have_text('已选 2 个')
     expect(page.locator('#category')).to_have_value('工作内容及流程创新')
     page.set_viewport_size({'width': 390, 'height': 720})
     # No native multi-select picker or confirmation sheet remains on mobile.

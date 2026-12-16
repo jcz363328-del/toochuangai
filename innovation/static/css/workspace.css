@@ -2,6 +2,7 @@ body.innovation-app {
     --innovation-blue: #4664df;
     --innovation-line: #e4eaf3;
     --innovation-sidebar-width: 224px;
+    --innovation-topbar-height: 64px;
     --innovation-nav-row: 32px;
     --innovation-nav-motion: 220ms cubic-bezier(.2, .7, .2, 1);
     margin: 0;
@@ -24,7 +25,7 @@ body.innovation-app {
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 64px;
+    height: var(--innovation-topbar-height);
     flex-shrink: 0;
     box-sizing: border-box;
     padding: 8px 18px;
@@ -112,7 +113,7 @@ body.innovation-app {
     position: sticky;
     top: 0;
     z-index: 1020;
-    height: 64px;
+    height: var(--innovation-topbar-height);
     margin-left: var(--innovation-sidebar-width);
     transition: margin-left var(--innovation-nav-motion);
     padding: 0 28px;

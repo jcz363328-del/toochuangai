@@ -71,8 +71,18 @@
         slot.dataset.tier = code;
         slot.replaceChildren(icon);
         const button = slot.closest('.proposal-person');
-        if (button) button.setAttribute('aria-label', button.title + '，' + label);
-        else slot.append(label);
+        const targetId = button?.closest('[data-person]')?.dataset.emblemTarget;
+        const target = targetId && document.getElementById(targetId);
+        if (target) {
+            // Separate the readable tier from the contact button in tabular layouts.
+            icon.setAttribute('aria-hidden', 'true');
+            target.replaceChildren(slot);
+            slot.append(label);
+        } else if (button) {
+            button.setAttribute('aria-label', button.title + '，' + label);
+        } else {
+            slot.append(label);
+        }
     }
 
     const photos = batchLoader('participant-avatars', (data, key) => key ? data.avatars?.[key] : data.me, paint);

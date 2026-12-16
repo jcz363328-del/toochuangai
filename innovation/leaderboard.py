@@ -3,9 +3,9 @@
 # Keep the API tier keys stable when changing the displayed badges. The last
 # percentile band also includes participants without points.
 EMBLEM_TIERS = (
-    (3, 'Challenger', '元梦超新星'),
-    (7, 'Grandmaster', '元梦领航星'),
-    (12, 'Master', '元梦启明星'),
+    (3, 'Challenger', '图创超新星'),
+    (7, 'Grandmaster', '图创领航星'),
+    (12, 'Master', '图创启明星'),
     (18, 'Diamond', '至尊梦想星'),
     (25, 'Platinum', '钻石永恒星'),
     (33, 'Gold', '铂金典藏星'),
