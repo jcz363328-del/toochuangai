@@ -22,6 +22,9 @@ body.innovation-app .innovation-management-surface:has(#innovations.active) > .c
 .innovation-filter-grid > :has(#scoreFilterBtn) { width: 116px; min-width: 86px; }
 .innovation-filter-grid > :has(#favoriteFilter) { width: 124px; min-width: 90px; }
 .innovation-filter-grid > .innovation-filter-date-range { width: 200px; min-width: 128px; }
+.innovation-filter-grid > .innovation-page-size { flex: 0 0 96px; }
+.innovation-filter-panel .innovation-page-size .filter-popover { width: 132px; }
+.innovation-page-size .filter-value { font-variant-numeric: tabular-nums; }
 .innovation-filter-search > i { position: absolute; left: 10px; top: 9px; color: #98a3b4; font-size: 13px; }
 .innovation-filter-search > input { min-height: 36px; padding: 7px 10px 7px 30px; border: 1px solid #e6eaf1; border-radius: 8px; font-size: 12px; background: #fafbfd; }
 .innovation-filter-search > input::placeholder { color: #929daf; }

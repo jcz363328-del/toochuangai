@@ -2027,6 +2027,38 @@ def submit_innovation():
         }), 500
 
 
+# 主表状态可能停留在提交时。筛选和卡片都按各承接部门最新有效流转的最高优先级判断。
+_PROPOSAL_STATUS_RANK = {'待承接': 0, '已取消': 1, '已拒绝': 2, '已完成': 3, '进行中': 4}
+_FLOW_ORDER = '流转次数 DESC, 流转时间 DESC, 流转ID DESC'
+
+
+def _proposal_status_join():
+    """在计数和分页前按项目聚合，部门更名后仍只保留同一部门的最新一条。"""
+    department = "LTRIM(RTRIM(ISNULL(承接人, N'')))"
+    aliases = ' '.join(
+        f"WHEN {department} IN ({_innovation_department_sql_values(name)}) THEN {_sql_nvarchar(name)}"
+        for name in dict.fromkeys([CONTENT_FACTORY_DEPARTMENT, *RENAMED_DEPARTMENTS.values()])
+    )
+    ranks = ' '.join(
+        f"WHEN {_sql_nvarchar(status)} THEN {rank}" for status, rank in _PROPOSAL_STATUS_RANK.items()
+    )
+    return f"""
+        LEFT JOIN (
+            SELECT 项目编号, MAX(CASE LTRIM(RTRIM(状态)) {ranks} ELSE 0 END) AS status_rank
+            FROM (
+                SELECT 项目编号, 状态, ROW_NUMBER() OVER (
+                    PARTITION BY 项目编号, CASE {aliases} ELSE {department} END
+                    ORDER BY {_FLOW_ORDER}
+                ) AS rn
+                FROM chuangxin_liuzhuan1
+                WHERE {active_flow_predicate()}
+            ) AS ranked_flows
+            WHERE rn = 1
+            GROUP BY 项目编号
+        ) AS flow_status ON flow_status.项目编号 = chuangxin_tibao1.编号
+    """
+
+
 @app.route('/api/get_innovations', methods=['GET'])
 def get_innovations():
     """获取创新项目列表API"""
@@ -2055,6 +2087,12 @@ def get_innovations():
 
         # 构建WHERE条件
         where_conditions = ["ISNULL(创新类别, N'') NOT IN (N'创新专项', N'专项想法')"]
+        status_join = ''
+        if status_filter:
+            if status_filter not in _PROPOSAL_STATUS_RANK:
+                return jsonify({'success': False, 'message': '无效的提案状态'}), 400
+            status_join = _proposal_status_join()
+            where_conditions.append(f"ISNULL(flow_status.status_rank, 0) = {_PROPOSAL_STATUS_RANK[status_filter]}")
 
         # 部门筛选：直接在SQL中进行
         if department_filter:
@@ -2063,6 +2101,7 @@ def get_innovations():
                 SELECT DISTINCT 项目编号 
                 FROM chuangxin_liuzhuan1 
                 WHERE 承接人 IN ({department_filter_values})
+                  AND {active_flow_predicate()}
             )""")
 
         # 发起部门筛选：通过v_quanyuanchuangxin视图进行
@@ -2201,9 +2240,10 @@ def get_innovations():
             where_clause = "WHERE " + " AND ".join(where_conditions)
 
         # 1. 先获取总数（用于分页）
-        count_sql = f"SELECT COUNT(*) FROM chuangxin_tibao1 {where_clause}"
+        count_sql = f"SELECT COUNT(*) FROM chuangxin_tibao1 {status_join} {where_clause}"
         count_result = sf_db(count_sql)
         total_count = count_result[0] if count_result else 0
+        total_pages = (total_count + per_page - 1) // per_page if total_count > 0 else 0
 
         existing_columns = _get_innovation_project_columns()
 
@@ -2227,8 +2267,9 @@ def get_innovations():
                    {category_expr} AS 创新类别,
                    {solution_expr} AS 解决方案
             FROM chuangxin_tibao1
+            {status_join}
             {where_clause}
-            ORDER BY 发起时间 DESC
+            ORDER BY 发起时间 DESC, 编号 DESC
             OFFSET {offset} ROWS FETCH NEXT {per_page} ROWS ONLY
         """
         projects_data = sf_db(project_sql)
@@ -2238,6 +2279,10 @@ def get_innovations():
             return jsonify({
                 'success': True,
                 'data': [],
+                'total': total_count,
+                'page': page,
+                'per_page': per_page,
+                'total_pages': total_pages,
                 'message': '暂无创新项目数据'
             })
 
@@ -2379,7 +2424,7 @@ def get_innovations():
                         流转时间, 处理时间, 委员会打分, 操作类型, 流转次数
                     FROM chuangxin_liuzhuan1
                     WHERE 项目编号 IN ({project_id_clause}) AND {active_flow_predicate()}
-                    ORDER BY 项目编号, 流转次数 DESC, 流转时间 DESC
+                    ORDER BY 项目编号, {_FLOW_ORDER}
                 """) or []
                 for flow_row in flow_rows:
                     project_key = str(flow_row[0]).strip()
@@ -2394,6 +2439,8 @@ def get_innovations():
                         latest_committee_row_by_project[project_key] = flow_row
             except Exception as flow_batch_error:
                 _safe_print(f"⚠️ 批量查询提案流转记录失败: {flow_batch_error}")
+                if status_filter:
+                    raise
 
         for i, project in enumerate(projects_data):
             project_id = project[0]
@@ -2416,21 +2463,20 @@ def get_innovations():
                     if dept not in department_status:
                         department_status[dept] = {
                             'flow_id': flow_id,
-                            'status': status or '待承接',
+                            'status': str(status or '').strip() or '待承接',
                             'score': score,
                             'notes': notes,
                             'handle_time': str(handle_time) if handle_time else ''
                         }
 
                 # 计算整体状态
-                status_priority = {'进行中': 4, '已完成': 3, '已拒绝': 2, '待承接': 1}
                 overall_status = '待承接'
                 current_handler = ''
                 handler_notes = ''
                 handle_time = ''
 
                 for dept, info in department_status.items():
-                    if status_priority.get(info['status'], 0) > status_priority.get(overall_status, 0):
+                    if _PROPOSAL_STATUS_RANK.get(info['status'], 0) > _PROPOSAL_STATUS_RANK[overall_status]:
                         overall_status = info['status']
                         current_handler = dept
                         handler_notes = info['notes'] or ''
@@ -2438,7 +2484,8 @@ def get_innovations():
 
 
             except Exception as assignee_error:
-
+                if status_filter:
+                    raise
                 assignees_list = []
                 department_status = {}
                 overall_status = '待承接'
@@ -2633,9 +2680,6 @@ def get_innovations():
 
             # 直接添加到结果列表（筛选已在SQL中完成）
             innovations.append(innovation_data)
-
-        # 计算总页数
-        total_pages = (total_count + per_page - 1) // per_page if total_count > 0 else 0
 
         return jsonify({
             'success': True,

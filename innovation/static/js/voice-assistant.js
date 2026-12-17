@@ -4,6 +4,28 @@
     if (!root) return;
     const el = (name) => document.getElementById(`iv${name}`);
     const dialog = el('Dialog');
+    // The submit form and leaderboard already use a compact toolbar button.
+    const dock = el('Dock');
+    if (dock) {
+        const toggle = el('Fold');
+        const key = `innovation-voice-collapsed:${root.dataset.user || 'anonymous'}`;
+        function setCollapsed(collapsed) {
+            el('Launch').hidden = collapsed;
+            toggle.setAttribute('aria-expanded', String(!collapsed));
+            toggle.title = collapsed ? '展开语音提案助手' : '收起语音提案助手';
+            toggle.setAttribute('aria-label', toggle.title);
+        }
+        let saved = false;
+        try { saved = localStorage.getItem(key) === '1'; } catch (_) {}
+        setCollapsed(saved);
+        dock.hidden = false;
+        toggle.addEventListener('click', () => {
+            const collapsed = !el('Launch').hidden;
+            setCollapsed(collapsed);
+            try { localStorage.setItem(key, collapsed ? '1' : '0'); } catch (_) {}
+            if (!collapsed) el('Launch').focus({preventScroll: true});
+        });
+    }
     const storageKey = `innovation-voice-draft-v1:${root.dataset.user || 'anonymous'}`;
     let config = null, phase = 'idle', generation = 0, controller = null;
     let recorder = null, stream = null, timer = null, startedAt = 0, audioBlob = null;

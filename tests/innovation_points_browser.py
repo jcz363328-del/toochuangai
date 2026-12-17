@@ -92,6 +92,9 @@ with sync_playwright() as runtime:
                     route.fulfill(json=payload)
                 else:
                     route.fulfill(status=response.status_code, body=response.data, content_type=response.content_type)
+            elif name in ('participant-avatars', 'participant-emblems'):
+                assert request.method == 'POST'
+                route.fulfill(json={'avatars': {}, 'emblems': {}})
             elif path == '/innovation/api/react/stats':
                 route.fulfill(json={'success': True, 'likes': state['likes'], 'like_users': [], 'comments': state['comments']})
             elif path == '/innovation/api/react':
@@ -106,8 +109,15 @@ with sync_playwright() as runtime:
                     state['comments'].append({'operator': '测试人员', 'comment': payload['comment'], 'time': '2026-12-10 10:00:00'})
                 route.fulfill(json={'success': True})
             elif name == 'get_innovations':
-                proposal_queries.append(parse_qs(url.query))
-                route.fulfill(json={'success': True, 'data': [{'id': 1, 'title': '测试提案', 'content': '用于验证筛选条件保留', 'status': '待承接', 'department': '流程与AI部', **state['score_fields']}], 'total': 1, 'page': 1, 'total_pages': 1, 'per_page': 10})
+                query = parse_qs(url.query)
+                proposal_queries.append(query)
+                number, size = int(query['page'][0]), int(query['per_page'][0])
+                total = state.get('proposal_total', 1)
+                rows = [{'id': i + 1, 'title': '测试提案', 'content': '用于验证筛选条件保留',
+                         'status': '待承接', 'department': '流程与AI部', **state['score_fields']}
+                        for i in range((number - 1) * size, min(number * size, total))]
+                route.fulfill(json={'success': True, 'data': rows, 'total': total, 'page': number,
+                                    'total_pages': (total + size - 1) // size, 'per_page': size})
             elif name == 'get_point_records':
                 route.fulfill(json={'success': True, 'data': {'records': [
                     {'record_time': '2026-12-01T10:00:00', 'points': 50, 'formatted_points': '+50', 'source': '创新提案', 'description': '测试积分奖励'},
@@ -451,6 +461,56 @@ with sync_playwright() as runtime:
     expect(page.locator('#statusFilterTrigger')).to_be_focused()
     page.get_by_role('button', name='清除筛选', exact=True).click()
     expect(page.locator('#departmentFilterTrigger')).to_have_text('承接部门')
+    # Resolve an older request after a newer one, including the stale response's page count.
+    delayed = []
+    page.route('**/get_innovations?*', lambda route: delayed.append(route), times=1)
+    page.locator('#statusFilterTrigger').click()
+    with page.expect_request(lambda req: '/get_innovations?' in req.url):
+        page.get_by_role('option', name='进行中', exact=True).click()
+    page.locator('#statusFilterTrigger').click()
+    with page.expect_response(lambda res: '/get_innovations?' in res.url):
+        page.get_by_role('option', name='待承接', exact=True).click()
+    assert proposal_queries[-1]['status'] == ['待承接']
+    expect(page.locator('.innovation-proposal-summary .card-title .badge')).to_have_text('待承接')
+    with page.expect_response(lambda res: '/get_innovations?' in res.url):
+        delayed.pop().fulfill(json={'success': True, 'data': [{'id': 3077, 'title': '过时响应', 'status': '进行中'}],
+                                    'total': 100, 'page': 1, 'total_pages': 10, 'per_page': 10})
+    page.wait_for_load_state('networkidle')
+    expect(page.locator('.innovation-proposal-summary .card-title .badge')).to_have_text('待承接')
+    expect(page.locator('#paginationContainer')).to_be_hidden()
+    # Page size stays accessible even on a single page and doesn't clear active filters.
+    size_button = page.locator('#proposalPageSizeTrigger')
+    expect(size_button).to_have_text('10 条/页')
+    state['proposal_total'] = 113
+    for size in (15, 20, 50, 100):
+        size_button.click()
+        page.get_by_role('option', name=f'{size} 条/页', exact=True).click()
+        expect(page.locator('.innovation-proposal-card')).to_have_count(size)
+        assert proposal_queries[-1] == {'page': ['1'], 'per_page': [str(size)], 'status': ['待承接']}
+        expect(page.locator('#currentStart')).to_have_text('1')
+        expect(page.locator('#currentEnd')).to_have_text(str(size))
+        expect(page.locator('#lastPageNum')).to_have_text(str((113 + size - 1) // size))
+        if size == 15:
+            page.locator('#nextPage button').click()
+            expect(page.locator('#currentStart')).to_have_text('16')
+            expect(page.locator('#currentEnd')).to_have_text('30')
+    expect(page.locator('#comments-1')).to_have_text('暂无评论')
+    expect(page.locator('#comments-100')).to_be_empty()
+    page.locator('.innovation-proposal-card').last.scroll_into_view_if_needed()
+    expect(page.locator('#comments-100')).to_have_text('暂无评论')
+    page.locator('#nextPage button').click()
+    expect(page.locator('.innovation-proposal-card')).to_have_count(13)
+    expect(page.locator('#currentStart')).to_have_text('101')
+    expect(page.locator('#currentEnd')).to_have_text('113')
+    page.get_by_role('button', name='清除筛选', exact=True).click()
+    expect(page.locator('.innovation-proposal-card')).to_have_count(100)
+    page.reload(wait_until='networkidle')
+    expect(size_button).to_have_text('100 条/页')
+    expect(page.locator('.innovation-proposal-card')).to_have_count(100)
+    state['proposal_total'] = 1
+    size_button.click()
+    page.get_by_role('option', name='10 条/页', exact=True).click()
+    expect(page.locator('.innovation-proposal-card')).to_have_count(1)
     page.locator('#operationTypeFilterTrigger').click()
     page.get_by_role('option', name='待处理', exact=True).click()
     page.locator('#dateRangeFilterBtn').click()
@@ -495,8 +555,8 @@ with sync_playwright() as runtime:
     assert set(proposal_queries[-1]) == {'page', 'per_page'}
     for width in (1366, 390, 768, 1024):
         page.set_viewport_size({'width': width, 'height': 1000})
-        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), width
         expect(page.locator('.innovation-shell')).to_have_css('margin-left', '0px' if width < 768 else '224px')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), width
         tops = page.locator('.innovation-filter-grid > div').evaluate_all('(els) => els.map(el => Math.round(el.getBoundingClientRect().y))')
         assert len(set(tops)) == 1, (width, tops)
         if width >= 1366:

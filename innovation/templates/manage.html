@@ -8,7 +8,7 @@
 
 {% block page_styles %}
 <link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261215-topbar-2" rel="stylesheet">
-<link href="{{ url_for('innovation.static', filename='css/manage-filters.css') }}?v=20261215-sticky" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/manage-filters.css') }}?v=20261217-page-size" rel="stylesheet">
 {% endblock %}
 
 {% block before_topbar_search %}
@@ -189,8 +189,8 @@
                                             <option value="待承接">待承接</option>
                                             <option value="进行中">进行中</option>
                                             <option value="已完成">已完成</option>
+                                            <option value="已拒绝">已拒绝</option>
                                             <option value="已取消">已取消</option>
-
                                         </select>
                                     </div>
                                     <div class="innovation-filter-field">
@@ -283,6 +283,14 @@
                                             </div>
                                         </div>
                                     </div>
+                                    <div class="innovation-page-size">
+                                        <label class="visually-hidden" for="proposalPageSize">每页条数</label>
+                                        <select class="form-select" id="proposalPageSize" data-filter-select="每页条数">
+                                            {% for size in [10, 15, 20, 50, 100] %}
+                                            <option value="{{ size }}">{{ size }} 条/页</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
                                     <div class="innovation-filter-actions">
                                         <button class="btn btn-outline-secondary" type="button" onclick="clearFilters()" aria-label="清除筛选" title="清除筛选">清除</button>
                                         <button class="btn btn-outline-secondary" type="button" onclick="refreshInnovations()"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> 刷新</button>
@@ -296,19 +304,19 @@
                             </div>
 
                             <!-- 分页导航 -->
-                            <div id="paginationContainer" class="d-flex justify-content-between align-items-center mt-4" style="display: none;">
+                            <div id="paginationContainer" class="justify-content-between align-items-center mt-4" style="display: none;">
                                 <div class="text-muted">
                                     显示第 <span id="currentStart">1</span> - <span id="currentEnd">10</span> 条，共 <span id="totalCount">0</span> 条记录
                                 </div>
                                 <nav aria-label="分页导航">
                                     <ul class="pagination pagination-sm mb-0">
                                         <li class="page-item" id="prevPage">
-                                            <a class="page-link" href="#" onclick="goToPage(currentPage - 1)">
+                                            <button class="page-link" type="button" onclick="goToPage(currentPage - 1)">
                                                 <i class="bi bi-chevron-left"></i> 上一页
-                                            </a>
+                                            </button>
                                         </li>
                                         <li class="page-item" id="firstPage">
-                                            <a class="page-link" href="#" onclick="goToPage(1)">1</a>
+                                            <button class="page-link" type="button" onclick="goToPage(1)">1</button>
                                         </li>
                                         <li class="page-item disabled" id="prevDots" style="display: none;">
                                             <span class="page-link">...</span>
@@ -318,12 +326,12 @@
                                             <span class="page-link">...</span>
                                         </li>
                                         <li class="page-item" id="lastPage">
-                                            <a class="page-link" href="#" onclick="goToPage(totalPages)"><span id="lastPageNum">1</span></a>
+                                            <button class="page-link" type="button" onclick="goToPage(totalPages)"><span id="lastPageNum">1</span></button>
                                         </li>
                                         <li class="page-item" id="nextPage">
-                                            <a class="page-link" href="#" onclick="goToPage(currentPage + 1)">
+                                            <button class="page-link" type="button" onclick="goToPage(currentPage + 1)">
                                                 下一页 <i class="bi bi-chevron-right"></i>
-                                            </a>
+                                            </button>
                                         </li>
                                     </ul>
                                 </nav>
@@ -813,7 +821,7 @@
 
 {% block scripts %}
 <script src="/innovation/static/js/handle_auth.js?v=20261202-login"></script>
-<script src="/innovation/static/js/manage-filters.js?v=20261210-single-row"></script>
+<script src="/innovation/static/js/manage-filters.js?v=20261217-page-size"></script>
 
 <script>
 const handleLoginUserId = {{ feishu_user_id | tojson }};
@@ -822,10 +830,12 @@ let filteredInnovations = [];
 let allRewards = [];
 
 // 分页相关变量
+const proposalPageSize = document.getElementById('proposalPageSize');
+const pageSizeStorageKey = `innovation-proposal-page-size:${handleLoginUserId || 'anonymous'}`;
 let currentPage = 1;
-let itemsPerPage = 10;
 let totalPages = 1;
 let totalCount = 0;
+let proposalRequestId = 0;
 
 // 在当前弹窗之上叠加打开评分说明，不关闭底层的处理/打分弹窗。
 function openStackedModal(modalId) {
@@ -920,6 +930,16 @@ document.addEventListener('DOMContentLoaded', function() {
     } else if (managementSection === 'meeting-draw') {
         loadMeetingDrawState();
     } else {
+        try {
+            const saved = localStorage.getItem(pageSizeStorageKey);
+            if (Array.from(proposalPageSize.options).some(option => option.value === saved)) {
+                proposalPageSize.value = saved;
+            }
+        } catch (_) {}
+        proposalPageSize.addEventListener('change', () => {
+            try { localStorage.setItem(pageSizeStorageKey, proposalPageSize.value); } catch (_) {}
+            filterInnovations();
+        });
         loadInnovations(1);
         if (new URLSearchParams(window.location.search).get('resume_handle') === '1') {
             const draft = InnovationHandleAuth.take(handleLoginUserId);
@@ -1319,12 +1339,25 @@ document.getElementById('imageFile')?.addEventListener('change', function(e) {
 });
 
 // ==================== 创新提案管理功能 ====================
+// 大页列表只预取视口附近的点赞和评论，避免同时发起上百个请求。
+const reactionObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+        if (!isIntersecting || !target.isConnected) continue;
+        reactionObserver.unobserve(target);
+        loadReact(target.dataset.proposalId);
+    }
+}, {rootMargin: '800px 0px'}) : null;
+
 function loadInnovations(page = 1) {
+    // 快速切换状态或搜索时，较早发出的请求可能最后才返回。
+    const requestId = ++proposalRequestId;
+    reactionObserver?.disconnect();
     window.InnovationFilters?.sync();
     console.log('开始加载创新提案列表...');
 
     // 简化的加载状态显示
     const container = document.getElementById('innovationsList');
+    document.getElementById('paginationContainer').style.display = 'none';
     if (container) {
         container.innerHTML = `
             <div class="d-flex justify-content-center align-items-center p-3">
@@ -1350,7 +1383,7 @@ function loadInnovations(page = 1) {
     // 构建查询参数
     const params = new URLSearchParams();
     params.append('page', page);
-    params.append('per_page', 10); // 每页显示10条
+    params.append('per_page', proposalPageSize.value);
 
     if (statusFilter) params.append('status', statusFilter);
     if (departmentFilter) params.append('department', departmentFilter);
@@ -1370,6 +1403,7 @@ function loadInnovations(page = 1) {
 
     axios.get(`/innovation/api/get_innovations?${params.toString()}`)
         .then(response => {
+            if (requestId !== proposalRequestId) return;
             console.log('API响应:', response.data);
             if (response.data.success) {
                 // 直接使用服务器返回的数据
@@ -1378,7 +1412,6 @@ function loadInnovations(page = 1) {
                 totalCount = response.data.total;
                 currentPage = response.data.page;
                 totalPages = response.data.total_pages;
-                itemsPerPage = response.data.per_page;
 
                 console.log('加载到的提案数量:', filteredInnovations.length);
                 console.log('总数量:', totalCount, '当前页:', currentPage, '总页数:', totalPages);
@@ -1390,6 +1423,7 @@ function loadInnovations(page = 1) {
             }
         })
         .catch(error => {
+            if (requestId !== proposalRequestId) return;
             console.error('请求失败:', error);
             showSimpleMessage('加载失败，请稍后重试', 'error');
         });
@@ -1679,7 +1713,7 @@ function renderInnovations() {
                 <span class="proposal-stamp-stars" aria-hidden="true">★ ★ ★</span>
             </div>` : '';
         html += `
-            <div class="card mb-3 innovation-proposal-card">
+            <div class="card mb-3 innovation-proposal-card" data-proposal-id="${String(innovation.id).replace(/[^0-9]/g,'')}">
                 <div class="card-body">
                     <div class="row innovation-proposal-layout">
                         <div class="col-md-8 innovation-proposal-content">
@@ -1816,7 +1850,10 @@ function renderInnovations() {
 
     container.innerHTML = html;
 
-    filteredInnovations.forEach(inv => loadReact(String(inv.id).replace(/[^0-9]/g,'')));
+    container.querySelectorAll(':scope > .innovation-proposal-card').forEach(card => {
+        if (reactionObserver) reactionObserver.observe(card);
+        else loadReact(card.dataset.proposalId);
+    });
 
     // 设置委员会打分按钮权限
     setCommitteeScoreButtonPermissions();
@@ -1906,7 +1943,9 @@ function openSimilarCompare(currentBianhao, targetBianhao){
 }
 
 function loadReact(id, revealComments = false){
+    const requestId = proposalRequestId;
     axios.get('/innovation/api/react/stats', { params: { id } }).then(res=>{
+        if (requestId !== proposalRequestId) return;
         if(res.data && res.data.success){
             console.log('[loadReact] id=', id, 'likes=', res.data.likes, 'comments=', res.data.comments);
             const likes = res.data.likes || 0;
@@ -2117,6 +2156,7 @@ function refreshInnovations() {
 // 更新分页导航
 function updatePagination() {
     const paginationContainer = document.getElementById('paginationContainer');
+    const itemsPerPage = Number(proposalPageSize.value);
 
     if (totalCount <= itemsPerPage) {
         paginationContainer.style.display = 'none';
@@ -2138,19 +2178,10 @@ function updatePagination() {
     const firstPage = document.getElementById('firstPage');
     const lastPage = document.getElementById('lastPage');
 
-    // 上一页按钮
-    if (currentPage <= 1) {
-        prevPage.classList.add('disabled');
-    } else {
-        prevPage.classList.remove('disabled');
-    }
-
-    // 下一页按钮
-    if (currentPage >= totalPages) {
-        nextPage.classList.add('disabled');
-    } else {
-        nextPage.classList.remove('disabled');
-    }
+    prevPage.classList.toggle('disabled', currentPage <= 1);
+    prevPage.querySelector('button').disabled = currentPage <= 1;
+    nextPage.classList.toggle('disabled', currentPage >= totalPages);
+    nextPage.querySelector('button').disabled = currentPage >= totalPages;
 
     // 首页和末页
     if (totalPages <= 1) {
@@ -2188,48 +2219,23 @@ function generatePageNumbers() {
     const existingPageNumbers = paginationList.querySelectorAll('.dynamic-page-number');
     existingPageNumbers.forEach(el => el.remove());
 
-    prevDots.style.display = 'none';
-    nextDots.style.display = 'none';
-
-    if (totalPages <= 7) {
-        // 总页数少于7页，显示所有页码
-        for (let i = 2; i < totalPages; i++) {
-            const li = document.createElement('li');
-            li.className = `page-item dynamic-page-number ${i === currentPage ? 'active' : ''}`;
-            li.innerHTML = `<a class="page-link" href="#" onclick="goToPage(${i})">${i}</a>`;
-            paginationList.insertBefore(li, nextDots);
+    // 首页、末页始终保留，超过七页时折叠远离当前页的页码。
+    let start = 2, end = totalPages - 1;
+    if (totalPages > 7) {
+        if (currentPage <= 4) end = 5;
+        else if (currentPage >= totalPages - 3) start = totalPages - 4;
+        else {
+            start = currentPage - 1;
+            end = currentPage + 1;
         }
-    } else {
-        // 总页数大于7页，智能显示页码
-        if (currentPage <= 4) {
-            // 当前页在前面
-            for (let i = 2; i <= 5; i++) {
-                const li = document.createElement('li');
-                li.className = `page-item dynamic-page-number ${i === currentPage ? 'active' : ''}`;
-                li.innerHTML = `<a class="page-link" href="#" onclick="goToPage(${i})">${i}</a>`;
-                paginationList.insertBefore(li, nextDots);
-            }
-            nextDots.style.display = 'block';
-        } else if (currentPage >= totalPages - 3) {
-            // 当前页在后面
-            prevDots.style.display = 'block';
-            for (let i = totalPages - 4; i < totalPages; i++) {
-                const li = document.createElement('li');
-                li.className = `page-item dynamic-page-number ${i === currentPage ? 'active' : ''}`;
-                li.innerHTML = `<a class="page-link" href="#" onclick="goToPage(${i})">${i}</a>`;
-                paginationList.insertBefore(li, nextDots);
-            }
-        } else {
-            // 当前页在中间
-            prevDots.style.display = 'block';
-            nextDots.style.display = 'block';
-            for (let i = currentPage - 1; i <= currentPage + 1; i++) {
-                const li = document.createElement('li');
-                li.className = `page-item dynamic-page-number ${i === currentPage ? 'active' : ''}`;
-                li.innerHTML = `<a class="page-link" href="#" onclick="goToPage(${i})">${i}</a>`;
-                paginationList.insertBefore(li, nextDots);
-            }
-        }
+    }
+    prevDots.style.display = start > 2 ? 'block' : 'none';
+    nextDots.style.display = end < totalPages - 1 ? 'block' : 'none';
+    for (let i = start; i <= end; i++) {
+        const li = document.createElement('li');
+        li.className = `page-item dynamic-page-number ${i === currentPage ? 'active' : ''}`;
+        li.innerHTML = `<button type="button" class="page-link" onclick="goToPage(${i})">${i}</button>`;
+        paginationList.insertBefore(li, nextDots);
     }
 }
 
@@ -2240,6 +2246,7 @@ function goToPage(page) {
     }
 
     currentPage = page;
+    window.scrollTo({top: 0, behavior: 'instant'});
     loadInnovations(page);
 }
 

@@ -133,7 +133,8 @@
 
             function sync() {
                 value.textContent = select.selectedOptions[0]?.textContent || label;
-                trigger.classList.toggle('is-filtered', Boolean(select.value));
+                // 每页条数是显示偏好，清除筛选时保留，始终使用普通样式。
+                trigger.classList.toggle('is-filtered', select.id !== 'proposalPageSize' && Boolean(select.value));
                 trigger.setAttribute('aria-label', `${label}：${value.textContent}`);
                 trigger.title = `${label}：${value.textContent}`;
                 items.forEach(item => item.setAttribute('aria-selected', String(item.dataset.value === select.value)));

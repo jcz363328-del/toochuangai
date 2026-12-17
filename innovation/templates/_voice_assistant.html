@@ -1,9 +1,27 @@
 <div id="innovationVoice" data-user="{{ session.get('feishu_user_id', '') }}" data-submit-url="{{ url_for('innovation.innovation_submit', type='normal') }}">
+    {% if not voice_in_topbar %}<div class="iv-dock" id="ivDock" hidden>{% endif %}
     <button type="button" class="iv-launcher" id="ivLaunch" aria-haspopup="dialog" aria-controls="ivDialog" aria-label="Doge 语音提案助手">
         <span class="iv-bubble">有想法？跟我说</span>
         <span class="iv-pet" aria-hidden="true"></span>
         <span class="iv-launch-label"><i class="bi bi-mic-fill" aria-hidden="true"></i> 语音提案</span>
     </button>
+    {% if not voice_in_topbar %}
+        <button type="button" class="iv-fold" id="ivFold" aria-controls="ivLaunch" aria-expanded="true" aria-label="收起语音提案助手">
+            <svg class="iv-fold-chevron" viewBox="0 0 20 20" aria-hidden="true">
+                <path d="m5 8 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <svg class="iv-paw" viewBox="0 0 48 48" aria-hidden="true">
+                <g fill="#ffbf61" stroke="#6b3a1b" stroke-width="1.8">
+                    <ellipse cx="8" cy="21" rx="4.5" ry="6.4" transform="rotate(-26 8 21)"/>
+                    <ellipse cx="18" cy="12" rx="4.8" ry="7" transform="rotate(-10 18 12)"/>
+                    <ellipse cx="30" cy="12" rx="4.8" ry="7" transform="rotate(10 30 12)"/>
+                    <ellipse cx="40" cy="21" rx="4.5" ry="6.4" transform="rotate(26 40 21)"/>
+                    <path d="M24 22c-5 0-7 4-11 9-4 5-2 12 4 12 3 0 4-2 7-2s4 2 7 2c6 0 8-7 4-12-4-5-6-9-11-9Z"/>
+                </g>
+                <path d="M17 34q3-5 6-6" fill="none" stroke="#fff0c9" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+        </button>
+    </div>{% endif %}
     <dialog id="ivDialog" class="iv-dialog" aria-labelledby="ivTitle" aria-describedby="ivDescription">
         <div class="iv-header">
             <span class="iv-pet iv-pet-small" aria-hidden="true"></span>

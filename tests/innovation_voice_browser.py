@@ -105,6 +105,24 @@ with sync_playwright() as runtime:
 
     page.route('**/*', respond)
     page.goto('http://localhost/innovation/', wait_until='networkidle')
+    fold = page.locator('#ivFold')
+    launcher = page.locator('#ivLaunch')
+    for width in (1440, 390):
+        page.set_viewport_size({'width': width, 'height': 900})
+        before = launcher.bounding_box()
+        page.get_by_role('button', name='收起语音提案助手').click()
+        expect(launcher).to_be_hidden()
+        expect(fold.locator('.iv-paw')).to_be_visible()
+        expect(fold.locator('.iv-fold-chevron')).to_be_hidden()
+        assert page.locator('#ivDock').bounding_box()['height'] <= 44
+        assert page.evaluate('box => !document.elementFromPoint(box.x + 20, box.y + 35).closest("#innovationVoice")', before)
+        page.reload(wait_until='networkidle')
+        expect(launcher).to_be_hidden()
+        page.get_by_role('button', name='展开语音提案助手').click()
+        expect(launcher).to_be_visible()
+        expect(page.locator('#ivDialog')).not_to_be_visible()
+        assert page.evaluate('testMicCalls') == 0
+    page.set_viewport_size({'width': 1440, 'height': 1000})
     page.locator('#ivLaunch').click()
     expect(page.locator('#ivRecord')).to_be_enabled()
     assert page.evaluate('testMicCalls') == 0, 'Opening assistant must not activate microphone'
@@ -123,6 +141,8 @@ with sync_playwright() as runtime:
     page.screenshot(path=str(OUT / 'assistant-review-desktop.png'), animations='disabled')
     page.locator('#ivTransfer').click()
     expect(page).to_have_url('http://localhost/innovation/submit?type=normal')
+    expect(page.locator('#ivFold')).to_have_count(0)
+    expect(page.locator('.innovation-topbar #ivLaunch')).to_be_visible()
     expect(page.locator('#title')).to_have_value(draft['title'])
     expect(page.locator('#content')).to_have_value(draft['problem'])
     expect(page.locator('#solution')).to_have_value(draft['solution'])
