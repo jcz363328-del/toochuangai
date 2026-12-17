@@ -1,0 +1,91 @@
+{# Only the initial shell plays the animation. Keep the first paint independent of workspace scripts. #}
+<style>
+    /* Keep the workspace's reserved scrollbar space in place throughout the fade. */
+    html:has(#dashboardIntro[open]) { overflow: hidden; background-color: #000; }
+    html:has(#dashboardIntro[open].is-leaving) {
+        background-color: #f7f9fc;
+        transition: background-color 260ms ease-out;
+    }
+    #dashboardIntro {
+        display: none;
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        outline: 0;
+        overflow: hidden;
+        background: #000;
+        color: #ddd;
+        transition: opacity 260ms ease-out;
+    }
+    #dashboardIntro[open] { display: grid; place-items: center; }
+    #dashboardIntro::backdrop { background: transparent; }
+    #dashboardIntro img { width: min(80vw, 58vh, 480px); aspect-ratio: 1; }
+    #dashboardIntro .intro-status {
+        position: absolute;
+        top: calc(50% + min(40vw, 29vh, 240px));
+        font-size: 14px;
+        letter-spacing: .08em;
+    }
+    #dashboardIntro.is-leaving { opacity: 0; }
+</style>
+<dialog id="dashboardIntro" aria-label="图创 AI 正在启动，点击或按 Esc 跳过">
+    <img alt="" draggable="false" fetchpriority="high">
+    <span class="intro-status" role="status" hidden>正在加载工作台…</span>
+</dialog>
+<script>
+(() => {
+    const intro = document.getElementById('dashboardIntro');
+    const seenKey = 'tc:dashboard-intro';
+    if (!intro.showModal || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    try {
+        if (sessionStorage.getItem(seenKey)) return;
+        sessionStorage.setItem(seenKey, '1');
+    } catch (_) { /* Storage can be unavailable in an embedded browser. */ }
+
+    const logo = intro.querySelector('img');
+    let workspaceReady = false;
+    let animationDone = false;
+    let animationTimer;
+    function dismiss() {
+        if (!intro.open || intro.classList.contains('is-leaving')) return;
+        clearTimeout(loadTimer);
+        clearTimeout(animationTimer);
+        clearTimeout(watchdog);
+        intro.classList.add('is-leaving');
+        setTimeout(() => intro.close(), 280);
+    }
+
+    // A slow image or a stalled request must never hide the normal loading or recovery UI.
+    const loadTimer = setTimeout(dismiss, 1500);
+    const watchdog = setTimeout(dismiss, 8000);
+    logo.addEventListener('error', dismiss);
+    logo.addEventListener('load', () => {
+        clearTimeout(loadTimer);
+        if (!intro.open || intro.classList.contains('is-leaving')) return;
+        // SMIL runs inside the image. The last highlight ends at 2.61s.
+        animationTimer = setTimeout(() => {
+            animationDone = true;
+            if (workspaceReady) dismiss();
+            else intro.querySelector('.intro-status').hidden = false;
+        }, 2610);
+    });
+    window.addEventListener('dashboard:content-ready', () => {
+        workspaceReady = true;
+        if (animationDone) dismiss();
+    }, {once: true});
+    window.addEventListener('dashboard:bootstrap-error', dismiss, {once: true});
+    intro.addEventListener('click', dismiss);
+    intro.addEventListener('cancel', event => {
+        event.preventDefault();
+        dismiss();
+    });
+    intro.showModal();
+    logo.src = {{ url_for('static', filename='branding/connection-logo-motion.svg')|tojson }};
+})();
+</script>

@@ -6,7 +6,8 @@
         window.dashboardBootstrapReady = Promise.resolve(config);
         return;
     }
-    document.querySelectorAll('.side-nav button').forEach(button => { button.disabled = true; });
+    // The document can be interactive while deferred workspace scripts are still loading.
+    const domReady = new Promise(ready => document.addEventListener('DOMContentLoaded', ready, {once: true}));
     window.dashboardBootstrapReady = new Promise(resolve => {
         const retry = document.getElementById('dashboardRetry');
         const status = document.getElementById('dashboardLoadingStatus');
@@ -23,6 +24,7 @@
                     signal: AbortSignal.timeout(20000),
                 });
                 if (response.status === 401) {
+                    window.dispatchEvent(new Event('dashboard:bootstrap-error'));
                     const data = await response.json();
                     status.textContent = '登录已过期，请重新登录。';
                     status.closest('.dashboard-loading').setAttribute('aria-busy', 'false');
@@ -39,9 +41,7 @@
                 if (!response.ok) throw new Error('首页加载失败');
                 const data = await response.json();
                 if (!data.success || typeof data.html !== 'string') throw new Error('首页数据不完整');
-                if (document.readyState === 'loading') {
-                    await new Promise(ready => document.addEventListener('DOMContentLoaded', ready, {once: true}));
-                }
+                await domReady;
                 // Parse inert markup. Scripts from the response are never executed.
                 const parsed = new DOMParser().parseFromString(data.html, 'text/html');
                 parsed.querySelectorAll('script:not([type="application/json"])').forEach(script => script.remove());
@@ -58,6 +58,7 @@
                 document.getElementById('workspaceCatalog').textContent = catalog.textContent;
                 resolve(state);
             } catch (_) {
+                window.dispatchEvent(new Event('dashboard:bootstrap-error'));
                 status.textContent = '加载暂未完成，请重试。';
                 status.closest('.dashboard-loading').setAttribute('aria-busy', 'false');
                 retry.hidden = false;

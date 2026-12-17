@@ -8,57 +8,6 @@
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; font-family: 'Microsoft YaHei', Arial, sans-serif; background: #f7f9fc; color: #111827; min-height: 100vh; }
-        .topbar { height: 70px; background: #fff; border-bottom: 1px solid #eef2f7; display: flex; align-items: center; }
-        .topbar-inner { width: min(96vw, 1320px); margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-        .brand-wrap { display:flex; align-items:center; gap:10px; }
-        .brand { font-size: 34px; color: #5b7cff; font-weight: 700; }
-        .brand-title { font-size: 34px; color: #111827; font-weight: 700; letter-spacing: 0.02em; }
-        .right-tools { display: flex; align-items: center; gap: 12px; }
-        .search-wrap { width: 300px; height: 40px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 12px; gap: 8px; }
-        .search-wrap i { color: #9ca3af; font-size: 14px; }
-        .search-wrap input { border: 0; outline: none; width: 100%; font-size: 14px; color: #111827; background: transparent; }
-        .user-tag { min-width: 88px; padding: 8px 10px; border-radius: 8px; background: #f3f4f6; font-size: 12px; color: #4b5563; text-align: center; white-space: nowrap; }
-        .user-tier-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-        .user-tier-group .user-tag { display: inline-flex; align-items: center; flex: none; gap: 7px; padding: 4px 10px 4px 5px; min-width: 0; max-width: 100%; }
-        .user-avatar { display: grid; place-items: center; flex: none; width: 26px; height: 26px; overflow: hidden; border-radius: 50%; background: #e2e8ff; color: #405dd8; font-weight: 600; }
-        .user-avatar img { width: 100%; height: 100%; object-fit: cover; }
-        .user-tag-name { overflow: hidden; text-overflow: ellipsis; }
-        .store-tier-list { display: inline-flex; align-items: center; gap: 5px; max-width: 250px; overflow-x: auto; scrollbar-width: none; }
-        .store-tier-list::-webkit-scrollbar { display: none; }
-        .store-tier-chip { display: inline-flex; align-items: center; gap: 4px; padding: 7px 9px; border: 1px solid #c7d2fe; border-radius: 8px; background: #eef2ff; color: #4338ca; font-size: 12px; font-weight: 600; white-space: nowrap; }
-        .store-tier-chip i { color: #5b7cff; }
-        .user-rebind {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 8px 12px;
-            border-radius: 8px;
-            background: #eef2ff;
-            color: #4338ca;
-            text-decoration: none;
-            font-size: 12px;
-            border: 1px solid #c7d2fe;
-            white-space: nowrap;
-        }
-        .user-rebind:hover {
-            background: #e0e7ff;
-            color: #3730a3;
-        }
-        .identity-switch-trigger {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 8px 12px;
-            border: 1px solid #5b7cff;
-            border-radius: 8px;
-            background: #5b7cff;
-            color: #fff;
-            font-family: inherit;
-            font-size: 12px;
-            white-space: nowrap;
-            cursor: pointer;
-        }
-        .identity-switch-trigger:hover { background: #4f6ee8; border-color: #4f6ee8; }
         .identity-switch-modal {
             position: fixed;
             inset: 0;
@@ -103,72 +52,16 @@
         .identity-dialog-btn { padding: 8px 14px; border: 1px solid #dbe2ea; border-radius: 8px; background: #fff; color: #475569; font-family: inherit; font-size: 13px; cursor: pointer; }
         .identity-dialog-btn.primary { border-color: #5b7cff; background: #5b7cff; color: #fff; }
         .identity-dialog-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-        .page { width: min(96vw, 1320px); margin: 0 auto; padding: 18px 0 24px; }
-        .dashboard-layout { display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: 22px; align-items: start; }
-        .side-nav { position: sticky; top: 18px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid #e8edf5; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(37, 61, 112, 0.05); }
-        .side-nav-title { padding: 6px 10px 10px; color: #94a3b8; font-size: 12px; font-weight: 700; letter-spacing: .04em; }
-        .side-nav-item { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 11px; border: 0; border-radius: 9px; background: transparent; color: #475569; font: inherit; font-size: 14px; text-align: left; cursor: pointer; transition: all .18s ease; }
-        .side-nav-item i { width: 18px; color: #7990f6; text-align: center; }
-        .side-nav-item:hover, .side-nav-item.active { background: #eef2ff; color: #405dd8; font-weight: 600; }
-        .side-nav-divider { height: 1px; margin: 5px 2px; background: #eef2f7; }
-        .dashboard-content { min-width: 0; }
-        .section-title { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; color: #111827; margin: 8px 0 14px; }
-        .section-title i { color: #5b7cff; font-size: 15px; }
-        .quick-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
-        .quick-card { background: #fff; border: 1px solid #edf1f7; border-radius: 12px; min-height: 132px; padding: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; transition: all 0.2s ease; }
-        .quick-card.available { cursor: pointer; }
-        .quick-card.available:hover { border-color: #cbd5ff; box-shadow: 0 8px 18px rgba(59, 130, 246, 0.12); transform: translateY(-2px); }
-        .quick-card i { color: #5b7cff; font-size: 28px; margin-bottom: 12px; }
-        .quick-card h3 { margin: 0; font-size: 18px; font-weight: 600; color: #111827; }
-        .quick-card.user-favorite, .quick-card.has-favorite-control { position: relative; }
-        .quick-card.favorite-hidden { display: none !important; }
-        .favorite-remove { position: absolute; top: 9px; right: 10px; width: 30px; height: 30px; border: 0; border-radius: 8px; background: #eef2ff; color: #5b7cff; cursor: pointer; font-size: 15px; }
-        .favorite-remove:hover { background: #dfe6ff; color: #405dd8; }
-        .quick-empty { grid-column: 1 / -1; padding: 20px; border: 1px dashed #cbd5e1; border-radius: 12px; color: #94a3b8; text-align: center; }
-        .divider { height: 1px; background: #edf1f7; margin: 8px 0 18px; }
-        .panel-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-        .panel[data-dept="operations"] { grid-column: 1 / -1; }
-        .panel { background: #fff; border: 1px solid #edf1f7; border-radius: 12px; padding: 12px; }
-        .panel-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 18px; font-weight: 700; color: #1f2937; }
-        .panel-hd i { color: #5b7cff; font-size: 15px; }
-        .nav-item { height: 52px; border-top: 1px solid #f1f5f9; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; transition: background-color 0.2s ease; }
-        .nav-item:first-of-type { border-top: 0; }
-        .nav-item.available { cursor: pointer; }
-        .nav-item.available:hover { background: #f8faff; }
-        .nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
-        .nav-left i { width: 20px; text-align: center; color: #5b7cff; font-size: 15px; }
-        .nav-name { font-size: 16px; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .nav-right { display: flex; align-items: center; gap: 6px; color: #94a3b8; font-size: 13px; }
-        .favorite-toggle { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #94a3b8; cursor: pointer; font-size: 15px; }
-        .favorite-toggle:hover { background: #eef2ff; color: #5b7cff; }
-        .favorite-toggle.active { color: #5b7cff; }
-        .nav-item[data-allowed="false"] .favorite-toggle { display: none; }
-        .empty-tip { padding: 20px 8px; color: #9ca3af; font-size: 13px; text-align: center; }
-        .hidden-by-search { display: none !important; }
-        .department-hidden { display: none !important; }
-        .footer { text-align: center; color: #c3cad8; padding: 22px 0 12px; font-size: 12px; }
-        @media (max-width: 1200px) {
-            .quick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-            .panel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            .brand, .brand-title { font-size: 28px; }
-        }
-        @media (max-width: 768px) {
-            .dashboard-layout { grid-template-columns: 1fr; gap: 12px; }
-            .side-nav { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            .side-nav-title, .side-nav-divider { grid-column: 1 / -1; }
-            .search-wrap { width: min(210px, 46vw); }
-            .search-wrap input { min-width: 0; }
-            .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            .panel-grid { grid-template-columns: 1fr; }
-            .brand, .brand-title { font-size: 24px; }
-        }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261215-stable">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261217-workspace">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/hr_innovation_export.css') }}?v=20261215-dialog">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/innovation_deletion.css') }}?v=20261216">
     <script defer src="{{ url_for('static', filename='js/hr_innovation_export.js') }}?v=20261215-dialog"></script>
 </head>
 <body>
+{% if dashboard_deferred %}
+    {% include '主站/_dashboard_intro.html' %}
+{% endif %}
 {% macro resolve_href(fname) -%}
 {%- if fname == 'innovation_proposals' -%}{{ url_for('innovation_proposals.innovation_proposals') }}
 {%- elif fname == 'xiaotu_qa' -%}{{ url_for('dashboard_xiaotu_report_center') }}
@@ -221,16 +114,21 @@
 {%- endif -%}
 {%- endmacro %}
 
-<div class="topbar">
+{% include '主站/_dashboard_icons.html' %}
+<header class="topbar">
     <div class="topbar-inner">
         <div class="brand-wrap">
-            <i class="fas fa-brain brand"></i>
+            <span class="brand" aria-hidden="true"><i class="fas fa-brain"></i></span>
             <div class="brand-title">图创AI系统</div>
+            <button id="sidebarToggle" type="button" aria-label="切换导航" aria-controls="workspaceNav" disabled>
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-sidebar"/></svg>
+            </button>
         </div>
-        <div class="right-tools">
+        <div class="right-tools{% if dashboard_deferred %} tools-pending{% endif %}">
             <label class="search-wrap">
-                <i class="fas fa-search"></i>
-                <input id="featureSearch" type="text" placeholder="搜索功能">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-search"/></svg>
+                <input id="featureSearch" type="search" aria-label="搜索应用" placeholder="搜索应用或功能" autocomplete="off" aria-keyshortcuts="Control+k Meta+k">
+                <kbd>Ctrl K</kbd>
             </label>
             {% if user_id %}
             {% set display_name = permission_debug_user_name or user_name or '用户' %}
@@ -247,12 +145,12 @@
                 </div>
                 {% endif %}
             </div>
-            <a class="user-rebind" href="{{ url_for('reauth') }}">
+            <a class="user-rebind" aria-label="重新绑定身份" title="重新绑定身份" href="{{ url_for('reauth') }}">
                 <i class="fas fa-rotate-right"></i>
                 <span>重新绑定身份</span>
             </a>
             {% if can_switch_identity %}
-            <button class="identity-switch-trigger" id="identitySwitchTrigger" type="button">
+            <button class="identity-switch-trigger" id="identitySwitchTrigger" type="button" aria-label="切换身份" title="切换身份">
                 <i class="fas fa-right-left"></i>
                 <span>切换身份</span>
             </button>
@@ -262,8 +160,20 @@
             {% endif %}
         </div>
     </div>
-</div>
+</header>
 
+<script>
+// Measure before the first card can paint, even if the workspace scripts are slow.
+(() => {
+    const topbar = document.querySelector('.topbar');
+    function syncHeaderHeight() {
+        document.documentElement.style.setProperty('--workspace-header-height', Math.ceil(topbar.getBoundingClientRect().height) + 'px');
+    }
+    syncHeaderHeight();
+    if (window.ResizeObserver) new ResizeObserver(syncHeaderHeight).observe(topbar);
+    else window.addEventListener('resize', syncHeaderHeight);
+})();
+</script>
 <div class="page">
     {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
@@ -299,7 +209,12 @@
     {% endif %}
 
     <div class="dashboard-layout">
-    <aside class="side-nav" aria-label="部门导航">
+    <div class="nav-backdrop" hidden></div>
+    <aside class="side-nav" id="workspaceNav" aria-label="部门导航">
+        {% if dashboard_deferred %}
+        <button class="side-nav-item" type="button" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-overview"/></svg>总览</button>
+        <button class="side-nav-item active" type="button" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-favorites"/></svg>我的收藏</button>
+        {% else %}
         <div class="side-nav-title">功能导航</div>
         <button class="side-nav-item active" type="button" data-department="all"><i class="fa-solid fa-table-columns"></i><span>总览</span></button>
         <button class="side-nav-item" type="button" data-department="favorites"><i class="fa-regular fa-star"></i><span>我的收藏</span></button>
@@ -321,16 +236,26 @@
         <button class="side-nav-item" type="button" data-department="ai_dept"><i class="fa-solid fa-robot"></i><span>AI部</span></button>
         {% endif %}
         <button class="side-nav-item" type="button" data-department="support"><i class="fa-regular fa-user"></i><span>支持职能</span></button>
+        {% endif %}
     </aside>
     <main class="dashboard-content" id="dashboard-overview">
+    <div class="workspace-welcome">
+        <div class="welcome-heading"><span id="workspaceGreeting">你好</span>，{{ display_name|default('用户') }}</div>
+        <div class="welcome-date">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-calendar"/></svg>
+            <time id="workspaceDate"></time>
+        </div>
+    </div>
     {% if dashboard_deferred %}
     <section class="dashboard-loading" aria-busy="true" aria-live="polite">
-        <h1 class="workspace-title">我的收藏</h1>
-        <p id="dashboardLoadingStatus">正在加载工作台…</p>
+        <div class="workspace-heading">
+            <h1 class="workspace-title"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-favorites"/></svg>我的收藏</h1>
+        </div>
         <div class="workspace-grid" aria-hidden="true">{% for index in range(6) %}<div class="workspace-card dashboard-placeholder"></div>{% endfor %}</div>
+        <p id="dashboardLoadingStatus">正在加载工作台…</p>
         <button id="dashboardRetry" type="button" hidden>重新加载</button>
     </section>
-    {% endif %}
+    {% else %}
     <div class="section-title"><i class="fa-regular fa-star"></i>我的收藏</div>
     <div class="quick-grid" id="quickFavorites">
         {% if user_id %}
@@ -483,10 +408,10 @@
         </div>
     </div>
 
+    {% endif %}
     </main>
     </div>
 
-    <footer class="footer">© 2025 图创AI系统</footer>
 </div>
 
 {% if can_switch_identity %}
@@ -545,7 +470,7 @@
     'allowedFunctions': dashboard_allowed_functions or [],
     'clearDebugUrl': url_for('permission_debug_clear')
 }|tojson }}</script>
-<script src="{{ url_for('static', filename='js/dashboard_bootstrap.js') }}?v=20261204-entry"></script>
+<script src="{{ url_for('static', filename='js/dashboard_bootstrap.js') }}?v=20261217-entry"></script>
 <script src="{{ url_for('static', filename='js/dashboard_favorites_store.js') }}?v=20261201-first-paint"></script>
 <script>
 window.dashboardControllerReady = (async function () {
@@ -790,7 +715,7 @@ window.dashboardControllerReady = (async function () {
                     card.appendChild(removeButton);
                 }
             });
-            document.querySelectorAll('.favorite-toggle').forEach(button => {
+            document.querySelectorAll('.nav-item .favorite-toggle').forEach(button => {
                 const selected = active.has(button.dataset.menu || '');
                 button.classList.toggle('active', selected);
                 button.innerHTML = selected ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>';
@@ -1094,6 +1019,6 @@ window.dashboardControllerReady = (async function () {
         {% endwith %}
     </div>
 </dialog>
-<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261216-delete-dialog"></script>
+<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261217-workspace"></script>
 </body>
 </html>

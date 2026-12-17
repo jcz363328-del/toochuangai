@@ -18,6 +18,8 @@ class DeferredDashboardTests(unittest.TestCase):
                     self.assertEqual(response.status_code, 200)
                     body = response.get_data(as_text=True)
                     self.assertIn('dashboardLoadingStatus', body)
+                    self.assertIn('id="dashboardIntro"', body)
+                    self.assertIn('/static/branding/connection-logo-motion.svg', body)
                     self.assertIn('"deferred": true', body)
                     self.assertEqual(response.headers['Cache-Control'], 'no-store')
                     bodies.append(body)
