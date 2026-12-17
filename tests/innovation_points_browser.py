@@ -100,7 +100,7 @@ with sync_playwright() as runtime:
                     route.fulfill(status=response.status_code, body=response.data, content_type=response.content_type)
             elif name in ('participant-avatars', 'participant-emblems'):
                 assert request.method == 'POST'
-                route.fulfill(json={'avatars': {}, 'emblems': {}})
+                route.fulfill(json={'avatars': {'评论人': 'https://preview.local/test-avatar.svg'}, 'emblems': {}})
             elif path == '/innovation/api/react/stats':
                 route.fulfill(json={**likes(), 'comments': state['comments']})
             elif path == '/innovation/api/react':
@@ -139,6 +139,10 @@ with sync_playwright() as runtime:
             route.fulfill(path=str(ROOT / 'innovation/static' / path.removeprefix('/innovation/static/')))
         elif path.startswith('/uploads/'):
             route.fulfill(path=str(Path(harness.uploads.name) / path.removeprefix('/uploads/')))
+        elif path == '/test-avatar.svg':
+            route.fulfill(content_type='image/svg+xml', body="""<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">
+                <rect width="64" height="64" fill="#6377cc"/><circle cx="32" cy="23" r="13" fill="white"/>
+                <circle cx="32" cy="62" r="22" fill="white"/></svg>""")
         elif path.startswith('/test-reward-'):
             width, height = (800, 200) if path.endswith('1.svg') else (200, 800)
             route.fulfill(content_type='image/svg+xml', body=f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect width="100%" height="100%" fill="#e2e9fb"/><rect x="2" y="2" width="{width-4}" height="{height-4}" fill="none" stroke="#6983d7" stroke-width="4"/></svg>')
@@ -444,10 +448,23 @@ with sync_playwright() as runtime:
     assert like.evaluate('el => el.getAnimations({subtree: true}).length') == 0
     page.emulate_media(reduced_motion='no-preference')
     state['other_likes'] = []
-    state['comments'] = [{'operator': '测试人员', 'comment': '  ', 'image_url': '/test-reward-1.svg', 'time': '2026-12-10 09:00:00'}]
+    state['comments'] = [{'operator': '评论人', 'comment': '  ', 'image_url': '/test-reward-1.svg', 'time': '2026-12-10 09:00:00'}]
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(panel).to_be_visible()
-    expect(page.locator('#comments-1 img')).to_be_visible()
+    attachment = panel.get_by_alt_text('查看评论图片')
+    expect(attachment).to_be_visible()
+    avatar = panel.locator('.proposal-avatar')
+    avatar.scroll_into_view_if_needed()
+    photo = avatar.locator('img')
+    expect(photo).to_be_visible()
+    # The comment attachment's indentation and mobile width limit must not affect the photo.
+    for width in (1584, 390):
+        page.set_viewport_size({'width': width, 'height': 1000})
+        assert photo.bounding_box() == avatar.bounding_box(), (width, photo.bounding_box(), avatar.bounding_box())
+        expect(photo).to_have_css('object-fit', 'cover')
+        expect(attachment).to_have_css('margin-left', '32px')
+        assert 0 < attachment.bounding_box()['width'] <= 160
+    page.set_viewport_size({'width': 1584, 'height': 1000})
     state['comments'] = [{'operator': '测试人员', 'comment': '  ', 'image_url': '', 'time': '2026-12-10 09:00:00'}]
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(panel).to_be_hidden()

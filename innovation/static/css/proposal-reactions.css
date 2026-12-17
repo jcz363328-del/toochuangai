@@ -93,7 +93,7 @@
 .proposal-comment .person-emblem:empty { display: none; }
 .proposal-comment time { margin-inline-start: 10px; font-size: 12px; color: #77859c; white-space: nowrap; }
 .proposal-comment p { margin: 3px 0 0 32px; white-space: pre-wrap; color: #34435c; line-height: 1.65; }
-.proposal-comment img { display: block; max-width: min(160px, 100%); max-height: 160px; border-radius: 7px; margin: 6px 0 0 32px; }
+.proposal-comment > a > img { display: block; max-width: min(160px, 100% - 32px); max-height: 160px; border-radius: 7px; margin: 6px 0 0 32px; }
 .comment-composer {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -171,7 +171,6 @@
     .comment-tools { gap: 3px; }
     .comment-send { padding-inline: 10px; }
     .comment-send i { display: none; }
-    .proposal-comment img { max-width: min(160px, 100% - 32px); }
 }
 @media (prefers-reduced-motion: no-preference) {
     .proposal-like, .proposal-comments-toggle, .like-more {
