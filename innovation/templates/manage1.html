@@ -6,6 +6,8 @@
     <title>创新提案管理 - 简化版</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <link href="/innovation/static/css/proposal-reactions.css?v=20261217-interactions" rel="stylesheet">
+    <script src="/innovation/static/js/proposal-reactions.js?v=20261217-interactions"></script>
     <style>
         .loading {
             text-align: center;
@@ -304,26 +306,8 @@
                                 <span class="badge bg-info">${innovation.score}分</span>
                             </div>
                         ` : ''}
-                        <div class="border-top pt-2 mt-2">
-                            <div class="d-flex align-items-center">
-                                <button class="btn btn-outline-danger btn-sm" onclick="toggleLike(${pid})"><i class="bi bi-heart"></i> 点赞</button>
-                                <span class="ms-2 small text-muted">点赞数：<span id="like-count-${pid}">0</span></span>
-                            </div>
-                            <div class="small text-muted mt-1" style="white-space: normal; word-break: break-all;">点赞人：<span id="like-users-${pid}">暂无</span></div>
-                            <div class="mt-2">
-                                <button class="btn btn-outline-secondary btn-sm" id="comment-toggle-${pid}" onclick="toggleComments(${pid})"><i class="bi bi-chat"></i> 折叠评论</button>
-                            </div>
-                            <div id="comments-panel-${pid}" class="mt-2" style="display:block;border:1px solid #e9ecef;border-radius:8px;padding:10px;">
-                                <div id="comments-${pid}"></div>
-                                <div class="input-group input-group-sm mt-2">
-                                    <input type="text" class="form-control" id="comment-input-${pid}" placeholder="写下你的评价">
-                                    <button class="btn btn-primary" onclick="submitComment(${pid})">提交评论</button>
-                                </div>
-                                <div class="mt-2 d-flex flex-wrap gap-2 align-items-center">
-                                    <input type="file" class="form-control form-control-sm" style="max-width:240px;" id="comment-image-${pid}" accept="image/*" onchange="previewCommentImage(this, ${pid})">
-                                    <div id="comment-image-preview-${pid}" class="d-flex flex-wrap gap-2"></div>
-                                </div>
-                            </div>
+                        <div class="innovation-proposal-reactions mb-2">
+                            ${ProposalReactions.controls(pid, true)}
                         </div>
                         <div class="d-flex gap-2">
                             <button class="btn btn-sm btn-outline-primary" onclick="viewDetails(${innovation.id})">查看详情</button>
@@ -337,7 +321,7 @@
             });
 
             container.innerHTML = html;
-            innovations.forEach(inv => { const pid = (inv.id || inv.bianhao || '').toString().replace(/[^0-9]/g,''); loadReact(pid); });
+            innovations.forEach(inv => { const pid = (inv.id || inv.bianhao || '').toString().replace(/[^0-9]/g,''); ProposalReactions.load(pid); });
             console.log(`成功渲染${innovations.length}条提案`);
         }
         
@@ -478,93 +462,6 @@
             });
         }
 
-        function loadReact(id){
-            axios.get('/innovation/api/react/stats', { params: { id } }).then(res=>{
-                if(res.data && res.data.success){
-                    const likes = res.data.likes || 0;
-                    const comments = res.data.comments || [];
-                    const likeUsers = res.data.like_users || [];
-                    const likeEl = document.getElementById(`like-count-${id}`);
-                    const usersEl = document.getElementById(`like-users-${id}`);
-                    const listEl = document.getElementById(`comments-${id}`);
-                    if(likeEl) likeEl.innerText = likes;
-                    if(usersEl) usersEl.innerHTML = likeUsers.length ? likeUsers.map(proposalPerson).join(' ') : '暂无';
-                    if(listEl) listEl.innerHTML = comments.length ? comments.map(it=>{
-                        const op = proposalPerson(it.operator);
-                        const cm = escapeHtml((it.comment||'').trim());
-                        const tm = escapeHtml(it.time);
-                        const text = cm ? `${op}：${cm}（${tm}）` : `${op}（${tm}）`;
-                        const img = it.image_url ? `<div class="mt-1"><a href="${it.image_url}" target="_blank"><img src="${it.image_url}" class="img-thumbnail" style="max-width:160px;max-height:160px;"></a></div>` : '';
-                        return `<div class="mb-2"><div class="small text-muted">${text}</div>${img}</div>`;
-                    }).join('') : '<div class="small text-muted">暂无评论</div>';
-                }
-            }).catch(()=>{});
-        }
-
-        function toggleLike(id){
-            axios.post('/innovation/api/react', { id, like: true }).then(res=>{
-                if(res.data && res.data.success){
-                    loadReact(id);
-                } else {
-                    alert(res.data?.message || '点赞失败');
-                }
-            }).catch(()=>{ alert('点赞失败'); });
-        }
-
-        function previewCommentImage(input, id){
-            const preview = document.getElementById(`comment-image-preview-${id}`);
-            if(!preview) return;
-            preview.innerHTML = '';
-            const file = input && input.files && input.files[0] ? input.files[0] : null;
-            if(!file) return;
-            const reader = new FileReader();
-            reader.onload = function(e){
-                preview.innerHTML = `
-                    <div class="position-relative d-inline-block">
-                        <img src="${e.target.result}" class="img-thumbnail" style="max-width:120px;max-height:120px;">
-                        <button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0" onclick="clearCommentImage(${id})">×</button>
-                    </div>
-                `;
-            };
-            reader.readAsDataURL(file);
-        }
-
-        function clearCommentImage(id){
-            const input = document.getElementById(`comment-image-${id}`);
-            const preview = document.getElementById(`comment-image-preview-${id}`);
-            if(input) input.value = '';
-            if(preview) preview.innerHTML = '';
-        }
-
-        function submitComment(id){
-            const input = document.getElementById(`comment-input-${id}`);
-            const val = (input?.value || '').trim();
-            const fileInput = document.getElementById(`comment-image-${id}`);
-            const file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
-            if(!val && !file){ alert('请输入评论或选择图片'); return; }
-            const fd = new FormData();
-            fd.append('id', id);
-            if(val) fd.append('comment', val);
-            if(file) fd.append('image', file);
-            axios.post('/innovation/api/react', fd, { headers: { 'Content-Type': 'multipart/form-data' } }).then(res=>{
-                if(res.data && res.data.success){
-                    input.value='';
-                    clearCommentImage(id);
-                    loadReact(id);
-                } else {
-                    alert(res.data?.message || '评论失败');
-                }
-            }).catch(()=>{ alert('评论失败'); });
-        }
-
-        function toggleComments(id){
-            const p = document.getElementById(`comments-panel-${id}`);
-            if(!p) return;
-            const btn = document.getElementById(`comment-toggle-${id}`);
-            const willShow = (p.style.display==='none' || p.style.display==='');
-            p.style.display = willShow ? 'block' : 'none';
-            if(btn){ btn.innerHTML = willShow ? '<i class="bi bi-chat"></i> 折叠评论' : '<i class="bi bi-chat"></i> 展开评论'; }
-        }
     </script>
 </body>
 </html>

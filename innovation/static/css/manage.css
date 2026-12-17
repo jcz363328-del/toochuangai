@@ -134,39 +134,6 @@
 .innovation-proposal-actions .btn-outline-secondary:hover { background: #f2f5f9; }
 .innovation-proposal-actions .btn-outline-warning { color: #a47c30; border-color: #eee1c7; background: #fffcf6; }
 .innovation-proposal-actions .btn-outline-warning:hover { background: #fff3da; }
-.innovation-proposal-reactions {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 10px 14px;
-    align-items: center;
-    border-color: #edf0f5 !important;
-    padding-top: 12px !important;
-}
-.innovation-proposal-reactions > .d-flex { flex-wrap: wrap; gap: 6px; }
-.innovation-proposal-reactions > .small { line-height: 1.7; margin-top: 0 !important; font-size: 12px; }
-.innovation-proposal-reactions > .mt-2 { margin-top: 0 !important; }
-.innovation-proposal-reactions > .mt-2 > .btn { border-radius: 6px; }
-.innovation-proposal-reactions .btn-sm { min-height: 34px; font-size: 12px; }
-.innovation-proposal-reactions > .d-flex > .btn-outline-danger { border-color: #f0d6d9; color: #be6572; }
-.innovation-proposal-reactions > .d-flex > .btn-outline-danger:hover { background: #fff2f4; }
-.innovation-proposal-reactions > .mt-2 > .btn-outline-secondary { border-color: #dfe5ee; color: #718096; background: #fff; }
-.innovation-proposal-reactions > .mt-2 > .btn-outline-secondary:hover { background: #f4f7fb; }
-.innovation-comment-panel {
-    grid-column: 1 / -1;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    font-size: 13px;
-}
-.innovation-comment-panel .form-control { min-width: 0; font-size: 13px; border-color: #e8edf4; }
-.innovation-comment-panel .input-group { gap: 8px; }
-.innovation-comment-panel .input-group > .form-control { min-height: 36px; border-radius: 6px !important; }
-.innovation-comment-panel .input-group > .form-control:focus { border-color: #a4b2ec; box-shadow: 0 0 0 2px #4b63d90c; }
-.innovation-comment-panel .input-group > .btn { min-height: 36px; margin-left: 0 !important; padding-inline: 12px; border-radius: 6px !important; background: #f1f4ff; border-color: #e5eafa; color: #5368c4; }
-.innovation-comment-panel .input-group > .btn:hover { background: #e5ebff; border-color: #d5def9; }
-.innovation-comment-panel .input-group > .btn:active { background: #dce4ff; }
-.innovation-comment-panel input[type="file"] { color: #8490a3; font-size: 12px; background: transparent; border-color: transparent; }
-.innovation-comment-panel input[type="file"]::file-selector-button { color: #64738b; background: #f7f9fc; border-color: transparent; }
 .innovation-proposal-content img,
 .innovation-proposal-content video { max-width: 100%; height: auto; }
 #innovations #paginationContainer { flex-wrap: wrap; gap: 14px; font-size: 13px; }
@@ -201,9 +168,6 @@
     .innovation-proposal-actions .innovation-action-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .innovation-proposal-actions .innovation-action-group > .btn { min-height: 42px; }
     .innovation-proposal-meta.row { column-gap: 12px; }
-    .innovation-proposal-reactions { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-    .innovation-proposal-reactions > .small { grid-row: 2; grid-column: 1 / -1; }
-    .innovation-proposal-reactions > .mt-2:not(.innovation-comment-panel) { grid-row: 1; grid-column: 2; }
 }
 @media (max-width: 575px) {
     .innovation-proposal-summary.has-score { min-height: 72px; padding-right: 80px; }
@@ -217,10 +181,6 @@
     .innovation-proposal-meta.row { grid-template-columns: minmax(0, 1fr); }
     .innovation-proposal-content .card-title { font-size: 16px; }
     .innovation-proposal-content .card-title > .badge { margin-left: 4px !important; }
-    .innovation-comment-panel .input-group { flex-wrap: wrap; gap: 8px; }
-    .innovation-comment-panel .input-group > .form-control { flex-basis: 100%; border-radius: 6px !important; }
-    .innovation-comment-panel .input-group > .btn { width: 100%; margin: 0; border-radius: 6px !important; }
-    .innovation-comment-panel input[type="file"] { width: 100%; max-width: 100% !important; }
     #innovations #paginationContainer nav { max-width: 100%; }
 }
 /* Keep proposal reading and committee scoring in distinct, stable columns. */

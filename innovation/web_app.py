@@ -1360,28 +1360,62 @@ def manage_demo():
 
 
 # ===== 创新点赞/评论 API =====
+def _proposal_like_summary(project_id):
+    """旧记录可能重复或与评论共用一行，人数、名单和本人状态取自同一次查询。"""
+    rows = sf_db(f"""
+        SELECT LTRIM(RTRIM(操作人)) FROM chuangxin_dianzan
+        WHERE 编号 = {project_id} AND 点赞 = N'1' AND LTRIM(RTRIM(操作人)) <> N''
+        GROUP BY LTRIM(RTRIM(操作人))
+        ORDER BY MAX(操作时间) DESC, LTRIM(RTRIM(操作人))
+    """) or []
+    names = [str(row[0] if isinstance(row, (list, tuple)) else row).strip() for row in rows]
+    return {'likes': len(names), 'like_users': names, 'mine_like': _get_current_feishu_user_name() in names}
+
+
+def _proposal_like_sql(project_id, user_name, liked, has_image_column):
+    user = user_name.replace("'", "''")
+    owner = f"编号 = {project_id} AND 操作人 = N'{user}'"
+    if not liked:
+        # 历史记录可能兼有点赞和评论。撤销所有重复赞，保留评论、图片及时间。
+        return f"UPDATE chuangxin_dianzan SET 点赞 = N'0' WHERE {owner} AND 点赞 = N'1'"
+
+    # 在同一个写入事务内判重，只复用空白的点赞记录，不改动图片评论。
+    empty_record = "评论 IS NULL"
+    if has_image_column:
+        empty_record = "ISNULL(LTRIM(RTRIM(评论)), N'') = N'' AND ISNULL(LTRIM(RTRIM(图片)), N'') = N''"
+    return f"""
+        IF NOT EXISTS (
+            SELECT 1 FROM chuangxin_dianzan WITH (UPDLOCK, HOLDLOCK)
+            WHERE {owner} AND 点赞 = N'1'
+        )
+        BEGIN
+            UPDATE TOP (1) chuangxin_dianzan SET 点赞 = N'1', 操作时间 = GETDATE()
+            WHERE {owner} AND {empty_record}
+            IF @@ROWCOUNT = 0
+                INSERT INTO chuangxin_dianzan (编号, 操作人, 点赞, 评论, 操作时间)
+                VALUES ({project_id}, N'{user}', N'1', NULL, GETDATE())
+        END
+    """
+
+
 @app.route('/api/innovation/react', methods=['POST'])
 def innovation_react():
-    """对创新编号进行点赞/评论：
-    - 点赞：仍按编号+当前用户唯一记录，存在则只更新点赞标记；
-    - 评论：每次提交都会新增一条评论记录，允许同一用户多次评论。
-    """
+    """按当前用户设置或撤销赞，评论仍可多次提交。"""
     try:
         uploaded_image_path = None
-        data = None
-        if request.files or (request.content_type and request.content_type.startswith('multipart/form-data')):
-            raw_id = request.form.get('id', '')
-            like = request.form.get('like')
-            if isinstance(like, str):
-                like_norm = like.strip().lower()
-                if like_norm in {'true', '1', 'yes', 'y', 'on'}:
-                    like = True
-                elif like_norm in {'false', '0', 'no', 'n', 'off'}:
-                    like = False
-                else:
-                    like = None
-            comment = request.form.get('comment')
-
+        data = (request.get_json() or {}) if request.is_json else request.form
+        raw_id = data.get('id', '')
+        comment = data.get('comment')
+        like = data.get('like')
+        if like is not None:
+            flag = str(like).strip().lower()
+            if flag in {'true', '1', 'yes', 'y', 'on'}:
+                like = True
+            elif flag in {'false', '0', 'no', 'n', 'off'}:
+                like = False
+            else:
+                return jsonify({'success': False, 'message': '无效的点赞状态'}), 400
+        if request.files:
             img = request.files.get('image')
             if img and img.filename:
                 filename = secure_filename(img.filename)
@@ -1394,12 +1428,6 @@ def innovation_react():
                 save_path = os.path.join(LIKE_IMAGE_FOLDER, filename)
                 img.save(save_path)
                 uploaded_image_path = save_path.replace('\\', '/')
-        else:
-            data = request.get_json() or {}
-            raw_id = data.get('id', '')
-            like = data.get('like')
-            comment = data.get('comment')
-
         m = re.search(r"(\d+)", str(raw_id))
         project_id = int(m.group(1)) if m else 0
 
@@ -1423,33 +1451,10 @@ def innovation_react():
         user_esc = user_name.replace("'", "''")
         comment_esc = (comment if comment is not None else '').replace("'", "''")
         image_esc = (uploaded_image_path or '').replace("'", "''")
-        like_is_set = like is not None
-        like_val = 1 if like_is_set and like else 0
-
         sql_list = []
-
-        def _scalar_first(v):
-            if v is None:
-                return None
-            if isinstance(v, (list, tuple)):
-                return v[0] if v else None
-            return v
-
-        def _has_column(table_name, column_name):
-            try:
-                sql = (
-                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
-                    f"WHERE TABLE_NAME='{table_name}' AND COLUMN_NAME=N'{column_name}'"
-                )
-                r = sf_db(sql) or []
-                if not r:
-                    return False
-                c = _scalar_first(r[0])
-                return int(c) > 0
-            except Exception:
-                return False
-
-        has_image_column = _has_column('chuangxin_dianzan', '图片')
+        has_comment = bool(comment_esc.strip())
+        has_image = bool(uploaded_image_path)
+        has_image_column = (like or has_comment or has_image) and _database_column_exists('chuangxin_dianzan', '图片')
         if uploaded_image_path and (not has_image_column):
             try:
                 os.remove(uploaded_image_path.replace('/', '\\'))
@@ -1457,31 +1462,10 @@ def innovation_react():
                 pass
             return jsonify({'success': False, 'message': '数据库缺少“图片”字段，无法保存图片'}), 500
 
-        # 1) 处理点赞：保持每个用户对同一编号只有一条“点赞状态”记录（评论为空或空白）
-        if like_is_set:
-            like_where = (
-                f"编号 = {project_id} AND 操作人 = '{user_esc}' "
-                "AND (评论 IS NULL OR LTRIM(RTRIM(评论)) = '')"
-            )
-            exist_like = sf_db(
-                f"SELECT COUNT(*) FROM chuangxin_dianzan WHERE {like_where}",
-                single=True
-            ) or 0
-            if exist_like > 0:
-                sql_list.append(
-                    f"UPDATE chuangxin_dianzan "
-                    f"SET 点赞 = {like_val}, 操作时间 = GETDATE() "
-                    f"WHERE {like_where}"
-                )
-            else:
-                sql_list.append(
-                    f"INSERT INTO chuangxin_dianzan (编号, 操作人, 点赞, 评论, 操作时间) "
-                    f"VALUES ({project_id}, '{user_esc}', {like_val}, NULL, GETDATE())"
-                )
+        if like is not None:
+            sql_list.append(_proposal_like_sql(project_id, user_name, like, has_image_column))
 
-        # 2) 处理评论：每次提交都插入一条新的评论记录，允许多次评论
-        has_comment = (comment is not None and comment_esc.strip() != '')
-        has_image = bool(uploaded_image_path)
+        # 每次提交都插入一条新的评论记录，允许多次评论
         if has_comment or has_image:
             try:
                 special_rows = sf_db(f"""
@@ -1501,7 +1485,6 @@ def innovation_react():
                         except Exception:
                             pass
                     return jsonify({'success': False, 'message': '只有专项承接部门成员可以评论'}), 403
-        if has_comment or has_image:
             if has_image_column:
                 sql_list.append(
                     f"INSERT INTO chuangxin_dianzan (编号, 操作人, 点赞, 评论, 图片, 操作时间) "
@@ -1522,7 +1505,6 @@ def innovation_react():
             return jsonify({'success': False, 'message': '缺少点赞或评论内容'}), 400
 
         for sql in sql_list:
-            _safe_print('[innovation_react]', 'id=', project_id, 'sql=', sql)
             dui_db(sql)
 
         notify_result = None
@@ -1534,7 +1516,8 @@ def innovation_react():
                 has_image=has_image
             )
 
-        return jsonify({'success': True, 'notify': notify_result})
+        summary = _proposal_like_summary(project_id) if like is not None else {}
+        return jsonify({'success': True, 'notify': notify_result, **summary})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)}), 500
 
@@ -1614,36 +1597,8 @@ def innovation_get_react_stats():
         project_id = int(m.group(1)) if m else 0
         if not project_id:
             return jsonify({'success': False, 'message': '缺少编号'}), 400
-        likes = sf_db(f"SELECT COUNT(*) FROM chuangxin_dianzan WHERE 编号 = {project_id} AND 点赞 = 1", single=True) or 0
-        like_rows = sf_db(f"SELECT 操作人 FROM chuangxin_dianzan WHERE 编号 = {project_id} AND 点赞 = 1 ORDER BY 操作时间 DESC") or []
-        like_users = []
-        for r in like_rows:
-            if isinstance(r, (list, tuple)):
-                like_users.append(r[0] or '')
-            else:
-                like_users.append(r or '')
-        def _scalar_first(v):
-            if v is None:
-                return None
-            if isinstance(v, (list, tuple)):
-                return v[0] if v else None
-            return v
-
-        def _has_column(table_name, column_name):
-            try:
-                sql = (
-                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
-                    f"WHERE TABLE_NAME='{table_name}' AND COLUMN_NAME=N'{column_name}'"
-                )
-                r = sf_db(sql) or []
-                if not r:
-                    return False
-                c = _scalar_first(r[0])
-                return int(c) > 0
-            except Exception:
-                return False
-
-        has_image_column = _has_column('chuangxin_dianzan', '图片')
+        summary = _proposal_like_summary(project_id)
+        has_image_column = _database_column_exists('chuangxin_dianzan', '图片')
         if has_image_column:
             comments_rows = sf_db(
                 f"SELECT 操作人, 评论, 操作时间, 图片 "
@@ -1660,7 +1615,6 @@ def innovation_get_react_stats():
                 f"WHERE 编号 = {project_id} AND 评论 IS NOT NULL AND LTRIM(RTRIM(评论)) <> '' "
                 f"ORDER BY 操作时间 DESC"
             ) or []
-        _safe_print('[innovation_get_react_stats]', 'id=', project_id, 'rows_count=', len(comments_rows))
         def _fmt_time(t):
             try:
                 return t.strftime('%Y-%m-%d %H:%M:%S')
@@ -1703,13 +1657,7 @@ def innovation_get_react_stats():
                     comments.append({'operator': '', 'comment': str(r or ''), 'time': '', 'image_url': None})
                 except Exception:
                     pass
-        _safe_print('[innovation_get_react_stats]', 'id=', project_id, 'comments=', comments)
-        user_name = session.get('feishu_user_name', '')
-        mine_like = None
-        if user_name:
-            mine_like = sf_db(f"SELECT 点赞 FROM chuangxin_dianzan WHERE 编号 = {project_id} AND 操作人 = '{user_name.replace("'", "''")}'", single=True)
-            mine_like = bool(mine_like) if mine_like is not None else False
-        return jsonify({'success': True, 'likes': int(likes), 'like_users': like_users, 'comments': comments, 'mine_like': mine_like})
+        return jsonify({'success': True, 'comments': comments, **summary})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)}), 500
 

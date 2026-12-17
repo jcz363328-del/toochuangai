@@ -52,8 +52,14 @@ harness.db.commit()
 errors = []
 writes = []
 proposal_queries = []
-state = {'fail_rewards': False, 'fail_popular': False, 'comments': [], 'likes': 0, 'score_fields': {}}
+state = {'fail_rewards': False, 'fail_popular': False, 'comments': [], 'liked': False, 'score_fields': {}}
 reaction_writes = []
+
+
+def likes():
+    names = (['测试人员'] if state['liked'] else []) + state.get('other_likes', [])
+    return {'success': True, 'likes': len(names), 'like_users': names, 'mine_like': state['liked']}
+
 
 with sync_playwright() as runtime:
     executable = os.environ.get('INNOVATION_TEST_BROWSER')
@@ -96,18 +102,19 @@ with sync_playwright() as runtime:
                 assert request.method == 'POST'
                 route.fulfill(json={'avatars': {}, 'emblems': {}})
             elif path == '/innovation/api/react/stats':
-                route.fulfill(json={'success': True, 'likes': state['likes'], 'like_users': [], 'comments': state['comments']})
+                route.fulfill(json={**likes(), 'comments': state['comments']})
             elif path == '/innovation/api/react':
                 assert request.method == 'POST'
                 with fixture.app.test_request_context(path, method='POST', data=request.post_data_buffer, content_type=request.headers.get('content-type')):
                     payload = flask_request.get_json(silent=True) or flask_request.form.to_dict()
                 reaction_writes.append(payload)
-                if payload.get('like'):
-                    state['likes'] += 1
+                if 'like' in payload:
+                    assert isinstance(payload['like'], bool)
+                    state['liked'] = payload['like']
                 else:
                     assert payload.get('comment')
                     state['comments'].append({'operator': '测试人员', 'comment': payload['comment'], 'time': '2026-12-10 10:00:00'})
-                route.fulfill(json={'success': True})
+                route.fulfill(json=likes())
             elif name == 'get_innovations':
                 query = parse_qs(url.query)
                 proposal_queries.append(query)
@@ -360,12 +367,40 @@ with sync_playwright() as runtime:
     expect(toggle).to_have_attribute('aria-expanded', 'false')
     toggle.click()
     expect(panel).to_be_visible()
-    expect(page.locator('#comments-1')).to_have_text('暂无评论')
-    page.locator('#comment-input-1').fill('未提交的草稿')
-    page.locator('.innovation-proposal-reactions button[onclick^="toggleLike("]').click()
+    expect(toggle.locator('b')).to_have_text('0')
+    expect(page.locator('#comments-1')).to_be_empty()
+    editor = page.locator('#comment-input-1')
+    send = page.get_by_role('button', name='提交评论', exact=True)
+    expect(editor).to_be_focused()
+    expect(editor).to_have_attribute('placeholder', '写下第一条评论…')
+    expect(send).to_be_disabled()
+    assert panel.bounding_box()['width'] <= 880 and panel.bounding_box()['height'] < 60
+    assert toggle.bounding_box()['x'] - page.locator('#like-button-1').bounding_box()['x'] < 150
+    editor.fill('   ')
+    expect(send).to_be_disabled()
+    page.locator('#comment-image-1').set_input_files({
+        'name': 'draft.png', 'mimeType': 'image/png',
+        'buffer': base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+    })
+    expect(page.locator('#comment-image-preview-1 img')).to_be_visible()
+    expect(send).to_be_enabled()
+    editor.fill('未提交的草稿')
+    toggle.click()
+    expect(panel).to_be_hidden()
+    toggle.click()
+    like = page.locator('#like-button-1')
+    expect(like).to_have_attribute('aria-pressed', 'false')
+    like.click()
     expect(page.locator('#like-count-1')).to_have_text('1')
+    expect(like).to_have_attribute('data-motion', 'like')
+    expect(like).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#like-users-1')).to_contain_text('测试人员')
+    assert reaction_writes[-1] == {'id': 1, 'like': True}
     expect(panel).to_be_visible()
     expect(page.locator('#comment-input-1')).to_have_value('未提交的草稿')
+    expect(page.locator('#comment-image-preview-1 img')).to_be_visible()
+    page.get_by_role('button', name='移除评论图片').click()
+    expect(page.locator('#comment-image-preview-1')).to_be_hidden()
     state['comments'] = [{'operator': '测试人员', 'comment': '<b>已有评论</b>', 'time': '2026-12-10 09:00:00'}]
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(panel).to_be_visible()
@@ -373,9 +408,42 @@ with sync_playwright() as runtime:
     expect(page.locator('#comments-1')).to_contain_text('<b>已有评论</b>')
     expect(page.locator('#comments-1 b')).to_have_count(0)
     toggle.click()
-    page.locator('.innovation-proposal-reactions button[onclick^="toggleLike("]').click()
-    expect(page.locator('#like-count-1')).to_have_text('2')
+    expect(like).to_have_attribute('aria-pressed', 'true')
+    expect(like).not_to_have_attribute('data-motion', 'like')
+    expect(toggle.locator('b')).to_have_text('1')
+    like.press('Enter')
+    expect(page.locator('#like-count-1')).to_have_text('0')
+    expect(page.locator('#like-users-1')).to_be_empty()
+    expect(like).to_have_attribute('aria-pressed', 'false')
+    assert reaction_writes[-1] == {'id': 1, 'like': False}
     expect(panel).to_be_hidden()
+    # Optimistic feedback must roll back on a rejected write, with repeat clicks ignored.
+    pending = []
+    page.route('**/api/react', lambda route: pending.append(route), times=1)
+    with page.expect_request(lambda req: req.url.endswith('/api/react')):
+        like.click()
+    expect(like).to_have_attribute('aria-busy', 'true')
+    like.click()
+    expect(page.locator('#like-count-1')).to_have_text('1')
+    pending.pop().fulfill(status=500, json={'success': False})
+    expect(like).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('#like-count-1')).to_have_text('0')
+    expect(page.locator('.like-feedback')).to_contain_text('点赞失败')
+    assert len(reaction_writes) == 2
+    state['other_likes'] = ['小林', '小叶', '小刘', '小张', '小陈']
+    like.click()
+    expect(page.locator('#like-count-1')).to_have_text('6')
+    expect(page.locator('.like-feedback')).to_be_empty()
+    page.get_by_role('button', name='查看其余 3 位点赞人').click()
+    expect(page.locator('#like-users-1 .proposal-person:visible')).to_have_count(6)
+    page.get_by_role('button', name='收起点赞人').click()
+    expect(page.locator('#like-users-1 .proposal-person:visible')).to_have_count(3)
+    page.emulate_media(reduced_motion='reduce')
+    like.click()
+    expect(page.locator('#like-count-1')).to_have_text('5')
+    assert like.evaluate('el => el.getAnimations({subtree: true}).length') == 0
+    page.emulate_media(reduced_motion='no-preference')
+    state['other_likes'] = []
     state['comments'] = [{'operator': '测试人员', 'comment': '  ', 'image_url': '/test-reward-1.svg', 'time': '2026-12-10 09:00:00'}]
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(panel).to_be_visible()
@@ -384,8 +452,25 @@ with sync_playwright() as runtime:
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(panel).to_be_hidden()
     toggle.click()
-    page.locator('#comment-input-1').fill('新提交的评论')
-    page.get_by_role('button', name='提交评论', exact=True).click()
+    # A normal Enter adds a line; Ctrl+Enter submits once and a rejected draft remains editable.
+    editor.fill('第一行')
+    initial_height = editor.bounding_box()['height']
+    editor.press('Enter')
+    editor.press_sequentially('abc')
+    expect(editor).to_have_value('第一行\nabc')
+    assert editor.bounding_box()['height'] > initial_height
+    page.route('**/api/react', lambda route: pending.append(route), times=1)
+    with page.expect_request(lambda req: req.url.endswith('/api/react')):
+        editor.press('Control+Enter')
+    expect(send).to_be_disabled()
+    editor.press('Control+Enter')
+    pending.pop().fulfill(status=500, json={'success': False, 'message': '评论发送失败，请重试'})
+    expect(panel.locator('.comment-feedback')).to_have_text('评论发送失败，请重试')
+    expect(editor).to_have_value('第一行\nabc')
+    expect(send).to_be_enabled()
+    assert not any('comment' in payload for payload in reaction_writes)
+    editor.fill('新提交的评论')
+    send.click()
     expect(page.locator('#comments-1')).to_contain_text('新提交的评论')
     expect(panel).to_be_visible()
     expect(page.locator('#comment-input-1')).to_have_value('')
@@ -494,10 +579,10 @@ with sync_playwright() as runtime:
             page.locator('#nextPage button').click()
             expect(page.locator('#currentStart')).to_have_text('16')
             expect(page.locator('#currentEnd')).to_have_text('30')
-    expect(page.locator('#comments-1')).to_have_text('暂无评论')
-    expect(page.locator('#comments-100')).to_be_empty()
+    expect(page.locator('#comment-toggle-1 b')).to_have_text('0')
+    expect(page.locator('#comment-toggle-100 b')).to_have_text('–')
     page.locator('.innovation-proposal-card').last.scroll_into_view_if_needed()
-    expect(page.locator('#comments-100')).to_have_text('暂无评论')
+    expect(page.locator('#comment-toggle-100 b')).to_have_text('0')
     page.locator('#nextPage button').click()
     expect(page.locator('.innovation-proposal-card')).to_have_count(13)
     expect(page.locator('#currentStart')).to_have_text('101')

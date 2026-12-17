@@ -7,7 +7,8 @@
 {% block page_label %}{{ management_title }}{% endblock %}
 
 {% block page_styles %}
-<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261215-topbar-2" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261217-interactions" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/proposal-reactions.css') }}?v=20261217-interactions" rel="stylesheet">
 <link href="{{ url_for('innovation.static', filename='css/manage-filters.css') }}?v=20261217-page-size" rel="stylesheet">
 {% endblock %}
 
@@ -822,6 +823,7 @@
 {% block scripts %}
 <script src="/innovation/static/js/handle_auth.js?v=20261202-login"></script>
 <script src="/innovation/static/js/manage-filters.js?v=20261217-page-size"></script>
+<script src="/innovation/static/js/proposal-reactions.js?v=20261217-interactions"></script>
 
 <script>
 const handleLoginUserId = {{ feishu_user_id | tojson }};
@@ -1344,7 +1346,7 @@ const reactionObserver = 'IntersectionObserver' in window ? new IntersectionObse
     for (const {target, isIntersecting} of entries) {
         if (!isIntersecting || !target.isConnected) continue;
         reactionObserver.unobserve(target);
-        loadReact(target.dataset.proposalId);
+        ProposalReactions.load(target.dataset.proposalId);
     }
 }, {rootMargin: '800px 0px'}) : null;
 
@@ -1705,6 +1707,7 @@ function renderInnovations() {
             `;
         }
 
+        const pid = String(innovation.id).replace(/[^0-9]/g, '');
         const recordedScore = getProposalStampScore(innovation);
         const scoreStamp = recordedScore ? `
             <div class="proposal-score-stamp" role="img" aria-label="提案评分：${recordedScore.score}分" title="${recordedScore.source}：${recordedScore.score}分">
@@ -1713,7 +1716,7 @@ function renderInnovations() {
                 <span class="proposal-stamp-stars" aria-hidden="true">★ ★ ★</span>
             </div>` : '';
         html += `
-            <div class="card mb-3 innovation-proposal-card" data-proposal-id="${String(innovation.id).replace(/[^0-9]/g,'')}">
+            <div class="card mb-3 innovation-proposal-card" data-proposal-id="${pid}">
                 <div class="card-body">
                     <div class="row innovation-proposal-layout">
                         <div class="col-md-8 innovation-proposal-content">
@@ -1795,28 +1798,8 @@ function renderInnovations() {
                                 <div class="bg-light p-2 rounded small">${proposalNotes(innovation.handler_notes)}</div>
                             </div>
                             ` : ''}
-                            <div class="border-top pt-2 mt-2 innovation-proposal-reactions">
-                                <div class="d-flex align-items-center">
-                                    <button class="btn btn-outline-danger btn-sm" onclick="toggleLike(${String(innovation.id).replace(/[^0-9]/g,'')})"><i class="bi bi-heart"></i> 点赞</button>
-                                    <span class="ms-2 small text-muted">点赞数：<span id="like-count-${String(innovation.id).replace(/[^0-9]/g,'')}">0</span></span>
-                                </div>
-                                <div class="small text-muted mt-1" style="white-space: normal; word-break: break-all;">点赞人：<span id="like-users-${String(innovation.id).replace(/[^0-9]/g,'')}">暂无</span></div>
-                                <div class="mt-2">
-                                    <button class="btn btn-outline-secondary btn-sm" id="comment-toggle-${String(innovation.id).replace(/[^0-9]/g,'')}" aria-expanded="false" aria-controls="comments-panel-${String(innovation.id).replace(/[^0-9]/g,'')}" onclick="toggleComments(${String(innovation.id).replace(/[^0-9]/g,'')})"><i class="bi bi-chat" aria-hidden="true"></i> 展开评论</button>
-                                </div>
-                                <div id="comments-panel-${String(innovation.id).replace(/[^0-9]/g,'')}" class="mt-2 innovation-comment-panel" hidden>
-                                    <div id="comments-${String(innovation.id).replace(/[^0-9]/g,'')}"></div>
-                                    <div class="mt-2">
-                                        <div class="input-group input-group-sm">
-                                            <input type="text" class="form-control" id="comment-input-${String(innovation.id).replace(/[^0-9]/g,'')}" placeholder="写下你的评价">
-                                            <button class="btn btn-primary" onclick="submitComment(${String(innovation.id).replace(/[^0-9]/g,'')})">提交评论</button>
-                                        </div>
-                                        <div class="mt-2 d-flex flex-wrap gap-2 align-items-center">
-                                            <input type="file" class="form-control form-control-sm" style="max-width:240px;" id="comment-image-${String(innovation.id).replace(/[^0-9]/g,'')}" accept="image/*" onchange="previewCommentImage(this, ${String(innovation.id).replace(/[^0-9]/g,'')})">
-                                            <div id="comment-image-preview-${String(innovation.id).replace(/[^0-9]/g,'')}" class="d-flex flex-wrap gap-2"></div>
-                                        </div>
-                                    </div>
-                                </div>
+                            <div class="innovation-proposal-reactions">
+                                ${ProposalReactions.controls(pid)}
                             </div>
                         </div>
                         <div class="col-md-4 text-end innovation-proposal-actions">
@@ -1852,7 +1835,7 @@ function renderInnovations() {
 
     container.querySelectorAll(':scope > .innovation-proposal-card').forEach(card => {
         if (reactionObserver) reactionObserver.observe(card);
-        else loadReact(card.dataset.proposalId);
+        else ProposalReactions.load(card.dataset.proposalId);
     });
 
     // 设置委员会打分按钮权限
@@ -1942,74 +1925,11 @@ function openSimilarCompare(currentBianhao, targetBianhao){
     });
 }
 
-function loadReact(id, revealComments = false){
-    const requestId = proposalRequestId;
-    axios.get('/innovation/api/react/stats', { params: { id } }).then(res=>{
-        if (requestId !== proposalRequestId) return;
-        if(res.data && res.data.success){
-            console.log('[loadReact] id=', id, 'likes=', res.data.likes, 'comments=', res.data.comments);
-            const likes = res.data.likes || 0;
-            const comments = Array.isArray(res.data.comments) ? res.data.comments.filter(item =>
-                item && (String(item.comment || '').trim() || String(item.image_url || '').trim())
-            ) : [];
-            const likeUsers = res.data.like_users || [];
-            const likeEl = document.getElementById(`like-count-${id}`);
-            const usersEl = document.getElementById(`like-users-${id}`);
-            const listEl = document.getElementById(`comments-${id}`);
-            if(likeEl) likeEl.innerText = likes;
-            if(usersEl) {
-                usersEl.innerHTML = likeUsers.length ? likeUsers.map(proposalPerson).join(' ') : '暂无';
-            }
-            if(listEl) listEl.innerHTML = comments.length ? comments.map(it=>{
-                const op = proposalPerson(it.operator);
-                const cm = escapeHtml((it.comment||'').trim());
-                const tm = escapeHtml(it.time);
-                const text = cm ? `${op}：${cm}（${tm}）` : `${op}（${tm}）`;
-                const img = it.image_url ? `<div class="mt-1"><a href="${it.image_url}" target="_blank"><img src="${it.image_url}" class="img-thumbnail" style="max-width:160px;max-height:160px;"></a></div>` : '';
-                return `<div class="mb-2"><div class="small text-muted">${text}</div>${img}</div>`;
-            }).join('') : '<div class=\"small text-muted\">暂无评论</div>';
-            const panel = document.getElementById(`comments-panel-${id}`);
-            if (panel && (revealComments || panel.dataset.userToggled !== 'true')) {
-                setCommentsExpanded(id, revealComments || comments.length > 0);
-            }
-            if(!listEl){ console.warn('[loadReact] comments container missing for id', id); }
-        }
-    }).catch(()=>{});
-}
-
 function escapeHtml(text){
     if(!text) return '';
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
-}
-
-function setCommentsExpanded(id, expanded){
-    const panel = document.getElementById(`comments-panel-${id}`);
-    if (!panel) return;
-    panel.hidden = !expanded;
-    const button = document.getElementById(`comment-toggle-${id}`);
-    if (button) {
-        button.setAttribute('aria-expanded', String(expanded));
-        button.innerHTML = `<i class="bi bi-chat" aria-hidden="true"></i> ${expanded ? '折叠评论' : '展开评论'}`;
-    }
-}
-
-function toggleComments(id){
-    const panel = document.getElementById(`comments-panel-${id}`);
-    if (!panel) return;
-    panel.dataset.userToggled = 'true';
-    setCommentsExpanded(id, panel.hidden);
-}
-
-function toggleLike(id){
-    axios.post('/innovation/api/react', { id, like: true }).then(res=>{
-        if(res.data && res.data.success){
-            loadReact(id);
-        } else {
-            InnovationApp && InnovationApp.showMessage ? InnovationApp.showMessage(res.data?.message || '点赞失败', 'error') : alert(res.data?.message || '点赞失败');
-        }
-    }).catch(()=>{ InnovationApp && InnovationApp.showMessage ? InnovationApp.showMessage('点赞失败', 'error') : alert('点赞失败'); });
 }
 
 function toggleFavorite(innovationId, favorite){
@@ -2063,55 +1983,6 @@ function addFavoriteCategory(innovationId, fenlei){
             showSimpleMessage('分类记录失败', 'error');
         }
     });
-}
-
-function previewCommentImage(input, id){
-    const preview = document.getElementById(`comment-image-preview-${id}`);
-    if(!preview) return;
-    preview.innerHTML = '';
-    const file = input && input.files && input.files[0] ? input.files[0] : null;
-    if(!file) return;
-    const reader = new FileReader();
-    reader.onload = function(e){
-        preview.innerHTML = `
-            <div class="position-relative d-inline-block">
-                <img src="${e.target.result}" class="img-thumbnail" style="max-width:120px;max-height:120px;">
-                <button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0" onclick="clearCommentImage(${id})">
-                    <i class="bi bi-x"></i>
-                </button>
-            </div>
-        `;
-    };
-    reader.readAsDataURL(file);
-}
-
-function clearCommentImage(id){
-    const input = document.getElementById(`comment-image-${id}`);
-    const preview = document.getElementById(`comment-image-preview-${id}`);
-    if(input) input.value = '';
-    if(preview) preview.innerHTML = '';
-}
-
-function submitComment(id){
-    const input = document.getElementById(`comment-input-${id}`);
-    const val = (input?.value || '').trim();
-    const fileInput = document.getElementById(`comment-image-${id}`);
-    const file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
-    if(!val && !file){ InnovationApp && InnovationApp.showMessage ? InnovationApp.showMessage('请输入评论或选择图片', 'warning') : alert('请输入评论或选择图片'); return; }
-    const fd = new FormData();
-    fd.append('id', id);
-    if(val) fd.append('comment', val);
-    if(file) fd.append('image', file);
-    axios.post('/innovation/api/react', fd, { headers: { 'Content-Type': 'multipart/form-data' } }).then(res=>{
-        if(res.data && res.data.success){
-            input.value='';
-            clearCommentImage(id);
-            loadReact(id, true);
-            InnovationApp && InnovationApp.showMessage ? InnovationApp.showMessage('评论提交成功', 'success') : null;
-        } else {
-            InnovationApp && InnovationApp.showMessage ? InnovationApp.showMessage(res.data?.message || '评论失败', 'error') : alert(res.data?.message || '评论失败');
-        }
-    }).catch(()=>{ InnovationApp && InnovationApp.showMessage ? InnovationApp.showMessage('评论失败', 'error') : alert('评论失败'); });
 }
 
 // 筛选创新提案
