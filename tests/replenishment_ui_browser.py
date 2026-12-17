@@ -47,14 +47,14 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.writes = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
 
-    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None, data_override=None, lazy_sheets=False, hold_charts=False):
+    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None, data_override=None, lazy_sheets=False, hold_charts=False, test_stores=None):
         data = data_override or fixture()
         initial_data = {**data, 'sheets': {'日常补货': data['sheets']['日常补货']}} if lazy_sheets else data
         env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=select_autoescape())
         env.globals['url_for'] = lambda endpoint, **kwargs: '/static/' + kwargs['filename'] if endpoint == 'static' else '/api/' + endpoint
         template = {'tiktok': '内容生产工厂/daily_replenishment_tiktok.html', 'walmart': '运营部/walmart_workspace.html'}.get(platform, '运营部/daily_replenishment_operation.html')
         html = env.get_template(template).render(snapshot=data['snapshot'], can_write=writable, operator_stores=['1', '2'], initial_data=None if empty else initial_data,
-            shipping_p90_reference=REFERENCE, purchase_targets=purchase_targets or {}, platform_name='沃尔玛' if platform == 'walmart' else None,
+            test_stores=test_stores or [], shipping_p90_reference=REFERENCE, purchase_targets=purchase_targets or {}, platform_name='沃尔玛' if platform == 'walmart' else None,
             purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
 
         self.held_charts = []
@@ -110,6 +110,62 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.page.goto('http://replenishment.test/', wait_until='commit' if hold_charts else 'load')
         if not empty:
             expect(self.page.locator('#grid tbody tr[data-index]').first).to_be_visible()
+
+    def test_amazon_card_switch_and_parameters(self):
+        self.open_page(platform="amazon", test_stores=["1", "2"])
+        page = self.page
+        parameters = dict(target_a=80, target_b=65, target_c=55, low_margin_listing_days=60,
+                          low_margin_recent_days=30, low_margin_threshold=0.1)
+        received = []
+
+        def respond(route):
+            if route.request.method == 'PUT':
+                received.append(route.request.post_data_json)
+            route.fulfill(json={'success': True, 'parameters': received[-1] if received else parameters,
+                                'feishu_enabled': bool(received and received[-1]['feishu_enabled'])})
+
+        page.route('**/api/daily_replenishment_operation.operation_parameters', respond)
+        trials = []
+        def test_card(route):
+            trials.append(route.request.post_data_json)
+            route.fulfill(json={"success": True, "message": "已发送给本人，2 号店共 3 项、4,000 件。"})
+        page.route('**/api/daily_replenishment_operation.send_feishu_test', test_card)
+        page.reload()
+        page.locator('#paramsBtn').click()
+        toggle = page.get_by_role("switch", name="飞书每日补货提醒")
+        expect(toggle).to_have_attribute("aria-checked", "false")
+        trial = page.get_by_role("button", name="立即发送测试")
+        expect(page.locator("#feishuTestHint")).to_contain_text("真实采购计划")
+        expect(trial).to_be_disabled()
+        page.get_by_label("测试店铺").select_option("2")
+        trial.click()
+        expect(page.get_by_role("status").filter(has_text="4,000 件")).to_be_visible()
+        self.assertEqual([{"store": "2"}], trials)
+        self.assertEqual([], received)
+        expect(toggle).to_have_attribute("aria-checked", "false")
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-checked", "true")
+        page.locator("#paramsCancel").click()
+        page.locator("#paramsBtn").click()
+        expect(toggle).to_have_attribute("aria-checked", "false")
+        toggle.click()
+        page.locator("#targetDaysB").fill("95")
+        page.locator("#paramsSave").click()
+        expect(page.locator("#paramsDialog")).to_be_hidden()
+        self.assertEqual([dict(parameters, target_b=95, feishu_enabled=True)], received)
+        page.reload()
+        page.locator("#paramsBtn").click()
+        expect(toggle).to_have_attribute("aria-checked", "true")
+        expect(page.locator("#targetDaysB")).to_have_value("95")
+        page.set_viewport_size({"width": 375, "height": 690})
+        expect(toggle).to_be_visible()
+        self.assertTrue(page.locator('#paramsDialog').evaluate('(e)=>e.scrollWidth <= e.clientWidth+1'))
+        toggle.click()
+        page.locator("#paramsSave").click()
+        expect(page.locator("#paramsDialog")).to_be_hidden()
+        self.assertFalse(received[-1]["feishu_enabled"])
+        self.assertEqual([{"store": "2"}], trials)
+        self.assertEqual([], self.errors)
 
     def test_table_is_usable_before_chart_library_finishes_loading(self):
         for platform in ('amazon', 'tiktok'):
@@ -599,6 +655,29 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         expect(self.page.locator('#grid')).to_contain_text('尚未生成')
         expect(self.page.locator('#refresh')).to_have_count(0)
         expect(self.page.locator('#shippingPlan')).to_have_count(0)
+        self.assertEqual([], self.errors)
+
+    def test_amazon_sync_updates_open_page_but_keeps_unsaved_edits(self):
+        data = fixture()
+        self.open_page(platform='amazon', data_override=data)
+        page = self.page
+        quantity = page.locator('#grid [data-qty-row="0"]').first
+        expect(quantity).to_have_value("200")
+        def latest_version(route):
+            route.fulfill(json={"version": data["generation"]["sellfox_quantity_version"]})
+        page.route('**/api/daily_replenishment_operation.sellfox_quantity_version', latest_version)
+        data["generation"]["sellfox_quantity_version"] = 1
+        data["sheets"]["日常补货"]["rows"][0][16:18] = [350, 55]
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(quantity).to_have_value("350")
+        quantity.fill("410")
+        quantity.blur()
+        data["generation"]["sellfox_quantity_version"] = 2
+        data["sheets"]["日常补货"]["rows"][0][16:18] = [450, 65]
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        page.wait_for_timeout(200)
+        expect(quantity).to_have_value("410")
+        self.assertEqual([], self.writes)
         self.assertEqual([], self.errors)
 
     def test_amazon_shared_styles_remain_usable(self):

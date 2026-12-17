@@ -26,6 +26,8 @@ if __name__ == "__main__":
     start_contact_cache_worker(app)
     if os.environ.get('TC_BACKGROUND_JOBS', '1') == '1':
         lunch_push.start()
+    from Department.运营部.replenishment_dispatch import resume_notifications
+    resume_notifications(app)
     serve(application, host=os.environ.get("TC_WEB_HOST", "0.0.0.0"), port=int(os.environ.get("TC_WEB_PORT", "8000")),
           threads=16, max_request_body_size=536870912,
           trusted_proxy="127.0.0.1", trusted_proxy_count=1,

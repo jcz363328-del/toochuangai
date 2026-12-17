@@ -92,6 +92,22 @@ class SellfoxPurchaseTests(unittest.TestCase):
             self.assertEqual((["PP-2"], False), service.create_once(payload, path, request_id="second", sender=sender))
             self.assertEqual(2, sender.call_count)
 
+    def test_manual_and_operator_cards_share_one_confirmation_even_with_different_creators(self):
+        for manual_first in (True, False):
+            with self.subTest(manual_first=manual_first), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "ledger.sqlite"
+                sender = Mock(return_value=["PP-ONE"])
+                def create(manual):
+                    return service.create_once(
+                        {"userName": "周俊成" if manual else "运营甲", "items": [{"sku":"A", "planNum":200}]},
+                        path, request_id="store-day-operator", sender=sender,
+                        confirmation_owner="运营甲" if manual else None)
+                self.assertEqual((["PP-ONE"], False), create(manual_first))
+                self.assertEqual((["PP-ONE"], True), create(manual_first))
+                with self.assertRaises(service.PurchaseRejected):
+                    create(not manual_first)
+                sender.assert_called_once()
+
     def test_confirmation_does_not_expire_at_midnight(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "ledger.sqlite"

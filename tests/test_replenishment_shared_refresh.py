@@ -117,6 +117,102 @@ class SharedRefreshTests(unittest.TestCase):
         self.assertEqual(999, self.read('account-B').get_json()['sheets'][op.base.SHEET_NAME]['rows'][0][13])
         self.assertEqual(200, self.read('account-A').get_json()['sheets'][op.base.SHEET_NAME]['rows'][0][13])
 
+    def create_plan(self, quantity, *, error=None, reused=False, sku="SKU-A"):
+        with self.app.test_request_context('/'), \
+                patch.object(op, 'scoped_query_executor', return_value=(None, self.access('1'))), \
+                patch.object(op, '_purchase_plan_sku_map', return_value={"SKU-A": "BUY-A"}), \
+                patch.object(op, '_purchase_plan_notes', return_value={}), \
+                patch.object(op.purchase_audit, '_start'), patch.object(op.purchase_audit, '_write_result'), \
+                patch.object(op.sellfox_purchase, 'create_once', side_effect=error,
+                             return_value=({"planNo": "test"}, reused)) as remote:
+            session['feishu_user_id'] = 'account-A'
+            item = dict(index=0, sku=sku, store='1', quantity=quantity)
+            response = self.app.make_response(op.create_confirmed_plan("运营甲", "account-A", {"items": [item]}))
+            if sku != 'SKU-A':
+                remote.assert_not_called()
+            else:
+                remote.assert_called_once()
+            return response
+
+    def test_success_publishes_by_original_sku_across_scopes_and_survives_rebuild(self):
+        first = self.dataset['main']['rows'][0]
+        first['values'][0] = '运营甲'
+        second = make_row(store='2', sku='SKU-A', total=200, pending=50, daily=5)
+        second['values'][0] = '运营乙'
+        self.dataset['main']['rows'].extend([second, make_row(store='2', sku='BUY-A')])
+        self.refresh()
+        self.read('account-B', '2', endpoint='update_order_quantities', method='POST',
+                  json={'changes':[dict(index=0, sku='SKU-B', quantity=777)]})
+        before = self.read('account-B', '2').get_json()
+        version = before['snapshot']['client_cache_key']
+        original = before['sheets'][op.base.SHEET_NAME]['rows']
+        response = self.create_plan(350)
+        self.assertTrue(response.get_json()['success'], response.get_json())
+        self.assertFalse(response.get_json()['snapshot_warning'])
+        with self.app.app_context():
+            shared = op.load_snapshot(op.get_shared_today_snapshot())
+            rows = shared['sheets'][op.base.SHEET_NAME]['rows']
+            self.assertEqual([350, 46], rows[0][13:15])
+            self.assertEqual([350, 120], rows[2][13:15])
+            existing = op.load_snapshot(op._parameter_snapshot_path('account-B'))
+            self.assertEqual([350, 120], existing['sheets'][op.base.SHEET_NAME]['rows'][1][13:15])
+            with op._snapshot_cache_lock:
+                op._snapshot_cache.clear()
+        self.assertEqual(409, self.read('account-B', '2', query_string={'version': version}).status_code)
+        visible = self.read('account-B', '2').get_json()['sheets'][op.base.SHEET_NAME]['rows']
+        self.assertEqual(['2', '2', '2'], [row[1] for row in visible])
+        self.assertEqual(original[0], visible[0])
+        self.assertEqual(777, visible[0][13])
+        self.assertEqual(original[2], visible[2])  # same mapped purchase SKU, different original SKU
+        self.assertEqual([350, 120], visible[1][13:15])
+        self.assertEqual(original[1][:13], visible[1][:13])
+        self.assertEqual([350, 46], self.read('account-A').get_json()['sheets'][op.base.SHEET_NAME]['rows'][0][13:15])
+        self.assertEqual(350, self.read('new-account', '2').get_json()['sheets'][op.base.SHEET_NAME]['rows'][1][13])
+        self.read('account-B', '2', endpoint='operation_parameters', method='PUT',
+                  json=dict(op.OPERATION_PARAMETER_DEFAULTS, target_a=115))
+        self.assertEqual(350, self.read('account-B', '2').get_json()['sheets'][op.base.SHEET_NAME]['rows'][1][13])
+        self.dataset['main']['rows'][0]['values'][4] = 200
+        self.assertEqual([350, 56], self.refresh()['sheets'][op.base.SHEET_NAME]['rows'][0][13:15])
+
+    def test_failed_or_replayed_confirmation_never_overwrites_another_plan(self):
+        self.refresh()
+        before = self.read('account-B').get_json()
+        for exc, status in ((op.sellfox_purchase.PurchaseRejected("拒绝"), 400),
+                            (op.sellfox_purchase.PurchaseUncertain("超时"), 409)):
+            self.assertEqual(status, self.create_plan(222, error=exc).status_code)
+        self.assertEqual(400, self.create_plan(222, sku="SKU-B").status_code)
+        self.assertEqual(before["sheets"], self.read('account-B').get_json()["sheets"])
+        self.assertEqual(200, self.read('account-A').get_json()["sheets"][op.base.SHEET_NAME]["rows"][0][13])
+        self.assertEqual(0, self.read('account-B', endpoint='sellfox_quantity_version').get_json()['version'])
+        self.create_plan(220)
+        self.create_plan(430)
+        self.create_plan(220, reused=True)
+        self.assertEqual(430, self.read('account-B').get_json()['sheets'][op.base.SHEET_NAME]['rows'][0][13])
+        self.assertEqual(2, self.read('account-B', endpoint='sellfox_quantity_version').get_json()['version'])
+
+    def test_delayed_snapshot_write_recovers_without_recreating_plan(self):
+        self.refresh()
+        with patch.object(op, '_write_order_quantities', side_effect=OSError('file busy')):
+            result = self.create_plan(350).get_json()
+        self.assertTrue(result['success'])
+        self.assertIn("勿重复创建", result["snapshot_warning"])
+        self.assertEqual(350, self.read("account-A").get_json()['sheets'][op.base.SHEET_NAME]['rows'][0][13])
+        self.assertEqual(350, self.read("account-B").get_json()['sheets'][op.base.SHEET_NAME]['rows'][0][13])
+
+    def test_duplicate_source_sku_in_one_receipt_is_totalled_only_for_that_day(self):
+        self.refresh()
+        with self.app.app_context():
+            path = op._parameter_snapshot_path("account-A")
+            original = op.load_snapshot(path)
+            op._publish_sellfox_quantities(date.today().isoformat(), ["SKU-A", "SKU-A"],
+                                            [[None]*8+[150], [None]*8+[200]], path, False, "运营甲")
+            self.assertEqual(350, op.load_snapshot(path)["sheets"][op.base.SHEET_NAME]["rows"][0][13])
+            with patch.object(op, "date") as calendar:
+                calendar.today.return_value = date.today() + timedelta(days=1)
+                tomorrow, changes = op._apply_synced_quantities(original, recalculated=True)
+                self.assertEqual({}, changes)
+                self.assertEqual(200, tomorrow["sheets"][op.base.SHEET_NAME]["rows"][0][13])
+
     def test_scope_changes_rebuild_private_result_instead_of_reusing_restricted_rows(self):
         self.refresh()
         first = self.read('account-B', '1').get_json()

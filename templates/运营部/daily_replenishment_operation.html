@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-{{ platform_name|default("亚马逊") }} - 图创AI系统</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261207-platform-viewport') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261217-feishu-test') }}">
 </head>
 <body>
 {% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
@@ -253,6 +253,31 @@
             <label class="op-target-card"><span><b>B</b>B类商品</span><div class="op-number"><input aria-label="B类目标天数" id="targetDaysB" type="number" min="1" max="365" step="1" value="65" required><span>天</span></div></label>
             <label class="op-target-card"><span><b>C</b>C类商品</span><div class="op-number"><input aria-label="C类目标天数" id="targetDaysC" type="number" min="1" max="365" step="1" value="55" required><span>天</span></div></label>
         </div></section>
+        {% if active_platform == 'amazon' %}
+        <section class="op-reminder">
+            <div><h4 id="feishuReminderLabel">飞书每日补货提醒</h4>
+                <p id="feishuReminderHint">按我的 A、B、C 类目标天数生成建议，只推送我负责且需要补货的店铺。</p>
+                <p id="feishuReminderSchedule"></p>
+            </div>
+            <button type="button" id="feishuReminder" role="switch" aria-checked="false"
+                    aria-labelledby="feishuReminderLabel" aria-describedby="feishuReminderHint feishuReminderSchedule" disabled>
+                <span>未开启</span><i aria-hidden="true"></i>
+            </button>
+            {% if can_write and test_stores %}
+            <div class="op-reminder-test">
+                <p id="feishuTestHint">仅发给周俊成，按该店运营的目标计算。<strong>确认同步会在赛狐创建真实采购计划。</strong></p>
+                <div>
+                    <select id="feishuTestStore" aria-label="测试店铺">
+                        <option value="">选择店铺</option>
+                        {% for store in test_stores %}<option value="{{ store }}">{{ store }} 号店</option>{% endfor %}
+                    </select>
+                    <button type="button" class="btn" id="feishuTestSend" aria-describedby="feishuTestHint" disabled>立即发送测试</button>
+                </div>
+                <p id="feishuTestResult" role="status" aria-live="polite"></p>
+            </div>
+            {% endif %}
+        </section>
+        {% endif %}
         <section class="op-analysis"><div class="op-params-section"><h4>分析规则</h4></div><div class="op-analysis-grid">
             <label>上新观察天数<div class="op-number"><input aria-label="上新观察天数" id="listingDays" type="number" min="1" max="365" step="1" value="60" required><span>天</span></div><small>用于识别新品观察期</small></label>
             <label>近期销量天数<div class="op-number"><input aria-label="近期销量天数" id="recentDays" type="number" min="1" max="365" step="1" value="30" required><span>天</span></div><small>用于近期销量分析</small></label>
@@ -303,6 +328,10 @@ const CONF = {
     fbaQuantityUrl: {{ url_for('daily_replenishment_operation.update_fba_quantity')|tojson }},
     shippingReferenceUrl: {{ url_for('daily_replenishment_operation.shipping_reference')|tojson }},
     parametersUrl: {{ url_for('daily_replenishment_operation.operation_parameters')|tojson }},
+    {% if can_write and test_stores %}
+    feishuTestUrl: {{ url_for('daily_replenishment_operation.send_feishu_test')|tojson }},
+    {% endif %}
+    sellfoxVersionUrl: {{ url_for('daily_replenishment_operation.sellfox_quantity_version')|tojson }},
     preferencesUrl: {{ url_for('daily_replenishment_operation.table_preferences')|tojson }},
     dataUrl: {{ url_for('daily_replenishment_operation.data')|tojson }},
     refreshUrl: {{ url_for('daily_replenishment_operation.refresh')|tojson }},
@@ -2067,6 +2096,40 @@ const CONF = {
         apply(d);
     }
 
+    let checkedSellfoxVersion = 0, checkingSellfox = false;
+    function canRefreshSyncedQuantities() {
+        return !document.hidden && state.sheets[MAIN_SHEET] && !state.purchaseSubmitting &&
+            !state.dirtyQuantities.size && !document.querySelector("dialog[open]") &&
+            !document.activeElement?.matches("input, textarea, [contenteditable=true]");
+    }
+    async function checkSyncedQuantities() {
+        if (!CONF.sellfoxVersionUrl || checkingSellfox || !canRefreshSyncedQuantities()) return;
+        checkingSellfox = true;
+        const epoch = snapshotEpoch;
+        try {
+            const response = await fetch(CONF.sellfoxVersionUrl, {cache:"no-store"});
+            if (!response.ok) return;
+            const {version} = await response.json();
+            const seen = Math.max(checkedSellfoxVersion, state.generation?.sellfox_quantity_version || 0);
+            if (!version || version <= seen || epoch !== snapshotEpoch || !canRefreshSyncedQuantities()) return;
+            const url = new URL(CONF.dataUrl, location.href);
+            url.searchParams.set("view", "initial");
+            const result = await fetch(url, {cache:"no-store"});
+            if (!result.ok) return;
+            const data = await result.json();
+            if (!data.success || epoch !== snapshotEpoch || !canRefreshSyncedQuantities()) return;
+            if ((data.generation?.sellfox_quantity_version || 0) > seen) {
+                apply(data);
+                toast("已更新赛狐同步的订货量和可售天数");
+            }
+            checkedSellfoxVersion = version;
+        } catch (_) {
+            // Keep local inputs intact and retry on the next focus or interval.
+        } finally {
+            checkingSellfox = false;
+        }
+    }
+
     function restoreRefresh(btn, html) {
         if (!btn) return;
         btn.disabled = false;
@@ -2881,6 +2944,54 @@ const CONF = {
     if (el.paramsBtn) el.paramsBtn.addEventListener("click", () => paramsDialog.showModal());
     $("#paramsClose").addEventListener("click", () => paramsDialog.close());
     let savedOperationParameters = null;
+    const reminder = $("#feishuReminder");
+    const testButton = $("#feishuTestSend"), testStore = $("#feishuTestStore"), testStatus = $("#feishuTestResult");
+    let savedReminder = false;
+    let testingReminder = false;
+    function updateTestButton() {
+        if (!testButton) return;
+        testButton.disabled = testingReminder || !testStore.value || !savedOperationParameters || $("#paramsSave").disabled;
+        testStore.disabled = testingReminder;
+    }
+    {% if can_write and test_stores %}
+    testStore?.addEventListener("change", () => {
+        testStatus.textContent = "";
+        updateTestButton();
+    });
+    testButton?.addEventListener("click", async () => {
+        if (testingReminder || !testStore.value) return;
+        testingReminder = true;
+        $("#paramsSave").disabled = true;
+        updateTestButton();
+        testStatus.textContent = "";
+        testButton.textContent = "正在发送…";
+        try {
+            const response = await fetch(CONF.feishuTestUrl, {method:"POST", headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({store:testStore.value})});
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || "测试发送失败");
+            testStatus.dataset.error = "false";
+            testStatus.textContent = result.message;
+        } catch (error) {
+            testStatus.dataset.error = "true";
+            testStatus.textContent = error instanceof SyntaxError || error instanceof TypeError
+                ? "未确认发送结果，请先检查飞书消息。" : error.message;
+        } finally {
+            testingReminder = false;
+            testButton.textContent = "立即发送测试";
+            $("#paramsSave").disabled = false;
+            updateTestButton();
+            if (!paramsDialog.open) toast(testStatus.textContent, testStatus.dataset.error === "true" ? "warn" : "success");
+        }
+    });
+    {% endif %}
+    function displayReminder(enabled) {
+        if (!reminder) return;
+        reminder.setAttribute("aria-checked", String(enabled));
+        reminder.querySelector("span").textContent = enabled ? "已开启" : "未开启";
+        reminder.disabled = !savedOperationParameters || (!CONF.canWrite && !enabled && !savedReminder);
+    }
+    reminder?.addEventListener("click", () => displayReminder(reminder.getAttribute("aria-checked") !== "true"));
     const parameterFields = {target_a:"targetDaysA", target_b:"targetDaysB", target_c:"targetDaysC", low_margin_listing_days:"listingDays", low_margin_recent_days:"recentDays", low_margin_threshold:"marginThreshold"};
     function displayOperationParameters(parameters) {
         for (const [key, id] of Object.entries(parameterFields)) $("#" + id).value = key === "low_margin_threshold" ? Number((parameters[key] * 100).toFixed(8)) : parameters[key];
@@ -2918,8 +3029,14 @@ const CONF = {
             const result = await response.json();
             if (!response.ok || !result.success) throw new Error(result.message || "读取参数失败");
             savedOperationParameters = result.parameters;
+            savedReminder = result.feishu_enabled === true;
+            displayReminder(savedReminder);
+            if (reminder) $("#feishuReminderSchedule").textContent = CONF.canWrite
+                ? result.feishu_hint || "保存后生效，飞书侧栏可直接改量查看可售天数。"
+                : "当前账号没有店铺写权限，无法开启提醒。";
             displayOperationParameters(savedOperationParameters);
             $("#paramsSave").disabled = false;
+            updateTestButton();
         } catch (err) {
             $("#paramsStatus").textContent = "读取个人参数失败，请刷新重试";
             toast("读取个人参数失败，请刷新重试", "warn");
@@ -2928,23 +3045,38 @@ const CONF = {
     $("#paramsCancel").addEventListener("click", () => paramsDialog.close());
     paramsDialog.addEventListener("close", () => {
         if (savedOperationParameters) displayOperationParameters(savedOperationParameters);
+        displayReminder(savedReminder);
+        if (testStatus) testStatus.textContent = "";
         $("#paramsStatus").textContent = "";
     });
     $("#paramsSave").addEventListener("click", async () => {
         if (![...paramsDialog.querySelectorAll("input")].every(input => input.reportValidity())) return;
         const values = Object.fromEntries(Object.entries(parameterFields).map(([key, id]) => [key, key === "low_margin_threshold" ? Number($("#" + id).value) / 100 : Number($("#" + id).value)]));
+        if (reminder) {
+            values.feishu_enabled = reminder.getAttribute("aria-checked") === "true";
+            reminder.disabled = true;
+        }
         $("#paramsSave").disabled = true;
+        updateTestButton();
         $("#paramsSave").textContent = "正在重算…";
         try {
             const response = await fetch(CONF.parametersUrl, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(values)});
             const result = await response.json();
             if (!response.ok || !result.success) throw new Error(result.message || "保存失败");
+            const reminderChanged = reminder && savedReminder !== result.feishu_enabled;
+            savedReminder = result.feishu_enabled === true;
             savedOperationParameters = result.parameters;
             if (result.recalculated) await applyQuantityUpdates(result);
             paramsDialog.close();
-            toast(result.recalculated ? "个人参数已保存，订货量已自动更新" : "个人参数已保存，暂无表格可重算");
+            toast(reminderChanged ? (savedReminder ? "个人参数已保存，飞书补货提醒已开启" : "个人参数已保存，飞书补货提醒已关闭")
+                                  : result.recalculated ? "个人参数已保存，订货量已自动更新" : "个人参数已保存，暂无表格可重算");
         } catch (err) { $("#paramsStatus").textContent = err.message || "保存失败，请重试"; }
-        finally { $("#paramsSave").disabled = false; $("#paramsSave").textContent = "保存参数"; }
+        finally {
+            $("#paramsSave").disabled = false;
+            updateTestButton();
+            $("#paramsSave").textContent = "保存参数";
+            if (reminder) displayReminder(paramsDialog.open ? values.feishu_enabled : savedReminder);
+        }
     });
 
     const columnKey = (columns, i) => i === -2 ? "@status" : i === -1 ? "@trend" : String(columns[i]).replace(/\d+[.\/-]\d+\s*-\s*\d+[.\/-]\d+/, "@period");
@@ -3059,6 +3191,11 @@ const CONF = {
         await load();
     }
     await Promise.all([parametersReady, CONF.preferencesUrl ? restorePreferences() : null]);
+    if (CONF.sellfoxVersionUrl) {
+        window.addEventListener("focus", checkSyncedQuantities);
+        document.addEventListener("visibilitychange", checkSyncedQuantities);
+        setInterval(checkSyncedQuantities, 20000);
+    }
 })();
 </script>
 {% include "运营部/shipping_p90_dialog.html" %}

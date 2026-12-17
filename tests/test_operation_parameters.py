@@ -50,6 +50,107 @@ class OperationParametersTests(unittest.TestCase):
         with app_module.app.app_context():
             self.assertEqual(values, operation._operation_parameters(owner="dev_PARAM_A")[0])
 
+    def test_feishu_switch_is_private_and_legacy_requests_keep_it(self):
+        from Department.运营部 import replenishment_dispatch as notices
+        values = operation.OPERATION_PARAMETER_DEFAULTS
+        self.assertFalse(self.client.get(URL).get_json()["feishu_enabled"])
+        with patch.object(notices, "schedule_notifications") as enqueue, \
+             patch.object(operation, "_recalculate_personal_quantities", return_value=None) as recalc:
+            first = self.client.put(URL, json=dict(values, feishu_enabled=True)).get_json()
+            self.assertTrue(first["feishu_enabled"])
+            recalc.assert_not_called()
+            enqueue.assert_called_once_with(only_owner="dev_PARAM_A")
+            self.assertFalse(self.account("dev_PARAM_B").get(URL).get_json()["feishu_enabled"])
+            restored = self.account("dev_PARAM_A")
+            self.assertTrue(restored.put(URL, json=values).get_json()["feishu_enabled"])
+            for bad in (1, None, "false", []):
+                self.assertEqual(400, restored.put(URL, json=dict(values, feishu_enabled=bad)).status_code)
+            self.assertTrue(restored.get(URL).get_json()["feishu_enabled"])
+            self.assertFalse(restored.put(URL, json=dict(values, feishu_enabled=False)).get_json()["feishu_enabled"])
+            enqueue.assert_called_once()
+
+    def test_feishu_read_only_and_failed_snapshot_cannot_enable(self):
+        values = dict(operation.OPERATION_PARAMETER_DEFAULTS, target_b=111, feishu_enabled=True)
+        with patch.dict(self.access, write_stores=set(), can_write=False):
+            self.assertEqual(403, self.client.put(URL, json=values).status_code)
+        with patch.object(operation, "_recalculate_personal_quantities", return_value={"sheets": {}}), \
+             patch.object(operation, "save_json_snapshot", side_effect=OSError("disk full")):
+            self.assertEqual(500, self.client.put(URL, json=values).status_code)
+        result = self.client.get(URL).get_json()
+        self.assertFalse(result["feishu_enabled"])
+        self.assertEqual(operation.OPERATION_PARAMETER_DEFAULTS, result["parameters"])
+
+    def test_only_verified_reviewer_can_send_manual_card_without_enabling_push(self):
+        from Department.运营部 import replenishment_dispatch as notices
+        url = URL.removesuffix("parameters") + "feishu-test"
+        client = self.account("ou_login")
+        with client.session_transaction() as session:
+            session["feishu_user_name"] = "周俊成"
+        with patch.object(app_module, "_get_feishu_user_access_token", return_value="fixture"), \
+                patch.object(notices, "account", return_value=("ou_login", "ou_msg")), \
+                patch.object(notices, "send_test", return_value={"count": 3, "quantity": 4000}) as send, \
+                patch.object(notices, "schedule_notifications") as schedule:
+            for data in ({"store": "4", "name": "其他人"}, {"store": "4", "trial": False}, {}, {"store": "1,2"}):
+                self.assertEqual(400, client.post(url, json=data).status_code)
+            self.assertEqual(403, self.client.post(url, json={"store": "4"}).status_code)
+            impostor = self.account("ou_other")
+            with impostor.session_transaction() as session:
+                session["feishu_user_name"] = "周俊成"
+            self.assertEqual(403, impostor.post(url, json={"store": "4"}).status_code)
+            send.assert_not_called()
+            result = client.post(url, json={"store": "4"})
+            self.assertEqual(200, result.status_code)
+            self.assertIn("4,000", result.get_json()["message"])
+            send.assert_called_once_with("4", "ou_login")
+            self.assertFalse(client.get(URL).get_json()["feishu_enabled"])
+            schedule.assert_not_called()
+            with client.session_transaction() as session:
+                session["permission_debug_user_open_id"] = "ou_login"
+            self.assertEqual(403, client.post(url, json={"store": "4"}).status_code)
+            send.assert_called_once()
+
+    def test_local_trial_setting_does_not_enable_real_purchase_cards_for_dev_or_mock_users(self):
+        import os
+        from Department.运营部 import replenishment_dispatch as notices
+        url = URL.removesuffix("parameters") + "feishu-test"
+        client = self.account("dev_admin_user_001")
+        with patch.dict(os.environ, REPLENISHMENT_FEISHU_LOCAL_TEST="4:测试人"), \
+                patch.object(operation, "is_local_superadmin", return_value=True), \
+                patch.object(notices, "send_test", return_value={"count": 3, "quantity": 4000}) as send:
+            self.assertEqual(403, client.post(url, json={"store": "5"}).status_code)
+            self.assertEqual(403, client.post(url, json={"store": "4"}).status_code)
+            mock = self.account("dev_business_owner_001")
+            with mock.session_transaction() as session:
+                session["feishu_user_name"] = "周俊成"
+            self.assertEqual(403, mock.post(url, json={"store": "4"}).status_code)
+            send.assert_not_called()
+
+    def test_manual_store_picker_requires_verified_login_write_permission_and_one_operator(self):
+        from Department.运营部 import replenishment_dispatch as notices
+        from Department.运营部 import replenishment_review as review
+        page = "/ai/daily-replenishment-operation?platform=amazon"
+        client = self.account("ou_login")
+        with client.session_transaction() as session:
+            session["feishu_user_name"] = "周俊成"
+        with patch.object(app_module, "_get_feishu_user_access_token", return_value="fixture"), \
+                patch.object(notices, "account", return_value=("ou_login", "ou_msg")), \
+                patch.object(operation, "get_store_permissions", return_value={"write_stores":{"12","2","4","5"}}), \
+                patch.object(review, "assignments", return_value={"12":{"运营甲"}, "2":{"运营乙"},
+                             "3":{"只读店"}, "4":{"甲","乙"}, "5":set()}):
+            html = client.get(page).get_data(as_text=True)
+            picker = html.split('id="feishuTestStore"')[1].split("</select>")[0]
+            self.assertIn('2 号店', picker)
+            self.assertIn('12 号店', picker)
+            self.assertNotIn('3 号店', picker)
+            self.assertNotIn('4 号店', picker)
+            self.assertNotIn('5 号店', picker)
+            for other in (self.account("ou_user"), self.client):
+                hidden = other.get(page).get_data(as_text=True)
+                self.assertNotIn('id="feishuTestStore"', hidden)
+                self.assertNotIn('立即发送测试', hidden)
+                self.assertNotIn('/feishu-test', hidden)
+                self.assertIn('id="feishuReminder"', hidden)
+
     def test_invalid_values_never_overwrite_saved_parameters(self):
         initial = dict(operation.OPERATION_PARAMETER_DEFAULTS)
         self.client.put(URL, json=initial)

@@ -85,10 +85,10 @@ def _database(path):
         db.close()
 
 
-def create_once(payload, ledger_path, *, request_id=None, sender=send_purchase):
+def create_once(payload, ledger_path, *, request_id=None, sender=send_purchase, confirmation_owner=None):
     """Deduplicate one confirmation; older callers retain daily draft protection."""
     serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    identity = (json.dumps(["confirmation-v1", payload.get("userName"), request_id], ensure_ascii=False)
+    identity = (json.dumps(["confirmation-v1", confirmation_owner or payload.get("userName"), request_id], ensure_ascii=False)
                 if request_id is not None else date.today().isoformat() + serialized)
     key = hashlib.sha256(identity.encode()).hexdigest()
     ledger_path = Path(ledger_path)

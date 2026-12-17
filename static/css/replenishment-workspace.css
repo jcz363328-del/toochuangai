@@ -1668,12 +1668,13 @@ td.dim { color: var(--muted); }
 
 /* Account-specific operation settings */
 #paramsDialog.operation-params { width: min(780px, calc(100vw - 32px)); max-width: 780px; max-height: calc(100dvh - 40px); padding: 0; border: 1px solid #e6e0d6; border-radius: 20px; color: #25241f; background: #fff; overflow-y: auto; box-shadow: 0 24px 80px #201e2338; }
-.op-params-head { display:flex; align-items:center; gap:16px; margin:0 28px; padding:24px 0; border-bottom:1px solid #e8e3da; }
+#paramsDialog.operation-params[open] { display:flex; flex-direction:column; overflow:hidden; }
+.op-params-head { display:flex; align-items:center; gap:16px; margin:0 28px; padding:20px 0; border-bottom:1px solid #e8e3da; }
 .op-params-icon { display:grid; place-items:center; width:48px; height:48px; flex-shrink:0; border-radius:13px; background:#ffe46a; font-size:29px; color:#765819; }
 .op-params-head h3 { margin:0; font-size:23px; font-weight:700; letter-spacing:-.4px; }
 .op-params-head p { margin:4px 0 0; color:#77746c; font-size:13px; }
 .op-params-head .icon-btn { margin-left:auto; font-size:24px; }
-.op-params-body { padding:24px 28px 12px; }
+.op-params-body { padding:20px 28px 10px; overflow-y:auto; min-height:0; }
 .op-params-section { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-bottom:18px; }
 .op-params-section h4 { display:flex; align-items:center; gap:10px; margin:0; font-size:17px; font-weight:700; }
 .op-params-section h4::before { content:""; width:4px; height:19px; border-radius:3px; background:#ffdc23; }
@@ -1686,6 +1687,31 @@ td.dim { color: var(--muted); }
 #paramsDialog .op-number:focus-within { border-color:#c4a41a; box-shadow:0 0 0 3px #ffdf4033; }
 #paramsDialog .op-number input { width:100%; min-width:0; height:100%; border:0; outline:0; box-shadow:none; background:transparent; padding:0 12px; font-size:18px; font-weight:600; color:#25241f; }
 .op-number > span { padding-right:12px; color:#77746c; font-size:14px; }
+.op-reminder { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px 16px; margin-top:16px; padding:15px 18px; border:1px solid #e4ddd1; background:#fbfaf7; border-radius:12px; }
+.op-reminder h4 { margin:0 0 5px; font-size:14px; }
+.op-reminder p { margin:0; font-size:12px; line-height:1.65; color:#68645b; }
+.op-reminder-test { grid-column:1 / -1; display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap; border-top:1px solid #e9e3d9; padding-top:9px; }
+.op-reminder-test > div { margin-left:auto; display:flex; gap:8px; align-items:center; }
+.op-reminder-test strong { display:block; color:#a64810; }
+.op-reminder-test select,.op-reminder-test .btn { background:white; border:1px solid #d9d1c2; border-radius:8px; color:#38352d; height:33px; padding:0 10px; font:inherit; font-size:13px; }
+.op-reminder-test .btn { border-color:#d5b943; background:#fff8d9; font-weight:600; }
+.op-reminder-test .btn:enabled:hover { background:#ffed94; }
+.op-reminder-test .btn:disabled { opacity:.55; cursor:default; }
+#feishuTestResult { width:100%; color:#247248; }
+#feishuTestResult:empty { display:none; }
+#feishuTestResult[data-error=true] { color:#ac3c31; }
+#feishuReminder { display:flex; flex:none; align-items:center; gap:9px; border:0; background:none; padding:8px 0 8px 6px; color:#68645b; font:inherit; font-weight:600; font-size:13px; cursor:pointer; }
+#feishuReminder:focus-visible { outline:2px solid #806400; outline-offset:3px; border-radius:6px; }
+#feishuReminder:disabled { cursor:default; opacity:.55; }
+#feishuReminder i { display:block; width:42px; height:24px; padding:3px; border-radius:14px; background:#aaa79e; box-sizing:border-box; }
+#feishuReminder i::after { content:""; display:block; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 3px #211b1433; }
+#feishuReminder[aria-checked=true] { color:#493b0b; }
+#feishuReminder[aria-checked=true] i { background:#ffdc23; }
+#feishuReminder[aria-checked=true] i::after { transform:translateX(18px); background:#302a18; }
+@media (max-width:540px) {
+ .op-reminder { align-items:flex-start; gap:6px; padding:12px; }
+ #feishuReminder { flex-direction:column-reverse; gap:3px; padding-top:0; font-size:12px; }
+}
 .op-analysis { border-top:1px solid #e8e3da; margin-top:24px; padding-top:23px; }
 .op-analysis-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px; }
 .op-analysis-grid > label { display:block; min-width:0; font-size:14px; font-weight:600; }
@@ -1694,13 +1720,25 @@ td.dim { color: var(--muted); }
 .op-analysis-grid .op-margin { grid-column:1/-1; }
 .op-params-notice { display:flex; align-items:center; gap:10px; margin:24px 0 0; padding:12px 14px; border-radius:9px; background:#fff6cd; color:#665622; font-size:12px; line-height:1.6; }
 .op-params-notice > span { font-size:18px; }
-.op-params-status { min-height:16px; margin:8px 0 0; font-size:12px; color:#b14232; }
+.op-params-status { margin:8px 0 0; font-size:12px; color:#b14232; }
+.op-params-status:empty { display:none; }
 .refresh-error { margin:0; padding:10px 14px; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-size:12px; overflow-wrap:anywhere; }
 .op-params-foot { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 0 22px; margin:0 28px; border-top:1px solid #e8e3da; }
 .op-params-foot > span { color:#858075; font-size:12px; }
 .op-params-foot > div { display:flex; gap:12px; }
 .op-params-foot .btn { min-width:90px; justify-content:center; height:39px; border-radius:9px; }
 .op-params-foot .primary { min-width:124px; background:#ffde24; color:#24220d; border:1px solid #f0cb00; }
+@media(min-width:561px) and (max-height:920px) {
+ .op-params-head,.op-params-foot { padding:12px 0; }
+ .op-params-body { padding-top:14px; }
+ .op-params-section { margin-bottom:10px; }
+ .op-target-card { padding:12px 14px; }
+ .op-target-card > span { margin-bottom:9px; }
+ .op-reminder { margin-top:12px; padding:10px 14px; }
+ .op-analysis { margin-top:12px; padding-top:12px; }
+ .op-analysis-grid { row-gap:10px; }
+ .op-params-notice { margin-top:12px; padding:6px 12px; }
+}
 @media(max-width:560px) {
  #paramsDialog.operation-params { width:calc(100vw - 20px); max-height:calc(100dvh - 20px); border-radius:15px; }
  .op-params-head { margin:0 18px; padding:18px 0; gap:12px; }

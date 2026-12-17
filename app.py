@@ -6222,6 +6222,8 @@ if __name__ == '__main__':
         innovation_pending_reminder.start()
         tk_customer_service_tracking_reminder.start()
         lunch_push.start()
+    from Department.运营部.replenishment_dispatch import resume_notifications
+    resume_notifications(app)
     app.run(
         debug=debug_mode,
         host=env("TC_WEB_HOST") or ('127.0.0.1' if local_superadmin else '0.0.0.0'),

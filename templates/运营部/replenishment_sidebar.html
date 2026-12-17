@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>今日补货 · 编辑下单量</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f7fa;--paper:#fff;--ink:#19273d;--soft:#596a81;--line:#dfe5ed;--blue:#175bed;--ice:#edf4ff;--warn:#ad5207;--warm:#fff2dc;--good:#087b5a;--error:#c5263a}
+@media(prefers-color-scheme:dark){:root{--bg:#17191d;--paper:#23262d;--ink:#eef1f6;--soft:#adb8c9;--line:#3a414c;--blue:#83abff;--ice:#21355b;--warn:#ffbd7b;--warm:#493119;--good:#51d7a2;--error:#ff9ba6}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}main{max-width:740px;margin:auto;padding:18px 16px 0;min-height:100vh;display:flex;flex-direction:column}
+header,footer>div,.actions,.summary{display:flex;align-items:center;gap:10px;justify-content:space-between}
+h1{font-size:20px;line-height:1.4;margin:0}#meta,.hint,small{color:var(--soft);font-size:12px}.hint{margin:10px 0}#meta{margin:4px 0 14px}
+#trial{background:var(--warm);color:var(--warn);border-radius:6px;padding:3px 9px;font-size:12px}
+section{background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.summary{background:var(--ice);padding:12px 14px;align-items:baseline}#total{color:var(--blue);font-weight:700;font-size:24px}#count{font-weight:600}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,28%) minmax(110px,32%);align-items:center;border-top:1px solid var(--line);gap:10px;padding:13px 14px}
+.row:focus-within{background:color-mix(in srgb,var(--ice) 50%,var(--paper))}
+.head{padding-block:9px;font-weight:500;color:var(--soft);font-size:12px;border-top:none}
+.row>:nth-child(2){text-align:center}.row>:last-child{text-align:right}
+.sku{font-size:15px;overflow-wrap:anywhere;font-weight:650}small{display:block;margin-top:2px}
+input{width:100%;min-width:0;height:37px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:7px;font:600 16px system-ui;text-align:center;padding:4px}
+input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 14%,transparent)}
+input[aria-invalid=true]{border-color:var(--error)}.before{color:var(--soft);font-size:13px}.after{font-size:17px;color:var(--blue);font-weight:700}button{border:none;background:none;font:inherit;color:var(--blue);cursor:pointer;padding:6px 0}
+button:disabled{cursor:default;opacity:.52}footer{position:sticky;bottom:0;background:var(--bg);margin-top:auto;padding:8px 0 14px}
+#sync{background:#175bed;color:white;font-weight:600;border-radius:8px;padding:10px 16px}#status{font-size:12px;color:var(--good);overflow-wrap:anywhere}#status.error{color:var(--error)}
+.actions{margin-top:8px;justify-content:flex-end}#reset{margin-right:auto}.actions button{font-size:13px}#sync{font-size:14px}
+#loading{max-width:500px;margin:40px auto;text-align:center;color:var(--soft);padding:24px}
+@media(max-width:410px){main{padding:12px 9px 0}.row{padding:11px 9px;gap:6px;grid-template-columns:minmax(0,1fr) minmax(70px,27%) minmax(98px,34%)}.after{font-size:15px}.sku{font-size:14px}h1{font-size:18px}}
+</style>
+</head>
+<body>
+<div id="loading" role="status">正在读取当天补货明细…</div>
+<main hidden id="app">
+  <header><h1 id="title"></h1><strong id="trial" hidden>测试 · 不下单</strong></header>
+  <div id="meta"></div>
+  <section>
+    <div class="summary"><span id="count"></span><span><b id="total"></b> 件</span></div>
+    <div class="row head"><span>SKU / 建议量</span><span>下单量</span><span>可售天数</span></div>
+    <div id="rows"></div>
+  </section>
+  <p class="hint">直接输入数量，填 0 跳过。可售天数已计入待到货。</p>
+  <footer>
+    <div><span id="status" role="status"></span><button id="retry" hidden>重试</button></div>
+    <div class="actions"><button id="reset">恢复建议量</button><button id="sync" disabled>模拟同步赛狐</button></div>
+  </footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const key = location.hash.slice(1);
+const format = n => n.toLocaleString('zh-CN');
+let model, fields = [], timer, busy = false, locked = false, generation = 0;
+const valid = v => /^[0-9]{1,10}$/.test(v) && Number(v) <= 2147483647;
+function days(item, qty) {
+  if (!(item.daily > 0)) return null;
+  const value = (item.stock + item.pending + qty) / item.daily;
+  const floor = Math.floor(value);
+  // Match the replenishment center's round-to-even at half days.
+  return value - floor === .5 && floor % 2 === 0 ? floor : Math.round(value);
+}
+function info(text, error=false) {
+  $('status').textContent = text;
+  $('status').classList.toggle('error', error);
+}
+async function api(action, extra={}) {
+  const r = await fetch(location.pathname, {method:'POST', cache:'no-store',
+    headers:{'Content-Type':'application/json','X-Replenishment':'sidebar'},
+    body:JSON.stringify({key,action,...extra}), keepalive:action === 'save'});
+  if (!r.headers.get('content-type')?.includes('application/json')) throw Error('请从飞书原卡片重新打开侧栏');
+  const data = await r.json();
+  if (!r.ok) {
+    const err = Error(data.error || '请求失败，请重新打开侧栏');
+    err.blocked = [403,409].includes(r.status);
+    throw err;
+  }
+  return data;
+}
+function draw() {
+  let count=0, total=0, firstInvalid='';
+  const values = fields.map(({input,after},i)=>{
+    const item=model.items[i], ok=valid(input.value);
+    input.setAttribute('aria-invalid', String(!ok));
+    if(!ok) { firstInvalid ||= item.sku; after.textContent='—'; return null; }
+    const qty=Number(input.value), d=days(item,qty);
+    after.textContent = d === null ? '暂无日销' : format(d)+' 天';
+    if(qty) count++;
+    total+=qty;
+    return qty;
+  });
+  $('total').textContent=firstInvalid ? '—' : format(total);
+  $('count').textContent=firstInvalid ? '请核对下单量' : count+' 项下单';
+  $('sync').disabled=locked || busy || !total || !!firstInvalid || !$('retry').hidden ||
+    values.some((q,i)=>q!==model.quantities[i]);
+  $('reset').disabled=locked || model.status!=='editing';
+  if(firstInvalid) info(firstInvalid+' 请填 0 或有效的正整数',true);
+  return firstInvalid ? null : values;
+}
+function changed() {
+  generation++;
+  clearTimeout(timer);
+  if(locked) return;
+  $('retry').hidden=true;
+  const values=draw();
+  if(!values) return;
+  if(values.every((q,i)=>q===model.quantities[i]) && !busy) {info('已与原卡一致');return;}
+  info('正在更新原卡…');
+  timer=setTimeout(()=>commit('save'),600);
+}
+function showResult() {
+  locked=model.status!=='editing';
+  fields.forEach(f=>f.input.disabled=locked);
+  info(model.result || '已与原卡一致', ['failed','uncertain'].includes(model.status));
+}
+async function commit(action) {
+  if (busy || locked) return;
+  const quantities=draw();
+  if (!quantities) return;
+  const sync=action==='sync';
+  if(sync && $('sync').disabled) return;
+  if(sync && !model.trial) {
+    const summary=model.store+' 号店 · 运营 '+model.operator+' · '+quantities.filter(Boolean).length+' 项，共 '+format(quantities.reduce((a,b)=>a+b,0))+' 件';
+    if(!confirm(summary+'\n确认在赛狐青岛仓创建真实采购计划？保存后不提交，同 SKU 的补货快照会一起更新。')) return;
+  }
+  busy=true;
+  const revision=generation;
+  if(sync) fields.forEach(f=>f.input.disabled=true);
+  $('retry').hidden=true;
+  draw();
+  $('reset').disabled=sync;
+  info(sync ? '正在处理…' : '正在更新原卡…');
+  let success=false;
+  try {
+    model=await api(action,{seq:model.seq,quantities,confirmed:sync});
+    success=true;
+    showResult();
+    if(model.refreshFailed) {
+      info('数量已保存，原卡更新失败，请重试',true);
+      $('retry').hidden=false;
+    }
+  } catch(e) {
+    locked=!!e.blocked;
+    info(locked ? e.message : '回执未确认，请核对原卡后重试',true);
+    $('retry').hidden=false;
+    $('retry').textContent=locked || sync ? '重新载入' : '重试';
+    fields.forEach(f=>f.input.disabled=locked);
+  } finally {
+    busy=false;
+    if (revision!==generation && success && !locked) changed();
+    else draw();
+  }
+}
+function build(item,i) {
+  const row=document.createElement('div');
+  row.className='row';
+  row.innerHTML='<div><div class="sku"></div><small></small></div><input type="text" inputmode="numeric" autocomplete="off" spellcheck="false"><div><span class="before"></span><span class="after"></span></div>';
+  const find=s=>row.querySelector(s), input=find('input');
+  find('.sku').textContent=item.sku;
+  const target=item.category && model.targets?.[item.category];
+  find('small').textContent=(target ? item.category+' 类 '+target+' 天 · ' : '')+'建议 '+format(item.quantity);
+  const before=days(item,0);
+  find('.before').textContent=before===null ? '' : format(before)+' → ';
+  input.value=model.quantities[i];
+  input.setAttribute('aria-label',item.sku+' 下单量');
+  input.addEventListener('focus',()=>input.select());
+  input.addEventListener('input',changed);
+  $('rows').append(row);
+  return {input,after:find('.after')};
+}
+async function load() {
+  try {
+    model=await api('load');
+    $('title').textContent=model.store+' 号店 · 今日补货';
+    $('meta').textContent=model.day+'　运营 '+model.operator;
+    $('trial').hidden=!model.trial && !model.manual;
+    $('trial').textContent=model.trial?'测试 · 不下单':'手动 · 真实同步';
+    $('sync').textContent=model.trial?'模拟同步赛狐':model.manual?'同步赛狐（真实）':'同步赛狐';
+    $('rows').replaceChildren();
+    fields=model.items.map(build);
+    $('loading').hidden=true;
+    $('app').hidden=false;
+    showResult();draw();
+  } catch(e) { $('loading').textContent=e.message; }
+}
+$('reset').onclick=()=>{fields.forEach((f,i)=>f.input.value=model.items[i].quantity);changed();};
+$('retry').onclick=()=>{if(locked || $('retry').textContent==='重新载入')location.reload();else commit('save');};
+$('sync').onclick=()=>commit('sync');
+window.addEventListener('pagehide',()=>{
+  clearTimeout(timer);
+  if(!busy && !locked && $('retry').hidden && fields.some((f,i)=>Number(f.input.value)!==model.quantities[i])) commit('save');
+});
+load();
+</script>
+</body>
+</html>

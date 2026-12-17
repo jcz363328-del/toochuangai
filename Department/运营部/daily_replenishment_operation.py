@@ -6,6 +6,8 @@ import tempfile
 import hashlib
 import copy
 import re
+import sqlite3
+from contextlib import closing, contextmanager
 import shutil
 import uuid
 import zipfile
@@ -37,6 +39,7 @@ daily_replenishment_operation_bp = Blueprint("daily_replenishment_operation", __
 daily_replenishment_operation_bp.after_request(compress_replenishment_response)
 
 PERMISSION_NAME = "daily_replenishment_operation"
+FEISHU_TEST_REVIEWER = "周俊成"
 SHEET_ORDER = ("库存明细", "在途", "日常补货", "FBA发货", "每日库存", "海运即将到货", "低毛利率")
 _refresh_lock = RLock()
 _snapshot_cache_lock = Lock()
@@ -56,9 +59,9 @@ def _normalized_store(value: Any) -> str:
     return str(value or "").strip()
 
 
-def get_store_permissions(user_name: str, *, query_executor=base.sf_db) -> dict[str, Any]:
+def get_store_permissions(user_name: str, *, query_executor=base.sf_db, allow_local_admin=True) -> dict[str, Any]:
     """按飞书用户名读取 DianQuanXian：2=阅读，1=增删改。"""
-    if has_request_context() and is_local_superadmin() and session.get('feishu_user_id') and not getattr(g, 'permission_debug_state', None) and not session.get('permission_debug_user_open_id'):
+    if allow_local_admin and has_request_context() and is_local_superadmin() and session.get('feishu_user_id') and not getattr(g, 'permission_debug_state', None) and not session.get('permission_debug_user_open_id'):
         rows = query_executor("SELECT DISTINCT Dian FROM dbo.DianQuanXian WHERE Dian IS NOT NULL") or []
         stores = {_normalized_store(row[0] if isinstance(row, (list, tuple)) else row) for row in rows}
         stores.discard('')
@@ -116,9 +119,9 @@ def _visible_skus(stores: set[str], *, query_executor=base.sf_db) -> set[str]:
     }
 
 
-def scoped_query_executor(user_name: str, *, query_executor=base.sf_db):
+def scoped_query_executor(user_name: str, *, query_executor=base.sf_db, allow_local_admin=True):
     """为当前运营人员构建仅返回其店铺数据的查询执行器。"""
-    access = get_store_permissions(user_name, query_executor=query_executor)
+    access = get_store_permissions(user_name, query_executor=query_executor, allow_local_admin=allow_local_admin)
     stores = set(access["read_stores"])
     visible_skus = _visible_skus(stores, query_executor=query_executor)
     access["visible_skus"] = visible_skus
@@ -383,7 +386,7 @@ def _save_snapshot_quantity_changes(
         sku_index = columns.index("SKU")
         store_index = columns.index("店铺")
         operator_index = columns.index("运营")
-        quantity_index = columns.index("订货量")
+        columns.index("订货量")
     except ValueError as exc:
         raise base.DailyReplenishmentError("快照缺少保存订货量所需的列") from exc
     rows = main.get("rows") or []
@@ -411,7 +414,18 @@ def _save_snapshot_quantity_changes(
         resolved[full_index] = _coerce_order_quantity(raw.get("quantity"), allow_zero=True)
     if not resolved:
         return snapshot, 0
+    updated, changed = _with_order_quantities(payload, resolved)
+    if changed:
+        _write_order_quantities(snapshot, updated, changed)
+    return snapshot, len(resolved)
 
+
+def _with_order_quantities(payload, resolved):
+    """Copy only edited rows and calculate each row's coverage from its own stock and velocity."""
+    main = payload["sheets"][base.SHEET_NAME]
+    columns = [str(value or "").strip() for value in main["columns"]]
+    quantity_index = columns.index("订货量")
+    rows = main["rows"]
     coverage_columns = ("总库存", "待到货", "日均销量", "订货后可售天数")
     after_days = {}
     if all(name in columns for name in coverage_columns):
@@ -428,7 +442,7 @@ def _save_snapshot_quantity_changes(
                if base._as_number(rows[index][quantity_index]) != quantity
                or (index in after_days and rows[index][after_index] != after_days[index])}
     if not changed:
-        return snapshot, len(resolved)
+        return payload, changed
     updated_rows = list(rows)
     for index, quantity in changed.items():
         updated_rows[index] = list(rows[index])
@@ -437,14 +451,19 @@ def _save_snapshot_quantity_changes(
             updated_rows[index][after_index] = after_days[index]
     updated_sheets = dict(payload["sheets"])
     updated_sheets[base.SHEET_NAME] = dict(main, rows=updated_rows)
-    updated_payload = dict(payload, sheets=updated_sheets)
+    return dict(payload, sheets=updated_sheets), changed
 
+
+def _write_order_quantities(snapshot, updated_payload, changed):
     if snapshot.suffix.lower() == ".json":
         save_json_snapshot(snapshot, updated_payload, copy_cache=False)
-        return snapshot, len(resolved)
+        return
 
     snapshot.parent.mkdir(parents=True, exist_ok=True)
-    quantity_column = quantity_index + 1
+    main = updated_payload["sheets"][base.SHEET_NAME]
+    columns = [str(value or "").strip() for value in main["columns"]]
+    quantity_column = columns.index("订货量") + 1
+    after_index = columns.index("订货后可售天数") if "订货后可售天数" in columns else None
     workbook = load_workbook(snapshot)
     temp_path: Path | None = None
     try:
@@ -453,8 +472,8 @@ def _save_snapshot_quantity_changes(
         sheet = workbook[base.SHEET_NAME]
         for full_index, quantity in changed.items():
             sheet.cell(row=full_index + 2, column=quantity_column).value = quantity
-            if full_index in after_days:
-                sheet.cell(row=full_index + 2, column=after_index + 1).value = after_days[full_index]
+            if after_index is not None:
+                sheet.cell(row=full_index + 2, column=after_index + 1).value = main["rows"][full_index][after_index]
         with tempfile.NamedTemporaryFile(dir=snapshot.parent, suffix=".xlsx", delete=False) as tmp:
             temp_path = Path(tmp.name)
         workbook.save(temp_path)
@@ -465,12 +484,54 @@ def _save_snapshot_quantity_changes(
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
     cache_snapshot_payload(snapshot, updated_payload, copy_payload=False)
-    return snapshot, len(resolved)
 
 
-def _resolve_snapshot_for_user(user_name: str, *, access=None) -> tuple[Path | None, bool]:
+def _apply_synced_quantities(payload, *, recalculated=False):
+    """Apply the latest successful plan per original SKU, never a caller-supplied row identity."""
+    generation = payload.get("generation") or {}
+    since = 0 if recalculated else generation.get("sellfox_quantity_version", 0)
+    day = date.today().isoformat()
+    with _parameter_db() as db:
+        updates = db.execute("SELECT version, sku, quantity FROM sellfox_quantities "
+                             "WHERE day=? AND version>? ORDER BY version", (day, since)).fetchall()
+    if not updates:
+        return payload, {}
+    main = payload["sheets"][base.SHEET_NAME]
+    sku_col = main["columns"].index("SKU")
+    quantities = {sku: qty for _, sku, qty in updates}
+    resolved = {i: quantities[sku] for i, row in enumerate(main["rows"])
+                if (sku := str(row[sku_col] or "").strip()) in quantities}
+    if not resolved and not recalculated:
+        return payload, {}
+    updated, changed = _with_order_quantities(payload, resolved) if resolved else (payload, {})
+    return dict(updated, generation=dict(generation, sellfox_quantity_version=updates[-1][0])), changed
+
+
+def _catch_up_synced_quantities(path):
+    """Materialize pending SKU changes on read so other users need no regeneration."""
+    source = load_snapshot_cached(path, copy_payload=False)
+    updated, changed = _apply_synced_quantities(source)
+    if updated is source:
+        return
+    with _refresh_lock:
+        latest = load_snapshot_cached(path, copy_payload=False)
+        if latest is not source:
+            updated, changed = _apply_synced_quantities(latest)
+        if updated is not latest:
+            _write_order_quantities(path, updated, changed)
+
+
+def _resolve_snapshot_for_user(user_name: str, *, access=None, owner=None) -> tuple[Path | None, bool]:
+    snapshot, shared = _select_snapshot_for_user(user_name, access=access, owner=owner)
+    if snapshot is not None:
+        _catch_up_synced_quantities(snapshot)
+    return snapshot, shared
+
+
+def _select_snapshot_for_user(user_name: str, *, access=None, owner=None) -> tuple[Path | None, bool]:
     shared = get_shared_today_snapshot()
-    owner = _parameter_owner() if has_request_context() else ""
+    if owner is None:
+        owner = _parameter_owner() if has_request_context() else ""
     if shared is not None and owner:
         source = load_snapshot_cached(shared, copy_payload=False)
         revision = source.get("generation", {}).get("shared_revision")
@@ -494,14 +555,14 @@ def _resolve_snapshot_for_user(user_name: str, *, access=None) -> tuple[Path | N
                     save_json_snapshot(personal, payload)
                 return personal, False
     # Old snapshots remain readable until the first shared refresh after upgrade.
-    if has_request_context() and _parameter_owner():
-        personal = _existing_snapshot(_parameter_snapshot_path(_parameter_owner()))
+    if owner:
+        personal = _existing_snapshot(_parameter_snapshot_path(owner))
         if personal is not None:
             return personal, False
     own = get_today_snapshot(user_name=user_name)
     if own is not None:
         generation = load_snapshot_cached(own, copy_payload=False).get("generation") or {}
-        if generation.get("operation_owner") and generation.get("operation_owner") == (_parameter_owner() if has_request_context() else None):
+        if generation.get("operation_owner") and generation.get("operation_owner") == owner:
             return own, False
     if shared is None:
         return own, False
@@ -538,17 +599,38 @@ def _parameter_snapshot_path(owner: str) -> Path:
     return get_output_dir() / "_每日快照" / ("account_" + hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]) / f"{date.today():%Y%m%d}日常补货运营.json"
 
 
+@contextmanager
+def _parameter_db():
+    with closing(sqlite3.connect(get_output_dir(create=True) / "operation_parameters.sqlite3", timeout=15)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS operation_parameters (owner TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS feishu_subscriptions (owner TEXT PRIMARY KEY)")
+        db.execute("""CREATE TABLE IF NOT EXISTS sellfox_quantities (
+            version INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, sku TEXT NOT NULL,
+            quantity INTEGER NOT NULL, UNIQUE(day,sku))""")
+        yield db
+
+
+def subscribed_owners():
+    with _parameter_db() as db:
+        return {owner for owner, in db.execute("SELECT owner FROM feishu_subscriptions")}
+
+
+def _write_parameters(db, owner, values, feishu_enabled=None):
+    db.execute("INSERT INTO operation_parameters(owner,payload) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload",
+               (owner, json.dumps(values)))
+    if feishu_enabled is True:
+        db.execute("INSERT OR IGNORE INTO feishu_subscriptions(owner) VALUES (?)", (owner,))
+    elif feishu_enabled is False:
+        db.execute("DELETE FROM feishu_subscriptions WHERE owner=?", (owner,))
+
+
 def _operation_parameters(*, owner: str, values=None):
     """Persist account settings in the mounted data directory, outside code/images."""
-    import sqlite3
-    from contextlib import closing
     if not owner:
         raise ValueError("请先登录")
-    with closing(sqlite3.connect(get_output_dir(create=True) / "operation_parameters.sqlite3", timeout=15)) as db:
-        db.execute("CREATE TABLE IF NOT EXISTS operation_parameters (owner TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    with _parameter_db() as db:
         if values is not None:
-            db.execute("INSERT INTO operation_parameters(owner,payload) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload", (owner, json.dumps(values)))
-            db.commit()
+            _write_parameters(db, owner, values)
         row = db.execute("SELECT payload FROM operation_parameters WHERE owner=?", (owner,)).fetchone()
     return {**OPERATION_PARAMETER_DEFAULTS, **(json.loads(row[0]) if row else {})}, bool(row)
 
@@ -654,6 +736,8 @@ def _recalculate_personal_quantities(user_name, owner, values, access, *, source
             previous = str(cell.get("13") or "").split("智能补货建议：", 1)[0].rstrip()
             note = smart_replenishment.order_comment(suggestion)
             cell["13"] = f"{previous}\n\n{note}" if previous else note
+    payload, _ = _apply_synced_quantities(payload, recalculated=True)
+    main = payload["sheets"][base.SHEET_NAME]
     payload["_quantity_updates"] = [{"index": index, "sku": str(row[3] or "").strip(), "store": row[1],
                                       "quantity": row[13], "after_days": row[14], "comment": comments.get(str(index), {}).get("13", "")}
                                      for index, row in enumerate(main.get("rows") or [])
@@ -678,9 +762,16 @@ def operation_parameters():
     if not owner:
         return jsonify(success=False, message="请先登录"), 401
     values = None
+    enabled = None
     if request.method == "PUT":
         try:
-            values = _validate_operation_parameters(request.get_json(silent=True))
+            raw = request.get_json(silent=True)
+            if isinstance(raw, dict) and "feishu_enabled" in raw:
+                raw = raw.copy()
+                enabled = raw.pop("feishu_enabled")
+                if not isinstance(enabled, bool):
+                    raise ValueError("飞书补货提醒开关无效")
+            values = _validate_operation_parameters(raw)
         except (ValueError, OverflowError) as exc:
             return jsonify(success=False, message=str(exc)), 400
     updated = None
@@ -690,18 +781,22 @@ def operation_parameters():
             with _refresh_lock:
                 user_name = _current_user_name()
                 _, access = scoped_query_executor(user_name)
-                updated = _recalculate_personal_quantities(user_name, owner, values, access)
+                if enabled and not access.get("write_stores"):
+                    return jsonify(success=False, message="只有具备店铺写权限的运营可以开启飞书补货提醒"), 403
+                previous, _ = _operation_parameters(owner=owner)
+                was_enabled = owner in subscribed_owners()
+                toggle_only = enabled is not None and enabled != was_enabled and previous == values
+                if not toggle_only:
+                    updated = _recalculate_personal_quantities(user_name, owner, values, access)
                 if updated is not None:
                     updates = updated.pop("_quantity_updates", [])
-                previous, _ = _operation_parameters(owner=owner)
-                parameters, saved = _operation_parameters(owner=owner, values=values)
-                if updated is not None:
-                    snapshot = _parameter_snapshot_path(owner)
-                    try:
+                with _parameter_db() as db:
+                    _write_parameters(db, owner, values, enabled)
+                    if updated is not None:
+                        snapshot = _parameter_snapshot_path(owner)
                         save_json_snapshot(snapshot, updated)
-                    except Exception:
-                        _operation_parameters(owner=owner, values=previous)
-                        raise
+                parameters, saved = values, True
+                if updated is not None:
                     meta = _snapshot_payload(snapshot, user_name=user_name)
                     meta["download_available"] = True
                     _attach_client_cache_meta(meta, snapshot, user_name, access)
@@ -711,12 +806,83 @@ def operation_parameters():
             return jsonify(success=False, message="重算订货量失败，参数未应用，请重试"), 500
     else:
         parameters, saved = _operation_parameters(owner=owner)
-    response = jsonify(success=True, parameters=parameters, saved=saved, recalculated=updated is not None,
+    subscribed = owner in subscribed_owners()
+    from .replenishment_dispatch import notification_hint, schedule_notifications
+    if subscribed and values is not None and (not was_enabled or previous != values):
+        schedule_notifications(only_owner=owner)
+    response = jsonify(success=True, parameters=parameters, saved=saved, feishu_enabled=subscribed,
+                       feishu_hint=notification_hint(),
+                       recalculated=updated is not None,
                        quantity_updates=updates, snapshot=updated.get("snapshot") if updated else None,
                        generation=updated.get("generation") if updated else None,
                        low_margin_sheet=updated.get("sheets", {}).get("低毛利率") if updated else None)
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+def _local_test_target():
+    """Legacy loopback simulation cards only. Never grants access to real purchases."""
+    if (_parameter_owner() != "dev_admin_user_001" or not is_local_superadmin()
+            or getattr(g, "permission_debug_state", None) or session.get("permission_debug_user_open_id")):
+        return None
+    store, _, name = os.getenv("REPLENISHMENT_FEISHU_LOCAL_TEST", "").partition(":")
+    if re.fullmatch("[1-9][0-9]{0,8}", store) and name.strip():
+        return store, name.strip()
+    return None
+
+
+def _is_test_reviewer():
+    """Check the authenticated account, never a simulated identity or a display name alone."""
+    owner = _parameter_owner()
+    if (not owner.startswith("ou_") or is_local_superadmin() or session.get("local_dev_identity_override")
+            or getattr(g, "permission_debug_state", None)
+            or any(session.get(k) for k in ("permission_debug_user_open_id", "permission_debug_user_name",
+                                            "permission_debug_departments"))
+            or (session.get("feishu_open_id") and session["feishu_open_id"] != owner)):
+        return False
+    from .replenishment_dispatch import account
+    try:
+        return _current_user_name() == FEISHU_TEST_REVIEWER and account(FEISHU_TEST_REVIEWER)[0] == owner
+    except Exception:
+        current_app.logger.warning("无法核实手动补货卡操作人，已关闭入口", exc_info=True)
+        return False
+
+
+def _test_stores():
+    if not _is_test_reviewer():
+        return []
+    from .replenishment_review import assignments
+    try:
+        writable = get_store_permissions(FEISHU_TEST_REVIEWER, allow_local_admin=False)["write_stores"]
+        roster = assignments()
+        return sorted((s for s in writable if re.fullmatch(r"[1-9][0-9]{0,8}", s)
+                       and len(roster.get(s, ())) == 1), key=int)
+    except Exception:
+        current_app.logger.exception("加载手动补货卡店铺失败")
+        return []
+
+
+@daily_replenishment_operation_bp.post("/api/ai/daily-replenishment-operation/feishu-test")
+@require_permission(PERMISSION_NAME)
+def send_feishu_test():
+    from .replenishment_dispatch import send_test
+    if not _is_test_reviewer():
+        return jsonify(success=False, message="当前账号无权发送手动补货卡"), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"store"} or not re.fullmatch("[1-9][0-9]{0,8}", str(data["store"])):
+        return jsonify(success=False, message="请选择一家有写权限的店铺"), 400
+    store = str(data["store"])
+    try:
+        result = send_test(store, _parameter_owner())
+    except PermissionError as exc:
+        return jsonify(success=False, message=str(exc)), 403
+    except base.DailyReplenishmentError as exc:
+        return jsonify(success=False, message=str(exc)), 400
+    except Exception:
+        current_app.logger.exception("发送飞书补货测试卡时出现异常")
+        return jsonify(success=False, message="未能确认发送结果，请先核对飞书消息"), 502
+    return jsonify(success=True, **result,
+                   message=f"已发送给{FEISHU_TEST_REVIEWER}，{store} 号店共 {result['count']} 项、{result['quantity']:,} 件。确认同步后才会创建真实采购计划。")
 
 
 def _settings(source: Path | None = None, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1055,6 +1221,15 @@ def _attach_client_cache_meta(
     return meta
 
 
+@daily_replenishment_operation_bp.route("/ai/replenishment-sidebar", methods=["GET", "POST"])
+@require_permission(PERMISSION_NAME)
+def replenishment_sidebar():
+    from .replenishment_sidebar import sidebar_view
+    response = current_app.make_response(sidebar_view())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @daily_replenishment_operation_bp.get("/ai/daily-replenishment-operation")
 @require_permission(PERMISSION_NAME)
 def page():
@@ -1080,6 +1255,7 @@ def page():
             # asynchronously from /data instead of parsing thousands of embedded rows.
             initial_data=None,
             operator_stores=sorted(stores),
+            test_stores=_test_stores() if access["can_write"] else [],
             can_write=bool(access["can_write"]),
             platform_workspace=request.args.get("embedded") != "1",
         )
@@ -1143,6 +1319,7 @@ def refresh():
                         shared_payload = _sheet_payload(dataset)
                         shared_payload.setdefault("generation", {})["shared_revision"] = job_id
                         _shared_calculation_inputs(shared_payload, _settings(source, OPERATION_PARAMETER_DEFAULTS), query_executor=base.sf_db)
+                        shared_payload, _ = _apply_synced_quantities(shared_payload, recalculated=True)
                         payload = _recalculate_personal_quantities(user_name, owner, overrides, access, source_payload=shared_payload)
                         payload.pop("_quantity_updates", None)
                         save_json_snapshot(get_shared_snapshot_path(), shared_payload)
@@ -1153,8 +1330,10 @@ def refresh():
                     snapshot_meta['download_available'] = True
                     _attach_client_cache_meta(snapshot_meta, snapshot, user_name, access, owner=owner)
                     payload.update(success=True, stores=sorted(stores), snapshot=snapshot_meta)
-                with _refresh_jobs_lock:
-                    _refresh_jobs[job_id].update(status="completed", payload=payload)
+                    with _refresh_jobs_lock:
+                        _refresh_jobs[job_id].update(status="completed", payload=payload)
+                    from .replenishment_dispatch import schedule_notifications
+                    schedule_notifications(revision=job_id)
             except Exception as exc:
                 app.logger.exception("Failed to refresh daily replenishment operation")
                 with _refresh_jobs_lock:
@@ -1183,6 +1362,18 @@ def refresh_status(job_id):
         payload['stores'] = sorted(access['read_stores'])
         return jsonify(payload)
     return jsonify({"success": result.get("status") != "failed", "status": result.get("status"), "message": result.get("message", "")})
+
+
+@daily_replenishment_operation_bp.get("/api/ai/daily-replenishment-operation/sellfox-version")
+@require_permission(PERMISSION_NAME)
+def sellfox_quantity_version():
+    """The browser checks just a watermark. All rows still pass through the scoped data endpoint."""
+    with _parameter_db() as db:
+        version = db.execute("SELECT MAX(version) FROM sellfox_quantities WHERE day=?",
+                             (date.today().isoformat(),)).fetchone()[0] or 0
+    response = jsonify(version=version)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @daily_replenishment_operation_bp.get("/api/ai/daily-replenishment-operation/data")
@@ -1966,6 +2157,9 @@ def _purchase_plan_confirmed_rows(
         if row_index in seen or row_index not in candidates:
             raise base.DailyReplenishmentError("采购明细已变化，请刷新后重新确认")
         item = dict(candidates[row_index])
+        identity = {"sku": item["source_sku"], "store": item["store"], "operator": item["purchaser"]}
+        if any(key in raw and str(raw[key] or "").strip() != value for key, value in identity.items()):
+            raise base.DailyReplenishmentError("采购明细已变化，请刷新后重新确认")
         item["quantity"] = _coerce_order_quantity(raw.get("quantity"), allow_zero=False)
         items.append(item)
         seen.add(row_index)
@@ -2059,15 +2253,67 @@ def _sellfox_purchase_payload(rows: list[list[Any]], user_name: str) -> dict[str
             "note": f"智能补货中心 · {user_name}"}
 
 
+def _publish_sellfox_quantities(day, sources, rows, snapshot, is_shared, user_name):
+    """Commit the daily values first so a failed file update can recover on the next read."""
+    quantities = {}
+    for source, row in zip(sources, rows, strict=True):
+        sku = str(source).strip()
+        quantities[sku] = quantities.get(sku, 0) + int(row[8])
+    with _refresh_lock:
+        with _parameter_db() as db:
+            db.executemany("INSERT OR REPLACE INTO sellfox_quantities(day,sku,quantity) VALUES(?,?,?)",
+                           [(day, sku, qty) for sku, qty in quantities.items()])
+        if day != date.today().isoformat():
+            return
+        shared = get_shared_snapshot_path()
+        paths = {snapshot}
+        if current := get_shared_today_snapshot():
+            paths.add(current)
+        for folder in shared.parent.parent.iterdir():
+            if not re.fullmatch(r"account_[0-9a-f]{24}|[0-9a-f]{20}", folder.name) or folder.is_symlink():
+                continue
+            path = _existing_snapshot(folder / shared.name)
+            if path:
+                paths.add(path)
+        failures = 0
+        for path in paths:
+            try:
+                _catch_up_synced_quantities(path)
+            except Exception:
+                current_app.logger.exception("回写赛狐数量失败，将在读取时重试")
+                failures += 1
+        if is_shared:
+            own = get_snapshot_path(user_name=user_name)
+            own.parent.mkdir(parents=True, exist_ok=True)
+            _copy_snapshot(snapshot, own)
+        if failures:
+            raise RuntimeError(f"{failures} 份补货快照未完成更新")
+
+
 @daily_replenishment_operation_bp.post("/api/ai/daily-replenishment-operation/purchase-plan/create")
 @require_permission(PERMISSION_NAME)
 def create_sellfox_purchase_plan():
+    return create_confirmed_plan(_current_user_name(), _parameter_owner(), request.get_json(silent=True))
+
+
+def create_confirmed_plan(user_name, owner, body, *, daily_plan=None):
+    """Shared by the permission-checked website and the verified Feishu card recipient."""
     started = perf_counter()
-    user_name = _current_user_name()
-    _, access = scoped_query_executor(user_name)
+    operator, snapshot_owner = user_name, owner
+    manual = daily_plan and daily_plan.get("manual_reviewer")
+    if manual:
+        # The reviewer is the creator. Row numbers, targets and store assignment belong to the operator.
+        from .replenishment_dispatch import account
+        if (user_name != FEISHU_TEST_REVIEWER or manual != owner or account(user_name)[0] != owner
+                or daily_plan["store"] not in get_store_permissions(user_name, allow_local_admin=False)["write_stores"]):
+            return jsonify(success=False, message="手动补货卡确认人或店铺权限已变化"), 403
+        operator = daily_plan["operator"]
+        snapshot_owner = account(operator)[0]
+        _, access = scoped_query_executor(operator, allow_local_admin=False)
+    else:
+        _, access = scoped_query_executor(user_name)
     if not user_name or not access.get("can_write"):
         return jsonify(success=False, message="当前用户没有创建采购计划的权限"), 403
-    body = request.get_json(silent=True)
     confirmations = body.get("items") if isinstance(body, dict) else None
     if not isinstance(confirmations, list) or not confirmations:
         return jsonify(success=False, message="请先选择采购明细"), 400
@@ -2083,12 +2329,16 @@ def create_sellfox_purchase_plan():
         prepared = perf_counter()
         with _refresh_lock:
             locked = perf_counter()
-            snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
+            day = date.today().isoformat()
+            snapshot, is_shared = _resolve_snapshot_for_user(operator, access=access, owner=snapshot_owner)
             if snapshot is None:
                 return jsonify(success=False, message="请先生成今日快照"), 404
             payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access,
                                               sheet_names={base.SHEET_NAME})
             main = (payload.get("sheets") or {}).get(base.SHEET_NAME) or {}
+            if daily_plan is not None:
+                from .replenishment_review import validate_confirmation
+                request_id = validate_confirmation(daily_plan, confirmations, payload, operator, access)
             rows = _purchase_plan_confirmed_rows(main, confirmations)
             store_col = main["columns"].index("店铺")
             for raw in confirmations:
@@ -2096,33 +2346,37 @@ def create_sellfox_purchase_plan():
                 if _normalized_store(row[store_col]) not in access.get("write_stores", set()):
                     return jsonify(success=False, message="所选商品含无写入权限的店铺"), 403
             api_payload = _sellfox_purchase_payload(rows, user_name)
-            if is_shared:
-                own = get_snapshot_path(user_name=user_name)
-                own.parent.mkdir(parents=True, exist_ok=True)
-                _copy_snapshot(snapshot, own)
-                snapshot = own
-            _save_snapshot_quantity_changes(snapshot, access, confirmations)
-        snapshot_saved = perf_counter()
+        validated = perf_counter()
         ledger = get_output_dir(create=True) / "_采购计划" / "sellfox_requests.sqlite"
         sources = [main["rows"][int(item["index"])][main["columns"].index("SKU")] for item in confirmations]
         with purchase_audit.trace(module="亚马逊补货", action="赛狐创建采购计划",
-                                 user_id=str(session.get("feishu_user_id") or ""), user_name=user_name,
+                                 user_id=owner, user_name=user_name,
                                  items=purchase_audit.template_items(rows, sources),
                                  queue_dir=get_output_dir(create=True) / "_留痕补偿", snapshot=snapshot.name) as audit:
             audited = perf_counter()
-            result, reused = sellfox_purchase.create_once(api_payload, ledger, request_id=request_id)
+            # Replaying the same store/day from the automatic or manual card must not create two drafts.
+            dedup = {"confirmation_owner": operator} if manual else {}
+            result, reused = sellfox_purchase.create_once(api_payload, ledger, request_id=request_id, **dedup)
             remote_done = perf_counter()
             audit.result, audit.reused = result, reused
+        snapshot_warning = ""
+        if not reused:
+            try:
+                _publish_sellfox_quantities(day, sources, rows, snapshot, is_shared, operator)
+            except Exception:
+                current_app.logger.exception("赛狐已保存采购计划，补货快照更新异常")
+                snapshot_warning = "赛狐已保存，快照未完整更新，请核对，勿重复创建"
         completed = perf_counter()
         timings = {"scope_ms": round((prepared - started) * 1000),
                    "lock_wait_ms": round((locked - prepared) * 1000),
-                   "prepare_ms": round((snapshot_saved - locked) * 1000),
-                   "audit_start_ms": round((audited - snapshot_saved) * 1000),
+                   "prepare_ms": round((validated - locked) * 1000),
+                   "audit_start_ms": round((audited - validated) * 1000),
                    "sellfox_ms": round((remote_done - audited) * 1000),
                    "audit_finish_ms": round((completed - remote_done) * 1000),
                    "total_ms": round((completed - started) * 1000)}
         current_app.logger.info("Sellfox purchase plan completed: %s", json.dumps(timings))
-        return jsonify(success=True, audit_id=audit.id, audit_pending=audit.pending, message="该采购计划已创建，请到赛狐查看" if reused else "已在赛狐保存采购计划",
+        return jsonify(success=True, audit_id=audit.id, audit_pending=audit.pending, snapshot_warning=snapshot_warning,
+                       message=snapshot_warning or ("该采购计划已创建，请到赛狐查看" if reused else "已在赛狐保存采购计划"),
                        data=result, reused=reused, item_count=len(rows), creator=user_name,
                        warehouse=PURCHASE_PLAN_WAREHOUSE, timings=timings)
     except base.DailyReplenishmentError as exc:
