@@ -78,16 +78,54 @@ body { color: var(--ink); background: #f6f8fc; font-family: "Segoe UI", "PingFan
 }
 
 /* The heading and grid share the same dimensions before and after authorization. */
+@font-face {
+    font-family: "Workspace Brush";
+    src: url("../vendor/ma-shan-zheng/daily-quotes.woff2") format("woff2");
+    font-display: swap;
+}
 .workspace-welcome {
-    display: flex; flex-direction: column; justify-content: center; gap: 12px;
+    display: grid; align-items: center; column-gap: clamp(20px, 2.6cqw, 44px);
+    grid-template-columns: clamp(262px, 24%, 380px) minmax(0, 1fr) min(23cqw, 340px);
     height: clamp(128px, 9.5vw, 160px); margin-bottom: 28px; padding-inline: clamp(24px, 2.4vw, 44px);
-    border-radius: 18px; background: url("../branding/workspace-sky.svg") right center / auto 100% no-repeat,
+    border-radius: 18px; background: url("../branding/workspace-sky.svg") right -4cqw center / auto 100% no-repeat,
         linear-gradient(112deg,#e7efff,#e5edff 45%,#e4e3ff);
+    position: relative;
+}
+.workspace-welcome::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    background: linear-gradient(90deg, #e6eeff 24%, #e6eeffbd 60%, transparent 76%);
 }
 .workspace-welcome[hidden] { display: none; }
-.welcome-heading { max-width: 60%; font-size: clamp(23px, 1.75vw, 29px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.welcome-user { position: relative; display: grid; gap: 12px; min-width: 0; }
+.welcome-heading { font-size: clamp(22px, 2.05cqw, 29px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .welcome-date { display: flex; align-items: center; gap: 8px; color: #56698c; font-size: 14px; white-space: pre; }
 .welcome-date .ui-icon { width: 17px; height: 17px; }
+.welcome-inspiration { position: relative; min-width: 0; }
+.inspiration-label {
+    display: flex; align-items: center; gap: 7px; margin-bottom: 7px;
+    color: #5167b0; font-size: 13px; font-weight: 600; letter-spacing: .15em;
+}
+.inspiration-label svg { width: 18px; height: 18px; color: #596dee; }
+.inspiration-label::after { content: ""; width: 45px; height: 1px; background: linear-gradient(90deg,#98aaf0,transparent); }
+#workspaceQuote {
+    margin: 0; color: #354c9b;
+    font: 400 clamp(23px, 2.02cqw, 31px)/1.32 "Workspace Brush", "STXingkai", "Xingkai SC", "KaiTi", cursive;
+    letter-spacing: .025em;
+}
+#workspaceQuote span { display: inline-block; }
+#workspaceQuote em {
+    position: relative; isolation: isolate; font-style: normal; color: #494bc5;
+}
+#workspaceQuote em::before {
+    content: ""; position: absolute; z-index: -1; inset: 70% -2% 1%;
+    background: #ffda83; opacity: .85; transform: rotate(-2.5deg);
+    clip-path: polygon(0 26%, 19% 8%, 68% 0, 98% 18%, 95% 32%, 100% 51%, 97% 77%, 59% 72%, 3% 100%, 5% 68%);
+}
+@media (prefers-reduced-motion: no-preference) {
+    #workspaceQuote span { animation: workspace-quote-arrive .5s ease-out both; }
+    #workspaceQuote span + span { animation-delay: .09s; }
+}
+@keyframes workspace-quote-arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .workspace-heading { display: flex; align-items: center; gap: 10px; min-height: 34px; margin-bottom: 16px; }
 .workspace-title { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 20px; line-height: 1.4; letter-spacing: .01em; }
 .workspace-title .ui-icon { width: 22px; height: 22px; color: var(--accent); stroke-width: 2; }
@@ -227,14 +265,30 @@ body { color: var(--ink); background: #f6f8fc; font-family: "Segoe UI", "PingFan
 }
 @container (max-width: 990px) {
     .recent-list { grid-template-columns: repeat(2, minmax(0,1fr)); }
-    .workspace-welcome { background-position: right -55px center, center; }
-    .workspace-welcome::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg,#e6eeff 7%,#e6eeffe0 42%,transparent 68%); border-radius: inherit; }
-    .workspace-welcome, .welcome-heading, .welcome-date { position: relative; }
+}
+@container (max-width: 940px) {
+    .workspace-welcome {
+        grid-template-columns: minmax(0,1fr); align-content: center; row-gap: 11px; height: 142px;
+        background-position: right -65px center, center;
+    }
+    .workspace-welcome::before { background: linear-gradient(90deg,#e6eeff 7%,#e6eeffe0 46%,transparent 66%); }
+    .welcome-user { max-width: 65%; gap: 7px; }
+    .welcome-inspiration { max-width: calc(100% - 220px); }
+    .inspiration-label { display: none; }
+    #workspaceQuote { font-size: 20px; }
 }
 @container (max-width: 690px) {
-    .workspace-welcome { height: 106px; gap: 9px; border-radius: 14px; padding-inline: 18px; margin-bottom: 20px; background-position: right -76px center, center; }
-    .welcome-heading { max-width: 65%; font-size: 19px; }
+    .workspace-welcome {
+        height: 130px; gap: 10px; border-radius: 14px; padding-inline: 18px; margin-bottom: 20px;
+        background-size: auto 106px, cover; background-position: right -76px top, center;
+    }
+    .workspace-welcome::before {
+        background: linear-gradient(0deg, #e5edff 20%, transparent 45%), linear-gradient(90deg,#e6eeff 7%,#e6eeffe0 42%,transparent 68%);
+    }
+    .welcome-heading { font-size: 19px; }
     .welcome-date { font-size: 12px; gap: 5px; }
+    .welcome-inspiration { max-width: 100%; }
+    #workspaceQuote { font-size: clamp(18px, 3.7cqw, 20px); }
     .workspace-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
     .workspace-heading { margin-bottom: 12px; gap: 6px; }
     .workspace-title { font-size: 17px; gap: 7px; }
@@ -249,8 +303,17 @@ body { color: var(--ink); background: #f6f8fc; font-family: "Segoe UI", "PingFan
     .recent-list .recent-item { padding: 12px; gap: 9px; }
 }
 @container (max-width: 490px) {
-    .workspace-welcome { background-position: right -110px center, center; }
-    .welcome-heading { max-width: 67%; font-size: clamp(16px, 5cqw, 19px); }
+    .workspace-welcome {
+        --sky-height: min(25cqw, 106px);
+        height: 144px; background-size: auto var(--sky-height), cover; background-position: right max(-110px, -28cqw) top, center;
+    }
+    .workspace-welcome::before {
+        background: linear-gradient(180deg, transparent calc(var(--sky-height) * .71), #e5edff var(--sky-height)),
+                    linear-gradient(90deg,#e6eeff 25%,#e6eeffe0 55%,transparent 73%);
+    }
+    .welcome-user { max-width: 71%; }
+    .welcome-heading { font-size: clamp(16px, 5cqw, 19px); }
+    #workspaceQuote { font-size: 18px; }
     .workspace-heading .workspace-action:not(.quiet) .ui-icon { display: none; }
     .recent-list { grid-template-columns: 1fr; }
     .recent-copy { flex: 1; grid-template-columns: 1fr auto; align-items: center; }
@@ -260,6 +323,6 @@ body { color: var(--ink); background: #f6f8fc; font-family: "Segoe UI", "PingFan
     .workspace-total { display: none; }
     .workspace-heading .workspace-action { padding-inline: 6px; }
     .workspace-grid { grid-template-columns: 1fr; }
-    .workspace-welcome { background-position: right -139px center, center; }
-    .welcome-heading { max-width: 76%; font-size: 16px; }
+    .welcome-heading { font-size: 16px; }
+    #workspaceQuote { font-size: clamp(15px, 6.8cqw, 18px); }
 }

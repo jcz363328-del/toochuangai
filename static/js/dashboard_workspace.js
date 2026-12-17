@@ -151,8 +151,46 @@
     }
 
     const welcome = content.querySelector('.workspace-welcome');
+    const quote = welcome.querySelector('#workspaceQuote');
     const headerSearch = document.getElementById('featureSearch');
     let selected = 'favorites';
+    const dailyQuotes = [
+        ['再小的想法，也值得一次试飞。', '试飞'],
+        ['把重复交给 AI，把创造留给自己。', '创造'],
+        ['先完成第一次尝试，再追求完美。', '第一次尝试'],
+        ['每天进步一点点，时间会给你答案。', '进步一点点'],
+        ['一个人的经验，可以成为整个团队的效率。', '整个团队'],
+        ['客户每一次抱怨，都可能藏着一个创新机会。', '创新机会'],
+    ];
+    const quoteStart = Date.parse('2026-12-17T00:00:00+08:00');
+    const dayMs = 86400000;
+    let quoteTimer;
+
+    function updateDailyQuote(now) {
+        if (!quote) return;
+        // 所有账号以北京时间零点为界，切换页面或刷新时仍是同一句。
+        const day = Math.floor((now.getTime() - quoteStart) / dayMs);
+        const index = ((day % dailyQuotes.length) + dailyQuotes.length) % dailyQuotes.length;
+        const [text, highlight] = dailyQuotes[index];
+        if (quote.textContent !== text) {
+            // 窄屏优先在逗号处换行，避免标点或短词单独成行。
+            const clauses = text.match(/[^，]+，?/g).map(part => {
+                const span = node('span');
+                const [before, after] = part.split(highlight);
+                span.append(before);
+                if (after !== undefined) span.append(node('em', '', highlight), after);
+                return span;
+            });
+            quote.replaceChildren(...clauses);
+            quote.parentElement.hidden = false;
+        }
+        clearTimeout(quoteTimer);
+        quoteTimer = setTimeout(updateWelcome, quoteStart + (day + 1) * dayMs - now.getTime());
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !welcome.hidden) updateWelcome();
+    });
     function updateWelcome() {
         const now = new Date();
         const hour = now.getHours();
@@ -161,6 +199,7 @@
         const date = welcome.querySelector('time');
         date.textContent = now.toLocaleDateString('zh-CN', {year: 'numeric', month: 'long', day: 'numeric'}) +
             '   ' + now.toLocaleDateString('zh-CN', {weekday: 'long'});
+        updateDailyQuote(now);
     }
     function node(tag, className, text) {
         const element = document.createElement(tag);

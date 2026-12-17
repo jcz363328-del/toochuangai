@@ -53,7 +53,7 @@
         .identity-dialog-btn.primary { border-color: #5b7cff; background: #5b7cff; color: #fff; }
         .identity-dialog-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261217-workspace">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261217-inspiration">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/hr_innovation_export.css') }}?v=20261215-dialog">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/innovation_deletion.css') }}?v=20261216">
     <script defer src="{{ url_for('static', filename='js/hr_innovation_export.js') }}?v=20261215-dialog"></script>
@@ -240,10 +240,22 @@
     </aside>
     <main class="dashboard-content" id="dashboard-overview">
     <div class="workspace-welcome">
-        <div class="welcome-heading"><span id="workspaceGreeting">你好</span>，{{ display_name|default('用户') }}</div>
-        <div class="welcome-date">
-            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-calendar"/></svg>
-            <time id="workspaceDate"></time>
+        <div class="welcome-user">
+            <div class="welcome-heading"><span id="workspaceGreeting">你好</span>，{{ display_name|default('用户') }}</div>
+            <div class="welcome-date">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-calendar"/></svg>
+                <time id="workspaceDate"></time>
+            </div>
+        </div>
+        <div class="welcome-inspiration" hidden>
+            <div class="inspiration-label">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+                    <path d="M9 3C10.5 10 11 11 18 12C11 13.5 10 15 9 22C7.5 15 6.5 13.5 0 12C6.5 11 8 10 9 3Z"/>
+                    <path d="M18.5 0Q19 5 24 5.5Q19 6 18.5 11Q18 6 13 5.5Q18 5 18.5 0Z" fill="#f3aa35"/>
+                </svg>
+                每日灵感
+            </div>
+            <p id="workspaceQuote"></p>
         </div>
     </div>
     {% if dashboard_deferred %}
@@ -1019,6 +1031,6 @@ window.dashboardControllerReady = (async function () {
         {% endwith %}
     </div>
 </dialog>
-<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261217-workspace"></script>
+<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261217-inspiration"></script>
 </body>
 </html>

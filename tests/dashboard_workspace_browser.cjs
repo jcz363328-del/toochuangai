@@ -186,6 +186,33 @@ const path = require('node:path');
         await ready();
         await click('最近使用');
         assert.equal(await cards.count(), 0);
+
+        // Check a full rotation, starting five minutes before midnight in Beijing.
+        await page.clock.install({ time: new Date('2026-12-17T15:55:00Z') });
+        await page.goto(dashboard);
+        await ready();
+        const quote = page.locator('#workspaceQuote');
+        const firstQuote = '再小的想法，也值得一次试飞。';
+        assert.equal(await quote.textContent(), firstQuote);
+        await page.reload();
+        await ready();
+        assert.equal(await quote.textContent(), firstQuote);
+        await page.clock.fastForward(5 * 60_000);
+        assert.equal(await quote.textContent(), '把重复交给 AI，把创造留给自己。');
+        const seen = new Set([firstQuote, await quote.textContent()]);
+        for (let day = 2; day < 6; day++) {
+            await page.clock.fastForward(86_400_000);
+            seen.add(await quote.textContent());
+        }
+        assert.equal(seen.size, 6);
+        assert.equal(await quote.locator('em').textContent(), '创新机会');
+        await page.setViewportSize({ width: 320, height: 760 });
+        await page.evaluate(() => document.fonts.ready);
+        assert.ok(await quote.evaluate(element => element.scrollWidth <= element.clientWidth &&
+            element.getBoundingClientRect().bottom <= element.closest('.workspace-welcome').getBoundingClientRect().bottom));
+        await page.clock.fastForward(86_400_000);
+        assert.equal(await quote.textContent(), firstQuote);
+
         assert.equal(catalogRequests, 0, 'Department switching must not fetch the catalog again');
         assert.deepEqual(errors, []);
         const report = { groups, javascript_errors: errors, additional_catalog_requests: catalogRequests, result: 'passed' };
