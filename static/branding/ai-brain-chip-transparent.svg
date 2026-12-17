@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="1080" viewBox="-110 -110 220 220" role="img" aria-labelledby="title desc">
+  <title id="title">AI 大脑芯片</title>
+  <desc id="desc">六个接点沿脑形轮廓连接中央点亮的 AI 芯片。</desc>
+  <defs>
+    <linearGradient id="electric" gradientUnits="userSpaceOnUse" x1="-62" y1="56" x2="67" y2="-28">
+      <stop stop-color="#9960ff" />
+      <stop offset=".23" stop-color="#dd53ff" />
+      <stop offset=".46" stop-color="#ff63c1" />
+      <stop offset=".76" stop-color="#ff809d" />
+      <stop offset="1" stop-color="#ffc077" />
+    </linearGradient>
+    <linearGradient id="heat" x1="0" x2=".85" y1="1" y2="0">
+      <stop stop-color="#ffc2ff" />
+      <stop offset=".5" stop-color="#fff0fa" />
+      <stop offset="1" stop-color="#fffad2" />
+    </linearGradient>
+    <radialGradient id="point">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="0.13" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="0.32" stop-color="#fff7d4" stop-opacity="0.63" />
+      <stop offset="0.65" stop-color="#ffa07b" stop-opacity="0.18" />
+      <stop offset="1" stop-color="#ff7474" stop-opacity="0" />
+    </radialGradient>
+    <filter id="bloom" filterUnits="userSpaceOnUse" x="-122" y="-122" width="244" height="244" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="6" />
+    </filter>
+    <filter id="halo" filterUnits="userSpaceOnUse" x="-118" y="-118" width="236" height="236" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1.85" />
+    </filter>
+  </defs>
+  <g id="activation">
+    <g id="connections" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="translate(-77.5 -20.6)">
+        <g>
+          <circle r="4.1" stroke="#ee65ff" stroke-width="3.35" />
+        </g>
+      </g>
+      <path d="M-73.6 -20.6 L-59.8 -20.6 Q-58.7 -20.6 -57.9 -21.4 L-55.8 -23.5 Q-54.9 -24.4 -55.3 -25.8 C-58.1 -37.2 -51.4 -48.9 -40 -52.1 C-37 -62.9 -28.9 -70.1 -18.5 -70.1 C-10.7 -70.1 -5.3 -65.6 -5.3 -58.3 L-5.3 -40.1" stroke="url(#electric)" stroke-width="3.8"></path>
+      <path d="M-35.2 -34.3 C-28.6 -34.8 -23.4 -39.7 -22.5 -46.7" stroke="url(#electric)" stroke-width="3.65"></path>
+      <path d="M-35.1 -13.5 L-29.6 -13.5" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M-13.4 -33.1 L-13.4 -28.9" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M-23.6 0 L-23.6 -21.5 Q-23.6 -23.6 -21.5 -23.6 L0 -23.6" stroke="url(#electric)" stroke-width="4.35"></path>
+      <g transform="translate(-77.5 20.6)">
+        <g>
+          <circle r="4.1" stroke="#ae65ff" stroke-width="3.35" />
+        </g>
+      </g>
+      <path d="M-73.6 20.6 L-59.8 20.6 Q-58.7 20.6 -57.9 21.4 L-55.8 23.5 Q-54.9 24.4 -55.3 25.8 C-58.1 37.2 -51.4 48.9 -40 52.1 C-37 62.9 -28.9 70.1 -18.5 70.1 C-10.7 70.1 -5.3 65.6 -5.3 58.3 L-5.3 40.1" stroke="url(#electric)" stroke-width="3.8"></path>
+      <path d="M-35.2 34.3 C-28.6 34.8 -23.4 39.7 -22.5 46.7" stroke="url(#electric)" stroke-width="3.65"></path>
+      <path d="M-35.1 13.5 L-29.6 13.5" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M-13.4 33.1 L-13.4 28.9" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M-23.6 0 L-23.6 21.5 Q-23.6 23.6 -21.5 23.6 L0 23.6" stroke="url(#electric)" stroke-width="4.35"></path>
+      <g transform="translate(-75.2 0)">
+        <g>
+          <circle r="4.1" stroke="#d660ff" stroke-width="3.35" />
+        </g>
+      </g>
+      <path d="M-71.2 0H-43.3" stroke="url(#electric)" stroke-width="3.8"></path>
+      <path d="M-35.1 0H-29.6" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M0 -33.1V-28.9" stroke="url(#electric)" stroke-width="3.35"></path>
+      <g transform="translate(77.5 -20.6)">
+        <g>
+          <circle r="4.1" stroke="#ffbb79" stroke-width="3.35" />
+        </g>
+      </g>
+      <path d="M73.6 -20.6 L59.8 -20.6 Q58.7 -20.6 57.9 -21.4 L55.8 -23.5 Q54.9 -24.4 55.3 -25.8 C58.1 -37.2 51.4 -48.9 40 -52.1 C37 -62.9 28.9 -70.1 18.5 -70.1 C10.7 -70.1 5.3 -65.6 5.3 -58.3 L5.3 -40.1" stroke="url(#electric)" stroke-width="3.8"></path>
+      <path d="M35.2 -34.3 C28.6 -34.8 23.4 -39.7 22.5 -46.7" stroke="url(#electric)" stroke-width="3.65"></path>
+      <path d="M35.1 -13.5 L29.6 -13.5" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M13.4 -33.1 L13.4 -28.9" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M23.6 0 L23.6 -21.5 Q23.6 -23.6 21.5 -23.6 L0 -23.6" stroke="url(#electric)" stroke-width="4.35"></path>
+      <g transform="translate(77.5 20.6)">
+        <g>
+          <circle r="4.1" stroke="#ff877b" stroke-width="3.35" />
+        </g>
+      </g>
+      <path d="M73.6 20.6 L59.8 20.6 Q58.7 20.6 57.9 21.4 L55.8 23.5 Q54.9 24.4 55.3 25.8 C58.1 37.2 51.4 48.9 40 52.1 C37 62.9 28.9 70.1 18.5 70.1 C10.7 70.1 5.3 65.6 5.3 58.3 L5.3 40.1" stroke="url(#electric)" stroke-width="3.8"></path>
+      <path d="M35.2 34.3 C28.6 34.8 23.4 39.7 22.5 46.7" stroke="url(#electric)" stroke-width="3.65"></path>
+      <path d="M35.1 13.5 L29.6 13.5" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M13.4 33.1 L13.4 28.9" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M23.6 0 L23.6 21.5 Q23.6 23.6 21.5 23.6 L0 23.6" stroke="url(#electric)" stroke-width="4.35"></path>
+      <g transform="translate(75.2 0)">
+        <g>
+          <circle r="4.1" stroke="#ffa883" stroke-width="3.35" />
+        </g>
+      </g>
+      <path d="M71.2 0H43.3" stroke="url(#electric)" stroke-width="3.8"></path>
+      <path d="M35.1 0H29.6" stroke="url(#electric)" stroke-width="3.35"></path>
+      <path d="M0 33.1V28.9" stroke="url(#electric)" stroke-width="3.35"></path>
+      <g>
+        <path d="M-16.7 12.5 -8.36 -12.6H-2.7L5.95 12.5H.42L-1.28 7.07H-10.14L-11.86 12.5ZM-8.85 2.85H-2.58L-5.73 -7.22ZM10.1 -12.6H15.2V12.5H10.1Z" fill="url(#electric)" fill-rule="evenodd" />
+        <path d="M-16.7 12.5 -8.36 -12.6H-2.7L5.95 12.5H.42L-1.28 7.07H-10.14L-11.86 12.5ZM-8.85 2.85H-2.58L-5.73 -7.22ZM10.1 -12.6H15.2V12.5H10.1Z" fill="url(#heat)" fill-rule="evenodd" opacity="0.26"></path>
+      </g>
+    </g>
+    <use xlink:href="#connections" filter="url(#bloom)" opacity=".93" />
+    <use xlink:href="#connections" filter="url(#halo)" opacity=".78" />
+    <use xlink:href="#connections" />
+  </g>
+</svg>

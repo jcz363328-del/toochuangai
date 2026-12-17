@@ -24,7 +24,16 @@ body { color: var(--ink); background: #f6f8fc; font-family: "Segoe UI", "PingFan
 }
 .topbar-inner { min-height: 67px; gap: 0; }
 .brand-wrap { flex: 0 0 var(--workspace-sidebar-width); padding: 0 12px 0 20px; }
-.brand { flex: none; display: grid; place-items: center; width: 35px; height: 35px; font-size: 21px; color: #fff; border-radius: 11px; background: linear-gradient(135deg,#479aff,#555def 65%,#9564ff); }
+.brand {
+    /* Offset the transparent padding in the SVG without moving the title or toggle. */
+    flex: none; width: 45px; height: 45px; margin: -5px;
+    background: url("../branding/ai-brain-chip-motion-transparent.svg") center / contain no-repeat;
+}
+/* Start the one-shot SVG as the intro fades, keeping the header width reserved. */
+#dashboardIntro[open]:not(.is-leaving) ~ .topbar .brand { background-image: none; }
+@media (prefers-reduced-motion: reduce) {
+    .brand { background-image: url("../branding/ai-brain-chip-transparent.svg"); }
+}
 .brand-title { font-weight: 700; font-size: 20px; white-space: nowrap; }
 #sidebarToggle { display: grid; place-items: center; width: 32px; height: 34px; flex: none; margin-left: auto; border-radius: 8px; color: var(--muted); }
 #sidebarToggle:hover, .topbar .user-rebind:hover { background: #f2f5ff; color: var(--accent); }
@@ -234,7 +243,7 @@ body { color: var(--ink); background: #f6f8fc; font-family: "Segoe UI", "PingFan
     :root { --workspace-gap: 16px; --workspace-header-height: 107px; --workspace-sidebar-width: 222px; scrollbar-gutter: auto; }
     .topbar-inner { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; padding: 10px var(--workspace-gap) 12px; gap: 10px 7px; }
     .brand-wrap { grid-area: 1 / 1; padding: 0; gap: 7px; }
-    .brand { width: 29px; height: 29px; border-radius: 9px; font-size: 17px; }
+    .brand { width: 37px; height: 37px; margin: -4px; }
     .brand-title { font-size: 17px; }
     #sidebarToggle { order: -1; width: 30px; margin-left: -6px; }
     .right-tools { display: contents; }

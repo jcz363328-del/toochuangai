@@ -68,6 +68,7 @@ const assert = require('node:assert/strict');
             }
             assert.equal(await page.locator('.side-nav').evaluate(el => getComputedStyle(el).position), 'fixed');
             const brand = await page.locator('.brand-wrap').boundingBox();
+            const brandImage = () => page.locator('.brand-wrap .brand').evaluate(el => getComputedStyle(el).backgroundImage);
             const geometry = () => page.evaluate(() => ['.side-nav .active', '.workspace-title', '.workspace-card'].map(selector => {
                 const {x, y, width, height} = document.querySelector(selector).getBoundingClientRect();
                 return {x, y, width, height};
@@ -99,6 +100,7 @@ const assert = require('node:assert/strict');
                 }
                 if (scenario === 'first-open') {
                     assert.ok(await intro.isVisible(), 'Workspace must render during playback');
+                    assert.equal(await brandImage(), 'none', 'Do not play the header animation behind the intro');
                     await page.waitForFunction(() => document.querySelector('#dashboardIntro img').naturalWidth > 0);
                     await intro.waitFor({state: 'hidden', timeout: 3800});
                     assert.ok(Date.now() - started >= 2610, 'Let the SVG finish before revealing the workspace');
@@ -108,6 +110,8 @@ const assert = require('node:assert/strict');
                 assert.equal(await page.locator('.workspace').count(), 1);
                 assert.equal(await page.evaluate(() => window.inertResponseExecuted), undefined);
                 assert.deepEqual(await page.locator('.brand-wrap').boundingBox(), brand);
+                const logoFile = scenario === 'reduced-motion' ? 'ai-brain-chip-transparent.svg' : 'ai-brain-chip-motion-transparent.svg';
+                assert.ok((await brandImage()).includes('/static/branding/' + logoFile), scenario);
                 assert.equal(await page.locator('.side-nav').evaluate(el => getComputedStyle(el).position), 'fixed');
                 if (scenario === 'return-mobile') {
                     assert.equal(await page.locator('.side-nav').isVisible(), false);
