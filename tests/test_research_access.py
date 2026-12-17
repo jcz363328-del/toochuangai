@@ -270,4 +270,33 @@ def test_common_entry_is_independent_from_ai_department():
     rows = {row['gongneng']: row for row in build_permission_seed_rows(PERMISSION_CONFIG)}
     assert rows['user_research']['bumen'] == 'all'
     assert rows['user_research']['fujigongneng'] == ''
-    assert rows['user_research_manage']['bumen'] == 'AI部'
+    from migrations.seed_user_research_permissions import MANAGEMENT_DEPARTMENTS
+    assert rows['user_research_manage']['bumen'] == MANAGEMENT_DEPARTMENTS == 'AI部；流程与AI部'
+
+
+@pytest.mark.parametrize('department,admin', [
+    ('流程与AI部', True), ('AI部', True), ('用户体验与运营部', False), ('研发部', False),
+])
+def test_research_management_requires_department_grant_and_lkk_access(web_client, department, admin):
+    from core.permissions.department_permissions import PERMISSION_CONFIG
+    from core.permissions.permission_seed_data import build_permission_seed_rows
+
+    records = {row['gongneng']: dict(row, function_name=row['gongneng'])
+               for row in build_permission_seed_rows(PERMISSION_CONFIG)
+               if row['gongneng'] in ('user_research', 'user_research_manage')}
+    app = web_client.application
+    app.extensions.pop('research_access_identity')
+    with app.app_context():
+        add_groups(routes.store())
+    manager = routes.permission_manager
+    with patch.dict('os.environ', TC_LOCAL_SUPERADMIN='0'), \
+         patch.object(manager, 'get_permission_records', return_value=records), \
+         patch.object(manager, 'get_user_permission_overrides', return_value={}), \
+         patch.object(manager, 'get_user_departments', return_value=[{'name': department, 'status': 'active'}]):
+        library = web_client.get('/api/ai/user-research/library').get_json()
+        assert library['can_admin_access'] is admin and library['can_manage'] is admin
+        assert len(library['sources']) == (1 if department == '研发部' else 3)
+        assert web_client.get('/api/ai/user-research/access').status_code == (200 if admin else 403)
+        response = web_client.post('/api/ai/user-research/import', headers={'X-Research-CSRF': web_client.csrf_token},
+                                   json={'title': '部门测试', 'url': 'https://a.feishu.cn/file/test', 'content': '问卷内容'})
+        assert response.status_code == (201 if admin else 403)

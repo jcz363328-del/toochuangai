@@ -257,8 +257,8 @@ PERMISSION_CONFIG = {
     },
     'user_research_manage': {
         'name': '用研资料管理',
-        'allowed_departments': ['AI部'],
-        'description': '同步飞书研究目录、导入和移除资料；独立于分析权限'
+        'allowed_departments': ['AI部', '流程与AI部'],
+        'description': '管理用研资料和导出，LKK 管理员还可同步、导入和配置用研权限'
     },
     'video_claw': {
         'name': 'VideoClaw AI视频创作',
