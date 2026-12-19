@@ -1,40 +1,86 @@
 {
-  "_FileOutlined-DlZpuYEO.js": {
-    "file": "assets/FileOutlined-DlZpuYEO.js",
+  "_FileOutlined-B0aiffh9.js": {
+    "file": "assets/FileOutlined-B0aiffh9.js",
     "name": "FileOutlined",
     "imports": [
       "_rolldown-runtime-K-lb0aDH.js",
       "src/main.tsx"
     ]
   },
+  "_UploadOutlined-Cks_VCBc.js": {
+    "file": "assets/UploadOutlined-Cks_VCBc.js",
+    "name": "UploadOutlined",
+    "imports": [
+      "_rolldown-runtime-K-lb0aDH.js",
+      "src/main.tsx"
+    ]
+  },
+  "_popconfirm-BLnoDewD.js": {
+    "file": "assets/popconfirm-BLnoDewD.js",
+    "name": "popconfirm",
+    "imports": [
+      "_rolldown-runtime-K-lb0aDH.js",
+      "src/main.tsx",
+      "_FileOutlined-B0aiffh9.js"
+    ]
+  },
   "_rolldown-runtime-K-lb0aDH.js": {
     "file": "assets/rolldown-runtime-K-lb0aDH.js",
     "name": "rolldown-runtime"
   },
+  "_table-DGkoxauV.js": {
+    "file": "assets/table-DGkoxauV.js",
+    "name": "table",
+    "imports": [
+      "_rolldown-runtime-K-lb0aDH.js",
+      "src/main.tsx",
+      "_FileOutlined-B0aiffh9.js"
+    ]
+  },
   "src/AccessConsole.tsx": {
-    "file": "assets/AccessConsole-B4kwWrle.js",
+    "file": "assets/AccessConsole-BBsFMn_S.js",
     "name": "AccessConsole",
     "src": "src/AccessConsole.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_rolldown-runtime-K-lb0aDH.js",
       "src/main.tsx",
-      "_FileOutlined-DlZpuYEO.js"
+      "_popconfirm-BLnoDewD.js",
+      "_FileOutlined-B0aiffh9.js",
+      "_table-DGkoxauV.js"
     ]
   },
   "src/KnowledgePanel.tsx": {
-    "file": "assets/KnowledgePanel-BFpQG3w2.js",
+    "file": "assets/KnowledgePanel-DL7jm759.js",
     "name": "KnowledgePanel",
     "src": "src/KnowledgePanel.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_rolldown-runtime-K-lb0aDH.js",
       "src/main.tsx",
-      "_FileOutlined-DlZpuYEO.js"
+      "_FileOutlined-B0aiffh9.js",
+      "_popconfirm-BLnoDewD.js",
+      "_UploadOutlined-Cks_VCBc.js"
+    ]
+  },
+  "src/Workbench.tsx": {
+    "file": "assets/Workbench-k_QrwPVa.js",
+    "name": "Workbench",
+    "src": "src/Workbench.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-K-lb0aDH.js",
+      "src/main.tsx",
+      "_table-DGkoxauV.js",
+      "_FileOutlined-B0aiffh9.js",
+      "_UploadOutlined-Cks_VCBc.js"
+    ],
+    "css": [
+      "assets/Workbench-CIcCklcx.css"
     ]
   },
   "src/main.tsx": {
-    "file": "assets/main-By2xg9UF.js",
+    "file": "assets/main-YzyYKDaG.js",
     "name": "main",
     "src": "src/main.tsx",
     "isEntry": true,
@@ -43,10 +89,11 @@
     ],
     "dynamicImports": [
       "src/KnowledgePanel.tsx",
-      "src/AccessConsole.tsx"
+      "src/AccessConsole.tsx",
+      "src/Workbench.tsx"
     ],
     "css": [
-      "assets/main-TASBQa7l.css"
+      "assets/main-DXJvC8G-.css"
     ]
   }
 }

@@ -1,0 +1,425 @@
+"""Business tables for 用户洞察工作台. One transaction per write, no schema changes on requests."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import re
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from urllib.parse import parse_qs, urlsplit
+
+import pytds
+from cryptography.fernet import Fernet
+from flask import current_app, session
+
+from department_permissions import is_local_superadmin, permission_manager
+from secret_settings import env, sql_server_config
+
+from .research_feishu import feishu_location
+from .research_knowledge import redact
+
+TEAM = "用户体验与运营部"
+AI = "流程与AI部"
+RESTRICTED = {"彩妆品类事业部", "新业务拓展部"}
+FULL = RESTRICTED | {TEAM, AI, "品牌中心", "总经办", "财经管理部", "人力资源与行政部"}
+LIMITED = {
+    "睫毛品类事业部",
+    "内容生产工厂",
+    "供应链中心",
+    "TK运营部",
+    "亚马逊运营部",
+    "沃尔玛运营部",
+    "独立站运营部",
+    "线下运营部",
+}
+ALIASES = {
+    "AI部": AI,
+    "新品类拓展部": "新业务拓展部",
+    "彩妆事业部": "彩妆品类事业部",
+    "睫毛事业部": "睫毛品类事业部",
+    "供应链": "供应链中心",
+}
+CONTACT = re.compile(
+    r"@|(?:\d[\s()+.-]*){8}|https?://|(?:微信|手机|邮箱|地址|instagram|tiktok|whatsapp)\s*[:：]", re.I
+)
+
+
+class Problem(Exception):
+    def __init__(self, message, status=400, **data):
+        super().__init__(message)
+        self.status, self.data = status, data
+
+
+@dataclass
+class Actor:
+    uid: str
+    departments: dict
+    admin: bool = False
+
+    @property
+    def operator(self):
+        configured = set(filter(None, re.split(r"[,;；\s]+", env("RESEARCH_OPERATOR_IDS"))))
+        return TEAM in self.departments and (not configured or self.uid in configured)
+
+    @property
+    def full(self):
+        return self.admin or bool(FULL.intersection(self.departments))
+
+    def sees(self, department):
+        return department in FULL | LIMITED and (
+            self.full or (bool(self.departments) and department not in RESTRICTED)
+        )
+
+    def require_operator(self):
+        if not self.operator:
+            raise Problem("仅授权用户部经办人可操作", 403)
+
+
+def actor():
+    uid = str(session["feishu_user_id"])
+    resolver = current_app.extensions.get("research_access_identity")
+    if resolver:
+        names = resolver(uid).get("department_names", [])
+        return Actor(uid, {ALIASES.get(n, n): n for n in names if ALIASES.get(n, n) in FULL | LIMITED})
+    ctx = permission_manager._permission_context(uid)
+    departments = {}
+    for row in ctx["user_departments"]:
+        if row.get("status") in ("invalid", "unmapped") or row.get("source") == "session_fallback":
+            continue
+        name = row.get("name", "")
+        dept = ALIASES.get(name, name)
+        identifier = str(row.get("open_department_id") or row.get("department_id") or row.get("id") or "")
+        if not identifier or identifier.startswith("session:"):
+            continue
+        if dept not in FULL | LIMITED:
+            dept = next(
+                (
+                    root
+                    for root in [TEAM, *sorted((FULL | LIMITED) - {TEAM})]
+                    if permission_manager._user_in_department_tree([row], root, include_excluded=True)
+                ),
+                None,
+            )
+        if dept:
+            departments[dept] = identifier
+    debug = permission_manager._get_debug_user_from_session().get("open_id")
+    if debug:
+        departments.pop(TEAM, None)
+    return Actor(uid, departments, uid == "dev_admin_user_001" and is_local_superadmin() and not debug)
+
+
+def ident():
+    return uuid.uuid4().hex
+
+
+def pack(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def text(value, size, required=False):
+    value = str(value if value is not None else "").strip()
+    if (required and not value) or len(value.encode("utf-16-le")) > 2 * size:
+        raise Problem(f"字段不能为空或长度超过 {size} 字" if required else f"字段长度不能超过 {size} 字")
+    return value
+
+
+def integer(value, minimum=0):
+    if not re.fullmatch(r"\d{1,9}", str(value)) or int(value) < minimum:
+        raise Problem(f"请输入不小于 {minimum} 的整数")
+    return int(value)
+
+
+def public(value):
+    return redact(CONTACT.sub("[已隐藏]", str(value)))
+
+
+class DB:
+    def __init__(self, cursor, key):
+        self.cursor, self.key = cursor, key.encode() if isinstance(key, str) else key
+
+    def run(self, sql, *args):
+        self.cursor.execute(sql, args or None)
+        return self.cursor.rowcount
+
+    def all(self, sql, *args):
+        self.run(sql, *args)
+        return self.cursor.fetchall()
+
+    def one(self, sql, *args):
+        self.run(sql, *args)
+        return self.cursor.fetchone()
+
+    def lock(self, resource):
+        self.run(
+            """DECLARE @r int; EXEC @r=sys.sp_getapplock @Resource=%s,
+                    @LockMode='Exclusive',@LockTimeout=8000; SELECT @r AS result""",
+            "research:" + resource,
+        )
+        while not self.cursor.description and self.cursor.nextset():
+            pass
+        row = self.cursor.fetchone()
+        if row["result"] < 0:
+            raise Problem("其他人正在更新，请稍后重试", 409)
+
+    def token(self, value):
+        if not self.key:
+            raise Problem("未配置用研专用密钥，保密数据暂不可用", 503)
+        return hmac.new(self.key, value.encode(), hashlib.sha256).hexdigest()
+
+    def seal(self, value):
+        if not self.key:
+            raise Problem("未配置用研专用密钥", 503)
+        data = value if isinstance(value, bytes) else pack(value).encode()
+        return pytds.Binary(Fernet(self.key).encrypt(data))
+
+    def open(self, value, raw=False):
+        data = Fernet(self.key).decrypt(bytes(value))
+        return data if raw else json.loads(data)
+
+
+@contextmanager
+def transaction():
+    factory = current_app.extensions.get("research_workbench_db")
+    if factory:
+        with factory() as db:
+            yield db
+        return
+    config = sql_server_config()
+    config["dsn"] = config.pop("server")
+    with pytds.connect(**config, as_dict=True, timeout=45, login_timeout=5) as cn:
+        try:
+            yield DB(cn.cursor(), env("RESEARCH_DATA_KEY"))
+            cn.commit()
+        except Exception:
+            cn.rollback()
+            raise
+
+
+PROJECT_COLUMNS = """id,title,details,kind,department,budget,currency,target_count,audience,due_date,status,
+                 received_count,valid_count,conclusion,created_at,completed_at,updated_at,notice_status"""
+
+
+def project(db, who, pid, lock=False):
+    if not re.fullmatch(r"[a-f0-9]{32}", str(pid)):
+        raise Problem("项目不存在", 404)
+    hint = " WITH (UPDLOCK)" if lock else ""
+    p = db.one(
+        f"SELECT {PROJECT_COLUMNS},file_name,source_url FROM dbo.research_projects{hint} WHERE id=%s", pid
+    )
+    if not p or not who.sees(p["department"]):
+        raise Problem("项目不存在或当前无权访问", 404)
+    return p
+
+
+def submit(db, who, form, attachment):
+    department = text(form.get("department"), 80, True)
+    if department not in who.departments:
+        raise Problem("请选择本人所属部门", 403)
+    req = text(form.get("request_id"), 80, True)
+    key = hashlib.sha256(pack([who.uid, req]).encode()).hexdigest()
+    db.lock("submit:" + key)
+    old = db.one("SELECT id FROM dbo.research_projects WHERE request_key=%s", key)
+    if old:
+        return {"id": old["id"], "duplicate": True}
+    kind = form.get("kind")
+    if kind not in ("问卷", "深访") or (kind == "问卷" and not attachment):
+        raise Problem("请选择问卷或深访，问卷必须上传题目文件")
+    try:
+        budget = Decimal(str(form.get("budget")))
+        if not budget.is_finite() or not 0 <= budget < 10**13 or budget != budget.quantize(Decimal(".01")):
+            raise ValueError
+        due = date.fromisoformat(form["due_date"]) if form.get("due_date") else None
+    except (InvalidOperation, TypeError, ValueError):
+        raise Problem("请检查预算金额和交付日期") from None
+    currency = form.get("currency", "CNY")
+    if currency not in ("CNY", "USD", "EUR", "GBP"):
+        raise Problem("不支持该币种")
+    filename, blob = None, None
+    if attachment:
+        filename = text(attachment.filename, 255, True)
+        data = attachment.read(12 * 1024 * 1024 + 1)
+        if (
+            not re.fullmatch(r"[^\\/\x00-\x1f]+\.(xlsx|docx|pdf|txt|csv|md)", filename, re.I)
+            or not 0 < len(data) <= 12 * 1024 * 1024
+        ):
+            raise Problem("题目文件须为非空 XLSX、DOCX、PDF、TXT、CSV 或 MD，最大 12 MB")
+        blob = db.seal(data)
+    pid = ident()
+    db.run(
+        """INSERT dbo.research_projects(id,request_key,title,details,kind,department,department_id,
+            created_by,budget,currency,target_count,audience,due_date,file_name,file_cipher)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        pid,
+        key,
+        public(text(form.get("title"), 160, True)),
+        public(text(form.get("details"), 4000, True)),
+        kind,
+        department,
+        who.departments[department],
+        who.uid,
+        budget,
+        currency,
+        integer(form.get("target_count"), 1),
+        public(text(form.get("audience"), 500)),
+        due,
+        filename,
+        blob,
+    )
+    return {"id": pid, "duplicate": False}
+
+
+def set_progress(db, p, uid, event, received, valid, note="", conclusion=None, source=None):
+    if valid > received:
+        raise Problem("有效数量不能大于回收数量")
+    status = "done" if event == "finish" else "active"
+    db.run(
+        """UPDATE dbo.research_projects SET status=%s,owner_id=COALESCE(owner_id,%s),received_count=%s,
+           valid_count=%s,updated_at=SYSUTCDATETIME(),source_url=%s,conclusion=%s,
+           completed_at=CASE WHEN %s='done' THEN SYSUTCDATETIME() END WHERE id=%s""",
+        status,
+        uid,
+        received,
+        valid,
+        source if source is not None else p["source_url"],
+        conclusion,
+        status,
+        p["id"],
+    )
+    db.run(
+        """INSERT dbo.research_progress(project_id,event_type,received_count,valid_count,note,actor)
+              VALUES (%s,%s,%s,%s,%s,%s)""",
+        p["id"],
+        event,
+        received,
+        valid,
+        note,
+        uid,
+    )
+
+
+def table_id(url):
+    try:
+        kind = feishu_location(url)[0]
+    except ValueError as exc:
+        raise Problem("飞书地址无效，请复制结果表的完整链接") from exc
+    if kind not in ("base", "wiki"):
+        raise Problem("请提供飞书多维表格地址")
+    table = parse_qs(urlsplit(url).query).get("table", [""])[0]
+    if not re.fullmatch(r"tbl[a-zA-Z0-9]+", table):
+        raise Problem("请提供包含 table 参数的飞书结果表地址")
+    return table
+
+
+def advance(db, who, form):
+    who.require_operator()
+    p = project(db, who, form.get("id"), True)
+    event = form.get("event")
+    if event not in {"queued": ["start"], "active": ["manual", "finish"], "done": []}[p["status"]]:
+        raise Problem("当前项目状态已变化，请刷新", 409)
+    received = integer(form.get("received_count", p["received_count"]))
+    valid = integer(form.get("valid_count", p["valid_count"]))
+    url = text(form.get("source_url", p["source_url"]), 1000)
+    if url:
+        table_id(url)
+    conclusion = public(text(form.get("conclusion"), 8000, True)) if event == "finish" else None
+    set_progress(
+        db, p, who.uid, event, received, valid, public(text(form.get("note"), 500)), conclusion, url or ""
+    )
+    return {"id": p["id"]}
+
+
+def warnings(p, history, now):
+    if p["status"] == "done":
+        return []
+    result = []
+    if p["due_date"] and p["due_date"] < (now + timedelta(hours=8)).date():
+        result.append("已超期")
+    if p["status"] != "active":
+        return result
+    if history and history[0]["event_type"] == "sync_error":
+        return result + ["同步异常"]
+    if p["kind"] == "问卷" and p["valid_count"] < p["target_count"] and history:
+        if now - history[0]["recorded_at"] > timedelta(hours=2):
+            return result + ["进度待更新"]
+
+        def previous(days):
+            return next(
+                (
+                    x["received_count"]
+                    for x in history
+                    if x["recorded_at"] <= now - timedelta(days=days) and x["event_type"] != "sync_error"
+                ),
+                None,
+            )
+
+        yesterday, baseline = previous(1), previous(4)
+        if yesterday is not None:
+            delta = p["received_count"] - yesterday
+            if delta == 0:
+                result.append("24 小时无新增")
+            elif (
+                baseline is not None and yesterday - baseline >= 15 and 0 < delta < (yesterday - baseline) / 6
+            ):
+                result.append("收集速度下降")
+    return result
+
+
+def iso(row):
+    return {
+        k: v.isoformat() + "Z"
+        if isinstance(v, datetime)
+        else v.isoformat()
+        if isinstance(v, date)
+        else str(v)
+        if isinstance(v, Decimal)
+        else v
+        for k, v in row.items()
+    }
+
+
+def ledger(db, who):
+    if not who.full and not who.departments:
+        return []
+    allowed = sorted(x for x in FULL | LIMITED if who.sees(x))
+    where = "department IN (" + ",".join(["%s"] * len(allowed)) + ")"
+    rows = db.all(
+        f"SELECT {PROJECT_COLUMNS} FROM dbo.research_projects WHERE {where} ORDER BY created_at DESC",
+        *allowed,
+    )
+    history = {}
+    for row in db.all(
+        f"""SELECT h.project_id,h.event_type,h.recorded_at,h.received_count FROM dbo.research_progress h
+            JOIN dbo.research_projects p ON p.id=h.project_id WHERE p.status='active' AND {where}
+            AND h.recorded_at>=DATEADD(day,-5,SYSUTCDATETIME()) ORDER BY h.id DESC""",
+        *allowed,
+    ):
+        history.setdefault(row["project_id"], []).append(row)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    return [iso(dict(p, alerts=warnings(p, history.get(p["id"], []), now))) for p in rows]
+
+
+def terms(value):
+    words = re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]+", value.lower())
+    return {word[i : i + 2] for word in words for i in range(len(word) - 1)} - {
+        "调研",
+        "问卷",
+        "用户",
+        "研究",
+        "深访",
+    }
+
+
+def rank(rows, query, limit=3):
+    wanted = terms(query)
+    matches = []
+    for p in rows:
+        candidates = terms(" ".join(p.get(k) or "" for k in ("title", "details", "audience", "conclusion")))
+        common = wanted & candidates
+        if common:
+            matches.append(dict(p, score=round(100 * len(common) / len(wanted)), overlaps=sorted(common)[:6]))
+    return sorted(matches, key=lambda x: -x["score"])[:limit]

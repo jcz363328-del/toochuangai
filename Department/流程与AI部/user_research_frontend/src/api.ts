@@ -30,7 +30,16 @@ export interface Conversation { id: string; title: string; updated_at: string; t
 export interface Detail { conversation: Conversation; turns: Turn[]; has_more: boolean }
 export interface HistoryPage { conversations: Conversation[]; has_more: boolean }
 export interface Library { sources: Source[]; access?: AccessProfile; can_admin_access?: boolean; job?: { state: string; message: string; progress: number; total: number } }
-export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
+export class ApiError extends Error { constructor(message: string, public status: number, public matches?: string[]) { super(message); } }
+function responseError(response: Response, path: string) {
+  const status = response.status;
+  if (status === 401 || (response.redirected && response.ok)) return '登录已过期，请重新登录后重试。';
+  if (status === 403) return '当前账号没有访问权限，请联系管理员核对。';
+  if (status === 404 && path.startsWith('/workbench/')) return '未找到工作台接口（404），请确认主站已加载最新版本后点击刷新。';
+  if (status === 404) return '请求的用研资源不存在（404）。';
+  if (status >= 500) return `用研服务暂时不可用（${status}），请稍后重试。`;
+  return `用研接口返回异常（${status}），请刷新后重试。`;
+}
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set('X-Research-CSRF', config.csrf);
@@ -38,15 +47,16 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const response = await fetch('/api/ai/user-research' + path, { ...options, headers, cache: 'no-store' });
   let data;
   try { data = await response.json(); }
-  catch { throw new ApiError('登录状态失效或服务暂不可用，请刷新页面重试。', response.status); }
-  if (!response.ok) throw new ApiError(data.message || '操作失败，请稍后重试。', response.status);
+  catch { throw new ApiError(responseError(response, path), response.status); }
+  if (!response.ok) throw new ApiError(data?.message || responseError(response, path), response.status, data?.matches);
   return data;
 }
 export function safeHref(value?: string): string | undefined {
   if (!value) return;
   try {
     const url = new URL(value, location.origin);
-    const local = url.origin === location.origin && url.pathname.startsWith('/ai/user-research/sources/');
+    const local = url.origin === location.origin && (url.pathname.startsWith('/ai/user-research/sources/') ||
+      url.pathname === '/ai/user-research' && url.searchParams.has('study'));
     if ((url.protocol === 'https:' || local) && !url.username && !url.password) return url.href;
   } catch { /* Untrusted source URLs remain plain text. */ }
 }

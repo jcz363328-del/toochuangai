@@ -22,6 +22,7 @@ from .research_history import HistoryConflict, ResearchHistory
 from .research_access import ResearchAccess, ScopedResearchStore, GROUPS
 from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, analyze, passages, safe_url
 from .research_media import BROWSER_MIMES
+from .research_workbench_api import register as register_workbench
 
 research_agent_bp = Blueprint("research_agent", __name__)
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research-sync")
@@ -53,6 +54,9 @@ def csrf_protected(fn):
             return jsonify(message="页面已过期，请刷新后重试"), 403
         return fn(*args, **kwargs)
     return decorated
+
+
+register_workbench(research_agent_bp, csrf_protected)
 
 
 def can_manage():
@@ -246,7 +250,8 @@ def ask():
                                conversation_id=turn["conversation_id"]), 409
             return private_json(**scoped.sanitize_answer(turn["answer"]), conversation_id=turn["conversation_id"], turn_id=turn["id"])
         complete = current_app.extensions.get("research_chat_complete")
-        result = analyze(scoped, question, complete, kind=kind, source_ids=source_ids)
+        from .research_insights import evidence
+        result = analyze(scoped, question, complete, kind=kind, source_ids=source_ids, supplement=evidence)
         if not history.finish(owner, turn["id"], answer=result):
             return jsonify(message="该会话已在其他页面删除，本次结果未保存。"), 409
         return private_json(**scoped_store(knowledge).sanitize_answer(result), conversation_id=turn["conversation_id"], turn_id=turn["id"])

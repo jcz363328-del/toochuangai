@@ -6268,6 +6268,8 @@ if __name__ == '__main__':
         innovation_pending_reminder.start()
         tk_customer_service_tracking_reminder.start()
         lunch_push.start()
+        from Department.流程与AI部 import research_workbench_jobs
+        research_workbench_jobs.start(app)
     from Department.运营部.replenishment_dispatch import resume_notifications
     resume_notifications(app)
     app.run(

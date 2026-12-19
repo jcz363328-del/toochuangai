@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, App as AntApp, Avatar, Button, Drawer, Dropdown, Empty, Grid, Input, Modal, Space, Spin, Tag, Tooltip } from 'antd';
 import { Bubble, Conversations, Prompts, Sender, Welcome } from '@ant-design/x';
 import type { SenderRef } from '@ant-design/x/es/sender';
-import { ArrowLeftOutlined, ArrowUpOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, TeamOutlined, ArrowLeftOutlined, ArrowUpOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
 import { api, config, errorText, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence } from './api';
 import { useWorkspace } from './useWorkspace';
 import { AnswerView, EvidenceDrawer } from './AnswerView';
@@ -10,6 +10,8 @@ import { AnswerView, EvidenceDrawer } from './AnswerView';
 const KnowledgePanel = lazy(() => import('./KnowledgePanel').then(module => ({ default: module.KnowledgePanel })));
 const ImportModal = lazy(() => import('./KnowledgePanel').then(module => ({ default: module.ImportModal })));
 const AccessConsole = lazy(() => import('./AccessConsole'));
+const Workbench = lazy(() => import('./Workbench'));
+type Entry = { page:string; id?:string; question?:string };
 
 const prompts = [
   { key: 'product', icon: <BulbOutlined />, label: '发现产品机会', description: '棕毛用户最在意什么？', question: '根据已有问卷和深访，棕毛用户最关注哪些产品特点？有哪些证据和待验证的问题？' },
@@ -26,6 +28,11 @@ export default function ResearchApp() {
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
+  const [entry, setEntry] = useState<Entry | null>(() => {
+    const study = new URLSearchParams(location.search).get('study');
+    if (study === 'people') return {page:'用户管理'};
+    return study && /^[a-f0-9]{32}$/.test(study) ? {page:'调研看板', id:study} : null;
+  });
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [rename, setRename] = useState<Conversation | null>(null);
   const [name, setName] = useState('');
@@ -36,7 +43,7 @@ export default function ResearchApp() {
     const check = async () => {
       try {
         const { access, can_admin_access } = await api<{ access: AccessProfile; can_admin_access: boolean }>('/access/me');
-        if (access.group !== config.access.group || can_admin_access !== config.canAdminAccess || (access.group !== 'LKK' && access.revision !== config.access.revision)) location.reload();
+        if (access.group !== config.access.group || can_admin_access !== config.canAdminAccess || String(access.department_names) !== String(config.access.department_names) || (access.group !== 'LKK' && access.revision !== config.access.revision)) location.reload();
       } catch { /* Data endpoints still enforce the current policy on every request. */ }
     };
     const timer = setInterval(() => void check(), 30000);
@@ -54,6 +61,10 @@ export default function ResearchApp() {
   const sidebar = <div className="sidebar-inner">
     <a className="brand" href={config.backUrl} title="返回工作台"><img className="brand-mark" src="/static/branding/replenishment-mark.png" alt="" width={44} height={44} /><span><strong>用研智能体</strong><small>图创 · 用户研究</small></span></a>
     <div className="sidebar-new"><Conversations items={[]} creation={{ label: '新会话', icon: <PlusOutlined />, onClick: fresh, disabled: workspace.locked }} /></div>
+    <nav className="research-shortcuts" aria-label="洞察工作台快捷入口">
+      <Button type="text" icon={<AppstoreOutlined />} onClick={() => { setHistoryOpen(false); setEntry({page:'调研看板'}); }}>调研看板</Button>
+      <Button type="text" icon={<TeamOutlined />} onClick={() => { setHistoryOpen(false); setEntry({page:'用户管理'}); }}>用户管理</Button>
+    </nav>
     <Input className="history-search" aria-label="搜索历史会话" prefix={<SearchOutlined />} value={workspace.query} onChange={event => workspace.setQuery(event.target.value)} placeholder="搜索会话" allowClear maxLength={100} />
     <div className="history-caption"><span>历史会话</span><Tooltip title="刷新历史记录"><Button aria-label="刷新历史记录" type="text" size="small" loading={workspace.historyLoading} icon={<ReloadOutlined />} onClick={() => void workspace.loadHistory()} /></Tooltip></div>
     <div className="history-scroll">
@@ -77,6 +88,7 @@ export default function ResearchApp() {
       <header className="workspace-header">
         <div className="workspace-heading">{mobile && <Button type="text" icon={<MenuOutlined />} aria-label="打开历史会话" onClick={() => setHistoryOpen(true)} />}<div><h1>{workspace.activeId ? workspace.title : '用研智能体'}</h1><span>{workspace.activeId ? '问题与分析已保存到当前会话' : '每一个洞察，都有据可查'}</span></div><Tag className="pilot-tag" bordered={false}>试运行</Tag></div>
         <div className="header-tools">
+          <Button type="primary" aria-label="用户洞察工作台" size={mobile?'small':'middle'} icon={<ExperimentOutlined/>} onClick={()=>setEntry({page:'调研看板'})}>{!mobile&&'洞察工作台'}</Button>
           <Button className="knowledge-button" icon={<BookOutlined />} onClick={() => setKnowledgeOpen(true)}>研究资料 <span className="source-total">{ready}</span></Button>
           {config.canAdminAccess && <Tooltip title="管理人员及资料权限"><Button className="access-console-button" icon={<SafetyCertificateOutlined />} aria-label="权限控制台" onClick={() => setAccessOpen(true)}><span className="access-console-label">权限控制台</span></Button></Tooltip>}
           {mobile && <Button type="text" icon={<PlusOutlined />} aria-label="新会话" disabled={workspace.locked} onClick={fresh} />}
@@ -108,6 +120,7 @@ export default function ResearchApp() {
                 header={<span className="answer-author">用研智能体 <span>{turn.status === 'running' ? '正在分析' : '研究助手'}</span></span>}
                 loading={turn.status === 'running'} loadingRender={() => <div className="analysis-loading"><Spin size="small" /><span>正在检索研究资料，整理需求与原文依据…<small>完成后会自动保存到历史会话</small></span></div>}
                 content={turn.answer ? <AnswerView answer={turn.answer} onEvidence={setEvidence} /> : turn.status === 'failed' ? <div className="failed-answer"><Alert type="warning" showIcon title={turn.error || '分析未完成，请重新提交问题。'} /><Button type="link" disabled={workspace.locked} onClick={() => { workspace.setQuestion(turn.question); senderRef.current?.focus(); }}>重新填写此问题</Button></div> : null} />
+              {turn.answer && turn.answer.mode !== 'access_changed' && <Button type="link" onClick={()=>setEntry({page:'提报需求',question:turn.question})}>转为调研需求</Button>}
             </article>)}
           </div>
         </div>
@@ -130,6 +143,7 @@ export default function ResearchApp() {
     {config.canManage && importOpen && <ImportModal open={importOpen} onClose={() => setImportOpen(false)} onSaved={async () => { await workspace.loadLibrary(); void message.success('资料已加入研究库，可以开始分析。'); }} />}
     {config.canAdminAccess && accessOpen && <AccessConsole open={accessOpen} onClose={() => setAccessOpen(false)} onChanged={workspace.loadLibrary} />}</Suspense>
     <EvidenceDrawer sources={evidence} onClose={() => setEvidence(null)} />
+    {entry&&<Suspense fallback={<Spin fullscreen/>}><Workbench entry={entry} onClose={()=>setEntry(null)}/></Suspense>}
     <Modal title="重命名会话" open={!!rename} onCancel={() => !renaming && setRename(null)} okText="保存名称" cancelText="取消" confirmLoading={renaming} okButtonProps={{ disabled: !name.trim() }}
       onOk={async () => { if (!rename || !name.trim()) return; setRenaming(true); try { await workspace.rename(rename.id, name.trim()); setRename(null); } catch (error) { setRenameError(errorText(error)); } finally { setRenaming(false); } }}>
       <label className="rename-label" htmlFor="conversation-name">会话名称</label><Input id="conversation-name" value={name} maxLength={80} onChange={event => setName(event.target.value)} disabled={renaming} />

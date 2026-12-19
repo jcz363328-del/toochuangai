@@ -1,0 +1,166 @@
+"""Authenticated workbench endpoints. Never accept a client-supplied identity or data scope."""
+
+from io import BytesIO
+
+from flask import current_app, jsonify, request, send_file
+
+from department_permissions import require_permission
+from secret_settings import env
+
+from . import research_people as people
+from .research_workbench import (
+    Problem,
+    actor,
+    advance,
+    iso,
+    ledger,
+    project,
+    submit,
+    text,
+    transaction,
+)
+
+
+def overview(db, who):
+    tags = people.dictionary(db)
+    return {
+        "operator": who.operator,
+        "departments": sorted(who.departments),
+        "full": who.full,
+        "notifications": bool(env("RESEARCH_NOTICE_CHAT_ID")),
+        "projects": ledger(db, who),
+        "tags": [v for v in tags.values() if not v["is_private"] or who.operator],
+    }
+
+
+def study(db, who, pid):
+    row = project(db, who, pid)
+    if not who.operator:
+        row.pop("source_url")
+        row.pop("file_name")
+    history = db.all(
+        """SELECT TOP (40) received_count,valid_count,event_type,recorded_at,note
+                        FROM dbo.research_progress WHERE project_id=%s ORDER BY id DESC""",
+        pid,
+    )
+    metrics = db.one(
+        """SELECT COUNT(*) imported,COUNT(DISTINCT user_id) users,
+             COUNT(CASE WHEN match_status='anonymous' THEN 1 END) anonymous,
+             COUNT(CASE WHEN match_status='conflict' OR pending_count>0 THEN 1 END) pending
+             FROM dbo.research_responses WHERE project_id=%s""",
+        pid,
+    )
+    if not who.operator:
+        metrics.pop("pending")
+    return {
+        "project": iso(row),
+        "history": [iso(x) for x in history],
+        "metrics": metrics,
+        "stats": people.distributions(db, pid, people.dictionary(db)),
+    }
+
+
+def attachment(db, who, pid):
+    who.require_operator()
+    row = project(db, who, pid)
+    if not row["file_name"]:
+        raise Problem("没有附件", 404)
+    data = db.one("SELECT file_cipher FROM dbo.research_projects WHERE id=%s", pid)
+    result = send_file(
+        BytesIO(db.open(data["file_cipher"], raw=True)),
+        mimetype="application/octet-stream",
+        as_attachment=True,
+        download_name=row["file_name"],
+        conditional=False,
+    )
+    result.headers["X-Content-Type-Options"] = "nosniff"
+    result.headers["Content-Security-Policy"] = "sandbox"
+    return result
+
+
+def parse_notes(db, who, data):
+    who.require_operator()
+    import re
+
+    tags = people.dictionary(db)
+    labels = people.mapping(tags)
+    fields, missing = {}, []
+    for line in re.split(r"[\n；;]", text(data.get("notes"), 8000, True)):
+        if not line.strip():
+            continue
+        parts = re.split(r"[:：=]", line, maxsplit=1)
+        key = labels.get(people.norm(parts[0]))
+        if len(parts) != 2 or not key or key == "A" or key in fields:
+            missing.append(line)
+        else:
+            fields[key] = parts[1].strip()
+    return {"fields": fields, "unmapped": missing}
+
+
+def execute(action, writing):
+    try:
+        who = actor()
+        if not who.departments and not who.admin:
+            raise Problem("未匹配到允许访问的飞书部门，请联系流程与AI部核对", 403)
+        if writing and (request.content_length or 0) > 14 * 1024 * 1024:
+            raise Problem("请求过大", 413)
+        data = (
+            (request.get_json(silent=True) if request.is_json else request.form) if writing else request.args
+        )
+        if not hasattr(data, "get"):
+            raise Problem("请求格式无效")
+        pid = data.get("id")
+        reads = {
+            "overview": lambda db: overview(db, who),
+            "project": lambda db: study(db, who, pid),
+            "file": lambda db: attachment(db, who, pid),
+            "person": lambda db: people.detail(db, who, text(pid, 32, True)),
+            "pending": lambda db: people.pending(db, who, pid),
+            "candidates": lambda db: people.recruitment(db, who, data),
+        }
+        writes = {
+            "people": lambda db: people.people(db, who, data),
+            "submit": lambda db: submit(db, who, data, request.files.get("file")),
+            "similar": lambda db: ledger(db, who),
+            "progress": lambda db: advance(db, who, data),
+            "tag": lambda db: people.save_tag(db, who, data),
+            "parse": lambda db: parse_notes(db, who, data),
+            "save": lambda db: people.save_user(db, who, data),
+            "merge": lambda db: people.merge(db, who, data),
+            "import-users": lambda db: people.ingest(db, who, request.files.get("file"), data, True),
+            "import-results": lambda db: people.ingest(db, who, request.files.get("file"), data),
+            "confirm": lambda db: people.confirm(db, who, data),
+            "invited": lambda db: people.recruitment(db, who, data, record=True),
+        }
+        handler = (writes if writing else reads).get(action)
+        if not handler:
+            raise Problem("操作不存在", 404)
+        with transaction() as db:
+            result = handler(db)
+        if action == "similar":
+            from .research_insights import recommend
+
+            result = recommend(result, text(data.get("question"), 5000, True))
+        response = jsonify(result) if isinstance(result, dict) else result
+    except Problem as exc:
+        response = jsonify(message=str(exc), **exc.data)
+        response.status_code = exc.status
+    except Exception as exc:
+        current_app.logger.error("Workbench %s unavailable (%s)", action, type(exc).__name__)
+        response = jsonify(message="操作未完成，请检查文件格式、数据库连接和用研密钥后重试")
+        response.status_code = 503
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def register(bp, protect):
+    @bp.get("/api/ai/user-research/workbench/<action>")
+    @require_permission("user_research")
+    def workbench_read(action):
+        return execute(action, False)
+
+    @bp.post("/api/ai/user-research/workbench/<action>")
+    @require_permission("user_research")
+    @protect
+    def workbench_write(action):
+        return execute(action, True)

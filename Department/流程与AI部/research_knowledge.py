@@ -409,6 +409,8 @@ SYSTEM_PROMPT = """你是图创的用户研究分析师。只能依据给定的�
 区分问卷题目/研究目标与真实用户回答；进行中、排队中、已暂停的项目不能被描述为完成的研究。
 检索片段只是部分证据，不能据此推算全体用户占比、频次、样本量或显著性。只有标明“全表统计”的数字可按其口径引用；多选之和可超过有效回答记录数。
 输入 statistics 为后端核对的完整题目统计。有相关统计时，至少一条发现给出具体选项、数量/该题有效回答数、占比，并明确单选或多选。
+标记为“可见档案”的汇总按档案去重，以有值档案为分母。标记为“已导入答卷”的汇总可包含匿名答卷，不能当作去重用户。小样本选项已隐藏，严禁推算隐藏内容。
+优先说明能支持什么业务判断、证据适用人群和局限。区分偏好、意向与实际行为，若依据不足，在 gaps 列出缺少的信息、建议补问内容及适合的人群，避免重复提问。
 数字仅能使用 statistics 中的原始数量和一位小数占比，不自行合并不同题目或问卷，不使用“人/受访者人数”，统一称“回答记录/条”。不能夸大小样本的代表性。
 描述占比时限定为“本题有效回答中”，不能据选项排名声称市场优势、总体偏好、统计显著性或高可信度。同一个统计结论不要换几种说法重复列出。
 带统计数字的发现或建议须填写 statistic_ids（如 S1）和该统计的 evidence_id；未给统计的定性结论 statistic_ids 留空。不要在 text 内写 S1 等编号。
@@ -422,15 +424,28 @@ text 内不要写 E1 等证据编号，编号仅写进 evidence_ids。少量反�
 findings 最多5条，actions 最多3条，gaps 最多3条。每条100字以内。"""
 
 
-def analyze(store, question, complete, *, kind="", source_ids=None):
+def analyze(store, question, complete, *, kind="", source_ids=None, supplement=None):
     from .research_statistics import select_statistics, verified_numeric_claim
 
     evidence = store.retrieve(question, kind=kind, source_ids=source_ids)
-    if not evidence:
+    extra, numbers = [], []
+    unavailable = False
+    if supplement and not source_ids:
+        try:
+            extra, numbers = supplement(question, kind)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Research workbench unavailable: %s", type(exc).__name__)
+            unavailable = True
+    if not evidence and not extra and not numbers:
         return {"mode": "no_evidence", "findings": [], "actions": [], "sources": [], "statistics": [],
                 "coverage": {"sources": 0, "passages": 0},
-                "gaps": ["当前资料没有检索到足够相关的原文。请补充资料，或换成更具体的产品、用户和使用场景。"]}
+                "gaps": ["工作台数据暂不可用，现有资料未找到相关原文。" if unavailable else
+                         "当前资料没有检索到足够相关的原文。请补充资料，或换成更具体的产品、用户和使用场景。"]}
     statistics = select_statistics(store, question, evidence)
+    for item in extra:
+        evidence.append(dict(item, evidence_id=f"E{len(evidence)+1}"))
+    for stat in numbers:
+        statistics.append(dict(stat, statistic_id=f"S{len(statistics)+1}"))
     # Complete distributions may span retrieval chunks. Give each one an explicit evidence entry.
     for stat in statistics:
         stat["evidence_id"] = f"E{len(evidence) + 1}"
@@ -481,4 +496,6 @@ def analyze(store, question, complete, *, kind="", source_ids=None):
         logging.getLogger(__name__).warning("Research analysis fallback: %s", type(exc).__name__)
         base.update(mode="evidence_only", findings=[], actions=[],
                     gaps=["本次 AI 分析未完成，以下是检索到的真实原文，可以重试分析。"])
+    if unavailable:
+        base["gaps"].append("本次未能读取工作台项目及画像，仅分析原资料库。")
     return base

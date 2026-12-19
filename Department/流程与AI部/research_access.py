@@ -199,6 +199,9 @@ class ScopedResearchStore:
         self.groups = self.policy.source_groups()
 
     def can_read(self, source_id):
+        if isinstance(source_id, str) and source_id.startswith("wb:"):
+            from .research_insights import allowed
+            return allowed(source_id)
         group = self.groups.get(source_id, {}).get("group", "UNCLASSIFIED")
         return RANK[self.principal["group"]] >= RANK.get(group, 2)
 
