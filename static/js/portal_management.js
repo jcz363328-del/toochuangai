@@ -32,12 +32,20 @@
         const options = {cache: 'no-store', credentials: 'same-origin'};
         if (body) Object.assign(options, {method: 'POST', body: JSON.stringify(body),
             headers: {'Content-Type': 'application/json', 'X-Permission-CSRF': root.dataset.token}});
-        let result;
+        let response, result;
         try {
-            const response = await fetch(url, options);
+            response = await fetch(url, options);
+        } catch (_) {
+            throw new Error('无法连接主站，请检查网络后重试。');
+        }
+        try {
             result = await response.json();
-        } catch (_) { throw new Error('连接失败，请检查网络或重新登录后再试。'); }
-        if (!result.success) throw new Error(result.message || '操作失败，请刷新后重试。');
+        } catch (_) {
+            if (response.status === 404) throw new Error('主站未找到该接口（404），请确认主站已更新并重启后再刷新。');
+            if (response.status === 401 || response.redirected) throw new Error('登录状态已过期，请重新登录。');
+            throw new Error('主站返回异常（HTTP ' + response.status + '），请稍后刷新重试。');
+        }
+        if (!response.ok || !result?.success) throw new Error(result?.message || '操作失败，请刷新后重试。');
         return result;
     }
     function displayMember(value) {
@@ -102,7 +110,26 @@
     function includesQuery(values, q) {
         return !q || values.join(' ').toLowerCase().includes(q);
     }
+    function paginate(rows, emptyText = '没有符合条件的功能') {
+        $('pages').hidden = !rows.length;
+        if (!rows.length) {
+            $('content').replaceChildren(node('p', emptyText, 'empty'));
+            return [];
+        }
+        const pages = Math.ceil(rows.length / pageSize);
+        page = Math.min(page, pages);
+        const start = (page - 1) * pageSize;
+        const visible = rows.slice(start, start + pageSize);
+        $('range').textContent = '第 ' + (start + 1) + '–' + (start + visible.length) + ' 项，共 ' + rows.length + ' 项';
+        $('pageNumber').textContent = page + ' / ' + pages;
+        $('prev').disabled = page === 1;
+        $('next').disabled = page === pages;
+        return visible;
+    }
+    const records = createPortalRecords({$, node, button, notice, success, api, table, paginate,
+        firstPage: () => { page = 1; }});
     function render() {
+        if (records.has(tab)) return records.render();
         if (!data) return;
         $('people').hidden = tab !== 'people';
         $('filters').hidden = tab === 'people' && !person;
@@ -131,14 +158,8 @@
                 && includesQuery([p.name], q));
         }
         $('total').textContent = '共 ' + rows.length + ' 项';
-        if (!rows.length) {
-            $('content').replaceChildren(node('p', '没有符合条件的功能', 'empty'));
-            return;
-        }
-        const pages = Math.ceil(rows.length / pageSize);
-        page = Math.min(page, pages);
-        const start = (page - 1) * pageSize;
-        const visible = rows.slice(start, start + pageSize);
+        const visible = paginate(rows);
+        if (!visible.length) return;
         if (tab === 'rules') {
             table(['功能名称', '访问部门', '额外成员', '所在部门卡片', '状态', '操作'], [23, 23, 15, 20, 9, 10],
                 visible.map(r => {
@@ -165,11 +186,6 @@
                 visible.map(p => [feature(p.name, 'user-check'), status(p.has_permission, '已授权', '未授权'),
                     modes[p.override_state || 'default'], button('调整权限', () => edit('override', p))]));
         }
-        $('pages').hidden = false;
-        $('range').textContent = '第 ' + (start + 1) + '–' + (start + visible.length) + ' 项，共 ' + rows.length + ' 项';
-        $('pageNumber').textContent = page + ' / ' + pages;
-        $('prev').disabled = page === 1;
-        $('next').disabled = page === pages;
     }
     function resetFilters() {
         $('query').value = '';
@@ -233,6 +249,11 @@
         tab = key;
         for (const b of $('tabs').children) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
         notice('problem');
+        records.select(tab);
+        if (records.has(tab)) {
+            $('people').hidden = $('filters').hidden = true;
+            return;
+        }
         if (tab === 'people') recent();
         else resetFilters();
     }
@@ -257,7 +278,7 @@
             if (!data) $('content').replaceChildren(node('p', '无法读取权限设置，请点击右上角刷新。', 'empty'));
         } finally {
             $('refresh').disabled = false;
-            for (const b of $('tabs').children) b.disabled = !data;
+            for (const b of $('tabs').children) b.disabled = !data && !records.has(b.dataset.tab);
         }
     }
 
@@ -356,7 +377,7 @@
         $('impact').hidden = type === 'placement' || (!admin && entries.length < 2);
         $('impact').classList.toggle('sensitive', admin);
         $('impact').textContent = admin
-            ? '授予此权限后，成员也能管理权限、删除创新项目和切换测试身份。请保留自己的管理权限。'
+            ? '此权限可管理授权、计算机和参数，也可删除创新项目和切换测试身份。请保留自己的管理权限。'
             : '以下入口共用此权限，保存后将一起生效。' + entries.join('、');
         if (type === 'rule') {
             const all = isPublic(item.departments);
@@ -448,7 +469,7 @@
     $('prev').onclick = () => { page--; render(); };
     $('next').onclick = () => { page++; render(); };
     $('resetFilters').onclick = resetFilters;
-    $('refresh').onclick = load;
+    $('refresh').onclick = () => records.has(tab) ? records.refresh() : load();
     for (const b of $('tabs').children) b.onclick = () => selectTab(b.dataset.tab);
     $('recentButton').onclick = recent;
     $('findMember').onsubmit = e => {

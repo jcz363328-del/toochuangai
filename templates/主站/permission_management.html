@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>权限管理 - 图创AI系统</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal_management.css') }}?v=20261212-1">
-    <script defer src="{{ url_for('static', filename='js/portal_management.js') }}?v=20261212-1"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal_management.css') }}?v=20261219-1">
+    <script defer src="{{ url_for('static', filename='js/portal_records.js') }}?v=20261219-1"></script>
+    <script defer src="{{ url_for('static', filename='js/portal_management.js') }}?v=20261219-2"></script>
 </head>
 <body>
 <main id="portal" data-token="{{ session.get('permission_csrf', '') }}"
@@ -17,7 +18,7 @@
     </header>
     <div class="heading">
         <span class="emblem"><i class="fa-solid fa-user-shield"></i></span>
-        <div><h1>权限管理</h1><p>管理图创AI的功能访问范围和工作台卡片位置</p></div>
+        <div><h1>权限管理</h1><p>管理功能访问、部门卡片、店铺权限、计算机和参数</p></div>
         <button type="button" id="refresh" class="outline"><i class="fa-solid fa-rotate-right"></i>刷新</button>
     </div>
     <section class="panel" aria-label="权限概览">
@@ -25,8 +26,36 @@
             <button data-tab="rules" aria-pressed="true"><i class="fa-solid fa-shield-alt"></i>功能权限<span id="ruleCount"></span></button>
             <button data-tab="cards" aria-pressed="false"><i class="fa-solid fa-table-cells-large"></i>部门卡片<span id="cardCount"></span></button>
             <button data-tab="people" aria-pressed="false"><i class="fa-solid fa-user-gear"></i>个人权限</button>
+            <button data-tab="shops" aria-pressed="false"><i class="fa-solid fa-store"></i>店权限控制</button>
+            <button data-tab="computers" aria-pressed="false"><i class="fa-solid fa-desktop"></i>登记计算机</button>
+            <button data-tab="parameters" aria-pressed="false"><i class="fa-solid fa-sliders"></i>参数</button>
         </nav>
         <div class="notice" id="problem" role="alert" hidden></div>
+        <section id="recordTools" hidden>
+            <div class="record-bar">
+                <form id="recordQuery">
+                    <select id="lookupBy" aria-label="查询方式"></select>
+                    <label class="search"><i class="fa-solid fa-magnifying-glass"></i>
+                        <input type="search" id="lookup" aria-label="查询内容">
+                    </label>
+                    <button type="submit" class="outline" id="runQuery">查询</button>
+                    <button type="button" class="text" id="allRecords" hidden>查看全部</button>
+                </form>
+                <div id="shopTools" class="record-actions" hidden>
+                    <button class="primary" id="grantShops"><i class="fa-solid fa-plus"></i>添加权限</button>
+                    <button class="outline danger" id="revokeShops">批量删除</button>
+                </div>
+                <div id="computerTools" class="record-actions" hidden>
+                    <button class="outline" id="multipleDepartments">检查多部门员工</button>
+                    <button class="primary" id="addVirtual"><i class="fa-solid fa-plus"></i>新增虚拟电脑</button>
+                </div>
+                <button class="primary" id="addParameter" hidden><i class="fa-solid fa-plus"></i>新增参数</button>
+            </div>
+            <div id="recordSummary" role="status"></div>
+            <details id="shopResults" hidden open>
+                <summary></summary><div></div>
+            </details>
+        </section>
         <section id="people" hidden>
             <form id="findMember">
                 <label class="search"><i class="fa-solid fa-magnifying-glass"></i>
@@ -96,6 +125,25 @@
         </div>
         <div role="alert" class="notice" id="editError" hidden></div>
         <footer><button type="button" id="cancel" class="outline">取消</button><button id="save" class="primary" type="submit">保存设置</button></footer>
+    </form>
+</dialog>
+<dialog id="recordDialog" aria-labelledby="recordTitle">
+    <form id="recordForm" autocomplete="off">
+        <header><h2 id="recordTitle"></h2>
+            <button type="button" class="icon" id="recordClose" aria-label="关闭"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+        <div class="record-body">
+            <p id="recordHint" class="footnote" hidden></p>
+            <div id="recordFields"></div>
+            <label id="departmentConfirm" class="leader" hidden>
+                <input type="checkbox" id="allowDepartment"><span></span>
+            </label>
+        </div>
+        <div role="alert" class="notice" id="recordError" hidden></div>
+        <footer>
+            <button type="button" class="outline" id="recordCancel">取消</button>
+            <button class="primary" type="submit" id="recordSave">保存</button>
+        </footer>
     </form>
 </dialog>
 <div role="status" id="toast" hidden></div>

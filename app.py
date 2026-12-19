@@ -69,6 +69,7 @@ from Department.运营部.export_address import (
 import integrations.feishu.callback_routes as _feishu_callback_routes
 import core.permissions.admin_routes as _permission_admin_routes
 import core.permissions.portal_management as _portal_management
+import core.permissions.portal_records as _portal_records
 import shared_modules.reports.submission as _report_submission
 import shared_modules.reports.delivery as _report_delivery
 import shared_modules.reports.persistence as _report_persistence
@@ -6161,6 +6162,13 @@ def permission_management():
 @_portal_management.protected
 def portal_settings():
     return _portal_management.settings(permission_manager, dashboard_workspace_catalog)
+
+
+@app.route('/api/admin/portal_records/<section>', methods=['POST'])
+@require_permission('admin_functions')
+@_portal_management.protected
+def portal_records(section):
+    return jsonify(success=True, **_portal_records.execute(section, request.json))
 
 
 @app.route('/api/admin/permission_overview', methods=['GET'])

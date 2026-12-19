@@ -178,6 +178,75 @@ def check_mobile(page):
         page.locator('#cancel').click()
 
 
+def check_records(page):
+    """Check both new and original tabs in the same session, including mobile action hitboxes."""
+    rows = {
+        'shops': [dict(operator='王小明', shop=0, kind=1)],
+        'computers': [dict(id=2, user='陈乐', computer='PC_TEST_02', department='研发部', serial='123',
+                           email='chen@example.test', note='登记备注', left='N', version='c2')],
+        'parameters': [dict(id=3, name='运营部_发货通知', value='test@example.test', note='提醒', version='p3')],
+    }
+
+    def respond(route):
+        request = route.request
+        assert request.method == 'POST' and request.headers['x-permission-csrf'] == TOKEN
+        key = urlsplit(request.url).path.split('/')[-1]
+        body = request.post_data_json
+        if body['action'] == 'list':
+            return route.fulfill(json=dict(success=True, rows=rows[key], version='shop-version'))
+        if key == 'shops':
+            assert body == dict(action='add', operator='王小明', shops='0，2', kind='1')
+            rows[key].append(dict(operator='王小明', shop=2, kind=1))
+            return route.fulfill(json=dict(success=True, changed=1, results=[
+                dict(shop=0, result='已存在'), dict(shop=2, result='已添加')]))
+        if key == 'computers':
+            assert body == dict(action='last_used', id=2)
+            return route.fulfill(json=dict(success=True, last_used='2026-12-19 09:30:00'))
+        assert body == dict(action='update', id=3, version='p3', value='<新版>', note='提醒')
+        rows[key][0]['value'] = body['value']
+        return route.fulfill(json=dict(success=True, id=3))
+
+    page.route(ORIGIN + '/api/admin/portal_records/*', respond)
+    page.set_viewport_size(dict(width=1366, height=900))
+    # A running older backend can serve the new template before its routes are loaded.
+    page.route(ORIGIN + '/api/admin/portal_records/shops',
+               lambda route: route.fulfill(status=404, content_type='text/html', body='Not Found'), times=1)
+    page.locator('[data-tab=shops]').click()
+    expect(page.locator('#problem')).to_contain_text('未找到该接口（404）')
+    page.locator('#refresh').click()
+    expect(page.locator('#problem')).to_be_hidden()
+    page.get_by_role('button', name='王小明', exact=True).click()
+    expect(page.locator('#recordSummary')).to_contain_text('运营 · 王小明')
+    page.locator('#grantShops').click()
+    page.locator('[name=shops]').fill('0，2')
+    page.locator('[name=kind]').select_option('1')
+    page.locator('#recordSave').click()
+    expect(page.locator('#shopResults')).to_contain_text('已存在')
+    expect(page.locator('#shopResults')).to_contain_text('已添加')
+    expect(page.locator('tbody tr')).to_have_count(2)
+    page.set_viewport_size(dict(width=390, height=844))
+    page.locator('#recordSummary .danger').click()
+    expect(page.locator('#recordHint')).to_contain_text('共 2 条记录')
+    page.locator('#recordCancel').click()
+    page.locator('[data-tab=computers]').click()
+    page.get_by_role('button', name='PC_TEST_02').click()
+    expect(page.locator('#recordHint')).to_contain_text('2026-12-19 09:30:00')
+    page.locator('#recordCancel').click()
+    page.locator('tbody .action').click()
+    expect(page.locator('[name=serial]')).to_have_value('C123')
+    expect(page.locator('#recordSave')).to_be_in_viewport()
+    page.locator('#recordCancel').click()
+    page.locator('[data-tab=parameters]').click()
+    page.get_by_role('button', name='运营部_发货通知').click()
+    page.locator('[name=value]').fill('<新版>')
+    page.locator('#recordSave').click()
+    expect(page.locator('tbody')).to_contain_text('<新版>')
+    for selector in ('html', '#tabs', '#content', '.record-bar'):
+        assert page.locator(selector).evaluate('el => el.scrollWidth <= el.clientWidth + 1'), selector
+    page.locator('[data-tab=rules]').click()
+    expect(page.locator('tbody')).to_contain_text('差评分析系统')
+
+
 def main():
     mock = MockPortal()
     errors = []
@@ -192,9 +261,10 @@ def main():
         check_cards(page, mock)
         check_person(page, mock)
         check_mobile(page)
+        check_records(page)
         assert not errors, errors
         browser.close()
-    print(f'权限管理桌面和手机测试通过，共模拟 {len(mock.writes)} 次保存，未连接数据库。')
+    print('权限管理六个选项卡的桌面和手机测试通过，未连接数据库。')
 
 
 if __name__ == '__main__':

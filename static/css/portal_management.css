@@ -22,7 +22,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .emblem,.feature-icon{flex:none;display:grid;place-items:center;background:var(--pale);color:#4863d6;border-radius:10px;width:34px;height:34px}
 .emblem{width:50px;height:50px;font-size:21px;border-radius:14px;background:#e5ecff}
 h1{font-size:25px;line-height:1.4;letter-spacing:.5px}
-.heading p,.edit-body p,.note,#total,#pages,.empty,.defaults{color:var(--muted);font-size:13px}
+.heading p,.edit-body p,.record-body p,.note,#total,#pages,.empty,.defaults{color:var(--muted);font-size:13px}
 .heading p{margin-top:4px}
 .heading button,#total{margin-left:auto}
 .outline,#pages button{border:1px solid #d8e0ec;background:white}
@@ -76,13 +76,13 @@ tbody tr:hover{background:#fafbff}
 dialog{padding:0;border:0;border-radius:18px;width:min(540px,94vw);max-width:none;max-height:none;background:white;color:var(--ink);box-shadow:0 26px 76px #12284938}
 body:has(dialog[open]){overflow:hidden}
 dialog::backdrop{background:#14244159;backdrop-filter:blur(2px)}
-#editForm{display:flex;flex-direction:column;max-height:90vh;max-height:90dvh}
+#editForm,#recordForm{display:flex;flex-direction:column;max-height:90vh;max-height:90dvh}
 dialog header,dialog footer{padding:18px 24px;flex:none}
 dialog header{border-bottom:1px solid var(--line)}
 #editType{font-size:12px;font-weight:600;color:var(--accent)}
 h2{font-size:19px;line-height:1.4;overflow-wrap:anywhere;margin-top:4px}
 .icon{padding:0;height:32px;width:32px;font-size:18px;color:var(--muted);flex:none}
-.edit-body{min-height:0;overflow-y:auto;padding:20px 24px;overscroll-behavior:contain}
+.edit-body,.record-body{min-height:0;overflow-y:auto;padding:20px 24px;overscroll-behavior:contain}
 #impact{overflow-wrap:anywhere;margin:0 0 14px}
 .edit-body #impact.sensitive{background:#fff4e9;color:#954316}
 fieldset,#customAccess section,.leader{margin-top:18px}
@@ -113,9 +113,39 @@ input[type=checkbox]:not([role=switch]),input[type=radio]{height:15px;width:15px
 .footnote{background:#f5f8fd;border-radius:9px;padding:12px 14px;margin-top:18px}
 .notice{padding:10px 14px;background:#fff4e9;color:#954316;font-size:13px;margin:12px 24px;border-radius:8px}
 #disableHint{margin:10px 0 0}
-#editError{margin-block:0 10px}
+#editError,#recordError{margin-block:0 10px}
 dialog footer{border-top:1px solid var(--line);justify-content:flex-end}
 #toast{position:fixed;top:22px;left:50%;transform:translateX(-50%);background:#17365a;color:white;padding:12px 22px;border-radius:10px;box-shadow:0 8px 26px #26344925;max-width:92%;z-index:10}
+.record-bar,#recordQuery,.record-actions,#recordSummary,.row-actions,#shopResults div{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.record-bar{justify-content:space-between;gap:14px;padding:18px 24px 12px}
+#recordQuery{flex:1;min-width:0}
+#recordQuery select{min-width:106px}
+#recordQuery .search{flex:1;min-width:150px;max-width:350px}
+#recordSummary{padding:0 24px 16px;font-size:13px;overflow-wrap:anywhere}
+#recordSummary:empty{display:none}
+#recordSummary .tag[aria-pressed=true]{color:var(--accent);background:var(--pale);font-weight:600}
+#recordSummary .danger{margin-left:auto}
+.danger{color:#b3373f}
+.danger:hover:not(:disabled){background:#fff1f1;color:#a4212f}
+.destructive{background:#bc3440}
+.destructive:hover:not(:disabled){background:#a12131}
+.row-actions{justify-content:flex-end;gap:4px}
+.record-link{white-space:normal;overflow-wrap:anywhere;max-width:100%;color:var(--accent);font-weight:600;padding:0;text-align:left}
+.record-link:hover:not(:disabled){background:transparent;text-decoration:underline}
+.record-detail{min-width:0;overflow-wrap:anywhere}
+.record-detail small{display:block;margin-top:3px;font-size:12px;white-space:pre-line}
+.record-value{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#shopResults{margin:0 24px 18px;padding:10px 14px;background:#f6f9ff;border:1px solid var(--line);border-radius:10px;font-size:13px}
+#shopResults summary{cursor:pointer;font-weight:600}
+#shopResults div{max-height:155px;overflow:auto;margin-top:10px;gap:6px}
+#shopResults .tag{background:white;border:1px solid var(--line)}
+#recordFields{display:grid;gap:14px}
+#recordFields label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
+#recordFields .picker-input{font-weight:400;color:var(--ink)}
+#recordFields textarea{height:auto;resize:vertical;min-height:60px;font:inherit;font-weight:400;padding:9px 12px}
+#recordHint{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--ink)}
+#recordHint:not([hidden])+#recordFields:not(:empty){margin-top:16px}
+#departmentConfirm{color:#954316}
 @media(max-width:950px){
     #portal{width:96%}
     th,td{padding-inline:8px}
@@ -124,6 +154,11 @@ dialog footer{border-top:1px solid var(--line);justify-content:flex-end}
     .search{flex:1;min-width:190px}
     select{min-width:116px;max-width:170px}
     .action{padding:6px 9px}
+    nav{gap:12px;justify-content:space-between;padding:0 15px}
+    nav button{gap:5px;font-size:13px}
+    .record-bar{padding:15px}
+    #recordSummary{padding:0 15px 15px}
+    .row-actions button{padding-inline:6px}
 }
 @media(max-width:740px){
     #portal{width:100%;padding:12px}
@@ -132,10 +167,24 @@ dialog footer{border-top:1px solid var(--line);justify-content:flex-end}
     .heading h1{font-size:21px}
     .heading button{padding:8px 10px}
     .emblem{display:none}
-    nav{padding:0 12px;justify-content:space-between;gap:6px}
-    nav button{font-size:13px;gap:3px;padding:14px 0}
+    nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px;gap:3px}
+    nav button{font-size:13px;gap:3px;padding:10px 0;border-radius:7px}
+    nav button[aria-pressed=true]{background:var(--pale)}
+    nav button[aria-pressed=true]::after{display:none}
     nav button i{display:none!important}
     nav span{padding:1px 5px;font-size:11px}
+    .record-bar{padding:12px;gap:10px}
+    #recordQuery{flex:1 0 100%;gap:6px}
+    #recordQuery .search{min-width:86px;max-width:none;padding-inline:9px;gap:5px}
+    #recordQuery select{min-width:0;flex:0 0 82px}
+    #runQuery{padding-inline:10px}
+    #recordSummary{padding:2px 12px 12px;gap:6px}
+    #recordSummary strong{width:100%}
+    #recordSummary .danger{margin-left:0}
+    #shopResults{margin:0 12px 12px}
+    .record-actions{gap:6px}
+    .record-actions button{padding-inline:9px}
+    #recordFields select{max-width:none}
     .filters,#findMember{padding:12px;gap:8px}
     .filters .search{min-width:100%}
     select{flex:1 1 30%;min-width:0;max-width:none;padding-inline:6px}
@@ -148,10 +197,12 @@ dialog footer{border-top:1px solid var(--line);justify-content:flex-end}
     tr{position:relative;padding:14px;border-top:1px solid var(--line)}
     td,td:first-child,td:last-child{border:none;padding:4px 0;text-align:left;display:flex;align-items:center;gap:10px}
     td:first-child{padding-right:88px;min-height:34px;margin-bottom:4px}
+    #recordTools:not([hidden])~#content td:first-child{padding-right:102px}
     td:not(:first-child):not(.cell-action)::before{content:attr(data-label);color:var(--muted);flex:0 0 65px;font-size:12px}
-    td.cell-action{position:absolute;top:14px;right:12px}
+    td.cell-action{position:absolute;top:14px;right:12px;width:auto!important}
+    #recordTools:not([hidden])~#content td[data-label="店铺"]::before{content:"店铺";color:var(--muted);font-size:12px}
     .action{font-size:12px}
-    #pages,dialog header,dialog footer,.edit-body{padding:14px 16px}
+    #pages,dialog header,dialog footer,.edit-body,.record-body{padding:14px 16px}
     .defaults{flex-wrap:wrap;gap:2px}
     .segments label{font-size:12px;padding:8px;gap:5px}
     .notice{margin:10px 12px}
