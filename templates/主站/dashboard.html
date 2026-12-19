@@ -4,6 +4,27 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>图创AI系统 - 主控制台</title>
+    {% if dashboard_deferred %}
+    {% set intro_logo = url_for('static', filename='branding/connection-logo-motion.svg') ~ '?v=20261219-lightning' %}
+    <style>html.intro-pending, html.intro-pending body { background: #070b1c; }</style>
+    <script>
+        // Start both assets before blocking stylesheets, only on the first visit in this tab.
+        const dashboardIntroEffect = (() => {
+            if (!window.HTMLDialogElement?.prototype.showModal || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            try {
+                if (sessionStorage.getItem('tc:dashboard-intro')) return;
+                sessionStorage.setItem('tc:dashboard-intro', '1');
+            } catch (_) { /* Embedded browsers can restrict session storage. */ }
+            document.documentElement.classList.add('intro-pending');
+            const image = document.createElement('link');
+            image.rel = 'preload';
+            image.as = 'image';
+            image.href = {{ intro_logo|tojson }};
+            document.head.append(image);
+            return import({{ url_for('static', filename='js/dashboard_lightning.js')|tojson }} + '?v=20261219').catch(() => null);
+        })();
+    </script>
+    {% endif %}
     <link href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}" rel="preload" as="style" onload="this.onload=null;this.rel='stylesheet'">
     <style>
         * { box-sizing: border-box; }

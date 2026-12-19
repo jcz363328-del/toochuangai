@@ -1,12 +1,14 @@
-{# Only the initial shell plays the animation. Keep the first paint independent of workspace scripts. #}
+{# Only the initial shell plays the intro. The authorized workspace renders underneath it. #}
 <style>
-    /* Keep the workspace's reserved scrollbar space in place throughout the fade. */
-    html:has(#dashboardIntro[open]) { overflow: hidden; background-color: #000; }
-    html:has(#dashboardIntro[open].is-leaving) {
-        background-color: #f7f9fc;
-        transition: background-color 260ms ease-out;
+    html:has(#dashboardIntro[open]) { overflow: hidden; background-color: #070b1c; }
+    /* Draw all the way to the right edge, then reserve the workspace scrollbar before the fade. */
+    html:has(#dashboardIntro[open]:not(.is-leaving)) { scrollbar-gutter: auto; }
+    html:has(#dashboardIntro.is-leaving) {
+        background-color: #f6f8fc;
+        transition: background-color 250ms ease-in-out 135ms;
     }
     #dashboardIntro {
+        --mark-size: min(56vw, 45vh, max(21vw, 34vh), 480px);
         display: none;
         position: fixed;
         inset: 0;
@@ -19,73 +21,129 @@
         border: 0;
         outline: 0;
         overflow: hidden;
-        background: #000;
         color: #ddd;
-        transition: opacity 260ms ease-out;
+        background:
+            radial-gradient(ellipse 32% 55% at 39% 55%, #4941ed42, transparent),
+            radial-gradient(ellipse 29% 54% at 61% 44%, #de659628, transparent),
+            radial-gradient(ellipse 60% 95% at 50% 49%, #1d254f, #101630 51%, #090e20);
     }
     #dashboardIntro[open] { display: grid; place-items: center; }
     #dashboardIntro::backdrop { background: transparent; }
-    #dashboardIntro img { width: min(80vw, 58vh, 480px); aspect-ratio: 1; }
+    #dashboardIntro::before, #dashboardIntro::after, #dashboardIntro canvas, #dashboardIntro .intro-glow {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+    }
+    #dashboardIntro::before {
+        background: radial-gradient(ellipse 57% 77% at center, #131634, #080c20 47%, #030615);
+    }
+    #dashboardIntro.is-playing::before { opacity: 0; transition: opacity 820ms ease-in-out 400ms; }
+    #dashboardIntro canvas { width: 100%; height: 100%; z-index: 1; mix-blend-mode: screen; }
+    #dashboardIntro img {
+        position: relative;
+        z-index: 1;
+        width: var(--mark-size);
+        aspect-ratio: 1;
+        transform: scale(.968);
+    }
+    #dashboardIntro.is-playing img { transform: scale(1); transition: transform 440ms ease-out 400ms; }
+    #dashboardIntro .intro-glow {
+        opacity: 0;
+        background: radial-gradient(ellipse 24% 44% at center, #f6db7480, #ffb8573d 24%, #ff934214 52%, transparent 96%);
+    }
+    #dashboardIntro.is-playing .intro-glow { animation: intro-charge 455ms 1185ms ease-in-out forwards; }
+    @keyframes intro-charge {
+        0% { opacity: 0; transform: scale(.64); }
+        45% { opacity: 1; transform: scale(1.07); }
+        100% { opacity: .54; transform: scale(1.07); }
+    }
     #dashboardIntro .intro-status {
         position: absolute;
-        top: calc(50% + min(40vw, 29vh, 240px));
+        top: calc(50% + var(--mark-size) / 2 + 12px);
         font-size: 14px;
         letter-spacing: .08em;
     }
-    #dashboardIntro.is-leaving { opacity: 0; }
+    /* Retire the mark before the cards show through. */
+    #dashboardIntro::after {
+        inset: -35% -10%;
+        opacity: 0;
+        transform: scale(.16);
+        background: radial-gradient(ellipse 46% 46% at center, #f1f5ff, #d7e5ff 28%, #9faeff 50%, #818bfc80 74%, transparent 98%);
+    }
+    #dashboardIntro.is-leaving::after { opacity: 1; transform: scale(2.04); transition: opacity 295ms ease-in-out, transform 370ms ease-in-out; }
+    #dashboardIntro.is-leaving img { opacity: 0; transform: scale(.88); transition: opacity 130ms 20ms ease-in-out, transform 130ms 20ms ease-in-out; }
+    #dashboardIntro.is-leaving { opacity: 0; transition: opacity 250ms ease-in-out 150ms; }
 </style>
 <dialog id="dashboardIntro" aria-label="图创 AI 正在启动，点击或按 Esc 跳过">
+    <div class="intro-glow"></div>
     <img alt="" draggable="false" fetchpriority="high">
+    <canvas aria-hidden="true"></canvas>
     <span class="intro-status" role="status" hidden>正在加载工作台…</span>
 </dialog>
 <script>
 (() => {
+    if (!dashboardIntroEffect) return;
     const intro = document.getElementById('dashboardIntro');
-    const seenKey = 'tc:dashboard-intro';
-    if (!intro.showModal || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    try {
-        if (sessionStorage.getItem(seenKey)) return;
-        sessionStorage.setItem(seenKey, '1');
-    } catch (_) { /* Storage can be unavailable in an embedded browser. */ }
-
     const logo = intro.querySelector('img');
-    let workspaceReady = false;
-    let animationDone = false;
-    let animationTimer;
-    function dismiss() {
-        if (!intro.open || intro.classList.contains('is-leaving')) return;
-        clearTimeout(loadTimer);
-        clearTimeout(animationTimer);
+    const status = intro.querySelector('.intro-status');
+    const listeners = new AbortController();
+    const once = {once: true, signal: listeners.signal};
+    let ready = false;
+    let finished = false;
+    let stopLightning;
+    let timer;
+
+    function close() {
+        clearTimeout(timer);
         clearTimeout(watchdog);
-        intro.classList.add('is-leaving');
-        setTimeout(() => intro.close(), 280);
+        listeners.abort();
+        stopLightning?.();
+        intro.close();
+        intro.remove();
     }
 
-    // A slow image or a stalled request must never hide the normal loading or recovery UI.
-    const loadTimer = setTimeout(dismiss, 1500);
-    const watchdog = setTimeout(dismiss, 8000);
-    logo.addEventListener('error', dismiss);
-    logo.addEventListener('load', () => {
-        clearTimeout(loadTimer);
-        if (!intro.open || intro.classList.contains('is-leaving')) return;
-        // SMIL runs inside the image. The last highlight ends at 2.61s.
-        animationTimer = setTimeout(() => {
-            animationDone = true;
-            if (workspaceReady) dismiss();
-            else intro.querySelector('.intro-status').hidden = false;
-        }, 2610);
-    });
+    function reveal() {
+        if (!finished) return;
+        if (!ready) {
+            status.hidden = false;
+            return;
+        }
+        status.hidden = true;
+        intro.classList.add('is-leaving');
+        timer = setTimeout(close, 400);
+    }
+
+    // A delayed asset or stalled request must never cover login or retry controls.
+    const watchdog = setTimeout(close, 8000);
+    timer = setTimeout(close, 1500);
     window.addEventListener('dashboard:content-ready', () => {
-        workspaceReady = true;
-        if (animationDone) dismiss();
-    }, {once: true});
-    window.addEventListener('dashboard:bootstrap-error', dismiss, {once: true});
-    intro.addEventListener('click', dismiss);
+        ready = true;
+        reveal();
+    }, once);
+    window.addEventListener('dashboard:bootstrap-error', close, once);
+    intro.addEventListener('click', close, once);
     intro.addEventListener('cancel', event => {
         event.preventDefault();
-        dismiss();
-    });
+        close();
+    }, once);
+    logo.addEventListener('error', close, once);
     intro.showModal();
-    logo.src = {{ url_for('static', filename='branding/connection-logo-motion.svg')|tojson }};
+    document.documentElement.classList.remove('intro-pending');
+    dashboardIntroEffect.then(effect => {
+        if (!intro.open) return;
+        if (!effect) return close();
+        logo.addEventListener('load', () => {
+            clearTimeout(timer);
+            intro.classList.add('is-playing');
+            // The SVG receives the six strikes at 414–549 ms and settles at 1.8 s.
+            timer = setTimeout(() => {
+                finished = true;
+                reveal();
+            }, 1800);
+            stopLightning = effect.playLightning(intro.querySelector('canvas'), logo);
+        }, once);
+        logo.src = {{ intro_logo|tojson }};
+    });
 })();
 </script>

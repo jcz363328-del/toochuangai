@@ -13,18 +13,26 @@ const assert = require('node:assert/strict');
     const results = [];
     try {
         assert.ok(!full.includes('id="dashboardIntro"'), 'The authorized fragment must not replay the intro');
-        for (const scenario of ['first-open', 'slow-bootstrap', 'retry', 'expired-login', 'reduced-motion', 'missing-logo', 'skip', 'return-desktop', 'return-mobile']) {
+        for (const scenario of ['first-open', 'first-mobile', 'slow-bootstrap', 'retry', 'expired-login', 'reduced-motion', 'missing-logo', 'missing-lightning', 'skip', 'click-skip', 'return-desktop', 'return-mobile']) {
             const returning = scenario.startsWith('return-');
+            const firstOpen = scenario.startsWith('first-');
+            const mobile = scenario.endsWith('-mobile');
             let releaseBootstrap;
             const holdBootstrap = new Promise(resolve => { releaseBootstrap = resolve; });
             const page = await browser.newPage({
-                viewport: scenario === 'return-mobile' ? {width: 390, height: 844} : {width: 1916, height: 908},
+                viewport: mobile ? {width: 390, height: 844} : {width: 1916, height: 908},
                 reducedMotion: scenario === 'reduced-motion' ? 'reduce' : 'no-preference',
             });
             if (returning) await page.addInitScript(() => sessionStorage.setItem('tc:dashboard-intro', '1'));
+            if (firstOpen) await page.addInitScript(() => {
+                document.addEventListener('load', event => {
+                    if (event.target.matches?.('#dashboardIntro img')) window.introStart = performance.now();
+                }, true);
+            });
             let attempts = 0;
             let documents = 0;
             let logos = 0;
+            let effects = 0;
             const errors = [];
             page.on('pageerror', error => errors.push(error.message));
             page.on('request', request => { if (request.resourceType() === 'document') documents++; });
@@ -41,6 +49,10 @@ const assert = require('node:assert/strict');
                 }
                 if (url.pathname === '/api/dashboard/favorites/state') return route.fulfill({json: {success: true, state: {dashboard_favorites: [], dashboard_favorite_items: [], dashboard_hidden_default_favorites: []}}});
                 if (url.pathname.startsWith('/static/')) {
+                    if (url.pathname.endsWith('/dashboard_lightning.js')) {
+                        effects++;
+                        if (scenario === 'missing-lightning') return route.fulfill({status: 404, body: ''});
+                    }
                     if (url.pathname.endsWith('/connection-logo-motion.svg')) {
                         logos++;
                         if (scenario === 'missing-logo') return route.fulfill({status: 404, body: ''});
@@ -63,7 +75,8 @@ const assert = require('node:assert/strict');
                 await intro.waitFor();
                 await page.keyboard.press('Escape');
             }
-            if (!['first-open', 'slow-bootstrap'].includes(scenario)) {
+            if (scenario === 'click-skip') await intro.click({position: {x: 12, y: 12}});
+            if (!firstOpen && scenario !== 'slow-bootstrap') {
                 await intro.waitFor({state: 'hidden', timeout: 1200});
             }
             assert.equal(await page.locator('.side-nav').evaluate(el => getComputedStyle(el).position), 'fixed');
@@ -98,12 +111,28 @@ const assert = require('node:assert/strict');
                     assert.deepEqual(await geometry(), shellGeometry, 'Navigation, title and first card must stay in place');
                     assert.ok(await page.locator('.right-tools').isVisible());
                 }
-                if (scenario === 'first-open') {
+                if (firstOpen) {
                     assert.ok(await intro.isVisible(), 'Workspace must render during playback');
                     assert.equal(await brandImage(), 'none', 'Do not play the header animation behind the intro');
-                    await page.waitForFunction(() => document.querySelector('#dashboardIntro img').naturalWidth > 0);
-                    await intro.waitFor({state: 'hidden', timeout: 3800});
-                    assert.ok(Date.now() - started >= 2610, 'Let the SVG finish before revealing the workspace');
+                    await page.waitForFunction(() => performance.now() - window.introStart >= 630, null, {timeout: 2400});
+                    const connected = await intro.locator('canvas').evaluate(canvas => {
+                        const {width, height} = canvas;
+                        const logo = document.querySelector('#dashboardIntro img').getBoundingClientRect();
+                        const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+                        const lit = (x, y) => pixels[4 * (y * width + x) + 3] > 120;
+                        const edges = [0, height - 1].every(y => Array.from({length: width}, (_, x) => lit(x, y)).some(Boolean))
+                            && [0, width - 1].every(x => Array.from({length: height}, (_, y) => lit(x, y)).some(Boolean));
+                        const pins = [-1, 1].every(side => [-20.6, 0, 20.6].every(y => {
+                            const x = side * (y ? 77.5 : 75.2);
+                            return lit(Math.round(width * (0.5 + x * logo.width / 220 / canvas.clientWidth)),
+                                Math.round(height * (0.5 + y * logo.height / 220 / canvas.clientHeight)));
+                        }));
+                        return {edges, pins};
+                    }, undefined, {timeout: 1000});
+                    assert.deepEqual(connected, {edges: true, pins: true}, scenario);
+                    await intro.waitFor({state: 'hidden', timeout: 2400});
+                    const duration = await page.evaluate(() => performance.now() - window.introStart);
+                    assert.ok(duration >= 2150 && duration < 2700, `Expected a 2.2s intro, got ${duration}ms`);
                 }
                 await intro.waitFor({state: 'hidden', timeout: 1200});
                 assert.equal(await page.locator('.dashboard-loading').count(), 0);
@@ -113,12 +142,12 @@ const assert = require('node:assert/strict');
                 const logoFile = scenario === 'reduced-motion' ? 'ai-brain-chip-transparent.svg' : 'ai-brain-chip-motion-transparent.svg';
                 assert.ok((await brandImage()).includes('/static/branding/' + logoFile), scenario);
                 assert.equal(await page.locator('.side-nav').evaluate(el => getComputedStyle(el).position), 'fixed');
-                if (scenario === 'return-mobile') {
+                if (mobile) {
                     assert.equal(await page.locator('.side-nav').isVisible(), false);
                     await page.getByRole('button', {name: '展开导航'}).click();
                 }
                 await page.locator('[data-group="operations"]').click();
-                if (scenario === 'return-mobile') assert.equal(await page.locator('.side-nav').isVisible(), false);
+                if (mobile) assert.equal(await page.locator('.side-nav').isVisible(), false);
                 await page.locator('.workspace-card:not(.locked) .favorite-toggle').first().click();
                 await page.setViewportSize({width: 390, height: 844});
                 assert.ok(await page.locator('.workspace-card').first().isVisible());
@@ -126,11 +155,14 @@ const assert = require('node:assert/strict');
             assert.equal(documents, 1, 'Entry must hydrate without another document navigation');
             assert.equal(attempts, scenario === 'retry' ? 2 : 1);
             assert.equal(logos, returning || scenario === 'reduced-motion' ? 0 : 1);
+            assert.equal(effects, returning || scenario === 'reduced-motion' ? 0 : 1);
+            assert.equal(await page.locator('html.intro-pending').count(), 0);
             if (scenario === 'first-open') {
                 await page.reload({waitUntil: 'domcontentloaded'});
                 await cards.first().waitFor();
                 assert.equal(await intro.count(), 0);
                 assert.equal(logos, 1, 'Reload in the same tab must not request the animation again');
+                assert.equal(effects, 1);
                 assert.equal(attempts, 2, 'Permissions must still be loaded on reload');
             }
             assert.deepEqual(errors, []);
