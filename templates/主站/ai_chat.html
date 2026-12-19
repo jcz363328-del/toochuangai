@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>图创AI · DGX Spark</title>
+    <link rel="icon" href="{{ url_for('static', filename='branding/ai-brain-chip-transparent.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ai_chat.css') }}?v=20261218-markdown">
+    <script defer src="{{ url_for('static', filename='vendor/marked-17.0.6/marked.umd.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/ai_chat.js') }}?v=20261218-markdown"></script>
+</head>
+<body data-history-key="{{ history_key }}">
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-{{ name }}"/></svg>
+{%- endmacro %}
+<svg width="0" height="0" aria-hidden="true" class="symbols">
+    <defs>
+        <g id="icon-sidebar"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></g>
+        <path id="icon-plus" d="M12 5v14M5 12h14"/>
+        <g id="icon-search"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></g>
+        <g id="icon-book"><path d="M12 6q-4-3-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1Zm0 0v14"/></g>
+        <path id="icon-inbox" d="M6 4h12l4 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5L6 4Zm-4 10h6l1.5 2h5l1.5-2h6"/>
+        <path id="icon-back" d="m10 6-6 6 6 6M4 12h11q5 0 5-5V4"/>
+        <path id="icon-clip" d="m20 12-8.1 8.1a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7L9.3 17a2 2 0 0 1-2.8-2.8l7.9-7.9"/>
+        <g id="icon-chip"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></g>
+        <path id="icon-send" d="M12 20V4m-7 7 7-7 7 7"/>
+        <rect id="icon-stop" width="11" height="11" x="6.5" y="6.5" rx="2" fill="currentColor"/>
+        <path id="icon-write" d="m14 6 4 4M4 16 17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1Z"/>
+        <path id="icon-translate" d="M2 5h13M8 2v3m4 0c0 5-4 10-10 13M5 9q2 4 6 6m1 6 5-12 5 12m-8-4h6"/>
+        <g id="icon-chart"><path d="M4 3v16q0 1 1 1h16M9 15v-4m5 4V5m5 10V8"/></g>
+        <path id="icon-code" d="m7 6-5 6 5 6m10-12 5 6-5 6M14 3l-4 18"/>
+        <path id="icon-close" d="m6 6 12 12M6 18 18 6"/>
+        <path id="icon-message" d="M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 3V6q0-2 2-2Z"/>
+        <g id="icon-copy"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2"/></g>
+        <g id="icon-more" fill="currentColor"><circle cx="5" cy="12" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="19" cy="12" r=".9"/></g>
+        <path id="icon-trash" d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>
+        <path id="icon-check" d="m4 12 5 5L20 6"/>
+        <path id="icon-shield" d="M12 2 3.5 5.5v6c0 4.9 4.2 8.7 8.5 10.5 4.3-1.8 8.5-5.6 8.5-10.5v-6L12 2ZM8.5 12l2.5 2.5 5-5"/>
+        <g id="icon-info"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></g>
+    </defs>
+</svg>
+<div class="app">
+    <aside id="sidebar" aria-label="对话侧栏">
+        <div class="brand-row">
+            <img src="{{ url_for('static', filename='branding/ai-brain-chip-transparent.svg') }}" width="42" height="42" alt="">
+            图创AI
+            <button type="button" class="square" id="collapse" title="收起侧栏" aria-label="收起侧栏">{{ icon('sidebar') }}</button>
+        </div>
+        <nav aria-label="对话工具">
+            <button type="button" id="newChat">{{ icon('plus') }}新建对话</button>
+            <button type="button" id="findChat">{{ icon('search') }}搜索对话<kbd>Ctrl K</kbd></button>
+            <button type="button" id="prompts">{{ icon('book') }}提示词库</button>
+        </nav>
+        <h2>最近对话</h2>
+        <div class="history">
+            <div class="no-history" id="noHistory">{{ icon('inbox') }}暂无对话记录</div>
+            <div id="threads"></div>
+        </div>
+        <div class="account"><span class="avatar">{{ display_name[0] }}</span><span>{{ display_name }}</span></div>
+    </aside>
+    <div id="scrim" aria-hidden="true"></div>
+    <main>
+        <header>
+            <button type="button" id="expand" class="square" aria-controls="sidebar" title="展开侧栏" aria-label="展开侧栏">{{ icon('sidebar') }}</button>
+            <span id="currentTitle">新对话</span>
+            <button id="connection" type="button" data-state="checking" title="重新检测模型服务">
+                <i></i><b>DGX Spark</b><span aria-live="polite">检测中</span>
+            </button>
+            <a class="return" href="{{ url_for('dashboard') }}" aria-label="返回工作台">{{ icon('back') }}<span>返回工作台</span></a>
+        </header>
+        <div class="stage">
+            <section id="welcome" aria-labelledby="greeting">
+                {% include '主站/_chat_flight.html' %}
+                <h1 id="greeting">今天想聊点什么？</h1>
+                <p>{{ icon('chip') }}<strong>NVIDIA DGX Spark</strong><span>内部部署</span></p>
+            </section>
+            <section id="conversation" aria-label="对话内容" tabindex="0" hidden>
+                <div id="messages" role="log" aria-label="消息"></div>
+            </section>
+            <div class="dock">
+                <form id="composer" autocomplete="off">
+                    <textarea id="question" rows="2" maxlength="16000" aria-label="输入消息" aria-describedby="keyHint notice" placeholder="输入你的问题，或粘贴需要处理的内容…"></textarea>
+                    <div class="toolbar">
+                        <button id="attach" type="button" class="square" aria-label="导入文本" title="从 TXT、Markdown 或 CSV 文件导入文字">{{ icon('clip') }}</button>
+                        <input id="textFile" type="file" accept=".txt,.md,.csv" hidden>
+                        <span class="model">{{ icon('chip') }}GPT-OSS 120B</span>
+                        <span id="keyHint">Enter 发送 · Shift + Enter 换行</span>
+                        <button id="send" type="submit" aria-label="发送" title="发送" disabled>{{ icon('send') }}</button>
+                    </div>
+                </form>
+                <div class="suggestions" id="suggestions" aria-label="试试这些提示词"></div>
+            </div>
+        </div>
+        <footer>
+            <button type="button" id="notice" aria-haspopup="dialog" title="查看数据处理说明">
+                {{ icon('shield') }}内部部署<span>·</span>不联网搜索<span>·</span>模型接口加密传输{{ icon('info') }}
+            </button>
+        </footer>
+    </main>
+</div>
+<dialog id="privacy" aria-labelledby="privacyTitle">
+    <div class="dialog-head"><h2 id="privacyTitle">对话与数据安全</h2><button type="button" class="square" aria-label="关闭" id="closePrivacy">{{ icon('close') }}</button></div>
+    <h3>{{ icon('chip') }}内部部署</h3>
+    <p>图创AI 使用部署在公司 NVIDIA DGX Spark 上的 GPT-OSS 120B。当前对话不调用联网搜索或外部工具，无法查询实时信息。</p>
+    <h3>{{ icon('shield') }}模型接口加密传输</h3>
+    <p>发送后，工作台服务端通过 HTTPS 将问题和本次对话的相关上下文发给公司模型接口。接口可通过公网访问，请按公司规定处理敏感信息。</p>
+    <h3>{{ icon('message') }}对话记录</h3>
+    <p>本页在当前标签页暂存对话。导入文本只会填入输入框，点击发送后才会提交。删除对话可清除本标签页中的对应记录。</p>
+</dialog>
+<dialog id="library" aria-labelledby="dialogTitle">
+    <div class="dialog-head"><h2 id="dialogTitle"></h2><button type="button" class="square" aria-label="关闭" id="closeLibrary">{{ icon('close') }}</button></div>
+    <div class="query">{{ icon('search') }}<input id="query" type="search" autocomplete="off" aria-label="搜索" placeholder="搜索"></div>
+    <div id="results"></div>
+</dialog>
+<dialog id="manage" aria-labelledby="manageTitle">
+    <form id="manageForm">
+        <div class="dialog-head"><h2 id="manageTitle">管理对话</h2><button type="button" class="square" aria-label="关闭" id="closeManage">{{ icon('close') }}</button></div>
+        <label for="threadTitle">对话名称</label>
+        <input id="threadTitle" maxlength="80" autocomplete="off" required>
+        <div class="actions"><button type="button" id="remove">{{ icon('trash') }}删除对话</button><button type="submit" id="save">保存</button></div>
+    </form>
+</dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

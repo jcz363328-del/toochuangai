@@ -86,6 +86,7 @@ import shared_modules.reports.im_submission_routes as _report_im_submission
 import Department.内容生产工厂.tk_monthly_target_routes as _tk_monthly_target_routes
 import integrations.feishu.answers as _feishu_answers
 import core.dashboard_routes as _dashboard_routes
+import core.dashboard_spark as _dashboard_spark
 import Department.内容生产工厂.tk_invite_monitor_routes as _tk_invite_monitor_routes
 import Department.内容生产工厂.tk_dashboard_routes as _tk_dashboard_routes
 import Department.内容生产工厂.tk_customer_service_routes as _tk_customer_service_routes
@@ -3348,6 +3349,43 @@ def dashboard():
         response.headers['Cache-Control'] = 'no-store'
         return response
     return _render_dashboard()
+
+
+def _chat_identity(user_id):
+    identity = _permission_debug_session_state()
+    display_name = identity['current_user_name'] or session.get('feishu_user_name') or '用户'
+    owner = [user_id, identity['current_user_open_id'], identity['current_user_name']]
+    return display_name, hashlib.sha256(json.dumps(owner).encode()).hexdigest()
+
+
+@app.get('/dashboard/ai-chat')
+def dashboard_ai_chat():
+    user_id = session.get('feishu_user_id')
+    if not user_id:
+        return redirect(url_for('feishu_auth', next=url_for('dashboard_ai_chat')))
+    display_name, history_key = _chat_identity(user_id)
+    response = make_response(render_template('主站/ai_chat.html', display_name=display_name, history_key=history_key))
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['Content-Security-Policy'] = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
+@app.get('/api/dashboard/ai-chat/status')
+@app.post('/api/dashboard/ai-chat')
+def dashboard_ai_service():
+    user_id = session.get('feishu_user_id')
+    if not user_id:
+        result = jsonify(message='登录已过期，请重新登录。'), 401
+    elif (request.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site')
+          or request.headers.get('X-Chat-Identity') != _chat_identity(user_id)[1]):
+        result = jsonify(message='当前身份已变更，请刷新页面。'), 403
+    else:
+        result = _dashboard_spark.respond(check_only=request.method != 'POST')
+    response = make_response(result)
+    response.headers['Cache-Control'] = 'private, no-store, no-transform'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 @app.get('/api/dashboard/avatar')

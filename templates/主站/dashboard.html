@@ -53,7 +53,7 @@
         .identity-dialog-btn.primary { border-color: #5b7cff; background: #5b7cff; color: #fff; }
         .identity-dialog-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261217-brain-chip-transparent">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_workspace.css') }}?v=20261218-chat">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/hr_innovation_export.css') }}?v=20261215-dialog">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/innovation_deletion.css') }}?v=20261216">
     <script defer src="{{ url_for('static', filename='js/hr_innovation_export.js') }}?v=20261215-dialog"></script>
@@ -132,6 +132,12 @@
             </label>
             {% if user_id %}
             {% set display_name = permission_debug_user_name or user_name or '用户' %}
+            <a class="dashboard-ai-link" href="{{ url_for('dashboard_ai_chat') }}">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M10 3Q11.5 11 20 13Q11.5 14.5 10 23Q8.4 14.5 0 13Q8.4 11 10 3Z"/>
+                    <path d="M19 0Q19.8 4.2 24 5Q19.8 5.8 19 10Q18.2 5.8 14 5Q18.2 4.2 19 0Z" fill="#a075fa"/>
+                </svg>图创AI
+            </a>
             <div class="user-tier-group">
                 <div class="user-tag" title="{{ display_name }}">
                     <span class="user-avatar" aria-hidden="true">{{ display_name[0] }}</span>
