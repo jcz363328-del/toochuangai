@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-{{ platform_name|default("亚马逊") }} - 图创AI系统</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261217-feishu-test') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261219-purchase-stores') }}">
 </head>
 <body>
 {% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
@@ -245,7 +245,7 @@
 <div class="tooltip" id="tip" hidden></div>
 
 <dialog class="dlg operation-params" id="paramsDialog" aria-labelledby="paramsTitle">
-    <header class="op-params-head"><span class="op-params-icon" aria-hidden="true">☷</span><div><h3 id="paramsTitle">运营参数</h3><p>设置补货目标与销量分析规则</p></div><button class="icon-btn" id="paramsClose" type="button" aria-label="关闭运营参数">×</button></header>
+    <header class="op-params-head"><span class="op-params-icon" aria-hidden="true">☷</span><div><h3 id="paramsTitle">运营参数</h3><p>补货目标、采购店铺与分析规则</p></div><button class="icon-btn" id="paramsClose" type="button" aria-label="关闭运营参数">×</button></header>
     <div class="op-params-body">
         <section><div class="op-params-section"><h4>补货目标</h4><p>按商品分类设置目标覆盖天数</p></div>
         <div class="op-target-grid">
@@ -254,6 +254,22 @@
             <label class="op-target-card"><span><b>C</b>C类商品</span><div class="op-number"><input aria-label="C类目标天数" id="targetDaysC" type="number" min="1" max="365" step="1" value="55" required><span>天</span></div></label>
         </div></section>
         {% if active_platform == 'amazon' %}
+        {% if can_write %}
+        <section class="op-purchase-stores" aria-labelledby="purchaseStoresTitle">
+            <div class="op-params-section">
+                <h4 id="purchaseStoresTitle">采购店铺</h4>
+                <p id="purchaseStoreCount" aria-live="polite">正在加载…</p>
+                <div class="op-store-actions">
+                    <button type="button" class="link-btn" id="purchaseStoresFiltered" hidden>按表格筛选勾选</button>
+                    <button type="button" class="link-btn" id="purchaseStoresAll">全选</button>
+                    <button type="button" class="link-btn" id="purchaseStoresClear">清空</button>
+                </div>
+            </div>
+            <input id="purchaseStoreSearch" type="search" aria-label="搜索采购店铺" placeholder="搜索店铺编号" hidden>
+            <div id="purchaseStoreList" role="group" aria-labelledby="purchaseStoresTitle"></div>
+            <p id="purchaseStoreHint"></p>
+        </section>
+        {% endif %}
         <section class="op-reminder">
             <div><h4 id="feishuReminderLabel">飞书每日补货提醒</h4>
                 <p id="feishuReminderHint">按我的 A、B、C 类目标天数生成建议，只推送我负责且需要补货的店铺。</p>
@@ -283,7 +299,7 @@
             <label>近期销量天数<div class="op-number"><input aria-label="近期销量天数" id="recentDays" type="number" min="1" max="365" step="1" value="30" required><span>天</span></div><small>用于近期销量分析</small></label>
             <label class="op-margin">低毛利率阈值<div class="op-number"><input aria-label="低毛利率阈值百分比" id="marginThreshold" type="number" min="0" max="100" step="0.01" value="10" required><span>%</span></div><small>低于此毛利率的商品将进入低毛利筛选</small></label>
         </div></section>
-        <p class="op-params-notice"><span aria-hidden="true">ⓘ</span> 参数仅对本人有效，保存后自动更新建议订货量</p>
+        <p class="op-params-notice"><span aria-hidden="true">ⓘ</span> 参数仅对本人有效，单独更改采购店铺或提醒开关会保留手填订货量</p>
         <p id="paramsStatus" class="op-params-status" role="status" aria-live="polite"></p>
     </div>
     <footer class="op-params-foot"><span>目标天数范围：1–365 天</span><div><button class="btn" id="paramsCancel" type="button">取消</button><button class="btn primary" id="paramsSave" type="button" disabled>保存参数</button></div></footer>
@@ -293,7 +309,7 @@
     <div class="dlg-head">
         <div>
             <h3 id="purchasePlanTitle">采购计划明细确认</h3>
-            <p>每次打开本窗口确认后，将在赛狐保存一张新采购计划（不提交）。仓库：青岛仓；创建人：当前登录的飞书用户。店铺编号保留在商品备注中。</p>
+            <p><strong id="purchasePlanScope"></strong>确认后以当前飞书账号在赛狐青岛仓保存一张新采购计划（不提交），店铺编号保留在商品备注中。</p>
         </div>
         <button class="icon-btn" id="purchasePlanClose" type="button" title="关闭">×</button>
     </div>
@@ -446,7 +462,7 @@ const CONF = {
         purchaseItems: [],
         purchaseRequestId: null,
         purchaseSubmitting: false,
-        purchaseFilters: { selection: [], sku: [], store: [], purchaser: [], originalQuantity: [], quantity: [] },
+        purchaseFilters: {},
     };
 
     const el = {
@@ -2241,7 +2257,19 @@ const CONF = {
         }
     }
 
-    function purchaseCandidates() {
+    function tableStoreFilter() {
+        const column = state.sheets[MAIN_SHEET]?.columns?.indexOf("店铺");
+        const filter = state.filters[MAIN_SHEET]?.[column];
+        return (Array.isArray(filter) ? filter : filter ? [filter] : []).map(value => String(value).trim());
+    }
+
+    function effectivePurchaseStores() {
+        const filtered = tableStoreFilter();
+        const selected = new Set(savedPurchaseStores ?? (filtered.length ? filtered : writableStores));
+        return new Set(writableStores.filter(store => selected.has(store)));
+    }
+
+    function purchaseCandidates(stores) {
         const main = state.sheets[MAIN_SHEET] || {};
         const columns = main.columns || [];
         const indexes = {
@@ -2259,7 +2287,7 @@ const CONF = {
             purchaser: String(value(row, indexes.operator)).trim(),
             quantity: Math.round(num(value(row, indexes.quantity))),
             selected: true,
-        })).filter(item => item.sku && item.quantity > 10);
+        })).filter(item => stores.has(item.store) && item.sku && item.quantity > 10);
     }
 
     function filteredPurchaseItems() {
@@ -2378,10 +2406,19 @@ const CONF = {
         });
     }
 
+    function checkedPurchaseItems() {
+        const stores = state.purchaseFilters.store || [];
+        return state.purchaseItems.filter(item => item.selected && (!stores.length || stores.includes(item.store)));
+    }
+
     function renderPurchasePlanRows() {
         const items = state.purchaseItems;
         const visible = filteredPurchaseItems();
-        const selected = items.filter(item => item.selected);
+        const selected = checkedPurchaseItems();
+        const stores = [...new Set(selected.map(item => item.store))];
+        const names = stores.length && stores.length <= 6 ? stores.join("、") + " 号店" : stores.length + " 家店铺";
+        const source = savedPurchaseStores === null ? "日常补货表" : "运营参数";
+        $("#purchasePlanScope").textContent = `本次采购 ${names}（按${source}选店）。`;
         const total = selected.reduce((sum, item) => sum + Math.max(0, Number(item.quantity) || 0), 0);
         const visibleSelected = visible.filter(item => item.selected);
         syncPurchaseFilterButtons();
@@ -2422,18 +2459,23 @@ const CONF = {
     async function openPurchasePlanDialog() {
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成采购计划", "warn"); return; }
         if (state.purchaseSubmitting) { toast("采购计划仍在创建中，请等待赛狐回执", "warn"); return; }
+        await parametersReady;
+        if (!savedOperationParameters) { toast("未能读取采购店铺，请刷新页面后重试", "warn"); return; }
+        const stores = effectivePurchaseStores();
+        if (!stores.size) { toast("没有可采购的店铺，请在运营参数中勾选有写权限的采购店铺", "warn"); return; }
         if (state.dirtyQuantities.size && !(await syncOrderQuantities())) return;
         $("#purchasePlanStatus").hidden = true;
         el.purchasePlanExport.disabled = false;
         el.purchasePlanExport.textContent = "在赛狐创建采购计划";
-        const candidates = purchaseCandidates();
-        if (!candidates.length) { toast("没有订货量大于 10 的明细", "warn"); return; }
+        const candidates = purchaseCandidates(stores);
+        if (!candidates.length) { toast("所选采购店铺没有订货量大于 10 的明细", "warn"); return; }
         // getRandomValues also works on the production HTTP origin.
         const bytes = crypto.getRandomValues(new Uint8Array(16));
         bytes[6] = (bytes[6] & 15) | 64;
         bytes[8] = (bytes[8] & 63) | 128;
         const hex = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
         state.purchaseRequestId = `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+        state.purchaseFilters = {};
         state.purchaseItems = candidates.map(item => ({ ...item, originalQuantity: item.quantity }));
         renderPurchasePlanDialog();
         el.purchasePlanDialog.showModal();
@@ -2446,7 +2488,7 @@ const CONF = {
             item.selected = row.querySelector("[data-purchase-select]")?.checked === true;
             item.quantity = Number(row.querySelector("[data-purchase-quantity]")?.value);
         });
-        const selected = state.purchaseItems.filter(item => item.selected);
+        const selected = checkedPurchaseItems();
         if (!selected.length) { toast("请至少选择一条采购明细", "warn"); return null; }
         if (selected.some(item => !Number.isInteger(item.quantity) || item.quantity <= 0)) {
             toast("最终采购数量必须是大于 0 的整数", "warn"); return null;
@@ -2928,7 +2970,7 @@ const CONF = {
         renderPurchasePlanDialog();
     });
     el.purchasePlanClearFilters.addEventListener("click", () => {
-        state.purchaseFilters = { selection: [], sku: [], store: [], purchaser: [], originalQuantity: [], quantity: [] };
+        state.purchaseFilters = {};
         renderPurchasePlanDialog();
     });
     $("#purchasePlanTemplate").addEventListener("click", downloadPurchasePlanTemplate);
@@ -2941,9 +2983,62 @@ const CONF = {
         restorePopToBody();
     });
     const paramsDialog = $("#paramsDialog");
-    if (el.paramsBtn) el.paramsBtn.addEventListener("click", () => paramsDialog.showModal());
+    if (el.paramsBtn) el.paramsBtn.addEventListener("click", () => {
+        if (savedOperationParameters) displayPurchaseStores();
+        paramsDialog.showModal();
+    });
     $("#paramsClose").addEventListener("click", () => paramsDialog.close());
     let savedOperationParameters = null;
+    let writableStores = [], savedPurchaseStores = null;
+    const storeList = $("#purchaseStoreList");
+    const storeSearch = $("#purchaseStoreSearch");
+    function readPurchaseStores(result) {
+        if (!storeList) return;
+        if (!Array.isArray(result.write_stores) || !(result.purchase_stores === null || Array.isArray(result.purchase_stores))) {
+            throw new Error("无法读取采购店铺，请刷新重试");
+        }
+        writableStores = result.write_stores.sort((a, b) => a.localeCompare(b, "zh-CN", {numeric:true}));
+        savedPurchaseStores = result.purchase_stores;
+    }
+    function checkedStores() {
+        return [...storeList.querySelectorAll("input:checked")].map(input => input.value);
+    }
+    function updateStoreCount() {
+        const count = checkedStores().length;
+        $("#purchaseStoreCount").textContent = `已选 ${count} / ${writableStores.length} 家`;
+        $("#purchaseStoreHint").textContent = count
+            ? "仅列出有写权限的店铺。保存后，赛狐采购计划只使用勾选的店铺，不受补货表筛选影响。"
+            : "未勾选店铺。保存后将无法创建赛狐采购计划，直到重新勾选。";
+    }
+    function displayPurchaseStores() {
+        if (!storeList) return;
+        const selected = effectivePurchaseStores();
+        storeSearch.hidden = writableStores.length <= 12;
+        storeSearch.value = "";
+        $("#purchaseStoresAll").textContent = "全选";
+        $("#purchaseStoresFiltered").hidden = !tableStoreFilter().length;
+        storeList.innerHTML = writableStores.map(store =>
+            `<label><input type="checkbox" value="${esc(store)}" ${selected.has(store) ? "checked" : ""}>${esc(store)} 号店</label>`
+        ).join("");
+        storeList.scrollTop = 0;
+        updateStoreCount();
+    }
+    function selectStores(stores) {
+        const selected = new Set(stores);
+        storeList.querySelectorAll("input").forEach(input => { input.checked = selected.has(input.value); });
+        updateStoreCount();
+    }
+    storeList?.addEventListener("change", updateStoreCount);
+    storeSearch?.addEventListener("input", () => {
+        const term = storeSearch.value.trim().toLowerCase();
+        storeList.querySelectorAll("label").forEach(label => { label.hidden = !label.textContent.toLowerCase().includes(term); });
+        $("#purchaseStoresAll").textContent = term ? "仅选搜索结果" : "全选";
+    });
+    $("#purchaseStoresAll")?.addEventListener("click", () => {
+        selectStores([...storeList.querySelectorAll("label:not([hidden]) input")].map(input => input.value));
+    });
+    $("#purchaseStoresClear")?.addEventListener("click", () => selectStores([]));
+    $("#purchaseStoresFiltered")?.addEventListener("click", () => selectStores(tableStoreFilter()));
     const reminder = $("#feishuReminder");
     const testButton = $("#feishuTestSend"), testStore = $("#feishuTestStore"), testStatus = $("#feishuTestResult");
     let savedReminder = false;
@@ -3028,7 +3123,9 @@ const CONF = {
             const response = await fetch(CONF.parametersUrl, {cache:"no-store"});
             const result = await response.json();
             if (!response.ok || !result.success) throw new Error(result.message || "读取参数失败");
+            readPurchaseStores(result);
             savedOperationParameters = result.parameters;
+            if (paramsDialog.open) displayPurchaseStores();
             savedReminder = result.feishu_enabled === true;
             displayReminder(savedReminder);
             if (reminder) $("#feishuReminderSchedule").textContent = CONF.canWrite
@@ -3052,24 +3149,26 @@ const CONF = {
     $("#paramsSave").addEventListener("click", async () => {
         if (![...paramsDialog.querySelectorAll("input")].every(input => input.reportValidity())) return;
         const values = Object.fromEntries(Object.entries(parameterFields).map(([key, id]) => [key, key === "low_margin_threshold" ? Number($("#" + id).value) / 100 : Number($("#" + id).value)]));
+        if (storeList) values.purchase_stores = checkedStores();
         if (reminder) {
             values.feishu_enabled = reminder.getAttribute("aria-checked") === "true";
             reminder.disabled = true;
         }
         $("#paramsSave").disabled = true;
         updateTestButton();
-        $("#paramsSave").textContent = "正在重算…";
+        $("#paramsSave").textContent = "正在保存…";
         try {
             const response = await fetch(CONF.parametersUrl, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(values)});
             const result = await response.json();
             if (!response.ok || !result.success) throw new Error(result.message || "保存失败");
+            readPurchaseStores(result);
             const reminderChanged = reminder && savedReminder !== result.feishu_enabled;
             savedReminder = result.feishu_enabled === true;
             savedOperationParameters = result.parameters;
             if (result.recalculated) await applyQuantityUpdates(result);
             paramsDialog.close();
             toast(reminderChanged ? (savedReminder ? "个人参数已保存，飞书补货提醒已开启" : "个人参数已保存，飞书补货提醒已关闭")
-                                  : result.recalculated ? "个人参数已保存，订货量已自动更新" : "个人参数已保存，暂无表格可重算");
+                                  : result.recalculated ? "个人参数已保存，订货量已自动更新" : "个人参数已保存");
         } catch (err) { $("#paramsStatus").textContent = err.message || "保存失败，请重试"; }
         finally {
             $("#paramsSave").disabled = false;

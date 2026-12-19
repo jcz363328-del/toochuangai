@@ -58,6 +58,11 @@ class ReplenishmentBrowserTests(unittest.TestCase):
             purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
 
         self.held_charts = []
+        parameters = dict(target_a=80, target_b=65, target_c=55, low_margin_listing_days=60,
+                          low_margin_recent_days=30, low_margin_threshold=0.1)
+        self.settings = dict(success=True, parameters=parameters, feishu_enabled=False,
+                             write_stores=['1', '2'] if writable else [], purchase_stores=None)
+        self.parameter_saves = []
 
         def route_request(route):
             request = route.request
@@ -77,6 +82,13 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 route.fulfill(status=404, json={'success': False})
             elif path.endswith('.table_preferences'):
                 route.fulfill(json={'success': True, 'preferences': None})
+            elif path.endswith('.operation_parameters'):
+                if request.method == 'PUT':
+                    body = request.post_data_json
+                    self.parameter_saves.append(body)
+                    self.settings.update(parameters={key: body[key] for key in parameters},
+                                         feishu_enabled=body['feishu_enabled'], purchase_stores=body['purchase_stores'])
+                route.fulfill(json=self.settings)
             elif path.endswith('.shipping_p90'):
                 route.fulfill(json={'success': True, 'reference': REFERENCE})
             elif path.endswith('.update_order_quantities'):
@@ -114,17 +126,8 @@ class ReplenishmentBrowserTests(unittest.TestCase):
     def test_amazon_card_switch_and_parameters(self):
         self.open_page(platform="amazon", test_stores=["1", "2"])
         page = self.page
-        parameters = dict(target_a=80, target_b=65, target_c=55, low_margin_listing_days=60,
-                          low_margin_recent_days=30, low_margin_threshold=0.1)
-        received = []
-
-        def respond(route):
-            if route.request.method == 'PUT':
-                received.append(route.request.post_data_json)
-            route.fulfill(json={'success': True, 'parameters': received[-1] if received else parameters,
-                                'feishu_enabled': bool(received and received[-1]['feishu_enabled'])})
-
-        page.route('**/api/daily_replenishment_operation.operation_parameters', respond)
+        parameters = self.settings["parameters"]
+        received = self.parameter_saves
         trials = []
         def test_card(route):
             trials.append(route.request.post_data_json)
@@ -152,7 +155,7 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         page.locator("#targetDaysB").fill("95")
         page.locator("#paramsSave").click()
         expect(page.locator("#paramsDialog")).to_be_hidden()
-        self.assertEqual([dict(parameters, target_b=95, feishu_enabled=True)], received)
+        self.assertEqual([dict(parameters, target_b=95, feishu_enabled=True, purchase_stores=["1", "2"])], received)
         page.reload()
         page.locator("#paramsBtn").click()
         expect(toggle).to_have_attribute("aria-checked", "true")
@@ -165,6 +168,103 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         expect(page.locator("#paramsDialog")).to_be_hidden()
         self.assertFalse(received[-1]["feishu_enabled"])
         self.assertEqual([{"store": "2"}], trials)
+        self.assertEqual([], self.errors)
+
+    def test_amazon_purchase_stores_preserve_row_identity_and_exclude_unchecked_shops(self):
+        data = fixture()
+        rows = data['sheets']['日常补货']['rows']
+        rows[1][3], rows[1][16] = rows[0][3], 160
+        rows.append(list(rows[0]))
+        rows[2][1] = "3"  # readable, not writable
+        self.open_page("amazon", data_override=data)
+        page = self.page
+        self.settings["write_stores"] = ["1", "2", *map(str, range(4, 18))]
+        page.reload()
+        page.get_by_role("button", name="筛选店铺", exact=True).click()
+        page.locator('.filter-pop input[value="1"]').check()
+        page.locator('.filter-pop [data-apply]').click()
+        page.locator("#shippingPlan").click()
+        items = page.locator("#purchasePlanBody tr")
+        expect(items).to_have_count(1)
+        expect(items).to_have_attribute("data-purchase-index", "0")
+        page.locator("#purchasePlanCancel").click()
+
+        page.locator("#paramsBtn").click()
+        shops = page.locator("#purchaseStoreList")
+        expect(shops.locator("input")).to_have_count(16)
+        expect(shops.locator('input[value="3"]')).to_have_count(0)
+        expect(shops.locator('input[value="1"]')).to_be_checked()
+        page.locator("#purchaseStoresAll").click()
+        expect(shops.locator("input:checked")).to_have_count(16)
+        page.locator("#purchaseStoresFiltered").click()
+        expect(shops.locator("input:checked")).to_have_count(1)
+        page.locator("#purchaseStoreSearch").fill("2")
+        expect(shops.locator('input[value="1"]')).to_be_hidden()
+        page.locator("#purchaseStoresAll").click()
+        expect(shops.locator("input:checked")).to_have_count(2)
+        page.locator("#purchaseStoresClear").click()
+        shops.locator('input[value="2"]').check()
+        page.locator("#paramsSave").click()
+        expect(page.locator("#paramsDialog")).to_be_hidden()
+        self.assertEqual(["2"], self.parameter_saves[-1]["purchase_stores"])
+        page.locator("#shippingPlan").click()
+        expect(items).to_have_count(1)
+        expect(items).to_have_attribute("data-purchase-index", "1")
+        page.locator("#purchasePlanCancel").click()
+        page.reload()
+        page.locator("#paramsBtn").click()
+        expect(shops.locator('input[value="2"]')).to_be_checked()
+        page.locator("#purchaseStoresAll").click()
+        page.locator("#paramsCancel").click()
+        page.locator("#shippingPlan").click()
+        page.locator("#purchasePlanClearFilters").click()
+        expect(items).to_have_count(1)
+        expect(items).to_have_attribute("data-purchase-index", "1")
+        page.locator("#purchasePlanExport").click()
+        expect(page.locator("#purchasePlanStatus")).to_contain_text("已在赛狐保存采购计划")
+        self.assertEqual([dict(index=1, store="2", operator="测试运营", sku="TK-001", quantity=160)],
+                         self.writes[-1][1]["items"])
+        self.assertEqual([], self.errors)
+
+    def test_amazon_confirmation_store_filter_limits_quantity_and_payload(self):
+        data = fixture()
+        data['sheets']['日常补货']['rows'][1][16] = 160
+        self.open_page("amazon", data_override=data)
+        page = self.page
+        page.locator("#shippingPlan").click()
+        expect(page.locator("#purchasePlanBody tr")).to_have_count(2)
+        page.locator('[data-purchase-filter-button="store"]').click()
+        page.locator('.purchase-filter-pop input[value="2"]').check()
+        page.locator('.purchase-filter-pop [data-close]').click()
+        expect(page.locator("#purchasePlanSummary")).to_contain_text("最终数量合计 160 件")
+        expect(page.locator("#purchasePlanScope")).to_contain_text("2 号店")
+        page.locator("#purchasePlanExport").click()
+        expect(page.locator("#purchasePlanStatus")).to_contain_text("已在赛狐保存采购计划")
+        self.assertEqual(["2"], [item["store"] for item in self.writes[-1][1]["items"]])
+        page.locator("#purchasePlanClose").click()
+        page.locator("#shippingPlan").click()
+        expect(page.locator("#purchasePlanBody tr")).to_have_count(2)
+        self.assertEqual([], self.errors)
+
+    def test_amazon_empty_saved_selection_or_failed_load_never_defaults_to_all(self):
+        self.open_page("amazon")
+        page = self.page
+        page.locator("#paramsBtn").click()
+        page.locator("#purchaseStoresClear").click()
+        page.locator("#paramsSave").click()
+        expect(page.locator("#paramsDialog")).to_be_hidden()
+        self.assertEqual([], self.parameter_saves[-1]["purchase_stores"])
+        page.reload()
+        page.locator("#shippingPlan").click()
+        expect(page.locator("#toast")).to_contain_text("没有可采购的店铺")
+        expect(page.locator("#purchasePlanDialog")).to_be_hidden()
+        page.route('**/api/daily_replenishment_operation.operation_parameters',
+                   lambda route: route.fulfill(status=500, json={"success": False}))
+        page.reload()
+        page.locator("#shippingPlan").click()
+        expect(page.locator("#toast")).to_contain_text("未能读取采购店铺")
+        expect(page.locator("#purchasePlanDialog")).to_be_hidden()
+        self.assertEqual([], self.writes)
         self.assertEqual([], self.errors)
 
     def test_table_is_usable_before_chart_library_finishes_loading(self):

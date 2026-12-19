@@ -23,6 +23,9 @@ class OperationParametersTests(unittest.TestCase):
         self.permission = patch.object(app_module.permission_manager, "check_user_permission", return_value=(True, "test"))
         self.permission.start()
         self.access = {"read_stores":{"12"}, "write_stores":{"12"}, "can_write":True, "visible_skus":{"SKU-A"}}
+        permissions = patch.object(operation, "get_store_permissions", return_value=self.access)
+        permissions.start()
+        self.addCleanup(permissions.stop)
         self.scope = patch.object(operation, "scoped_query_executor", return_value=(lambda sql: [], self.access))
         self.scope.start()
         self.client = self.account("dev_PARAM_A")
@@ -69,6 +72,49 @@ class OperationParametersTests(unittest.TestCase):
             self.assertFalse(restored.put(URL, json=dict(values, feishu_enabled=False)).get_json()["feishu_enabled"])
             enqueue.assert_called_once()
 
+    def test_purchase_stores_are_persistent_and_independent_of_calculation_and_subscription(self):
+        from Department.运营部 import replenishment_dispatch as notices
+        self.access.update(read_stores={"1", "2", "12", "30"}, write_stores={"2", "12", "30"})
+        values = operation.OPERATION_PARAMETER_DEFAULTS
+        initial = self.client.get(URL).get_json()
+        self.assertEqual({"2", "12", "30"}, set(initial["write_stores"]))
+        self.assertIsNone(initial["purchase_stores"])
+        with patch.object(notices, "schedule_notifications") as enqueue, \
+                patch.object(operation, "_recalculate_personal_quantities", return_value=None) as recalc:
+            self.client.put(URL, json=dict(values, feishu_enabled=True))
+            enqueue.reset_mock()
+            result = self.client.put(URL, json=dict(values, purchase_stores=[" 12 ", "2", "12"])).get_json()
+            self.assertTrue(result["feishu_enabled"])
+            self.assertFalse(result["recalculated"])
+            self.assertEqual(values, result["parameters"])
+            self.assertCountEqual(["2", "12"], result["purchase_stores"])
+            recalc.assert_not_called()
+            enqueue.assert_not_called()
+            restored = self.account("dev_PARAM_A")
+            self.assertCountEqual(["2", "12"], restored.get(URL).get_json()["purchase_stores"])
+            self.assertIsNone(self.account("dev_PARAM_B").get(URL).get_json()["purchase_stores"])
+            # Legacy saves without a store field leave the selection untouched.
+            self.assertCountEqual(["2", "12"], restored.put(URL, json=values).get_json()["purchase_stores"])
+            self.assertEqual([], restored.put(URL, json=dict(values, purchase_stores=[])).get_json()["purchase_stores"])
+            self.assertEqual([], self.client.get(URL).get_json()["purchase_stores"])
+
+    def test_purchase_store_validation_and_permission_changes_never_broaden_selection(self):
+        self.access["read_stores"].add("1")
+        values = operation.OPERATION_PARAMETER_DEFAULTS
+        self.client.put(URL, json=dict(values, purchase_stores=["12"]))
+        for stores in (None, "12", {}, [12], [False], [" "], [["12"]]):
+            response = self.client.put(URL, json=dict(values, purchase_stores=stores))
+            self.assertEqual(400, response.status_code)
+        for stores in (["1"], ["12", "999"]):
+            response = self.client.put(URL, json=dict(values, target_a=110, purchase_stores=stores))
+            self.assertEqual(403, response.status_code)
+        self.assertEqual(values, self.client.get(URL).get_json()["parameters"])
+        self.assertEqual(["12"], self.client.get(URL).get_json()["purchase_stores"])
+        self.access["write_stores"] = {"1"}
+        revoked = self.client.get(URL).get_json()
+        self.assertEqual(["1"], revoked["write_stores"])
+        self.assertEqual([], revoked["purchase_stores"])
+
     def test_feishu_read_only_and_failed_snapshot_cannot_enable(self):
         values = dict(operation.OPERATION_PARAMETER_DEFAULTS, target_b=111, feishu_enabled=True)
         with patch.dict(self.access, write_stores=set(), can_write=False):
@@ -79,6 +125,41 @@ class OperationParametersTests(unittest.TestCase):
         result = self.client.get(URL).get_json()
         self.assertFalse(result["feishu_enabled"])
         self.assertEqual(operation.OPERATION_PARAMETER_DEFAULTS, result["parameters"])
+
+    def test_sellfox_rechecks_saved_stores_against_snapshot_before_creating_a_plan(self):
+        self.access.update(read_stores={"1", "2", "12"}, write_stores={"2", "12"})
+        sheet = {"columns": ["运营", "店铺", "SKU", "订货量"],
+                 "rows": [["甲", 1, "SKU-A", 100], ["乙", 2, "SKU-A", 120], ["丙", 12, "SKU-A", 130]]}
+        with app_module.app.app_context():
+            operation.save_json_snapshot(operation.get_shared_snapshot_path(), {"sheets": {base.SHEET_NAME: sheet}})
+        values = operation.OPERATION_PARAMETER_DEFAULTS
+        url = URL.removesuffix("parameters") + "purchase-plan/create"
+        self.client.put(URL, json=dict(values, purchase_stores=["12"]))
+        item = dict(index=2, store="12", sku="SKU-A", quantity=155)
+        with patch.object(operation, "_purchase_plan_sku_map", return_value={}), \
+                patch.object(operation, "_purchase_plan_notes", return_value={}), \
+                patch.object(operation.purchase_audit, "_start") as audit, \
+                patch.object(operation.purchase_audit, "_write_result"), \
+                patch.object(operation.sellfox_purchase, "create_once", return_value=(["TEST"], True)) as remote:
+            mixed = self.client.post(url, json={"items": [item, {"index": 1, "quantity": 99}],
+                                                "purchase_stores": ["2", "12"]})
+            self.assertEqual(409, mixed.status_code)
+            forged = self.client.post(url, json={"items": [dict(item, index=1)]})
+            self.assertEqual(400, forged.status_code)
+            audit.assert_not_called()
+            remote.assert_not_called()
+            result = self.client.post(url, json={"items": [item]})
+            self.assertEqual(200, result.status_code, result.get_json())
+            sent = remote.call_args.args[0]["items"]
+            self.assertEqual([155], [row["planNum"] for row in sent])
+            self.assertIn("店铺编号：12", sent[0]["note"])
+            self.access["write_stores"] = {"2"}
+            self.assertEqual(403, self.client.post(url, json={"items": [item]}).status_code)
+            self.access["write_stores"].add("12")
+            self.client.put(URL, json=dict(values, purchase_stores=[]))
+            self.assertEqual(409, self.client.post(url, json={"items": [item]}).status_code)
+            remote.assert_called_once()
+            audit.assert_called_once()
 
     def test_only_verified_reviewer_can_send_manual_card_without_enabling_push(self):
         from Department.运营部 import replenishment_dispatch as notices

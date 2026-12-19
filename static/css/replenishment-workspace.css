@@ -1563,7 +1563,7 @@ td.dim { color: var(--muted); }
 .grid thead th.pin {background:#f5f2e7;}
 .grid .th-name {font-size:12px;font-weight:650;line-height:18px;-webkit-line-clamp:2;}
 .grid .th-top {height:38px;position:relative;padding-right:12px;}
-.grid .th-sort {position:absolute;right:0;margin:0;opacity:.4;}
+.grid .th-sort {position:absolute;right:0;margin:0;opacity:.4;pointer-events:none;}
 .grid .numeric-heading .th-name {flex:1;}
 .grid .identity-heading .th-top {padding:0 12px;}
 .grid .th-filter {height:23px;margin-top:5px;border-color:#e2decd;background:#fffdf6;color:#817963;opacity:1;}
@@ -1687,6 +1687,19 @@ td.dim { color: var(--muted); }
 #paramsDialog .op-number:focus-within { border-color:#c4a41a; box-shadow:0 0 0 3px #ffdf4033; }
 #paramsDialog .op-number input { width:100%; min-width:0; height:100%; border:0; outline:0; box-shadow:none; background:transparent; padding:0 12px; font-size:18px; font-weight:600; color:#25241f; }
 .op-number > span { padding-right:12px; color:#77746c; font-size:14px; }
+.op-purchase-stores { margin-top:18px; }
+.op-purchase-stores .op-params-section { gap:6px 12px; margin-bottom:8px; }
+.op-store-actions { display:flex; margin-left:auto; gap:4px; }
+.op-store-actions .link-btn { color:#725711; font-size:12px; }
+#purchaseStoreSearch { width:100%; margin-bottom:8px; padding:7px 10px; border:1px solid #d9d1c3; border-radius:8px; font:inherit; font-size:13px; }
+#purchaseStoreList { display:grid; grid-template-columns:repeat(auto-fill,minmax(88px,1fr)); gap:6px; max-height:148px; overflow-y:auto; }
+#purchaseStoreList label { display:flex; align-items:center; gap:7px; padding:7px 8px; border:1px solid #e4ddd1; border-radius:8px; font-size:13px; cursor:pointer; overflow-wrap:anywhere; }
+#purchaseStoreList label:has(:checked) { border-color:#dec768; background:#fff8d9; }
+#purchaseStoreList label:focus-within { outline:2px solid #806400; outline-offset:-2px; }
+#purchaseStoreList input { flex:none; margin:0; accent-color:#806400; }
+#purchaseStoreList label[hidden] { display:none; }
+#purchaseStoreHint { margin:7px 0 0; color:#68645b; font-size:12px; line-height:1.6; }
+#purchasePlanScope { color:var(--ink); }
 .op-reminder { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px 16px; margin-top:16px; padding:15px 18px; border:1px solid #e4ddd1; background:#fbfaf7; border-radius:12px; }
 .op-reminder h4 { margin:0 0 5px; font-size:14px; }
 .op-reminder p { margin:0; font-size:12px; line-height:1.65; color:#68645b; }

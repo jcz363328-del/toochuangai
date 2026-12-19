@@ -603,6 +603,7 @@ def _parameter_snapshot_path(owner: str) -> Path:
 def _parameter_db():
     with closing(sqlite3.connect(get_output_dir(create=True) / "operation_parameters.sqlite3", timeout=15)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS operation_parameters (owner TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS purchase_stores (owner TEXT PRIMARY KEY, stores TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS feishu_subscriptions (owner TEXT PRIMARY KEY)")
         db.execute("""CREATE TABLE IF NOT EXISTS sellfox_quantities (
             version INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, sku TEXT NOT NULL,
@@ -615,9 +616,19 @@ def subscribed_owners():
         return {owner for owner, in db.execute("SELECT owner FROM feishu_subscriptions")}
 
 
-def _write_parameters(db, owner, values, feishu_enabled=None):
+def _saved_purchase_stores(owner: str) -> set[str] | None:
+    """None follows the table filter until first configured. An empty selection buys nothing."""
+    with _parameter_db() as db:
+        row = db.execute("SELECT stores FROM purchase_stores WHERE owner=?", (owner,)).fetchone()
+    return set(json.loads(row[0])) if row else None
+
+
+def _write_parameters(db, owner, values, feishu_enabled=None, purchase_stores=None):
     db.execute("INSERT INTO operation_parameters(owner,payload) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload",
                (owner, json.dumps(values)))
+    if purchase_stores is not None:
+        db.execute("INSERT INTO purchase_stores(owner,stores) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET stores=excluded.stores",
+                   (owner, json.dumps(sorted(purchase_stores))))
     if feishu_enabled is True:
         db.execute("INSERT OR IGNORE INTO feishu_subscriptions(owner) VALUES (?)", (owner,))
     elif feishu_enabled is False:
@@ -763,14 +774,21 @@ def operation_parameters():
         return jsonify(success=False, message="请先登录"), 401
     values = None
     enabled = None
+    purchase_stores = None
     if request.method == "PUT":
         try:
             raw = request.get_json(silent=True)
-            if isinstance(raw, dict) and "feishu_enabled" in raw:
+            if isinstance(raw, dict):
                 raw = raw.copy()
-                enabled = raw.pop("feishu_enabled")
-                if not isinstance(enabled, bool):
-                    raise ValueError("飞书补货提醒开关无效")
+                if "feishu_enabled" in raw:
+                    enabled = raw.pop("feishu_enabled")
+                    if not isinstance(enabled, bool):
+                        raise ValueError("飞书补货提醒开关无效")
+                if "purchase_stores" in raw:
+                    stores = raw.pop("purchase_stores")
+                    if not isinstance(stores, list) or any(not isinstance(s, str) or not s.strip() for s in stores):
+                        raise ValueError("采购店铺须为店铺编号列表")
+                    purchase_stores = {s.strip() for s in stores}
             values = _validate_operation_parameters(raw)
         except (ValueError, OverflowError) as exc:
             return jsonify(success=False, message=str(exc)), 400
@@ -781,17 +799,20 @@ def operation_parameters():
             with _refresh_lock:
                 user_name = _current_user_name()
                 _, access = scoped_query_executor(user_name)
+                if purchase_stores is not None and not purchase_stores.issubset(access["write_stores"]):
+                    return jsonify(success=False, message="采购店铺中包含无写权限的店铺，请刷新后重新选择"), 403
                 if enabled and not access.get("write_stores"):
                     return jsonify(success=False, message="只有具备店铺写权限的运营可以开启飞书补货提醒"), 403
                 previous, _ = _operation_parameters(owner=owner)
                 was_enabled = owner in subscribed_owners()
-                toggle_only = enabled is not None and enabled != was_enabled and previous == values
-                if not toggle_only:
+                reminder_changed = enabled is not None and enabled != was_enabled
+                # Store preferences never affect the calculation or reset manual quantities.
+                if previous != values or (purchase_stores is None and not reminder_changed):
                     updated = _recalculate_personal_quantities(user_name, owner, values, access)
                 if updated is not None:
                     updates = updated.pop("_quantity_updates", [])
                 with _parameter_db() as db:
-                    _write_parameters(db, owner, values, enabled)
+                    _write_parameters(db, owner, values, enabled, purchase_stores)
                     if updated is not None:
                         snapshot = _parameter_snapshot_path(owner)
                         save_json_snapshot(snapshot, updated)
@@ -806,11 +827,16 @@ def operation_parameters():
             return jsonify(success=False, message="重算订货量失败，参数未应用，请重试"), 500
     else:
         parameters, saved = _operation_parameters(owner=owner)
+        access = get_store_permissions(_current_user_name())
+    writable = access["write_stores"]
+    selected = _saved_purchase_stores(owner)
     subscribed = owner in subscribed_owners()
     from .replenishment_dispatch import notification_hint, schedule_notifications
     if subscribed and values is not None and (not was_enabled or previous != values):
         schedule_notifications(only_owner=owner)
     response = jsonify(success=True, parameters=parameters, saved=saved, feishu_enabled=subscribed,
+                       write_stores=sorted(writable),
+                       purchase_stores=sorted(selected & writable) if selected is not None else None,
                        feishu_hint=notification_hint(),
                        recalculated=updated is not None,
                        quantity_updates=updates, snapshot=updated.get("snapshot") if updated else None,
@@ -2139,6 +2165,13 @@ def _purchase_plan_confirmed_rows(
     sheet_payload: dict[str, Any], confirmations: list[dict[str, Any]]
 ) -> list[list[Any]]:
     """根据明细确认弹窗里的行号和数量生成最终导出行。"""
+    return _purchase_plan_rows_from_items(_purchase_plan_confirmed_items(sheet_payload, confirmations))
+
+
+def _purchase_plan_confirmed_items(
+    sheet_payload: dict[str, Any], confirmations: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """保留快照中的原始 SKU 和店铺，先校验明细，再查询下单 SKU。"""
     candidates = {
         item["row_index"]: item
         for item in _purchase_plan_item_details(sheet_payload)
@@ -2163,7 +2196,7 @@ def _purchase_plan_confirmed_rows(
         item["quantity"] = _coerce_order_quantity(raw.get("quantity"), allow_zero=False)
         items.append(item)
         seen.add(row_index)
-    return _purchase_plan_rows_from_items(items)
+    return items
 
 
 def _purchase_plan_inline_string_cell(reference: str, value: Any, style: str = "") -> str:
@@ -2339,16 +2372,20 @@ def create_confirmed_plan(user_name, owner, body, *, daily_plan=None):
             if daily_plan is not None:
                 from .replenishment_review import validate_confirmation
                 request_id = validate_confirmation(daily_plan, confirmations, payload, operator, access)
-            rows = _purchase_plan_confirmed_rows(main, confirmations)
-            store_col = main["columns"].index("店铺")
-            for raw in confirmations:
-                row = main["rows"][int(raw["index"])]
-                if _normalized_store(row[store_col]) not in access.get("write_stores", set()):
-                    return jsonify(success=False, message="所选商品含无写入权限的店铺"), 403
+            items = _purchase_plan_confirmed_items(main, confirmations)
+            stores = {item["store"] for item in items}
+            if not stores.issubset(access.get("write_stores", set())):
+                return jsonify(success=False, message="所选商品含无写入权限的店铺"), 403
+            # Feishu cards have their own verified store assignment.
+            if daily_plan is None:
+                purchase_stores = _saved_purchase_stores(owner)
+                if purchase_stores is not None and not stores.issubset(purchase_stores):
+                    return jsonify(success=False, message="明细包含未勾选的采购店铺，请刷新页面后重新确认"), 409
+            rows = _purchase_plan_rows_from_items(items)
             api_payload = _sellfox_purchase_payload(rows, user_name)
         validated = perf_counter()
         ledger = get_output_dir(create=True) / "_采购计划" / "sellfox_requests.sqlite"
-        sources = [main["rows"][int(item["index"])][main["columns"].index("SKU")] for item in confirmations]
+        sources = [item["source_sku"] for item in items]
         with purchase_audit.trace(module="亚马逊补货", action="赛狐创建采购计划",
                                  user_id=owner, user_name=user_name,
                                  items=purchase_audit.template_items(rows, sources),
