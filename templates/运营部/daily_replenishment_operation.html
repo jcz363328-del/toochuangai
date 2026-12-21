@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-{{ platform_name|default("亚马逊") }} - 图创AI系统</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261221-compact-settings') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261221-column-drag') }}">
 </head>
 <body>
 {% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
@@ -1136,11 +1136,18 @@ const CONF = {
         el.grid.style.width = state.active === MAIN_SHEET ? totalPx + "px" : "100%";
         el.grid.querySelectorAll("thead th").forEach((th, index) => {
             th.dataset.columnKey = columnKey(columns, visible[index]);
-            const handle = document.createElement("span");
+            // Preferences can refresh the header while the table still holds pointer capture.
+            if (columnDrag?.sheet === state.active && columnDrag.source.dataset.columnKey === th.dataset.columnKey) {
+                columnDrag.source = th;
+                th.classList.add("column-source");
+            }
+            const handle = document.createElement("button");
+            handle.type = "button";
+            handle.className = "column-grip";
             handle.textContent = "⠿";
-            handle.title = "拖动调整列顺序";
-            handle.draggable = true;
-            handle.style.cssText = "cursor:grab;padding:0 5px;touch-action:none";
+            handle.title = "拖动调整列顺序，也可按左右方向键移动";
+            handle.setAttribute("aria-label", `移动${th.querySelector(".th-name").textContent}列`);
+            handle.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight");
             th.querySelector(".th-top").prepend(handle);
         });
         syncPins();
@@ -2767,7 +2774,7 @@ const CONF = {
 
     /* ------------------------------------------------------------- 事件绑定 */
     el.grid.addEventListener("click", e => {
-        if (e.target.closest(".field-help")) { e.stopPropagation(); return; }
+        if (e.target.closest(".field-help, .column-grip")) { e.stopPropagation(); return; }
         const clearanceButton = e.target.closest("[data-clearance-row]");
         if (clearanceButton) {
             e.stopPropagation();
@@ -3001,6 +3008,7 @@ const CONF = {
 
     document.addEventListener("keydown", e => {
         if (e.key === "Escape") {
+            cancelColumnDrag();
             if (!$("#legendDialog").open && !$("#noteDialog").open && !$("#abDialog").open) { closePop(); if (!el.drawer.hidden) closeRow(); }
         }
         if (e.key === "/" && !e.target.closest("input, textarea, [contenteditable=true]")) {
@@ -3498,32 +3506,94 @@ const CONF = {
         } catch (_) { toast("表格设置保存失败，请检查网络后重试", "warn"); }
         finally { preferencesSaving = false; }
     }
-    let draggedColumn = null;
-    el.grid.addEventListener("dragstart", event => {
-        const handle = event.target.closest("[draggable]");
-        if (!handle) return;
-        draggedColumn = handle.closest("th").dataset.columnKey;
-        event.dataTransfer.setData("text/plain", draggedColumn);
-        event.dataTransfer.effectAllowed = "move";
-    });
-    el.grid.addEventListener("dragover", event => {
-        if (draggedColumn && event.target.closest("thead th")) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }
-    });
-    el.grid.addEventListener("drop", event => {
-        const target = event.target.closest("thead th");
-        if (!draggedColumn || !target) return;
-        event.preventDefault();
+    function moveColumn(source, target) {
+        if (!target || source === target) return;
         const columns = sheet().columns;
         const order = visibleTableColumns(columns, new Set()).map(i => columnKey(columns, i));
-        const source = order.indexOf(draggedColumn), destination = order.indexOf(target.dataset.columnKey);
-        if (source >= 0 && destination >= 0 && source !== destination) {
-            order.splice(source, 1); order.splice(destination, 0, draggedColumn);
-            state.columnOrder[state.active] = order;
-            renderTable();
+        const from = order.indexOf(source.dataset.columnKey), to = order.indexOf(target.dataset.columnKey);
+        if (from < 0 || to < 0 || from === to) return;
+        order.splice(from, 1);
+        order.splice(to, 0, source.dataset.columnKey);
+        state.columnOrder[state.active] = order;
+        renderTable();
+    }
+
+    // Capture the pointer on the table so dragging also works without native HTML drag events.
+    let columnDrag = null;
+    function updateColumnTarget(event) {
+        const drag = columnDrag;
+        if (!drag) return;
+        if (event) {
+            drag.x = event.clientX;
+            drag.y = event.clientY;
         }
-        draggedColumn = null;
+        cancelAnimationFrame(drag.frame);
+        if (!drag.source.isConnected) return cancelColumnDrag();
+        if (drag.target) delete drag.target.dataset.drop;
+        drag.target = null;
+        if (Math.abs(drag.x - drag.startX) < 4) return;
+        const box = el.wrap.getBoundingClientRect();
+        if (drag.x < box.left || drag.x >= box.right || drag.y < box.top || drag.y >= box.bottom) return;
+        const head = drag.source.getBoundingClientRect();
+        // Project onto the sticky header to also accept a release over the column's cells.
+        const target = document.elementFromPoint(drag.x, head.top + head.height / 2)?.closest("thead th");
+        if (target && el.grid.contains(target) && target !== drag.source) {
+            drag.target = target;
+            target.dataset.drop = target.cellIndex < drag.source.cellIndex ? "before" : "after";
+        }
+        const step = drag.x < box.left + 28 ? -12 : drag.x > box.right - 28 ? 12 : 0;
+        if (step && event?.type !== "pointerup") {
+            const previous = el.wrap.scrollLeft;
+            el.wrap.scrollLeft += step;
+            if (previous !== el.wrap.scrollLeft) drag.frame = requestAnimationFrame(() => updateColumnTarget());
+        }
+    }
+    function cancelColumnDrag() {
+        if (!columnDrag) return;
+        const {pointerId, source, target, frame} = columnDrag;
+        columnDrag = null;
+        cancelAnimationFrame(frame);
+        if (el.grid.hasPointerCapture(pointerId)) el.grid.releasePointerCapture(pointerId);
+        el.grid.classList.remove("moving-column");
+        source.classList.remove("column-source");
+        if (target) delete target.dataset.drop;
+    }
+    el.grid.addEventListener("pointerdown", event => {
+        const grip = event.target.closest(".column-grip");
+        if (!grip || !event.isPrimary || event.button !== 0 || columnDrag) return;
+        closePop();
+        el.tip.hidden = true;
+        el.grid.setPointerCapture(event.pointerId);
+        const source = grip.closest("th");
+        columnDrag = {source, sheet: state.active, pointerId: event.pointerId, startX: event.clientX};
+        source.classList.add("column-source");
+        el.grid.classList.add("moving-column");
     });
-    el.grid.addEventListener("dragend", () => { draggedColumn = null; });
+    el.grid.addEventListener("pointermove", event => {
+        if (columnDrag?.pointerId === event.pointerId) updateColumnTarget(event);
+    });
+    el.grid.addEventListener("pointerup", event => {
+        if (columnDrag?.pointerId !== event.pointerId) return;
+        updateColumnTarget(event);
+        if (!columnDrag) return;
+        const {source, target} = columnDrag;
+        cancelColumnDrag();
+        moveColumn(source, target);
+    });
+    el.grid.addEventListener("lostpointercapture", event => {
+        if (columnDrag?.pointerId === event.pointerId) cancelColumnDrag();
+    });
+    window.addEventListener("blur", cancelColumnDrag);
+    el.grid.addEventListener("keydown", event => {
+        if (!event.target.closest(".column-grip") || columnDrag || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+        event.preventDefault();
+        const source = event.target.closest("th");
+        const index = source.cellIndex + (event.key === "ArrowLeft" ? -1 : 1);
+        const target = source.parentElement.cells[index];
+        if (!target) return;
+        moveColumn(source, target);
+        el.grid.tHead.rows[0].cells[index].querySelector(".column-grip").focus();
+    });
     document.addEventListener("visibilitychange", () => { if (document.hidden && preferencesReady) { clearTimeout(preferencesTimer); void savePreferences(); } });
     function restoreSheetPreferences(name, settings) {
         const columns = state.sheets[name]?.columns;
@@ -3535,7 +3605,7 @@ const CONF = {
             if (i >= 0 || key === "@status") state.filters[name][key === "@status" ? columns.length : i] = value;
         });
         state.hidden[name] = new Set((settings.hidden || []).filter(key => key === "@status" || key === "@trend" || index(key) >= 0).map(index));
-        state.columnOrder[name] = settings.order || [];
+        state.columnOrder[name] ??= settings.order || [];
         if (settings.sort && index(settings.sort.key) >= 0) state.sort[name] = {col: index(settings.sort.key), dir: settings.sort.dir};
     }
 
@@ -3544,6 +3614,8 @@ const CONF = {
             const response = await fetch(CONF.preferencesUrl, {cache: "no-store"});
             if (!response.ok) throw new Error();
             const {preferences: saved} = await response.json();
+            // The first table is interactive before the preferences request finishes.
+            const movedWhileLoading = Object.keys(state.columnOrder).length > 0;
             if (saved && saved.version === 1) {
                 preferencesSheets = saved.sheets || {};
                 Object.entries(saved.sheets || {}).forEach(([name, settings]) => restoreSheetPreferences(name, settings));
@@ -3553,8 +3625,9 @@ const CONF = {
                 el.search.value = state.search;
                 renderAll();
             }
-            preferencesLast = JSON.stringify(capturePreferences());
             preferencesReady = true;
+            if (movedWhileLoading) schedulePreferencesSave();
+            else preferencesLast = JSON.stringify(capturePreferences());
         } catch (_) { toast("未能读取已保存的表格设置，请刷新重试", "warn"); }
     }
 

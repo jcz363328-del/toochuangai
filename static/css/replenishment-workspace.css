@@ -1633,6 +1633,24 @@ td.dim { color: var(--muted); }
 .grid .th-top .th-filter.active {background:#ffe66a;border-color:#c6a819;color:#574600;}
 .grid .identity-heading .th-top {justify-content:flex-start;padding-left:0;}
 .grid .th-top {gap:5px;}
+.grid .column-grip {
+    flex:0 0 20px;
+    height:26px;
+    padding:0;
+    border:0;
+    border-radius:4px;
+    background:transparent;
+    color:inherit;
+    font:inherit;
+    cursor:grab;
+    touch-action:none;
+}
+.grid .column-grip:is(:hover,:focus-visible,:active) {background:#ffe788;color:#554100;}
+.grid.moving-column, .grid.moving-column * {cursor:grabbing;user-select:none;}
+.grid thead th.column-source {background:#fff0aa;}
+.grid thead th[data-drop] {background:#fff7d6;}
+.grid thead th[data-drop="before"] {box-shadow:inset 3px 0 #ad7700;}
+.grid thead th[data-drop="after"] {box-shadow:inset -3px 0 #ad7700;}
 
 /* 总库存及后续数据列统一居中。 */
 .grid .centered-heading, .grid td.centered-data {text-align:center;}

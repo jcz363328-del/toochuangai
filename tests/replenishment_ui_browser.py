@@ -470,6 +470,88 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.assertEqual([], self.writes)
         self.assertEqual([], self.errors)
 
+    def test_amazon_drag_column_over_body_and_restore_order(self):
+        self.open_page('amazon')
+        page = self.page
+        saved = []
+
+        def preferences(route):
+            if route.request.method == 'PUT':
+                saved.append(route.request.post_data_json)
+            route.fulfill(json={'success': True, 'preferences': saved[-1] if saved else None})
+
+        page.route('**/*.table_preferences', preferences)
+        headers = page.locator('#grid thead th')
+        cells = page.locator('#grid tbody tr[data-index]').first.locator('td')
+        grip = headers.nth(2).locator('[title^="拖动调整列顺序"]')
+        # Some embedded browsers suppress native HTML drag and drop.
+        page.evaluate("document.addEventListener('dragstart', e => e.preventDefault(), true)")
+        with page.expect_response(lambda r: r.url.endswith('.table_preferences') and r.request.method == 'PUT'):
+            grip.hover()
+            page.mouse.down()
+            cells.first.hover()
+            expect(headers.first).to_have_attribute('data-drop', 'before')
+            page.mouse.up()
+            expect(headers.first).to_have_attribute('data-col', '2')
+            expect(cells.first).to_have_attribute('data-col', '2')
+        self.assertEqual(['分类', '运营', '店铺', 'SKU'], saved[-1]['sheets']['日常补货']['order'][:4])
+        page.reload()
+        expect(headers.first).to_have_attribute('data-col', '2')
+        expect(cells.first).to_have_attribute('data-col', '2')
+        expect(page.locator('#grid thead th.sorted')).to_have_count(0)
+        self.assertEqual([], self.errors)
+
+    def test_amazon_column_grip_cancel_sort_and_keyboard(self):
+        self.open_page('amazon')
+        page = self.page
+        headers = page.locator('#grid thead th')
+        grip = headers.first.locator('[title^="拖动调整列顺序"]')
+        grip.click()
+        expect(page.locator('#grid thead th.sorted')).to_have_count(0)
+        grip.hover()
+        page.mouse.down()
+        headers.nth(2).hover()
+        expect(headers.nth(2)).to_have_attribute('data-drop', 'after')
+        page.keyboard.press('Escape')
+        page.mouse.up()
+        expect(page.locator('#grid [data-drop]')).to_have_count(0)
+        expect(headers.first).to_have_attribute('data-col', '0')
+        grip.press('ArrowRight')
+        expect(headers.nth(1)).to_have_attribute('data-col', '0')
+        page.keyboard.press('ArrowLeft')
+        expect(headers.first).to_have_attribute('data-col', '0')
+        headers.first.locator('.th-name').click()
+        expect(page.locator('#grid thead th.sorted')).to_have_attribute('data-col', '0')
+        self.assertEqual([], self.errors)
+
+    def test_amazon_column_move_before_preferences_arrive(self):
+        self.open_page('amazon')
+        page = self.page
+        held = []
+        saved = []
+
+        def preferences(route):
+            if route.request.method == 'GET':
+                held.append(route)
+            else:
+                saved.append(route.request.post_data_json)
+                route.fulfill(json={'success': True})
+
+        page.route('**/*.table_preferences', preferences)
+        with page.expect_request('**/*.table_preferences'):
+            page.reload()
+        headers = page.locator('#grid thead th')
+        headers.nth(2).locator('.column-grip').drag_to(headers.first)
+        expect(headers.first).to_have_attribute('data-col', '2')
+        previous = {'version': 1, 'sheets': {'日常补货': {'order': ['店铺', '运营'], 'hidden': ['总库存']}}}
+        with page.expect_response(lambda r: r.url.endswith('.table_preferences') and r.request.method == 'PUT', timeout=3500):
+            held[0].fulfill(json={'success': True, 'preferences': previous})
+            expect(headers.first).to_have_attribute('data-col', '2')
+        settings = saved[-1]['sheets']['日常补货']
+        self.assertEqual('分类', settings['order'][0])
+        self.assertEqual(['总库存'], settings['hidden'])
+        self.assertEqual([], self.errors)
+
     def test_table_is_usable_before_chart_library_finishes_loading(self):
         for platform in ('amazon', 'tiktok'):
             with self.subTest(platform=platform):
