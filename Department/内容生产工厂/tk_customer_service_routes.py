@@ -922,6 +922,14 @@ MCF_INSTRUCTIONS = (
     'If you have multiple goods id in one order, please repeat the other information and insert a new row.'
 )
 
+# 仅用于 MCF 导出，优先于店铺资料中的共用邮箱。
+MCF_PREFERRED_EMAILS = {
+    '96': 'info@toochunag.com',
+    '101': 'info@calphdiar.com',
+    '106': 'info@yawamica.com',
+    '109': 'info@eydevro.com',
+}
+
 
 def _tk_customer_service_build_mcf_rows(items, *, build_export_rows, sf_db):
     """Resolve inventory IDs and shop email without multiplying order rows."""
@@ -946,7 +954,8 @@ def _tk_customer_service_build_mcf_rows(items, *, build_export_rows, sf_db):
             result.extend(sf_db(f"SELECT DISTINCT {fields} FROM {table} WHERE {column} IN ({literals})") or [])
         return result
     inventory = lookup('KuCun3', 'SKU', [i.get('SKU') for i in items], 'SKU, Dian, HuoPinID')
-    shops = lookup('PinPaiDianPu', 'Dian', [i.get('dian') for i in items], 'Dian, BangDingYouXiang')
+    shops_to_lookup = [i.get('dian') for i in items if key(i.get('dian')) not in MCF_PREFERRED_EMAILS]
+    shops = lookup('PinPaiDianPu', 'Dian', shops_to_lookup, 'Dian, BangDingYouXiang')
     exact, by_sku, emails = {}, {}, {}
     for record in inventory:
         sku, shop, goods = (record.get(c) for c in ('SKU', 'Dian', 'HuoPinID')) if isinstance(record, dict) else record
@@ -957,21 +966,24 @@ def _tk_customer_service_build_mcf_rows(items, *, build_export_rows, sf_db):
         shop, email = (record.get(c) for c in ('Dian', 'BangDingYouXiang')) if isinstance(record, dict) else record
         if text(email):
             emails.setdefault(key(shop), set()).add(text(email))
+    email_by_shop = {shop: next(iter(values)) for shop, values in emails.items() if len(values) == 1}
+    email_by_shop.update(MCF_PREFERRED_EMAILS)
     result = []
     for item, row in zip(items, rows):
-        goods = exact.get((key(item.get('SKU')), key(item.get('dian')))) or by_sku.get(key(item.get('SKU')), set())
-        email = emails.get(key(item.get('dian')), set())
+        shop = key(item.get('dian'))
+        goods = exact.get((key(item.get('SKU')), shop)) or by_sku.get(key(item.get('SKU')), set())
+        email = email_by_shop.get(shop, '')
         issues = []
         if len(goods) != 1:
             issues.append('Goods ID 未匹配到或存在多个货品 ID')
-        if len(email) != 1:
+        if not email:
             issues.append('店铺绑定邮箱未找到或存在多个邮箱')
         if issues:
             errors.append({'订单号': item.get('FaYangDingDanHao', ''), 'SKU': item.get('SKU', ''),
                            '店铺': item.get('dian', ''), '客服备注': item.get('kefubeizhu', ''),
                            '网红地址原文': item.get('wanghongdizhi', ''), '错误原因': '；'.join(issues)})
         values = [text(row['*订单号']), row['*收件人'], mcf_phone(row['电话']),
-                  next(iter(email)) if len(email) == 1 else '', text(row['*邮编']),
+                  email, text(row['*邮编']),
                   row['*国家二字码'], row['州/省'], row['区/县'], row['*城市'],
                   row['*地址1'], row['地址2'], text(row.get('短地址', item.get('wanghongdizhi', ''))),
                   text(item.get('SKU')), next(iter(goods)) if len(goods) == 1 else '', 1]

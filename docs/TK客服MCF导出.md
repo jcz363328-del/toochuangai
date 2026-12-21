@@ -37,7 +37,7 @@
 | * External Order ID | 发样订单号 FaYangDingDanHao |
 | * Consumer Name | 既有地址解析得到的收件人 |
 | * Contact Phone | 既有地址解析得到的电话，统一使用 `(+1)` 前缀，已有美国区号不重复添加；空号码保持空白 |
-| * E-mail | PinPaiDianPu：按 Dian 匹配店铺的 BangDingYouXiang |
+| * E-mail | 优先使用下表指定的店铺邮箱。其他店铺按 Dian 匹配 PinPaiDianPu 中唯一的非空 BangDingYouXiang |
 | * Postcode | 既有地址解析得到的邮编 |
 | * Region | 国家二字码，沿用原导出默认 US 的逻辑 |
 | * State or Region | 既有地址解析得到的州/省 |
@@ -52,9 +52,20 @@
 
 批量查询货品及店铺映射并去重，避免库存表多条记录导致订单行数增加。同店铺命中多个不同货品 ID，或 SKU 回退结果不唯一时，不任意选取。
 
+### MCF 指定邮箱
+
+以下四家店直接使用指定邮箱，即使店铺资料中存在多个绑定邮箱或未填写邮箱。此规则仅用于 MCF 导出，不修改店铺资料或普通导出。
+
+| 店号 | MCF 邮箱 |
+| --- | --- |
+| 96 | info@toochunag.com |
+| 101 | info@calphdiar.com |
+| 106 | info@yawamica.com |
+| 109 | info@eydevro.com |
+
 ## 异常与 Excel 格式
 
-“全部数据”工作表保留所有匹配的客服记录。“导出错误列表”记录原地址校验错误，以及货品 ID、绑定邮箱缺失或不唯一的问题；相应映射字段留空。上传 MCF 前应先检查并修正错误列表。
+“全部数据”工作表保留所有匹配的客服记录。“导出错误列表”记录原地址校验错误，以及货品 ID 或按上述规则仍无法确定的邮箱问题。无法确定的字段留空。上传 MCF 前应先检查并修正错误列表。
 
 订单号、电话、邮编和 Goods ID 以文本保存，避免长编号精度丢失和邮编前导零丢失；数量保持数值。第 1 行为深色表头，第 2 行保留 John Lee 示例数据，第 3 行保留模板英文说明，实际订单从第 4 行开始写入，冻结前 3 行。示例的短地址和 SKU 留空，Goods ID 为文本 `1.5393E+14`，数量为 2。
 
@@ -63,10 +74,10 @@
 验证命令：
 
 ```powershell
-python -m unittest tests.test_tk_customer_service_mcf tests.test_tk_customer_service_pagination -q
+python -m unittest discover -s tests -p "test_tk_customer_service*.py" -q
 ```
 
-12 项测试通过，覆盖同店铺货品匹配、邮箱映射、缺失映射保留订单并报告错误、导出筛选参数传递、模板列顺序及长编号/邮编文本保真。
+测试覆盖同店铺货品匹配、指定邮箱优先级、其他店铺的邮箱冲突、缺失映射保留订单并报告错误、导出筛选参数传递、模板列顺序及长编号/邮编文本保真。
 
 2026-11-27 已更新运行容器 toochuangai-single-app-1 中的 app.py、客服路由和客服模板，并重启 Supervisor 的 web 进程；容器健康检查返回 all services healthy。部署镜像 toochuangai-single:latest 同步包含这三个文件，后续完整源码构建也包含此功能。
 

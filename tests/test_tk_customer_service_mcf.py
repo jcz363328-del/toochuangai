@@ -30,6 +30,36 @@ class McfExportTests(unittest.TestCase):
         self.assertEqual(rows[0]['* E-mail'], 'shop@example.com')
         self.assertEqual(errors, [])
 
+    def test_preferred_emails_take_priority_only_for_designated_shops(self):
+        preferred = {
+            96: 'info@toochunag.com',
+            106: 'info@yawamica.com',
+            101: 'info@calphdiar.com',
+            109: 'info@eydevro.com',
+        }
+        items = [dict(self.items[0], dian=str(shop)) for shop in [*preferred, 95, 97]]
+
+        def database(sql):
+            if 'KuCun3' in sql:
+                return [('SKU-A', shop, '123') for shop in [*preferred, 95, 97]]
+            return [
+                *preferred.items(), *((shop, 'shared@example.com') for shop in preferred),
+                (95, 'only@example.com'), (97, 'first@example.com'), (97, 'second@example.com'),
+            ]
+
+        rows, errors = routes._tk_customer_service_build_mcf_rows(
+            items, build_export_rows=self.builder, sf_db=database)
+        self.assertEqual([row['* E-mail'] for row in rows], [*preferred.values(), 'only@example.com', ''])
+        self.assertEqual([error['店铺'] for error in errors], ['97'])
+        self.assertIn('绑定邮箱', errors[0]['错误原因'])
+
+    def test_preferred_email_keeps_unrelated_goods_error_when_mappings_are_missing(self):
+        rows, errors = routes._tk_customer_service_build_mcf_rows(
+            [dict(self.items[0], dian=96)], build_export_rows=self.builder, sf_db=lambda sql: [])
+        self.assertEqual(rows[0]['* E-mail'], 'info@toochunag.com')
+        self.assertIn('Goods ID', errors[0]['错误原因'])
+        self.assertNotIn('邮箱', errors[0]['错误原因'])
+
     def test_missing_mapping_keeps_order_and_reports_errors(self):
         rows, errors = routes._tk_customer_service_build_mcf_rows(
             self.items, build_export_rows=self.builder, sf_db=lambda sql: [])
