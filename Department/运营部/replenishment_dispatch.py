@@ -135,9 +135,13 @@ def _check_current(plan, name, recipient):
             raise Error("运营订阅或飞书账号已变化，停止发送")
         parameters, _ = op._operation_parameters(owner=owner)
         shared = op.get_shared_today_snapshot()
-        if not shared or plan["targets"] != target_days(parameters) or (
-                op.load_snapshot_cached(shared, copy_payload=False)["generation"].get("shared_revision") != plan["revision"]):
+        generation = op.load_snapshot_cached(shared, copy_payload=False)["generation"] if shared else {}
+        if not shared or plan["targets"] != target_days(parameters) or generation.get("shared_revision") != plan["revision"]:
             raise Error("目标天数或快照已变化，停止发送")
+        if plan.get("sales_reference_days") or parameters.get("sales_reference_days"):
+            reference = op._sales_reference(generation, parameters)
+            if plan.get("sales_reference_days", reference["max_days"]) != reference["days"]:
+                raise Error("日均销量参考天数已变化，停止发送")
 
 
 def _refresh_existing(mid, plan, name, recipient):

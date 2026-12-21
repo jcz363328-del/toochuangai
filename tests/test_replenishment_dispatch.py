@@ -137,7 +137,8 @@ class ReplenishmentCardTests(unittest.TestCase):
         op.save_json_snapshot(op.get_shared_snapshot_path(), self.payload)
         identities = {"周俊成": ("ou_reviewer", "ou_msg"), "运营甲": ("ou_operator", "ou_operator_msg")}
         raw = cards.render_card(state)
-        self.assertIn("真实同步", raw["header"]["title"]["content"])
+        self.assertEqual("4 号店 · 今日补货", raw["header"]["title"]["content"])
+        self.assertIn("创建人 周俊成", raw["body"]["elements"][-2]["confirm"]["text"]["content"])
         self.assertIn("真实赛狐采购计划", json.dumps(raw["body"]["elements"][-2]["confirm"], ensure_ascii=False))
         with patch.object(cards.EXECUTOR, "submit", side_effect=lambda fn, *args: fn(*args)), \
              patch.object(dispatch, "account", side_effect=identities.__getitem__), \
@@ -288,6 +289,29 @@ class ReplenishmentCardTests(unittest.TestCase):
             target.return_value = ("3", "测试人")
             self.assertEqual(403, sidebar.sidebar_view()[1])
 
+    def test_sidebar_summary_prioritizes_five_and_keeps_whole_store_quantities(self):
+        items = [dict(sku=f"4-SKU{i}", quantity=100, stock=days * 10, pending=0, daily=10,
+                      before=days, category="B") for i, days in enumerate([65, 60, 29, 44, 45, 30])]
+        state = cards.initial_state(dict(self.plan, trial=False, items=items), origin="https://example.org")
+        state.update(quantities=[150, 100, 0, 100, 100, 100], seq=4)
+        elements = cards.render_card(state)["body"]["elements"]
+        text = json.dumps(elements, ensure_ascii=False)
+        for label in ("5 款", "550 件", "3 款", "跳过", "已改 2 款", "净变化 -50 件", "44 → **54 天**"):
+            self.assertIn(label, text)
+        self.assertNotIn("4-SKU0", json.dumps(elements[:-3]))
+        self.assertNotIn("下一页", text)
+        self.assertEqual(2, text.count('"tag": "button"'))
+        self.assertEqual(["🔴 4-SKU2 · B", "🟠 4-SKU5 · B", "🟠 4-SKU3 · B", "🟡 4-SKU4 · B", "🟢 4-SKU1 · B"],
+                         [row["columns"][0]["elements"][0]["content"] for row in elements[-8:-3]])
+        self.assertIn("查看全部 6 款", elements[-3]["text"]["content"])
+        self.assertEqual({"action": "replenishment_sync", "seq": 4}, elements[-2]["behaviors"][0]["value"])
+        self.assertIn("共 5 项 550 件", elements[-2]["confirm"]["text"]["content"])
+        self.assertEqual([150, 100, 0, 100, 100, 100], state["quantities"])
+        state["quantities"] = [0] * 6
+        self.assertEqual(1, json.dumps(cards.render_card(state)).count('"tag": "button"'))
+        state["status"] = "sent"
+        self.assertNotIn('"tag": "button"', json.dumps(cards.render_card(state)))
+
     def test_each_row_updates_in_place_without_form_or_calculate_button(self):
         card = cards.render_card(self.save())
         raw = json.dumps(card, ensure_ascii=False)
@@ -352,12 +376,16 @@ class ReplenishmentCardTests(unittest.TestCase):
         self.assertIn("sidebar-semi", raw)
         self.assertNotIn("回车", raw)
         self.assertEqual(403, call("load", key="a"*43).status_code)
-        self.assertEqual([300, 150], call("load").get_json()["quantities"])
+        loaded = call("load").get_json()
+        self.assertEqual([300, 150], loaded["quantities"])
+        self.assertEqual([("B", 10, 180, 20), ("A", 8.1, 304, 0)],
+                         [(i["sku"], i["daily"], i["stock"], i["pending"]) for i in loaded["items"]])
         with patch.object(dispatch, "patch_message") as update, patch.object(cards.EXECUTOR, "submit") as send:
             for qty in (False, 0.3, -1, None, 2147483648):
                 self.assertEqual(400, call("save", seq=0, quantities=[qty, 150]).status_code)
             result = call("save", seq=0, quantities=[0, 200]).get_json()
             self.assertEqual(1, result["seq"])
+            self.assertEqual(loaded["items"], result["items"])
             self.assertIn("62 天", json.dumps(update.call_args.args[1], ensure_ascii=False))
             self.assertEqual(409, call("save", seq=0, quantities=[400, 200]).status_code)
             self.assertEqual(400, call("sync", seq=1, quantities=[0, 201], confirmed=True).status_code)

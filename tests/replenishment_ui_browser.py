@@ -170,6 +170,111 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.assertEqual([{"store": "2"}], trials)
         self.assertEqual([], self.errors)
 
+    def test_amazon_reopens_with_current_write_permissions_without_reloading(self):
+        self.open_page("amazon")
+        page = self.page
+        shops = page.locator("#purchaseStoreList")
+        page.locator("#paramsBtn").click()
+        expect(shops.locator("input:checked")).to_have_count(2)
+        shops.locator('input[value="1"]').uncheck()
+        page.locator("#paramsSave").click()
+        expect(page.locator("#paramsDialog")).to_be_hidden()
+        self.assertEqual(["2"], self.parameter_saves[-1]["purchase_stores"])
+
+        # A grant adds an option, without expanding a previously saved selection.
+        self.settings.update(write_stores=["16", "2"])
+        page.locator("#paramsBtn").click()
+        expect(page.locator("#purchaseStoreCount")).to_have_text("已选 1 / 2 家")
+        expect(shops.locator('input[value="1"]')).to_have_count(0)
+        expect(shops.locator('input[value="2"]')).to_be_checked()
+        expect(shops.locator('input[value="16"]')).not_to_be_checked()
+        page.locator("#paramsCancel").click()
+
+        self.settings.update(write_stores=[], purchase_stores=[])
+        page.locator("#paramsBtn").click()
+        expect(page.locator("#purchaseStoreCount")).to_have_text("已选 0 / 0 家")
+        expect(shops.locator("input")).to_have_count(0)
+        expect(page.locator("#feishuReminder")).to_be_disabled()
+        page.locator("#paramsClose").click()
+        self.settings.update(write_stores=["16"])
+        page.locator("#paramsBtn").click()
+        expect(page.locator("#purchaseStoreCount")).to_have_text("已选 0 / 1 家")
+        expect(page.locator("#feishuReminder")).to_be_enabled()
+        self.assertEqual(1, len(self.parameter_saves))
+        self.assertEqual([], self.errors)
+
+    def test_amazon_store_refresh_clears_stale_list_and_retries_on_open(self):
+        self.open_page("amazon")
+        page = self.page
+        endpoint = "**/api/daily_replenishment_operation.operation_parameters"
+        shops = page.locator("#purchaseStoreList input")
+        page.locator("#paramsBtn").click()
+        expect(shops).to_have_count(2)
+        page.locator("#paramsCancel").click()
+        pending = []
+        page.route(endpoint, lambda route: pending.append(route), times=1)
+        with page.expect_request(endpoint):
+            page.locator("#paramsBtn").click()
+        expect(page.locator("#paramsSave")).to_be_disabled()
+        expect(page.locator("#purchaseStoresAll")).to_be_disabled()
+        expect(shops).to_have_count(0)
+        pending[0].fulfill(status=500, json={"success": False})
+        expect(page.locator("#purchaseStoreCount")).to_contain_text("读取失败")
+        expect(page.locator("#paramsSave")).to_be_disabled()
+        page.locator("#paramsClose").click()
+        self.settings.update(write_stores=["16"])
+        page.locator("#paramsBtn").click()
+        expect(shops).to_have_count(1)
+        expect(shops).to_have_value("16")
+        expect(page.locator("#paramsSave")).to_be_enabled()
+        self.assertEqual([], self.parameter_saves)
+        self.assertEqual([], self.errors)
+
+    def test_amazon_rapid_reopen_keeps_newer_store_permissions(self):
+        self.open_page("amazon")
+        page = self.page
+        expect(page.locator("#paramsSave")).to_be_enabled()
+        endpoint = "**/api/daily_replenishment_operation.operation_parameters"
+        pending = []
+        page.route(endpoint, lambda route: pending.append(route), times=1)
+        with page.expect_request(endpoint):
+            page.locator("#paramsBtn").click()
+        expect(page.locator("#purchaseStoreCount")).to_contain_text("正在读取")
+        page.locator("#paramsCancel").click()
+        self.settings.update(write_stores=["16"])
+        page.locator("#paramsBtn").click()
+        shops = page.locator("#purchaseStoreList input")
+        expect(shops).to_have_value("16")
+        pending[0].fulfill(json=dict(self.settings, write_stores=["1", "2"]))
+        page.locator("#paramsSave").click()
+        expect(page.locator("#paramsDialog")).to_be_hidden()
+        self.assertEqual(["16"], self.parameter_saves[-1]["purchase_stores"])
+        self.assertEqual([], self.errors)
+
+    def test_amazon_site_filter_lists_countries_and_keeps_one_row_per_sku(self):
+        data = fixture()
+        main = data["sheets"]["日常补货"]
+        main["columns"] = [*main["columns"], "站点"]
+        main["rows"][0].append("3：英国、德国、法国")
+        main["rows"][1].append("2：德国、美国")
+        self.open_page("amazon", data_override=data)
+        self.page.locator("#clearFilters").click()
+        expect(self.page.locator("#grid tbody tr[data-index]")).to_have_count(2)
+        button = self.page.get_by_role("button", name="筛选站点", exact=True)
+        button.scroll_into_view_if_needed()
+        button.click()
+        pop = self.page.locator(".filter-pop")
+        expect(pop.locator('.filter-option[data-v]')).to_have_count(4)
+        pop.locator('input[value="法国"]').check()
+        pop.locator('[data-apply]').click()
+        expect(self.page.locator("tr[data-index]")).to_have_count(1)
+        expect(self.page.locator("tr[data-index]")).to_have_attribute("data-index", "0")
+        button.click()
+        pop.locator('input[value="德国"]').check()
+        pop.locator('[data-apply]').click()
+        expect(self.page.locator("tr[data-index]")).to_have_count(2)
+        self.assertEqual([], self.errors)
+
     def test_amazon_purchase_stores_preserve_row_identity_and_exclude_unchecked_shops(self):
         data = fixture()
         rows = data['sheets']['日常补货']['rows']
@@ -295,6 +400,100 @@ class ReplenishmentBrowserTests(unittest.TestCase):
                 expect(quantity).to_be_focused()
                 self.assertEqual([], self.errors)
                 self.assertEqual([], self.writes)
+
+    def test_amazon_daily_sales_preview_is_ephemeral(self):
+        data = fixture()
+        main = data['sheets']['日常补货']
+        main['columns'] = list(COLUMNS) + ['FBA可售量', '可售量对应的可售天数']
+        main['columns'][10] = '待到货'
+        main['rows'][0].extend([90, 9])
+        main['rows'][1].extend([0, 0])
+        self.open_page('amazon', data_override=data)
+        page = self.page
+        daily = page.locator('[data-daily-row="0"]')
+        qty = page.locator('[data-qty-row="0"]')
+
+        def assert_coverage(*expected):
+            for col, value in zip((23, 14, 15, 17), expected):
+                expect(page.locator(f'#grid tr[data-index="0"] td[data-col="{col}"]')).to_have_text(str(value))
+
+        daily.fill('20')
+        expect(daily).to_be_focused()
+        expect(page.locator('#dailyTrialNotice')).to_be_visible()
+        expect(page.locator('#dailyTrialComparison')).to_contain_text('含待到货 20 → 10 天')
+        assert_coverage(4, 8, 10, 20)
+        expect(qty).to_have_value('200')
+        with page.expect_download() as download:
+            page.locator('#exportBtn').click()
+        csv = download.value.path().read_text(encoding="utf-8-sig").splitlines()
+        fields = csv[0].split(',')
+        exported = dict(zip(fields, csv[1].split(',')))
+        self.assertEqual("10", exported["日均销量"])
+        self.assertEqual("40", exported["订货后可售天数"])
+        page.locator('#grid .sku-code').first.click()
+        expect(page.locator('#dBody')).to_contain_text('日均销量（试算）')
+        expect(page.locator('#dBody .calc tr').last.locator('td').last).to_have_text('20 天')
+        page.keyboard.press('Escape')
+        qty.fill('300')
+        assert_coverage(4, 8, 10, 25)
+        expect(page.locator('#dailyTrialComparison')).to_contain_text('订货后 50 → 25 天')
+        daily.fill('0')
+        assert_coverage('—', '—', '—', '—')
+        daily.press('Escape')
+        expect(daily).to_have_value('10')
+        assert_coverage(9, 15, 20, 50)
+        daily.fill('12.5')
+        assert_coverage(7, 12, 16, 40)
+        page.locator('#resetDailyTrials').click()
+        expect(daily).to_have_value('10')
+        expect(qty).to_have_value('300')
+        daily.fill('25')
+        daily.fill('-2')
+        daily.press('Tab')
+        expect(daily).to_have_value('25')
+        page.reload()
+        expect(daily).to_have_value('10')
+        expect(page.locator('#dailyTrialNotice')).to_be_hidden()
+        assert_coverage(9, 15, 20, 40)
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.parameter_saves)
+        self.assertEqual([], self.errors)
+
+    def test_amazon_sales_reference_range_and_save(self):
+        data = fixture()
+        self.open_page('amazon', data_override=data)
+        page = self.page
+        self.settings['sales_reference'] = dict(days=7, max_days=7, end='2026-12-01')
+        page.locator('#paramsBtn').click()
+        days = page.locator('#salesReferenceDays')
+        start = page.locator('#salesReferenceStart')
+        expect(days).to_have_value('7')
+        expect(days.locator('option')).to_have_count(7)
+        expect(start).to_have_attribute('min', '2026-11-25')
+        expect(start).to_have_attribute('max', '2026-12-01')
+        days.select_option('1')
+        expect(start).to_have_value('2026-12-01')
+        start.fill('2026-11-24')
+        page.locator('#paramsSave').click()
+        self.assertFalse(self.parameter_saves)
+        start.fill('2026-11-29')
+        expect(days).to_have_value('3')
+        self.settings.update(recalculated=True, generation=dict(data['generation'], sales_start='2026-11-29'))
+        self.settings['sales_reference']['days'] = 3
+        data['generation']['sales_start'] = '2026-11-29'
+        data['sheets']['日常补货']['rows'][0][12] = 27.5
+        page.locator('#paramsSave').click()
+        expect(page.locator('#paramsDialog')).to_be_hidden()
+        expect(page.locator('[data-daily-row="0"]')).to_have_value('27.5')
+        self.assertEqual(3, self.parameter_saves[0]['sales_reference_days'])
+        self.assertEqual(30, self.parameter_saves[0]['low_margin_recent_days'])
+        page.locator('#paramsBtn').click()
+        expect(start).to_have_value('2026-11-29')
+        page.set_viewport_size({'width': 375, 'height': 690})
+        expect(start).to_be_visible()
+        expect(page.locator('#paramsSave')).to_be_in_viewport()
+        self.assertTrue(page.locator('.op-params-body').evaluate('el => el.clientWidth >= el.scrollWidth'))
+        self.assertEqual([], self.errors)
 
     def test_order_quantity_updates_coverage_while_typing_and_preserves_focus(self):
         for platform, sales_basis in (('amazon', 10), ('tiktok', 10), ('tiktok', 20)):

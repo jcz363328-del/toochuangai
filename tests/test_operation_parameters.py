@@ -1,6 +1,7 @@
 import copy
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -241,6 +242,107 @@ class OperationParametersTests(unittest.TestCase):
             self.assertEqual(400, self.client.put(URL, json=dict(initial, **{field:value})).status_code)
         self.assertEqual(400, self.client.put(URL, json=dict(initial, owner="dev_PARAM_B")).status_code)
         self.assertEqual(initial, self.client.get(URL).get_json()["parameters"])
+
+    def test_personal_sales_dates_apply_to_the_workspace_and_feishu_from_frozen_inputs(self):
+        from Department.运营部 import replenishment_cards as cards
+        from Department.运营部 import replenishment_review as review
+        from Department.运营部 import replenishment_dispatch as dispatch
+        dataset = build_sample_dataset()
+        item = make_row(store="12", total=300, fba=60, pending=100, available=40, daily=10)
+        row = item["values"]
+        row[0], row[7], row[10], row[11] = "运营甲", 60, 6, 30
+        dataset["rows"] = [item]
+        dataset["generation"].update(shared_revision="frozen", as_of_date=date.today().isoformat(),
+                                     sales_start="2026-09-02", recent_days=6)
+        source = operation._sheet_payload({"main": dataset, "sheets": {}})
+        context = empty_context(history={"SKU-A": [["2026-09-02", 30], ["2026-09-07", 30]]},
+                                window_days=6, latest_sales={"SKU-A": 30})
+        source["calculation_context"] = dict(context, clearance=[], ocean=[])
+        owner = "dev_PARAM_A"
+        with app_module.app.app_context(), patch.object(base, "sf_db", side_effect=AssertionError("live query")), \
+                patch.object(dispatch, "schedule_notifications") as notify:
+            shared = operation.get_shared_snapshot_path()
+            operation.save_json_snapshot(shared, source)
+            original = shared.read_bytes()
+            personal = operation._parameter_snapshot_path(owner)
+            def save(days):
+                response = self.client.put(URL, json=dict(operation.OPERATION_PARAMETER_DEFAULTS,
+                                                          sales_reference_days=days, feishu_enabled=True))
+                self.assertEqual(200, response.status_code, response.get_json())
+                return operation.load_snapshot(personal)
+
+            self.assertEqual(dict(start="2026-09-02", end="2026-09-07", days=6, max_days=6),
+                             self.client.get(URL).get_json()["sales_reference"])
+            first = save(1)
+            notify.assert_called_once_with(only_owner=owner)
+            main = first["sheets"][base.SHEET_NAME]
+            self.assertEqual("9.7-9.7销量", main["columns"][7])
+            self.assertEqual([30, 30, None, 2, 10, 13], main["rows"][0][7:13])
+            self.assertEqual(1, self.account(owner).get(URL).get_json()["parameters"]["sales_reference_days"])
+            for value in [0, -1, True, "1", 2.5, 7, None]:
+                bad = dict(operation.OPERATION_PARAMETER_DEFAULTS, sales_reference_days=value)
+                self.assertEqual(400, self.client.put(URL, json=bad).status_code)
+            self.assertEqual(1, self.client.get(URL).get_json()["sales_reference"]["days"])
+            main["rows"][0][17] = "运营备注：今天新增"
+            operation.save_json_snapshot(personal, first)
+            second = save(2)
+            r = second["sheets"][base.SHEET_NAME]["rows"][0]
+            self.assertEqual([30, 15, None, 4, 20, 27], r[7:13])
+            self.assertNotEqual(main["rows"][0][13], r[13])
+            self.assertEqual("运营备注：今天新增", r[17])
+            self.assertEqual("2026-09-06", second["generation"]["sales_start"])
+            self.assertEqual(6, self.client.get(URL).get_json()["sales_reference"]["max_days"])
+            snapshot = review.main_snapshot("运营甲", self.access, owner)
+            plan = review.plan_for_store(snapshot, "12", "运营甲", date.today().isoformat())
+            self.assertEqual(2, plan["sales_reference_days"])
+            self.assertIn("日销按近 2 天", str(cards.render_card(cards.initial_state(plan))))
+            self.assertEqual((15, 27, r[13], r[14]), tuple(plan["items"][0][k] for k in ("daily", "before", "quantity", "after")))
+            other = review.main_snapshot("运营甲", self.access, "dev_PARAM_B")
+            self.assertEqual(10, other["sheets"][base.SHEET_NAME]["rows"][0][8])
+            # A previous client saving only the six existing parameters must preserve the choice.
+            self.client.put(URL, json=dict(operation.OPERATION_PARAMETER_DEFAULTS, target_b=96))
+            self.assertEqual(2, self.client.get(URL).get_json()["sales_reference"]["days"])
+            restored = save(6)
+            self.assertEqual(row[7:13], restored["sheets"][base.SHEET_NAME]["rows"][0][7:13])
+            self.assertEqual("运营备注：今天新增", restored["sheets"][base.SHEET_NAME]["rows"][0][17])
+            self.assertEqual(original, shared.read_bytes())
+
+    def test_reference_window_rolls_over_and_counts_a_day_without_sales(self):
+        params = dict(operation.OPERATION_PARAMETER_DEFAULTS, sales_reference_days=1)
+        with patch.dict(app_module.app.config, DAILY_REPLENISHMENT_RECENT_DAYS=4):
+            self.assertEqual(400, self.client.put(URL, json=dict(params, sales_reference_days=5)).status_code)
+            result = self.client.put(URL, json=params).get_json()
+            self.assertFalse(result["recalculated"])
+            self.assertEqual(4, result["sales_reference"]["max_days"])
+        dataset = build_sample_dataset()
+        dataset["rows"] = [make_row(store="12", fba=0)]
+        dataset["generation"].update(shared_revision="day-two", sales_start="2026-12-30",
+                                     sales_end="2027-01-02", as_of_date="2027-01-04", recent_days=4)
+        payload = operation._sheet_payload({"main": dataset, "sheets": {}})
+        payload["calculation_context"] = empty_context(history={"SKU-A": [["2027-01-01", 100]]},
+                                                       clearance=[], ocean=[], latest_sales={"SKU-A": 100})
+        with app_module.app.app_context():
+            operation.save_json_snapshot(operation.get_shared_snapshot_path(), payload)
+        data = self.client.get(URL.removesuffix("parameters") + "data").get_json()
+        self.assertEqual("2027-01-02", data["generation"]["sales_start"])
+        row = data["sheets"][base.SHEET_NAME]["rows"][0]
+        self.assertEqual([0, 0, None, 0, 999, 999, 0, 999], row[7:15])
+        saved = self.client.put(URL, json=dict(params, sales_reference_days=4)).get_json()
+        self.assertEqual("2026-12-30", saved["sales_reference"]["start"])
+
+    def test_legacy_site_totals_cannot_silently_mix_different_windows(self):
+        dataset = build_sample_dataset()
+        dataset["rows"] = [make_row(store="12")]
+        source = operation._sheet_payload({"main": dataset, "sheets": {}})
+        source["generation"]["shared_revision"] = "old-snapshot"
+        source["calculation_context"] = empty_context(clearance=[], ocean=[], sites={"SKU-A": [
+            {"country": "法国", "fba_days": 20, "fba_sales": 3}]})
+        with app_module.app.app_context():
+            operation.save_json_snapshot(operation.get_shared_snapshot_path(), source)
+        result = self.client.put(URL, json=dict(operation.OPERATION_PARAMETER_DEFAULTS, sales_reference_days=3))
+        self.assertEqual(409, result.status_code)
+        self.assertIn("刷新一次", result.get_json()["message"])
+        self.assertEqual(15, self.client.get(URL).get_json()["sales_reference"]["days"])
 
     def test_refresh_publishes_shared_basis_and_uses_saved_personal_targets(self):
         values = dict(operation.OPERATION_PARAMETER_DEFAULTS, target_a=120, target_b=100, target_c=90)

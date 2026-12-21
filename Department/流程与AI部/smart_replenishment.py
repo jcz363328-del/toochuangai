@@ -25,6 +25,7 @@ from typing import Any
 
 import daily_replenishment as base
 from shared_modules.replenishment_quantity import round_recommended_quantity
+from shared_modules.replenishment_sites import SALES_SOURCES, SITE_STOCK
 
 
 # 源实现默认参数（见《下单系统逻辑说明》第 5 节）
@@ -57,12 +58,6 @@ DEFAULT_PARAMS: dict[str, Any] = {
     "rule_a_max_multiplier": 1.5,
     "cxb_diff_threshold": 0.4,
     "cxb_reduction": 10.0,
-}
-
-# 销量来源对应的表与列（与 base._generation_sql 保持一致）
-_SALES_SOURCES = {
-    "付款": ("v_XiaoShouLiang", "HeSuanXiaoLiang"),
-    "下单": ("GuangGao", "ShuLiang"),
 }
 
 # 主表列下标（与 DEFAULT_HEADERS 对齐）
@@ -134,6 +129,18 @@ def _trigger_days(target_days: dict[str, float], offset: float) -> dict[str, flo
     return {key: max(0.0, float(target) - offset) for key, target in target_days.items()}
 
 
+def _combined_site_gap(short_sites, local, pending):
+    """Keep FBA supply in its own market. Only undelivered and local units are shared."""
+    gross = sum(site["req_qty"] for site in short_sites)
+    local_used = min(max(local, 0), gross)
+    pending_used = min(max(pending, 0), gross - local_used)
+    net = round(gross - local_used - pending_used, 6)
+    parts = "、".join(f"{site['country']} {site['req_qty']:.1f}" for site in short_sites)
+    detail = (f"规则8:分站缺口（{parts}），合计{gross:.1f}件，"
+              f"抵扣本地{local_used:g}件、待到货{pending_used:g}件，净缺口{net:g}件")
+    return net, detail
+
+
 def _window_average(history: list[tuple[Any, float]], window: int) -> tuple[float | None, int, list[tuple[Any, float]]]:
     """取最近 window 条历史，返回（均值，实际条数，选中区间）。"""
     selected = list(history)[-window:] if window > 0 else []
@@ -203,33 +210,44 @@ def build_context(
     start = settings["sales_start"].isoformat()
     end = settings["sales_end"].isoformat()
 
-    # 逐日销量（近 window+2 天），用于规则 14 的细节与站点销量系数
-    table, column = _SALES_SOURCES.get(str(settings.get("sales_source") or "付款"), _SALES_SOURCES["付款"])
+    # Freeze daily country sales alongside the SKU totals for personal windows.
+    table, column = SALES_SOURCES.get(str(settings.get("sales_source") or "付款"), SALES_SOURCES["付款"])
+    next_day = (settings["sales_end"] + timedelta(days=1)).isoformat()
     try:
         sales_rows = query_executor(
             "/* daily_replenishment:smart_sales_history */\n"
-            f"SELECT SKU,RiQi,SUM(CAST(ISNULL({column},0) AS FLOAT)) Qty\n"
+            f"SELECT SKU,RiQi,SUM(CAST(ISNULL({column},0) AS FLOAT)) Qty,Guo\n"
             f"  FROM {table}\n"
-            f" WHERE RiQi BETWEEN '{start}' AND '{end}' AND SKU IS NOT NULL{sku_filter}\n"
-            " GROUP BY SKU,RiQi\n"
+            f" WHERE RiQi >= '{start}' AND RiQi < '{next_day}' AND SKU IS NOT NULL{sku_filter}\n"
+            " GROUP BY SKU,RiQi,Guo\n"
             " ORDER BY SKU,RiQi"
         ) or []
     except Exception:
         if strict_queries:
             raise
         sales_rows = []
+    daily_totals = {}
+    country_sales = {}
     for raw in sales_rows:
         if not isinstance(raw, (list, tuple)) or len(raw) < 3:
             continue
         sku = str(raw[0] or "").strip()
         quantity = _num(raw[2])
-        if not sku or quantity is None:
+        day = base._coerce_date(raw[1])
+        if sku not in skus or quantity is None or day is None:
             continue
-        context["history"].setdefault(sku, []).append((base._coerce_date(raw[1]), quantity))
+        offset = (settings["sales_end"] - day).days
+        if not 0 <= offset < window:
+            continue
+        totals = daily_totals.setdefault(sku, {})
+        totals[day] = totals.get(day, 0) + quantity
+        if len(raw) > 3 and quantity:
+            sales = country_sales.setdefault((sku, str(raw[3] or "").strip()), {})
+            sales[offset] = sales.get(offset, 0) + quantity
 
-    for sku, history in context["history"].items():
-        history.sort(key=lambda item: (item[0] or date.min))
-        context["history"][sku] = history[-15:]
+    for sku, totals in daily_totals.items():
+        history = sorted(totals.items())
+        context["history"][sku] = history
         context["latest_sales"][sku] = history[-1][1]
 
     # 分站点：国、本地库存、站点日均、站点 FBA 可售天数
@@ -237,29 +255,27 @@ def build_context(
         site_rows = query_executor(
             "/* daily_replenishment:smart_sites */\n"
             "WITH Base AS (\n"
-            " SELECT Cang,SKU,\n"
-            "        CAST(ISNULL(KeShou,0)+ISNULL(DaiTiaoCang,0)+ISNULL(TiaoCangZhong,0) AS FLOAT) FbaStock,\n"
-            "        CAST(ISNULL(ZaiTu,0)+ISNULL(RuCangZhong,0) AS FLOAT) FbaTransit\n"
-            f"   FROM v_KuCun2 WHERE SKU<>'0'{sku_filter}\n"
+            " SELECT Country,SKU,\n"
+            "        SUM(CAST(ISNULL(KeShou,0)+ISNULL(DaiTiaoCang,0)+ISNULL(TiaoCangZhong,0) AS FLOAT)) FbaStock,\n"
+            "        SUM(CAST(ISNULL(ZaiTu,0)+ISNULL(RuCangZhong,0) AS FLOAT)) FbaTransit\n"
+            f"   FROM {SITE_STOCK} stock WHERE SKU<>'0'{sku_filter}\n"
+            # Combine separate offer rows only for the newly resolved markets.
+            "  GROUP BY Country,SKU,CASE WHEN Country NOT IN (N'德国',N'法国') THEN MSKU END,\n"
+            "          CASE WHEN Country NOT IN (N'德国',N'法国') THEN ASIN END\n"
             "), Sales AS (\n"
             f" SELECT Guo,SKU,SUM(CAST(ISNULL({column},0) AS FLOAT)) Qty\n"
             f"   FROM {table} WHERE RiQi BETWEEN '{start}' AND '{end}'{sku_filter} GROUP BY Guo,SKU\n"
             "), LocalStock AS (\n"
             f" SELECT SKU,SUM(CAST(ISNULL(ShuLiang,0) AS FLOAT)) Qty FROM v_KuCun1{sku_where} GROUP BY SKU\n"
             ")\n"
-            "SELECT b.SKU,\n"
-            "       CASE b.Cang WHEN '欧洲仓' THEN '英国' WHEN '英国仓' THEN '英国'\n"
-            "            WHEN '美国仓' THEN '美国' WHEN '加拿大仓' THEN '加拿大'\n"
-            "            WHEN '澳洲仓' THEN '澳洲' ELSE b.Cang END Country,\n"
+            "SELECT b.SKU,b.Country,\n"
             "       ISNULL(ls.Qty,0) LocalQty, ISNULL(s.Qty,0) SalesQty,\n"
             f"       ROUND(ISNULL(s.Qty,0)/{float(window)},4) DailySales,\n"
             "       CASE WHEN ISNULL(s.Qty,0)=0 THEN 999\n"
             "            ELSE ROUND((b.FbaStock+b.FbaTransit)/(ISNULL(s.Qty,0)"
-            f"/{float(window)}),2) END FbaDays\n"
+            f"/{float(window)}),2) END FbaDays,b.FbaStock+b.FbaTransit\n"
             "  FROM Base b\n"
-            "  LEFT JOIN Sales s ON s.SKU=b.SKU AND s.Guo=CASE b.Cang WHEN '欧洲仓' THEN '英国'\n"
-            "       WHEN '英国仓' THEN '英国' WHEN '美国仓' THEN '美国'\n"
-            "       WHEN '加拿大仓' THEN '加拿大' WHEN '澳洲仓' THEN '澳洲' ELSE b.Cang END\n"
+            "  LEFT JOIN Sales s ON s.SKU=b.SKU AND s.Guo=b.Country\n"
             "  LEFT JOIN LocalStock ls ON ls.SKU=b.SKU\n"
             " ORDER BY b.SKU"
         ) or []
@@ -283,6 +299,9 @@ def build_context(
                 "local_inv": _num(raw[2]) or 0.0,
                 "fba_sales": _num(raw[4]),
                 "fba_days": _num(raw[5]),
+                "fba_units": _num(raw[6]) if len(raw) > 6 else None,
+                # Newest first, including days without a sale.
+                "sales_by_day": [country_sales.get((sku, country), {}).get(i, 0) for i in range(window)],
             }
         )
 
@@ -504,15 +523,16 @@ def suggest(
 
         # 规则 8：分站点缺口
         rule8_added = 0
+        sites = site_map.get(sku) or []
+        split_europe = any(site.get("country") in {"德国", "法国"} for site in sites)
         blocked = [reason for reason in no_order_reasons if any(key in reason for key in ("规则11", "规则14", "缺失", "定义"))]
         if (
             category in target_days
             and available_days is not None
             and main_trigger is not None
-            and available_days < main_trigger
+            and (available_days < main_trigger or split_europe)
             and not blocked
         ):
-            sites = list(site_map.get(sku) or [])
             short_sites: list[dict[str, Any]] = []
             sales_factor = 1.0
             if daily_sales_raw is not None and daily_sales_raw > 0 and daily_sales is not None:
@@ -535,61 +555,75 @@ def suggest(
                         }
                     )
             short_sites.sort(key=lambda item: item["req_qty"], reverse=True)
-            shared_local = max((site["local_inv"] for site in sites), default=0.0) if sites else 0.0
-            remaining_local = shared_local
-            rule8_total = 0
-            rule8_reasons: list[str] = []
-            calc_parts: list[str] = []
-            small_total = 0.0
-            small_details: list[dict[str, Any]] = []
-
-            for site in short_sites:
-                req_orig = site["req_qty"]
-                current = req_orig
-                deducted_local = 0.0
-                if remaining_local > 0:
-                    deducted_local = min(remaining_local, current)
-                    remaining_local -= deducted_local
-                    current -= deducted_local
-                deducted_transit = 0.0
-                if global_transit > 0 and current > 0:
-                    deducted_transit = min(global_transit, current)
-                    global_transit -= deducted_transit
-                    current -= deducted_transit
-                if current <= 0:
-                    continue
-                if current >= min_gap:
-                    site_final = _tier_round(current)
-                    rule8_total += site_final
-                    label = site["country"]
-                    if is_sea_freight and str(site["country"]) in {"美国", "US"}:
-                        label = f"{label}(海运特供-{category})"
-                    reason = f"规则8:为[{label}]加单{site_final}(天数{site['days']:.0f}<目标{site['site_target']},原缺口{req_orig:.0f}"
-                    if deducted_local > 0:
-                        reason += f",抵扣本地{deducted_local:.0f}"
-                    if deducted_transit > 0:
-                        reason += f",抵扣在途{deducted_transit:.0f}"
-                    reason += ")"
-                    rule8_reasons.append(reason)
-                    calc_parts.append(f"{site_final}({label})")
+            shared_local = max((float(site.get("local_inv") or 0) for site in sites), default=0.0)
+            if split_europe and short_sites:
+                # One procurement line per SKU. Apply the minimum and pack size
+                # after pooling the net gaps, keeping the existing SKU trigger and cap.
+                net, detail = _combined_site_gap(short_sites, shared_local, global_transit)
+                if available_days >= main_trigger:
+                    if net > 0:
+                        no_order_reasons.append(f"{detail}。请核对分站发货，综合库存未触发采购。")
+                elif net >= min_gap and net > 0:
+                    rule8_added = net
+                    rule8_reasons = [detail]
+                    rule8_process = f"{net:g}(分站合计)"
                 else:
-                    small_total += current
-                    small_details.append({"country": site["country"], "net": current})
+                    no_order_reasons.append(f"{detail}，不足起补缺口{min_gap:g}件")
+            else:
+                remaining_local = shared_local
+                rule8_total = 0
+                rule8_reasons: list[str] = []
+                calc_parts: list[str] = []
+                small_total = 0.0
+                small_details: list[dict[str, Any]] = []
 
-            if small_total >= min_gap:
-                site_final = _tier_round(small_total)
-                rule8_total += site_final
-                countries = ",".join(str(item["country"]) for item in small_details)
-                rule8_reasons.append(
-                    f"规则8:为[{countries}]合计加单{site_final}(小站点合计缺口{small_total:.0f}>={min_gap:.0f})"
-                )
-                calc_parts.append(f"{site_final}({countries}合计)")
-            elif small_total > 0:
-                countries = ",".join(str(item["country"]) for item in small_details)
-                no_order_reasons.append(f"规则8:[{countries}]合计缺口{small_total:.0f}不足起补缺口{min_gap:.0f}")
+                for site in short_sites:
+                    req_orig = site["req_qty"]
+                    current = req_orig
+                    deducted_local = 0.0
+                    if remaining_local > 0:
+                        deducted_local = min(remaining_local, current)
+                        remaining_local -= deducted_local
+                        current -= deducted_local
+                    deducted_transit = 0.0
+                    if global_transit > 0 and current > 0:
+                        deducted_transit = min(global_transit, current)
+                        global_transit -= deducted_transit
+                        current -= deducted_transit
+                    if current <= 0:
+                        continue
+                    if current >= min_gap:
+                        site_final = _tier_round(current)
+                        rule8_total += site_final
+                        label = site["country"]
+                        if is_sea_freight and str(site["country"]) in {"美国", "US"}:
+                            label = f"{label}(海运特供-{category})"
+                        reason = f"规则8:为[{label}]加单{site_final}(天数{site['days']:.0f}<目标{site['site_target']},原缺口{req_orig:.0f}"
+                        if deducted_local > 0:
+                            reason += f",抵扣本地{deducted_local:.0f}"
+                        if deducted_transit > 0:
+                            reason += f",抵扣在途{deducted_transit:.0f}"
+                        reason += ")"
+                        rule8_reasons.append(reason)
+                        calc_parts.append(f"{site_final}({label})")
+                    else:
+                        small_total += current
+                        small_details.append({"country": site["country"], "net": current})
 
-            rule8_added = rule8_total
-            rule8_process = " + ".join(calc_parts)
+                if small_total >= min_gap:
+                    site_final = _tier_round(small_total)
+                    rule8_total += site_final
+                    countries = ",".join(str(item["country"]) for item in small_details)
+                    rule8_reasons.append(
+                        f"规则8:为[{countries}]合计加单{site_final}(小站点合计缺口{small_total:.0f}>={min_gap:.0f})"
+                    )
+                    calc_parts.append(f"{site_final}({countries}合计)")
+                elif small_total > 0:
+                    countries = ",".join(str(item["country"]) for item in small_details)
+                    no_order_reasons.append(f"规则8:[{countries}]合计缺口{small_total:.0f}不足起补缺口{min_gap:.0f}")
+
+                rule8_added = rule8_total
+                rule8_process = " + ".join(calc_parts)
 
         if rule8_added > 0:
             if final_order > 0:

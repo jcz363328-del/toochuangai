@@ -32,6 +32,7 @@ from bjc import dui_db
 from tools import escape_sql_literal
 from core.replenishment_http import compress_replenishment_response
 from core.replenishment_navigation import default_replenishment_platform
+from shared_modules.replenishment_sites import PAID_SALES, SALES_SOURCES, SITE_STOCK
 from .shipping_reference import get_reference as get_shipping_reference, reference_response
 
 
@@ -646,12 +647,34 @@ def _operation_parameters(*, owner: str, values=None):
     return {**OPERATION_PARAMETER_DEFAULTS, **(json.loads(row[0]) if row else {})}, bool(row)
 
 
+def _sales_reference(generation, parameters):
+    """A rolling window ending at the last complete day of the shared snapshot."""
+    end = base._coerce_date(generation.get("sales_end"))
+    start = base._coerce_date(generation.get("sales_start"))
+    limit = generation.get("sales_reference_max_days") or generation.get("recent_days")
+    if not limit and start and end:
+        limit = (end - start).days + 1
+    if not limit or not end:
+        defaults = _settings()
+        limit = limit or defaults["recent_days"]
+        end = end or defaults["sales_end"]
+    limit = int(limit)
+    days = min(limit, parameters.get("sales_reference_days", limit))
+    return {"days": days, "max_days": limit, "end": end.isoformat(),
+            "start": (end - timedelta(days=days - 1)).isoformat()}
+
+
+def _current_sales_reference(parameters):
+    shared = get_shared_today_snapshot()
+    generation = load_snapshot_cached(shared, copy_payload=False).get("generation", {}) if shared else {}
+    return _sales_reference(generation, parameters)
+
+
 def _validate_operation_parameters(raw):
-    if not isinstance(raw, dict) or set(raw) != set(OPERATION_PARAMETER_DEFAULTS):
-        raise ValueError("请提供完整的六项运营参数")
+    if not isinstance(raw, dict) or set(raw) - {"sales_reference_days"} != set(OPERATION_PARAMETER_DEFAULTS):
+        raise ValueError("请提供完整的运营参数")
     values = {}
-    for key in OPERATION_PARAMETER_DEFAULTS:
-        value = raw[key]
+    for key, value in raw.items():
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError("参数必须为数字")
         if key == "low_margin_threshold":
@@ -699,16 +722,72 @@ def _quantity_calculation_context(owner, settings, rows, generation):
     return context
 
 
-def _decode_calculation_context(encoded):
+def _decode_calculation_context(encoded, skus=None):
     # Sales history contains scalar dates/quantities; rebuild it directly, not
     # via a deepcopy that would immediately be replaced. Other inputs stay private.
-    context = copy.deepcopy({key: value for key, value in encoded.items() if key != "history"})
+    context = copy.deepcopy({key: value for key, value in encoded.items() if key not in ("history", "sites")})
+    context["sites"] = {sku: [dict(site) for site in sites]
+                        for sku, sites in encoded.get("sites", {}).items() if skus is None or sku in skus}
     parse_date = lru_cache(maxsize=4096)(base._coerce_date)
     context["history"] = {sku: [(parse_date(day), qty) for day, qty in history]
-                          for sku, history in encoded.get("history", {}).items()}
+                          for sku, history in encoded.get("history", {}).items() if skus is None or sku in skus}
     for key in ("ocean", "clearance"):
         context[key] = set(context.get(key) or [])
     return context
+
+
+def _apply_sales_reference(main, context, settings, generation, values, access):
+    reference = _sales_reference(generation, values)
+    days = reference["days"]
+    if days == reference["max_days"]:
+        if generation.pop("sales_reference_max_days", None):
+            # Restore only the original sales cells. Keep edits such as notes, AB groups and shipments.
+            path = get_shared_today_snapshot()
+            source = load_snapshot_cached(path, copy_payload=False) if path else {}
+            original = source.get("generation", {})
+            if not original or original.get("shared_revision") != generation.get("shared_revision"):
+                raise base.DailyReplenishmentError("快照已变化，请重新加载页面")
+            shared = source["sheets"][base.SHEET_NAME]
+            indexes = _scoped_main_row_indexes(source, access)
+            main["columns"][7] = shared["columns"][7]
+            for row, index in zip(main["rows"], indexes, strict=True):
+                raw = shared["rows"][index]
+                if raw[1:4] != row[1:4]:
+                    raise base.DailyReplenishmentError("商品已变化，请重新加载页面")
+                row[7:9], row[10:13] = raw[7:9], raw[10:13]
+            generation.update(sales_start=reference["start"], sales_header=main["columns"][7], recent_days=days)
+            settings.update(sales_start=date.fromisoformat(reference["start"]), sales_header=main["columns"][7], recent_days=days)
+        return
+    start, end = date.fromisoformat(reference["start"]), date.fromisoformat(reference["end"])
+    dates = [start + timedelta(days=i) for i in range(days)]
+    header = f"{start.month}.{start.day}-{end.month}.{end.day}销量"
+    settings.update(sales_start=start, sales_end=end, recent_days=days, sales_header=header)
+    generation.update(sales_start=reference["start"], sales_end=reference["end"], recent_days=days,
+                      sales_header=header, sales_reference_max_days=reference["max_days"])
+    main["columns"][7] = header
+    context["window_days"] = days
+    histories = context["history"]
+    latest = context.setdefault("latest_sales", {})
+    for row in main["rows"]:
+        sku = str(row[3] or "").strip()
+        by_day = dict(histories.get(sku, []))
+        history = [(day, by_day.get(day, 0)) for day in dates]
+        histories[sku] = history
+        latest[sku] = history[-1][1]
+        row[7] = base._compact_number(sum(qty for _, qty in history))
+        daily = row[8] = base._daily_average(row[7], base._coerce_date(row[15]), settings)
+        supply = base._compact_number(row[4]) + base._compact_number(row[6])
+        row[10] = base._available_days(row[5], daily, zero_stock_is_zero=True)
+        row[11] = base._available_days(row[4], daily)
+        row[12] = base._available_days(supply, daily)
+        row[14] = base._available_days(supply + base._compact_number(row[13]), daily)
+        for site in context["sites"].get(sku, []):
+            sales = site.get("sales_by_day")
+            if sales is None or len(sales) < days or site.get("fba_units") is None:
+                raise base.DailyReplenishmentError("今日快照缺少分站逐日销量，请先刷新一次补货数据再调整参考日期")
+            rate = sum(sales[:days]) / days
+            site["fba_sales"] = round(rate, 4)
+            site["fba_days"] = round(site["fba_units"] / rate, 2) if rate > 0 else 999
 
 
 def _recalculate_personal_quantities(user_name, owner, values, access, *, source_payload=None):
@@ -724,7 +803,7 @@ def _recalculate_personal_quantities(user_name, owner, values, access, *, source
     if main is None:
         return None
     settings = _settings(overrides=values)
-    generation = payload.get("generation") or {}
+    generation = payload.setdefault("generation", {})
     for key in ("as_of_date", "sales_start", "sales_end"):
         parsed = base._coerce_date(generation.get(key))
         if parsed:
@@ -736,8 +815,10 @@ def _recalculate_personal_quantities(user_name, owner, values, access, *, source
     previous_cells = [(row["values"][13], row["values"][14], main.get("comments", {}).get(str(index), {}).get("13", "")) for index, row in enumerate(rows)]
     params = {key: settings[key] for key in ("target_a", "target_b", "target_c", "sea_target_a", "sea_target_b", "sea_target_c")}
     encoded_context = source_payload.get("calculation_context")
-    context = (_decode_calculation_context(encoded_context) if encoded_context is not None
+    skus = {str(row["values"][3] or "").strip() for row in rows}
+    context = (_decode_calculation_context(encoded_context, skus) if encoded_context is not None
                else _quantity_calculation_context(owner, settings, rows, generation))
+    _apply_sales_reference(main, context, settings, generation, values, access)
     suggestions = smart_replenishment.attach_suggestions(settings, rows, query_executor=base.sf_db, params=params, context=context)
     comments = main.setdefault("comments", {})
     for index, row in enumerate(rows):
@@ -804,6 +885,15 @@ def operation_parameters():
                 if enabled and not access.get("write_stores"):
                     return jsonify(success=False, message="只有具备店铺写权限的运营可以开启飞书补货提醒"), 403
                 previous, _ = _operation_parameters(owner=owner)
+                reference = _current_sales_reference(previous)
+                # Older clients omit this field. An explicit full window follows the shared default.
+                days = values.get("sales_reference_days", reference["days"])
+                if days > reference["max_days"]:
+                    return jsonify(success=False, message=f"日均销量参考天数须在 1 到 {reference['max_days']} 天之间"), 400
+                if days == reference["max_days"]:
+                    values.pop("sales_reference_days", None)
+                else:
+                    values["sales_reference_days"] = days
                 was_enabled = owner in subscribed_owners()
                 reminder_changed = enabled is not None and enabled != was_enabled
                 # Store preferences never affect the calculation or reset manual quantities.
@@ -822,6 +912,8 @@ def operation_parameters():
                     meta["download_available"] = True
                     _attach_client_cache_meta(meta, snapshot, user_name, access)
                     updated.update(success=True, snapshot=meta, stores=sorted(access["read_stores"]))
+        except base.DailyReplenishmentError as exc:
+            return jsonify(success=False, message=str(exc)), 409
         except Exception:
             current_app.logger.exception("Failed to apply personal replenishment parameters")
             return jsonify(success=False, message="重算订货量失败，参数未应用，请重试"), 500
@@ -835,6 +927,7 @@ def operation_parameters():
     if subscribed and values is not None and (not was_enabled or previous != values):
         schedule_notifications(only_owner=owner)
     response = jsonify(success=True, parameters=parameters, saved=saved, feishu_enabled=subscribed,
+                       sales_reference=_current_sales_reference(parameters),
                        write_stores=sorted(writable),
                        purchase_stores=sorted(selected & writable) if selected is not None else None,
                        feishu_hint=notification_hint(),
@@ -940,13 +1033,6 @@ def _settings(source: Path | None = None, overrides: dict[str, Any] | None = Non
     for category in ("a", "b", "c"):
         settings[f"sea_target_{category}"] = settings[f"target_{category}"]
     return settings
-
-
-# 销量来源 -> (逐日明细表, 销量列)，与 generate_database_dataset 的口径保持一致
-_SALES_SOURCE_TABLES: dict[str, tuple[str, str]] = {
-    "下单": ("GuangGao", "ShuLiang"),
-    "付款": ("v_XiaoShouLiang", "HeSuanXiaoLiang"),
-}
 
 
 def _trend_window(settings: dict[str, Any]) -> tuple[date, date]:
@@ -1438,7 +1524,7 @@ def _sea_shipping_recommendation_sql() -> str:
     return f"""/* daily_replenishment:sea_shipping_recommendations */
 SELECT sales.SKU,
        ROUND(SUM(ISNULL(sales.HeSuanXiaoLiang,0))/{SEA_SHIPPING_RECOMMENDATION_DAYS}.0,1) AS AvgDailySales
-  FROM v_XiaoShouLiang sales
+  FROM {PAID_SALES} sales
   LEFT JOIN HaiYunSKU ocean
     ON LTRIM(RTRIM(ocean.SKU))=LTRIM(RTRIM(sales.SKU))
    AND ocean.ZhengChang=N'Y'
@@ -1472,7 +1558,7 @@ def _sales_trend_snapshot_sheet(settings: dict[str, Any], skus: set[str], *, que
     start = end - timedelta(days=14)
     dates = [(start + timedelta(days=index)).isoformat() for index in range(15)]
     wanted = sorted(sku for sku in skus if sku)
-    table, column = _SALES_SOURCE_TABLES.get(settings.get("sales_source"), _SALES_SOURCE_TABLES["付款"])
+    table, column = SALES_SOURCES.get(settings.get("sales_source"), SALES_SOURCES["付款"])
     totals: dict[str, dict[str, float]] = {}
     if wanted:
         literals = ",".join(f"N'{escape_sql_literal(sku, escape_percent=False)}'" for sku in wanted)
@@ -1679,7 +1765,7 @@ def sales_trend():
         start, end = _trend_window(settings)
     except base.DailyReplenishmentError as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
-    table, column = _SALES_SOURCE_TABLES[settings["sales_source"]]
+    table, column = SALES_SOURCES[settings["sales_source"]]
     in_list = ",".join(f"'{escape_sql_literal(sku, escape_percent=False)}'" for sku in allowed)
     sql = f"""/* daily_replenishment:sales_trend */
 SELECT SKU,RiQi,SUM(CAST(ISNULL({column},0) AS FLOAT))
@@ -2542,15 +2628,13 @@ def shipping_reference():
         period = (end - start).days + 1
         rows = execute(f"""/* daily_replenishment:shipping_reference */
 WITH Stock AS (
- SELECT CASE Cang WHEN N'美国仓' THEN N'美国' WHEN N'加拿大仓' THEN N'加拿大'
-        WHEN N'英国仓' THEN N'英国' WHEN N'日本仓' THEN N'日本'
-        WHEN N'澳洲仓' THEN N'澳大利亚' WHEN N'澳洲' THEN N'澳大利亚' ELSE Cang END Country,
+ SELECT CASE Country WHEN N'日本仓' THEN N'日本' WHEN N'澳洲' THEN N'澳大利亚' ELSE Country END Country,
         SUM(CAST(ISNULL(KeShou,0) AS FLOAT)) Sellable
- FROM v_KuCun2 WHERE SKU=N'{safe_sku}' GROUP BY Cang
+ FROM {SITE_STOCK} stock_rows WHERE SKU=N'{safe_sku}' GROUP BY Country
 ), Sales AS (
  SELECT CASE Guo WHEN N'澳洲' THEN N'澳大利亚' ELSE Guo END Country,
         SUM(CAST(ISNULL(HeSuanXiaoLiang,0) AS FLOAT)) Sales
- FROM v_XiaoShouLiang WHERE SKU=N'{safe_sku}' AND RiQi BETWEEN '{start.isoformat()}' AND '{end.isoformat()}' GROUP BY Guo
+ FROM {PAID_SALES} paid_sales WHERE SKU=N'{safe_sku}' AND RiQi BETWEEN '{start.isoformat()}' AND '{end.isoformat()}' GROUP BY Guo
 ), Countries AS (SELECT Country FROM Stock UNION SELECT Country FROM Sales)
 SELECT c.Country,ISNULL((SELECT SUM(s.Sellable) FROM Stock s WHERE s.Country=c.Country),0),
  ISNULL((SELECT SUM(s.Sales) FROM Sales s WHERE s.Country=c.Country),0)/{float(period)}

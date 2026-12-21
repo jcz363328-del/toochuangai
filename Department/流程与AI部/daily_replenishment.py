@@ -36,6 +36,7 @@ from openpyxl.utils import get_column_letter
 
 from bjc import sf_db
 from department_permissions import require_permission
+from shared_modules.replenishment_sites import PAID_SALES, SALES_SOURCES, SITE_STOCK
 
 
 daily_replenishment_bp = Blueprint("daily_replenishment", __name__)
@@ -535,20 +536,13 @@ def _generation_sql(settings: dict[str, Any]) -> str:
     start = settings["sales_start"].isoformat()
     end = settings["sales_end"].isoformat()
     ship_start = (settings["as_of_date"] - timedelta(days=60)).isoformat()
-    if settings["sales_source"] == "下单":
-        sales_sql = (
-            "SELECT SKU,SUM(ShuLiang) SalesQty\n"
-            "  FROM GuangGao\n"
-            f" WHERE RiQi BETWEEN '{start}' AND '{end}'\n"
-            " GROUP BY SKU"
-        )
-    else:
-        sales_sql = (
-            "SELECT SKU,SUM(HeSuanXiaoLiang) SalesQty\n"
-            "  FROM v_XiaoShouLiang\n"
-            f" WHERE RiQi BETWEEN '{start}' AND '{end}'\n"
-            " GROUP BY SKU"
-        )
+    table, column = SALES_SOURCES[settings["sales_source"]]
+    sales_sql = (
+        f"SELECT SKU,SUM({column}) SalesQty\n"
+        f"  FROM {table}\n"
+        f" WHERE RiQi BETWEEN '{start}' AND '{end}'\n"
+        " GROUP BY SKU"
+    )
 
     return f"""/* daily_replenishment:core */
 WITH InventoryDetail AS (
@@ -687,6 +681,13 @@ def _compact_number(value: Any, *, default: int | float = 0) -> int | float:
         return default
     rounded = round(number)
     return int(rounded) if abs(number - rounded) < 1e-9 else round(number, 4)
+
+
+def _daily_average(sales, first_fba_date, settings) -> float:
+    days = settings["recent_days"]
+    if first_fba_date is not None:
+        days = min(days, max((settings["as_of_date"] - first_fba_date).days, 1))
+    return round((_as_number(sales) or 0) / days, 1)
 
 
 def _available_days(stock: Any, daily_sales: Any, *, zero_stock_is_zero: bool = False) -> int:
@@ -903,7 +904,7 @@ SELECT SKU,
        ROUND(SUM(CASE WHEN RiQi BETWEEN '{seven_start}' AND '{sales_end}' THEN HeSuanXiaoLiang ELSE 0 END)/7.0,1),
        ROUND(SUM(CASE WHEN RiQi BETWEEN '{three_start}' AND '{sales_end}' THEN HeSuanXiaoLiang ELSE 0 END)/3.0,1),
        SUM(CASE WHEN RiQi BETWEEN '{three_start}' AND '{sales_end}' THEN HeSuanXiaoLiang ELSE 0 END)
-  FROM v_XiaoShouLiang
+  FROM {PAID_SALES} paid_sales
  WHERE RiQi BETWEEN '{seven_start}' AND '{sales_end}'
  GROUP BY SKU
  ORDER BY SKU""",
@@ -1291,35 +1292,36 @@ SELECT SKU,'@'+ZhuSKU,ZaiTu FROM v_ZaiTu ORDER BY ZhuSKU,SKU""",
             ["国", "分类", "仓", "店", "ASIN", "SKU", "FBA库存", "FBA在途", "本地库存", f"{settings['recent_days']}天销量", "有库存的天数", "日均销量", "FBA可售天数", "发货量", "发货后FBA可售天数", "K值", "均价($)", "MSKU", "待到货", "产品备注"],
             f"""/* daily_replenishment:sheet_fba_shipping */
 WITH Base AS (
- SELECT Cang,Dian,ASIN,SKU,
+ SELECT Country,Cang,Dian,ASIN,SKU,MSKU,
         CAST(ISNULL(KeShou,0)+ISNULL(DaiTiaoCang,0)+ISNULL(TiaoCangZhong,0) AS FLOAT) FbaStock,
         CAST(ISNULL(ZaiTu,0)+ISNULL(RuCangZhong,0) AS FLOAT) FbaTransit
-   FROM v_KuCun2 WHERE SKU<>'0'
+   FROM {SITE_STOCK} stock WHERE SKU<>'0'
 ), Sales AS (
- SELECT Guo,SKU,SUM(HeSuanXiaoLiang) Qty
-   FROM v_XiaoShouLiang WHERE RiQi BETWEEN '{start}' AND '{end}' GROUP BY Guo,SKU
+ SELECT Guo,Dian,SKU,SUM(HeSuanXiaoLiang) Qty
+   FROM {PAID_SALES} paid_sales WHERE RiQi BETWEEN '{start}' AND '{end}' GROUP BY Guo,Dian,SKU
 ), LocalStock AS (
  SELECT SKU,SUM(CAST(ISNULL(ShuLiang,0) AS FLOAT)) Qty FROM v_KuCun1 GROUP BY SKU
 ), Pending AS (
  SELECT ZhuSKU SKU,SUM(CAST(ISNULL(ZaiTu,0) AS FLOAT)) Qty FROM v_ZaiTu GROUP BY ZhuSKU
 )
-SELECT CASE b.Cang WHEN '欧洲仓' THEN '英国' WHEN '英国仓' THEN '英国'
-            WHEN '美国仓' THEN '美国' WHEN '加拿大仓' THEN '加拿大'
-            WHEN '澳洲仓' THEN '澳洲' ELSE b.Cang END,
-       ISNULL(fc.FenLei,'D'),b.Cang,b.Dian,b.ASIN,b.SKU,b.FbaStock,b.FbaTransit,
+SELECT b.Country,ISNULL(fc.FenLei,'D'),
+       CASE WHEN b.Country IN (N'德国',N'法国') AND b.Cang=N'英国' THEN N'欧洲仓' ELSE b.Cang END,
+       b.Dian,b.ASIN,b.SKU,b.FbaStock,b.FbaTransit,
        ISNULL(ls.Qty,0),ISNULL(s.Qty,0),{settings['recent_days']},
        ROUND(ISNULL(s.Qty,0)/{float(settings['recent_days'])},1),
        CASE WHEN ISNULL(s.Qty,0)=0 THEN 999 ELSE ROUND((b.FbaStock+b.FbaTransit)/(s.Qty/{float(settings['recent_days'])}),0) END,
        0,
        CASE WHEN ISNULL(s.Qty,0)=0 THEN 999 ELSE ROUND((b.FbaStock+b.FbaTransit)/(s.Qty/{float(settings['recent_days'])}),0) END,
-       ISNULL(kg.K,0),NULL,ms.MSKU,ISNULL(p.Qty,0),NULL
+       ISNULL(kg.K,0),NULL,COALESCE(NULLIF(b.MSKU,''),ms.MSKU),ISNULL(p.Qty,0),NULL
   FROM Base b
-  LEFT JOIN Sales s ON s.SKU=b.SKU AND s.Guo=CASE b.Cang WHEN '欧洲仓' THEN '英国' WHEN '英国仓' THEN '英国' WHEN '美国仓' THEN '美国' WHEN '加拿大仓' THEN '加拿大' WHEN '澳洲仓' THEN '澳洲' ELSE b.Cang END
+  LEFT JOIN Sales s ON s.SKU=b.SKU AND s.Guo=b.Country AND s.Dian=b.Dian
   LEFT JOIN LocalStock ls ON ls.SKU=b.SKU
   LEFT JOIN Pending p ON p.SKU=b.SKU
   LEFT JOIN v_FenLei fc ON fc.SKU=b.SKU AND fc.Dian=b.Dian
-  LEFT JOIN v_k_Guo kg ON kg.SKU=b.SKU AND kg.Guo=s.Guo
-  LEFT JOIN MSKU ms ON ms.SKU=b.SKU AND ms.ASIN=b.ASIN AND ms.Guo=s.Guo AND ms.MSKU NOT LIKE '%Amazon%'
+  LEFT JOIN v_k_Guo kg ON kg.SKU=b.SKU AND kg.Guo=b.Country
+  OUTER APPLY (SELECT CASE WHEN MIN(m.MSKU)=MAX(m.MSKU) THEN MIN(m.MSKU) END MSKU FROM MSKU m
+               WHERE NULLIF(b.MSKU,'') IS NULL AND m.SKU=b.SKU AND m.ASIN=b.ASIN
+                 AND m.Guo=b.Country AND m.MSKU NOT LIKE '%Amazon%') ms
  ORDER BY b.Dian,b.SKU,ISNULL(s.Qty,0) DESC""",
             "按站点同步 FBA 库存、在途、销量、可售天数与发货量",
         ),
@@ -1390,12 +1392,13 @@ def generate_database_dataset(
     try:
         core_rows = query_executor(_generation_sql(settings)) or []
         site_rows = query_executor(
-            "/* daily_replenishment:sites */\n"
-            "SELECT DISTINCT SKU,Guo\n"
-            "  FROM v_Listing\n"
-            " WHERE SKU IS NOT NULL AND Guo IS NOT NULL\n"
-            "   AND LTRIM(RTRIM(SKU))<>'' AND LTRIM(RTRIM(Guo))<>''\n"
-            " ORDER BY SKU,Guo"
+            f"""/* daily_replenishment:sites */
+SELECT SKU,Guo FROM v_Listing
+ WHERE LTRIM(RTRIM(SKU))<>'' AND LTRIM(RTRIM(Guo))<>''
+UNION
+SELECT SKU,Country FROM {SITE_STOCK} stock
+ WHERE Country IN (N'德国',N'法国') AND SKU<>'0'
+ ORDER BY SKU,Guo"""
         ) or []
     except Exception as exc:
         raise DailyReplenishmentError(f"从数据库生成日常补货表失败：{exc}") from exc
@@ -1442,13 +1445,7 @@ def generate_database_dataset(
         pending_value = _compact_number(pending)
         sales_value = _compact_number(sales)
         first_fba_date = _coerce_date(first_fba)
-        elapsed_days = (
-            (settings["as_of_date"] - first_fba_date).days
-            if first_fba_date is not None
-            else settings["recent_days"]
-        )
-        denominator = min(settings["recent_days"], max(elapsed_days, 1))
-        daily_sales = round((_as_number(sales_value) or 0) / denominator, 1)
+        daily_sales = _daily_average(sales_value, first_fba_date, settings)
 
         if first_fba_date is not None:
             arrival_value: Any = first_fba_date

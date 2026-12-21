@@ -1,4 +1,4 @@
-"""Native Feishu replenishment cards with per-row quantity callbacks."""
+"""Feishu replenishment summaries and inline editing for cards without a sidebar."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +20,7 @@ from . import daily_replenishment_operation as op
 
 LOG = logging.getLogger(__name__)
 PAGE_SIZE = 8
+SUMMARY_SIZE = 5
 MAX_QTY = 2147483647
 EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="replenishment-card")
 
@@ -65,13 +66,13 @@ def enable_sidebar(state, origin):
     state["sidebar"] = {"origin": origin, "key": secrets.token_urlsafe(32)}
 
 
-def _sidebar_button(sidebar):
+def _sidebar_button(sidebar, label):
     # The random card key is in the fragment, outside the HTTP request and access log.
     target = sidebar["origin"] + SIDEBAR_PATH + "#" + sidebar["key"]
     link = "https://applink.feishu.cn/client/web_url/open?" + urlencode({
         "mode": "sidebar-semi", "max_width": 660, "reload": "true", "url": target})
     return {"tag": "button", "type": "primary_filled", "width": "fill",
-            "text": _plain("在侧栏修改下单量"), "behaviors": [{"type": "open_url", "default_url": link}]}
+            "text": _plain(label), "behaviors": [{"type": "open_url", "default_url": link}]}
 
 
 def save_card(mid, recipient, name, state):
@@ -105,6 +106,14 @@ def _callback(state, action, index=None):
     return [{"type": "callback", "value": value}]
 
 
+def _changes(state):
+    suggested = [item["quantity"] for item in state["plan"]["items"]]
+    actual = state["quantities"]
+    count = sum(q != initial for q, initial in zip(actual, suggested))
+    delta = sum(actual) - sum(suggested)
+    return f"原建议 {sum(suggested):,} 件 · 已改 {count} 款 · 净变化 {'+' if delta > 0 else ''}{delta:,} 件"
+
+
 def _button(state, action, title, index=None):
     button = {"tag": "button", "text": _plain(title),
               "type": "primary_filled" if action == "sync" and not state.get("sidebar") else "default", "width": "fill",
@@ -115,9 +124,11 @@ def _button(state, action, title, index=None):
         plan = state["plan"]
         lines = [f"{item['sku']} × {qty:,}" for item, qty in zip(state["plan"]["items"], state["quantities"]) if qty]
         summary = f"共 {len(lines)} 项 {sum(state['quantities']):,} 件，保存到青岛仓，不提交。"
-        details = "、".join(lines) if len(lines) <= PAGE_SIZE else "请核对所有页的下单量。"
+        details = "、".join(lines) if len(lines) <= SUMMARY_SIZE else "请先核对全店下单量。"
+        if plan.get("manual_reviewer"):
+            details += f"\n创建人 {op.FEISHU_TEST_REVIEWER}"
         button["confirm"] = {"title": _plain("确认创建真实赛狐采购计划？"),
-                             "text": _plain(f"{plan['store']} 号店 · 运营 {plan['operator']}\n{summary}\n{details}\n保存后会更新所有相关运营的同 SKU 快照。")}
+                             "text": _plain(f"{plan['store']} 号店 · 运营 {plan['operator']}\n{_changes(state)}\n{summary}\n{details}\n保存后会更新所有相关运营的同 SKU 快照。")}
     return button
 
 
@@ -126,29 +137,92 @@ def page_indexes(state):
     return range(start, min(start + PAGE_SIZE, len(state["quantities"])))
 
 
+def _risk(days):
+    return "🔴" if days < 30 else "🟠" if days < 45 else "🟡" if days < 60 else "🟢"
+
+
+def _target_line(plan):
+    t = plan["targets"]
+    line = f"目标天数　A 类 {t['A']} 天　B 类 {t['B']} 天　C 类 {t['C']} 天"
+    if plan.get("sales_reference_days"):
+        line += f"　日销按近 {plan['sales_reference_days']} 天"
+    return _md(line)
+
+
+def _summary_elements(state):
+    """Preview only the most urgent rows. All actions still use the full plan in its original order."""
+    plan, quantities = state["plan"], state["quantities"]
+    items = plan["items"]
+    count, total = sum(q > 0 for q in quantities), sum(quantities)
+    low = sum(i["daily"] > 0 and i["before"] < 45 for i in items)
+    elements = [_md(f"{plan['day']}　运营 {plan['operator']}"),
+                _row((_md(f"下单商品\n**{count} 款**"), 1),
+                     (_md(f"下单量\n**{total:,} 件**"), 1),
+                     (_md(f"低于 45 天\n**{low} 款**"), 1))]
+    if plan.get("targets"):
+        elements.append(_target_line(plan))
+    if any(item["quantity"] != q for item, q in zip(items, quantities)):
+        elements.append(_md(_changes(state)))
+    if state["result"]:
+        elements.append(_md(state["result"]))
+    if items:
+        elements.append({"tag": "hr"})
+        elements.append(_md(f"**优先关注**　按补货前可售天数排序 · 共 {len(items)} 款"))
+        def line(sku, daily, qty, coverage):
+            return _row((_md(sku), 4), (dict(_md(daily), text_align="right"), 2),
+                        (dict(_md(qty), text_align="right"), 3), (dict(_md(coverage), text_align="right"), 4))
+        elements.append(line("**SKU**", "**日销**", "**下单量**", "**可售天数**"))
+        priority = sorted(zip(items, quantities), key=lambda pair: (pair[0]["daily"] <= 0, pair[0]["before"]))
+        for item, qty in priority[:SUMMARY_SIZE]:
+            sku = re.sub(r"[\x00-\x1f\[\]<>*\x60]", " ", item["sku"])
+            before = item["before"]
+            marker, coverage = "⚪", "暂无日销"
+            if item["daily"] > 0:
+                after = op.base._available_days(item["stock"] + item["pending"] + qty, item["daily"])
+                marker, coverage = _risk(before), f"{before} → **{after} 天**"
+            line_qty = f"**{qty:,}**" if qty else "跳过"
+            line_sku = f"{marker} {sku}" + (f" · {item['category']}" if item.get("category") else "")
+            elements.append(line(line_sku, f"{item['daily']:,}", line_qty, coverage))
+    if items and state["status"] == "editing":
+        elements.append(_sidebar_button(state["sidebar"], f"查看全部 {len(items)} 款并调整采购量"))
+        if total:
+            label = "模拟同步赛狐" if plan["trial"] else "同步赛狐采购计划"
+            elements.append(_button(state, "sync", label))
+    return elements
+
+
 def render_card(state):
+    plan = state["plan"]
+    prefix = "【测试】" if plan["trial"] else ""
+    if plan.get("manual_reviewer") and not plan["trial"] and not state.get("sidebar"):
+        prefix = "【手动 · 真实同步】"
+    title = prefix + f"{plan['store']} 号店 · 今日补货"
+    elements = _summary_elements(state) if state.get("sidebar") else _inline_elements(state)
+    elements.append(_md("已计入待到货。仅测试，不会创建赛狐采购计划。" if plan["trial"] else
+                        "已计入待到货。同步将在赛狐青岛仓保存未提交的采购计划。"))
+    return {"schema": "2.0", "config": {"update_multi": True, "enable_forward": False},
+            "header": {"template": "orange" if plan["trial"] else "blue", "title": _plain(title)},
+            "body": {"elements": elements}}
+
+
+def _inline_elements(state):
+    """Keep paged editing when there is no sidebar URL."""
     plan, quantities = state["plan"], state["quantities"]
     trial = plan["trial"]
     items = plan["items"]
     total = sum(quantities)
     pages = (len(items) + PAGE_SIZE - 1) // PAGE_SIZE
-    prefix = "【测试】" if trial else "【手动 · 真实同步】" if plan.get("manual_reviewer") else ""
-    title = prefix + f"{plan['store']} 号店 · 今日补货"
     count = sum(qty > 0 for qty in quantities)
     summary = f"**{count} 项 · {total:,} 件**"
     elements = [_md(f"{plan['day']}　运营 {plan['operator']}　{summary}")]
     if plan.get("manual_reviewer") and not trial:
         elements.append(_md(f"**确认后将以{op.FEISHU_TEST_REVIEWER}的身份在赛狐创建真实采购计划。**"))
     if plan.get("targets"):
-        targets = plan["targets"]
-        elements.append(_md(f"目标天数　A 类 {targets['A']} 天　B 类 {targets['B']} 天　C 类 {targets['C']} 天"))
+        elements.append(_target_line(plan))
     if state["result"]:
         elements.append(_md(state["result"]))
     editing = state["status"] == "editing" and bool(items)
-    sidebar = state.get("sidebar")
-    if editing and sidebar:
-        elements.append(_md(f"侧栏输入数量，天数随输入更新。卡片上点 − / + 每次调整 {STEP} 件。"))
-    elif editing:
+    if editing:
         elements.append(_md(f"点 − / + 每次调整 {STEP} 件，天数自动更新。手输后**按回车**或点蓝色箭头，填 0 跳过。"))
     elements.append(_row((_md("**SKU / 建议量**"), 2),
                          (dict(_md("**下单量**"), text_align="center"), 5), (_md("**可售天数**"), 2)))
@@ -159,9 +233,8 @@ def render_card(state):
         coverage = f"{item['before']} → **{days} 天**" if item["daily"] > 0 else "暂无日销"
         quantity = [(dict(_md(f"{qty:,} 件"), text_align="center"), 5)]
         if editing:
-            field = (dict(_md(f"**{qty:,} 件**"), text_align="center") if sidebar else
-                     {"tag": "input", "element_id": f"qty_{i}", "default_value": str(qty),
-                      "placeholder": _plain("件数"), "width": "fill", "behaviors": _callback(state, "edit", i)})
+            field = {"tag": "input", "element_id": f"qty_{i}", "default_value": str(qty),
+                     "placeholder": _plain("件数"), "width": "fill", "behaviors": _callback(state, "edit", i)}
             quantity = [(_button(state, "minus", "−", i), 1), (field, 3), (_button(state, "plus", "+", i), 1)]
         grade = f" · {item['category']}" if item.get("category") else ""
         elements.append(_row((_md(f"**{sku}**{grade}\n建议 {item['quantity']:,}"), 2), *quantity, (_md(coverage), 2)))
@@ -174,16 +247,10 @@ def render_card(state):
             if state["page"] + 1 < pages:
                 navigation.append((_button(state, "next", "下一页"), 1))
             elements.append(_row(*navigation))
-        if sidebar:
-            elements.append(_sidebar_button(sidebar))
         if total:
             sync_label = "模拟同步赛狐" if trial else "同步赛狐（真实）" if plan.get("manual_reviewer") else "同步赛狐"
             elements.append(_button(state, "sync", sync_label))
-    elements.append(_md("已计入待到货。仅测试，不会创建赛狐采购计划。" if trial else
-                        "已计入待到货。同步将在赛狐青岛仓保存未提交的采购计划。"))
-    return {"schema": "2.0", "config": {"update_multi": True, "enable_forward": False},
-            "header": {"template": "orange" if trial else "blue", "title": _plain(title)},
-            "body": {"elements": elements}}
+    return elements
 
 
 def toast(text, kind="error"):

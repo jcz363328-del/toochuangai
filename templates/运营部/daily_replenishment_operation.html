@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-{{ platform_name|default("亚马逊") }} - 图创AI系统</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261219-purchase-stores') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261221-sales-reference') }}">
 </head>
 <body>
 {% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
@@ -138,6 +138,14 @@
                     </div>
                 </div>
 
+                {% if active_platform == 'amazon' %}
+                <div id="dailyTrialNotice" class="daily-trial-notice" hidden>
+                    <b id="dailyTrialCount"></b>
+                    <span id="dailyTrialComparison" role="status"></span>
+                    <span>刷新后恢复，不影响订货、导出和推送。</span>
+                    <button type="button" class="link-btn" id="resetDailyTrials">全部恢复</button>
+                </div>
+                {% endif %}
                 <div class="tablewrap" id="wrap">
                     <table class="grid" id="grid"></table>
                 </div>
@@ -247,6 +255,7 @@
 <dialog class="dlg operation-params" id="paramsDialog" aria-labelledby="paramsTitle">
     <header class="op-params-head"><span class="op-params-icon" aria-hidden="true">☷</span><div><h3 id="paramsTitle">运营参数</h3><p>补货目标、采购店铺与分析规则</p></div><button class="icon-btn" id="paramsClose" type="button" aria-label="关闭运营参数">×</button></header>
     <div class="op-params-body">
+    <fieldset aria-labelledby="paramsTitle" disabled>
         <section><div class="op-params-section"><h4>补货目标</h4><p>按商品分类设置目标覆盖天数</p></div>
         <div class="op-target-grid">
             <label class="op-target-card"><span><b>A</b>A类商品</span><div class="op-number"><input aria-label="A类目标天数" id="targetDaysA" type="number" min="1" max="365" step="1" value="80" required><span>天</span></div></label>
@@ -254,6 +263,17 @@
             <label class="op-target-card"><span><b>C</b>C类商品</span><div class="op-number"><input aria-label="C类目标天数" id="targetDaysC" type="number" min="1" max="365" step="1" value="55" required><span>天</span></div></label>
         </div></section>
         {% if active_platform == 'amazon' %}
+        <section class="op-sales-reference" aria-labelledby="salesReferenceTitle" hidden>
+            <div class="op-params-section">
+                <h4 id="salesReferenceTitle">日均销量参考日期</h4>
+                <p>按完整销售日滚动计算，保存后用于我的补货建议和飞书提醒。</p>
+            </div>
+            <div class="op-reference-fields">
+                <label>最近 <select id="salesReferenceDays" aria-label="日均销量参考天数"></select></label>
+                <label>从 <input id="salesReferenceStart" type="date" aria-label="日均销量参考起始日期" required disabled></label>
+                <span>至 <b id="salesReferenceEnd"></b></span>
+            </div>
+        </section>
         {% if can_write %}
         <section class="op-purchase-stores" aria-labelledby="purchaseStoresTitle">
             <div class="op-params-section">
@@ -272,7 +292,7 @@
         {% endif %}
         <section class="op-reminder">
             <div><h4 id="feishuReminderLabel">飞书每日补货提醒</h4>
-                <p id="feishuReminderHint">按我的 A、B、C 类目标天数生成建议，只推送我负责且需要补货的店铺。</p>
+                <p id="feishuReminderHint">按我的日均销量参考天数和分类目标生成建议，只推送我负责且需要补货的店铺。</p>
                 <p id="feishuReminderSchedule"></p>
             </div>
             <button type="button" id="feishuReminder" role="switch" aria-checked="false"
@@ -300,8 +320,9 @@
             <label class="op-margin">低毛利率阈值<div class="op-number"><input aria-label="低毛利率阈值百分比" id="marginThreshold" type="number" min="0" max="100" step="0.01" value="10" required><span>%</span></div><small>低于此毛利率的商品将进入低毛利筛选</small></label>
         </div></section>
         <p class="op-params-notice"><span aria-hidden="true">ⓘ</span> 参数仅对本人有效，单独更改采购店铺或提醒开关会保留手填订货量</p>
-        <p id="paramsStatus" class="op-params-status" role="status" aria-live="polite"></p>
+    </fieldset>
     </div>
+    <p id="paramsStatus" class="op-params-status" role="status" aria-live="polite"></p>
     <footer class="op-params-foot"><span>目标天数范围：1–365 天</span><div><button class="btn" id="paramsCancel" type="button">取消</button><button class="btn primary" id="paramsSave" type="button" disabled>保存参数</button></div></footer>
 </dialog>
 
@@ -437,6 +458,9 @@ const CONF = {
     const SHEET_LABELS = { [MAIN_SHEET]: "智能补货" };
     const sheetLabel = name => SHEET_LABELS[name] || name;
 
+    // Simulation values stay outside state.sheets and all purchase/cache payloads.
+    const dailyTrials = new Map();
+    const trialNotice = $("#dailyTrialNotice");
     const state = {
         sheets: {},
         availableSheets: [],
@@ -1136,6 +1160,10 @@ const CONF = {
                 html = `<span class="sku-identity">${html}</span>`;
             }
             cls.push("sku");
+        } else if (colName === "日均销量" && trialNotice && state.active === MAIN_SHEET) {
+            const hint = "输入日均销量试算可售天数，清空或按 Esc 恢复";
+            html = `<input type="number" class="daily-trial-input" min="0" step="any" inputmode="decimal" autocomplete="off" data-daily-row="${rowIndex}" aria-label="试算日均销量" title="${hint}" value="${esc(value ?? "")}">`;
+            align = "n";
         } else if (colName === "日均销量") {
             html = fmtDecimal(value);
             align = "n";
@@ -1189,6 +1217,69 @@ const CONF = {
         el.saveQuantities.title = count ? `同步 ${count} 行订货量到快照` : "保存表格中修改过的订货量";
     }
 
+    function availableDays(stock, daily) {
+        if (daily <= 0) return 999;
+        const days = stock / daily;
+        // Match Python's round-to-even for half days.
+        const lower = Math.floor(days);
+        return days - lower === 0.5 ? lower + Math.abs(lower % 2) : Math.round(days);
+    }
+
+    const trialDayColumns = ["可售量对应的可售天数", "不含待到货量的可售天数", "含待到货量的可售天数", "订货后可售天数"];
+    function displayRow(row, index) {
+        if (state.active !== MAIN_SHEET || !dailyTrials.has(index)) return row;
+        const daily = dailyTrials.get(index);
+        const projected = row.slice();
+        projected[colIndex("日均销量")] = daily;
+        const fba = num(cellOf(row, "FBA可售量"));
+        const total = num(cellOf(row, "总库存"));
+        const incoming = total + num(cellOf(row, "待到货"));
+        const stock = [fba, total, incoming, incoming + num(cellOf(row, "订货量"))];
+        trialDayColumns.forEach((name, i) => {
+            const col = colIndex(name);
+            if (col >= 0) projected[col] = i === 0 && !fba ? 0 : availableDays(stock[i], daily);
+        });
+        return projected;
+    }
+
+    function showDailyTrials(index) {
+        if (!trialNotice) return;
+        trialNotice.hidden = state.active !== MAIN_SHEET || !dailyTrials.size;
+        if (trialNotice.hidden) return;
+        $("#dailyTrialCount").textContent = `日销试算 · ${dailyTrials.size} 款`;
+        if (!dailyTrials.has(index)) index = [...dailyTrials.keys()].at(-1);
+        const row = sheet().rows[index], preview = displayRow(row, index);
+        const show = v => v == null || v >= 999 ? "—" : fmtInt(v);
+        const compare = name => `${show(cellOf(row, name))} → ${show(cellOf(preview, name))} 天`;
+        $("#dailyTrialComparison").textContent = `${cellOf(row, "SKU")}　含待到货 ${compare(trialDayColumns[2])}　订货后 ${compare(trialDayColumns[3])}`;
+    }
+
+    function updateDailyTrial(input) {
+        if (!input.validity.valid) return;
+        const index = Number(input.dataset.dailyRow);
+        const row = sheet().rows[index];
+        const original = cellOf(row, "日均销量");
+        if (input.value === "" || input.valueAsNumber === original) dailyTrials.delete(index);
+        else dailyTrials.set(index, input.valueAsNumber);
+        const tr = input.closest("tr");
+        tr.classList.toggle("is-trial", dailyTrials.has(index));
+        input.title = `正式日销 ${original ?? "—"}，清空或按 Esc 恢复`;
+        const preview = displayRow(row, index);
+        for (const name of trialDayColumns) {
+            const col = colIndex(name);
+            const td = tr.querySelector(`td[data-col="${col}"]`);
+            if (!td) continue;
+            td.innerHTML = cellRender(name, preview[col], index, preview).html;
+            td.classList.toggle("zero", preview[col] === 0);
+        }
+        showDailyTrials(index);
+    }
+
+    $("#resetDailyTrials")?.addEventListener("click", () => {
+        dailyTrials.clear();
+        renderBody();
+    });
+
     function updateQuantityFromInput(input) {
         const rowIndex = Number(input.dataset.qtyRow);
         const quantityIndex = colIndex("订货量");
@@ -1205,19 +1296,18 @@ const CONF = {
         if (afterIndex >= 0) {
             const daily = num(cellOf(row, "日均销量"));
             const supply = num(cellOf(row, "总库存")) + num(cellOf(row, "待到货"));
-            const days = daily > 0 ? (supply + quantity) / daily : 999;
-            // Keep the same integer rounding as the snapshot calculation.
-            const lower = Math.floor(days);
-            row[afterIndex] = days - lower === 0.5 ? lower + Math.abs(lower % 2) : Math.round(days);
+            row[afterIndex] = availableDays(supply + quantity, daily);
+            const preview = displayRow(row, rowIndex);
             const cell = input.closest("tr")?.querySelector(`td[data-col="${afterIndex}"]`);
             if (cell) {
-                cell.innerHTML = cellRender("订货后可售天数", row[afterIndex], rowIndex, row).html;
-                cell.classList.toggle("zero", row[afterIndex] === 0);
+                cell.innerHTML = cellRender("订货后可售天数", preview[afterIndex], rowIndex, preview).html;
+                cell.classList.toggle("zero", preview[afterIndex] === 0);
             }
         }
         if (state.savedQuantities.get(rowIndex) === quantity) state.dirtyQuantities.delete(rowIndex);
         else state.dirtyQuantities.set(rowIndex, quantity);
         input.classList.toggle("dirty", state.dirtyQuantities.has(rowIndex));
+        if (dailyTrials.has(rowIndex)) showDailyTrials(rowIndex);
         setQuantitySaveState();
         renderStats();
         renderChips();
@@ -1225,6 +1315,7 @@ const CONF = {
     }
 
     function renderBody() {
+        showDailyTrials();
         disposeSalesCharts();
         const tbody = el.grid.querySelector("tbody");
         if (!tbody) return;
@@ -1252,6 +1343,8 @@ const CONF = {
                 else if (daily > 0 && days < 30) trCls = "warn";
             }
             if (isClear) trCls += " is-dim";
+            const preview = displayRow(row, index);
+            if (preview !== row) trCls += " is-trial";
             if (state.selected && state.selected.sheet === state.active && state.selected.index === index) trCls += " is-active";
 
             let pin = 0;
@@ -1260,7 +1353,8 @@ const CONF = {
                 if (i === -2) return `<td class="status-cell">${skuStatusLabels(row, index) || '<span class="dim">—</span>'}</td>`;
                 if (i === -1) return `<td class="spark-cell">${salesSparkline(row, index)}</td>`;
                 const name = String(columns[i]);
-                const c = cellRender(name, row[i], index, row);
+                const c = cellRender(name, preview[i], index, preview);
+                if (state.active === MAIN_SHEET && trialDayColumns.includes(name)) c.cls += " trial-day";
                 if (name === "站点") c.cls += " site-cell";
                 if (i >= 4) c.cls += " centered-data";
                 const pinned = i < 4 && visible.slice(0, visible.indexOf(i)).every(j => j >= 0 && j < 4);
@@ -1274,6 +1368,11 @@ const CONF = {
             return `<tr class="${trCls.trim()}" data-index="${index}">${tds}</tr>`;
         }).join("");
         mountSalesCharts();
+    }
+
+    function siteNames(value) {
+        const names = String(value ?? "").replace(/^\s*\d+\s*[:：]\s*/, "").split("、");
+        return [...new Set(names.map(name => name.trim()).filter(Boolean))];
     }
 
     function computeRows() {
@@ -1309,6 +1408,9 @@ const CONF = {
                 // Other matching tags must not bring excluded clearance SKUs back.
                 if (selected.length && tags.includes("清货") && !selected.includes("清货")) return false;
                 return !selected.length || selected.some(value => value === "无状态" ? !tags.length : tags.includes(value));
+            }
+            if (selected.length && s.columns[i] === "站点") {
+                return siteNames(x.row[i]).some(name => selected.includes(name));
             }
             return !selected.length || selected.includes(String(x.row[i]??''));
         }));
@@ -1401,6 +1503,7 @@ const CONF = {
         const rows = s.rows || [];
         const isStatus = state.active === MAIN_SHEET && i === s.columns.length;
         const rowValues = (row, index) => {
+            if (s.columns[i] === "站点") return siteNames(row[i]);
             if (!isStatus) return [String(row[i] ?? "")].filter(Boolean);
             const labels = statusEntries(row, index).map(item => item.text);
             return labels.length ? labels : ["无状态"];
@@ -1711,13 +1814,13 @@ const CONF = {
         if (state.active !== MAIN_SHEET) { openGenericRow(index); return; }
         el.dBody.classList.remove("fba-detail");
         const s = sheet();
-        const row = (s.rows || [])[index];
-        if (!row) return;
+        if (!s.rows?.[index]) return;
+        const row = displayRow(s.rows[index], index);
         state.selected = { sheet: state.active, index };
         updateDrawerSeaButton();
         const d = rowInfo(row);
         const commentMap = commentsAt(index);
-        const v = verdictOf(d);
+        const v = verdictOf(s.rows[index] === row ? d : rowInfo(s.rows[index]));
         const orderQtyIndex = (s.columns || []).findIndex(column => String(column) === "订货量");
         const orderReason = orderQtyIndex >= 0 ? String(commentMap[String(orderQtyIndex)] || "").trim() : "";
         if (orderReason) v.text = esc(orderReason).replaceAll("\r\n", "<br>");
@@ -1752,7 +1855,7 @@ const CONF = {
                 <div class="verdict${v.tone === "ok" ? " ok" : ""}">
                     <div style="display:flex;align-items:center;gap:8px">
                         <span class="pill ${v.pill || "line"}">${v.label}</span>
-                        <span style="font-size:11px;color:var(--muted)">本期判断</span>
+                        <span style="font-size:11px;color:var(--muted)">${dailyTrials.has(index) ? "正式建议 · 未使用试算日销" : "本期判断"}</span>
                     </div>
                     <p>${v.text}</p>
                 </div>
@@ -1764,7 +1867,7 @@ const CONF = {
                     <div class="tile"><span>总库存（本地）</span><b>${fmtInt(d.local)}</b></div>
                     <div class="tile"><span>${CONF.previewOnly ? "平台仓可售量" : "FBA 可售量"}</span><b>${fmtInt(d.fba)}</b></div>
                     <div class="tile"><span>待到货</span><b>${fmtInt(d.transit)}</b></div>
-                    <div class="tile"><span>日均销量</span><b>${fmtDecimal(d.daily)}<small>件 / 天</small></b></div>
+                    <div class="tile"><span>日均销量${dailyTrials.has(index) ? "（试算）" : ""}</span><b>${fmtDecimal(d.daily)}<small>件 / 天</small></b></div>
                 </div>
             </section>
 
@@ -1776,15 +1879,15 @@ const CONF = {
             </section>
 
             <section class="dsec">
-                <h3>天数口径计算链路 <span>${CONF.previewOnly ? "按分类补货规则" : "45 天覆盖"}</span></h3>
+                <h3>天数口径计算链路 <span>${dailyTrials.has(index) ? "按手填日销试算" : CONF.previewOnly ? "按分类补货规则" : "按正式日销计算"}</span></h3>
                 <table class="calc">
                     <thead><tr><th>口径</th><th>算式</th><th style="text-align:right">结果</th></tr></thead>
                     <tbody>
                         <tr><td>可售量对应的可售天数</td><td class="formula">FBA可售 ÷ 日均</td><td>${dayText(d.fbaDays)}</td></tr>
                         <tr><td>不含待到货量的可售天数</td><td class="formula">总库存 ÷ 日均</td><td>${dayText(d.localDays)}</td></tr>
                         <tr class="strong"><td>含待到货量的可售天数</td><td class="formula">(总库存 + 待到货) ÷ 日均</td><td>${dayText(d.days)}</td></tr>
-                        <tr><td>建议订货量</td><td class="formula">${CONF.previewOnly ? "见补货计算依据" : "45 × 日均 − 总库存 − 待到货"}</td><td>${fmtInt(CONF.previewOnly ? d.qty : d.qty || v.need)}</td></tr>
-                        <tr><td>订货后可售天数</td><td class="formula">(库存 + 待到货 + 订货) ÷ 日均</td><td>${dayText(d.afterDays || d.days)}</td></tr>
+                        <tr><td>${CONF.previewOnly ? "建议订货量" : "当前订货量"}</td><td class="formula">${dailyTrials.has(index) ? "日销试算不改变订货量" : "见补货计算依据"}</td><td>${fmtInt(d.qty)}</td></tr>
+                        <tr><td>订货后可售天数</td><td class="formula">(库存 + 待到货 + 订货) ÷ 日均</td><td>${dayText(CONF.previewOnly ? d.afterDays || d.days : d.afterDays)}</td></tr>
                     </tbody>
                 </table>
             </section>
@@ -2014,6 +2117,7 @@ const CONF = {
     }
 
     function apply(data, persist = true) {
+        dailyTrials.clear();
         snapshotEpoch++;
         sheetNavigation++;
         sheetRequests.clear();
@@ -2031,7 +2135,7 @@ const CONF = {
         const snap = data.snapshot || {};
         const stores = (data.stores && data.stores.length ? data.stores : CONF.stores) || [];
 
-        if (g.sales_end) el.metaSales.innerHTML = `${icon("trend", "sm")}销量截止 ${esc(g.sales_end)}`;
+        if (g.sales_end) el.metaSales.innerHTML = `${icon("trend", "sm")}${trialNotice && g.recent_days ? "近 " + esc(g.recent_days) + " 天" : ""}销量截止 ${esc(g.sales_end)}`;
         if (snap.modified_at) el.metaSnapshot.innerHTML = `${icon("clock", "sm")}快照 ${esc(String(snap.modified_at).slice(5, 16))}`;
         el.metaStores.innerHTML = `${icon("layers", "sm")}权限店铺 ${fmtInt(stores.length)} 家`;
 
@@ -2460,7 +2564,7 @@ const CONF = {
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成采购计划", "warn"); return; }
         if (state.purchaseSubmitting) { toast("采购计划仍在创建中，请等待赛狐回执", "warn"); return; }
         await parametersReady;
-        if (!savedOperationParameters) { toast("未能读取采购店铺，请刷新页面后重试", "warn"); return; }
+        if (!savedOperationParameters) { toast("未能读取采购店铺，请重新打开运营参数后重试", "warn"); return; }
         const stores = effectivePurchaseStores();
         if (!stores.size) { toast("没有可采购的店铺，请在运营参数中勾选有写权限的采购店铺", "warn"); return; }
         if (state.dirtyQuantities.size && !(await syncOrderQuantities())) return;
@@ -2629,7 +2733,7 @@ const CONF = {
             registerClearance(clearanceButton);
             return;
         }
-        if (e.target.closest("[data-qty-row], [data-fba-qty]")) {
+        if (e.target.closest("[data-qty-row], [data-fba-qty], [data-daily-row]")) {
             e.stopPropagation();
             return;
         }
@@ -2691,8 +2795,30 @@ const CONF = {
         } catch (error) { input.value = String(previous || 0); toast(error.message || "保存失败", "warn"); }
         finally { input.disabled = false; }
     }
-    el.grid.addEventListener("keydown", e => { if (e.target.matches("[data-fba-qty]") && e.key === "Enter") e.target.blur(); });
+    el.grid.addEventListener("focusin", e => {
+        if (e.target.matches("[data-daily-row]")) {
+            e.target.select();
+            showDailyTrials(Number(e.target.dataset.dailyRow));
+        }
+    });
+    el.grid.addEventListener("keydown", e => {
+        if (e.target.matches("[data-fba-qty], [data-daily-row]") && e.key === "Enter") e.target.blur();
+        if (e.target.matches("[data-daily-row]") && e.key === "Escape") {
+            e.stopPropagation();
+            e.target.value = "";
+            updateDailyTrial(e.target);
+            e.target.blur();
+        }
+    });
+    el.grid.addEventListener("focusout", e => {
+        const input = e.target;
+        if (!input.matches("[data-daily-row]")) return;
+        const index = Number(input.dataset.dailyRow);
+        if (!input.validity.valid) toast("日均销量请输入大于或等于 0 的数字", "warn");
+        input.value = dailyTrials.get(index) ?? cellOf(sheet().rows[index], "日均销量") ?? "";
+    });
     el.grid.addEventListener("input", e => {
+        if (e.target.matches("[data-daily-row]")) { updateDailyTrial(e.target); return; }
         const input = e.target.closest("[data-qty-row]");
         if (input && input.value.trim() && input.validity.valid) updateQuantityFromInput(input);
     });
@@ -2983,9 +3109,11 @@ const CONF = {
         restorePopToBody();
     });
     const paramsDialog = $("#paramsDialog");
+    const paramsBody = paramsDialog.querySelector("fieldset");
+    let parametersReady, parametersRequest;
     if (el.paramsBtn) el.paramsBtn.addEventListener("click", () => {
-        if (savedOperationParameters) displayPurchaseStores();
         paramsDialog.showModal();
+        parametersReady = restoreOperationParameters();
     });
     $("#paramsClose").addEventListener("click", () => paramsDialog.close());
     let savedOperationParameters = null;
@@ -2995,7 +3123,7 @@ const CONF = {
     function readPurchaseStores(result) {
         if (!storeList) return;
         if (!Array.isArray(result.write_stores) || !(result.purchase_stores === null || Array.isArray(result.purchase_stores))) {
-            throw new Error("无法读取采购店铺，请刷新重试");
+            throw new Error("无法读取采购店铺，请重新打开运营参数");
         }
         writableStores = result.write_stores.sort((a, b) => a.localeCompare(b, "zh-CN", {numeric:true}));
         savedPurchaseStores = result.purchase_stores;
@@ -3006,6 +3134,10 @@ const CONF = {
     function updateStoreCount() {
         const count = checkedStores().length;
         $("#purchaseStoreCount").textContent = `已选 ${count} / ${writableStores.length} 家`;
+        if (!writableStores.length) {
+            $("#purchaseStoreHint").textContent = "当前账号没有可写的采购店铺。";
+            return;
+        }
         $("#purchaseStoreHint").textContent = count
             ? "仅列出有写权限的店铺。保存后，赛狐采购计划只使用勾选的店铺，不受补货表筛选影响。"
             : "未勾选店铺。保存后将无法创建赛狐采购计划，直到重新勾选。";
@@ -3056,6 +3188,7 @@ const CONF = {
     testButton?.addEventListener("click", async () => {
         if (testingReminder || !testStore.value) return;
         testingReminder = true;
+        el.paramsBtn.disabled = true;
         $("#paramsSave").disabled = true;
         updateTestButton();
         testStatus.textContent = "";
@@ -3073,6 +3206,7 @@ const CONF = {
                 ? "未确认发送结果，请先检查飞书消息。" : error.message;
         } finally {
             testingReminder = false;
+            el.paramsBtn.disabled = false;
             testButton.textContent = "立即发送测试";
             $("#paramsSave").disabled = false;
             updateTestButton();
@@ -3084,17 +3218,44 @@ const CONF = {
         if (!reminder) return;
         reminder.setAttribute("aria-checked", String(enabled));
         reminder.querySelector("span").textContent = enabled ? "已开启" : "未开启";
-        reminder.disabled = !savedOperationParameters || (!CONF.canWrite && !enabled && !savedReminder);
+        reminder.disabled = !savedOperationParameters || (!writableStores.length && !enabled && !savedReminder);
     }
     reminder?.addEventListener("click", () => displayReminder(reminder.getAttribute("aria-checked") !== "true"));
     const parameterFields = {target_a:"targetDaysA", target_b:"targetDaysB", target_c:"targetDaysC", low_margin_listing_days:"listingDays", low_margin_recent_days:"recentDays", low_margin_threshold:"marginThreshold"};
+    const referenceDays = $("#salesReferenceDays");
+    const referenceStart = $("#salesReferenceStart");
+    let savedReference = null;
+    function setReferenceStart() {
+        const start = new Date(referenceStart.max + "T00:00:00Z");
+        start.setUTCDate(start.getUTCDate() - Number(referenceDays.value) + 1);
+        referenceStart.value = start.toISOString().slice(0, 10);
+    }
+    function displaySalesReference(reference) {
+        if (!referenceDays || !reference) return;
+        savedReference = reference;
+        referenceDays.closest("section").hidden = false;
+        referenceDays.replaceChildren(...Array.from({length:reference.max_days}, (_, i) => new Option(`${i+1} 天`, i+1)));
+        referenceDays.value = String(reference.days);
+        referenceStart.disabled = false;
+        referenceStart.max = reference.end;
+        referenceStart.min = new Date(Date.parse(reference.end) - (reference.max_days - 1) * 86400000).toISOString().slice(0,10);
+        $("#salesReferenceEnd").textContent = reference.end;
+        setReferenceStart();
+    }
+    referenceDays?.addEventListener("change", setReferenceStart);
+    referenceStart?.addEventListener("input", () => {
+        if (referenceStart.validity.valid) {
+            referenceDays.value = String(1 + (Date.parse(referenceStart.max) - referenceStart.valueAsNumber) / 86400000);
+        }
+    });
     function displayOperationParameters(parameters) {
         for (const [key, id] of Object.entries(parameterFields)) $("#" + id).value = key === "low_margin_threshold" ? Number((parameters[key] * 100).toFixed(8)) : parameters[key];
     }
     async function applyQuantityUpdates(result) {
         const main = state.sheets[MAIN_SHEET];
         const updates = result.quantity_updates || [];
-        if (!main || result.generation?.shared_revision !== state.generation.shared_revision || updates.some(update => {
+        if (!main || result.generation?.sales_start !== state.generation.sales_start ||
+            result.generation?.shared_revision !== state.generation.shared_revision || updates.some(update => {
             const row = main.rows[update.index];
             return !row || String(row[3] || "").trim() !== update.sku || String(row[1] || "").trim() !== String(update.store || "").trim();
         })) { await load(); return; }
@@ -3119,29 +3280,50 @@ const CONF = {
         saveLocalCache({success:true, sheets:state.sheets, available_sheets:state.availableSheets, generation:state.generation, snapshot:result.snapshot});
     }
     async function restoreOperationParameters() {
+        // 首屏读取和连续打开弹窗可能重叠，只接受最新一次的权限和勾选结果。
+        parametersRequest?.abort();
+        const controller = new AbortController();
+        parametersRequest = controller;
+        paramsBody.disabled = true;
+        $("#paramsSave").disabled = true;
+        $("#paramsStatus").textContent = "";
+        updateTestButton();
+        if (storeList) {
+            storeList.replaceChildren();
+            storeSearch.hidden = true;
+            $("#purchaseStoreCount").textContent = "正在读取店铺权限…";
+            $("#purchaseStoreHint").textContent = "";
+        }
         try {
-            const response = await fetch(CONF.parametersUrl, {cache:"no-store"});
+            const response = await fetch(CONF.parametersUrl, {cache:"no-store", signal:controller.signal});
             const result = await response.json();
+            if (controller.signal.aborted) return;
             if (!response.ok || !result.success) throw new Error(result.message || "读取参数失败");
             readPurchaseStores(result);
             savedOperationParameters = result.parameters;
+            displaySalesReference(result.sales_reference);
             if (paramsDialog.open) displayPurchaseStores();
             savedReminder = result.feishu_enabled === true;
             displayReminder(savedReminder);
-            if (reminder) $("#feishuReminderSchedule").textContent = CONF.canWrite
+            if (reminder) $("#feishuReminderSchedule").textContent = writableStores.length
                 ? result.feishu_hint || "保存后生效，飞书侧栏可直接改量查看可售天数。"
                 : "当前账号没有店铺写权限，无法开启提醒。";
             displayOperationParameters(savedOperationParameters);
+            paramsBody.disabled = false;
             $("#paramsSave").disabled = false;
             updateTestButton();
         } catch (err) {
-            $("#paramsStatus").textContent = "读取个人参数失败，请刷新重试";
-            toast("读取个人参数失败，请刷新重试", "warn");
+            if (controller.signal.aborted) return;
+            savedOperationParameters = null;
+            writableStores = [];
+            if (storeList) $("#purchaseStoreCount").textContent = "读取失败，请重新打开运营参数";
+            toast("读取个人参数失败，请重新打开运营参数", "warn");
         }
     }
     $("#paramsCancel").addEventListener("click", () => paramsDialog.close());
     paramsDialog.addEventListener("close", () => {
         if (savedOperationParameters) displayOperationParameters(savedOperationParameters);
+        displaySalesReference(savedReference);
         displayReminder(savedReminder);
         if (testStatus) testStatus.textContent = "";
         $("#paramsStatus").textContent = "";
@@ -3149,7 +3331,9 @@ const CONF = {
     $("#paramsSave").addEventListener("click", async () => {
         if (![...paramsDialog.querySelectorAll("input")].every(input => input.reportValidity())) return;
         const values = Object.fromEntries(Object.entries(parameterFields).map(([key, id]) => [key, key === "low_margin_threshold" ? Number($("#" + id).value) / 100 : Number($("#" + id).value)]));
+        if (referenceDays && savedReference) values.sales_reference_days = Number(referenceDays.value);
         if (storeList) values.purchase_stores = checkedStores();
+        el.paramsBtn.disabled = true;
         if (reminder) {
             values.feishu_enabled = reminder.getAttribute("aria-checked") === "true";
             reminder.disabled = true;
@@ -3165,12 +3349,14 @@ const CONF = {
             const reminderChanged = reminder && savedReminder !== result.feishu_enabled;
             savedReminder = result.feishu_enabled === true;
             savedOperationParameters = result.parameters;
+            savedReference = result.sales_reference || savedReference;
             if (result.recalculated) await applyQuantityUpdates(result);
             paramsDialog.close();
             toast(reminderChanged ? (savedReminder ? "个人参数已保存，飞书补货提醒已开启" : "个人参数已保存，飞书补货提醒已关闭")
                                   : result.recalculated ? "个人参数已保存，订货量已自动更新" : "个人参数已保存");
         } catch (err) { $("#paramsStatus").textContent = err.message || "保存失败，请重试"; }
         finally {
+            el.paramsBtn.disabled = false;
             $("#paramsSave").disabled = false;
             updateTestButton();
             $("#paramsSave").textContent = "保存参数";
@@ -3279,7 +3465,7 @@ const CONF = {
         const chart = document.querySelector("[data-trend] .trend-large[data-sku]");
         if (chart) void loadTrend(chart.dataset.sku);
     });
-    const parametersReady = CONF.parametersUrl ? restoreOperationParameters() : null;
+    parametersReady = CONF.parametersUrl ? restoreOperationParameters() : null;
     const cached = readLocalCache();
     if (cached && cached.sheets) {
         cached.message = "已从本机缓存直接加载";

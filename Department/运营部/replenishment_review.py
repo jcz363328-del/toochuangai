@@ -88,6 +88,8 @@ def plan_for_store(payload, store, operator, day, trial=False, *, include_empty=
     items.sort(key=lambda item: (item["before"], item["sku"]))
     plan = dict(day=day, store=store, operator=operator, trial=trial, items=items, targets=targets,
                 sales_end=generation.get("sales_end"), revision=generation.get("shared_revision"))
+    if generation.get("sales_reference_max_days"):
+        plan["sales_reference_days"] = generation["recent_days"]
     plan["version"] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
     return plan
 
