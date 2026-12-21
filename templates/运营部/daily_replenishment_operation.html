@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-{{ platform_name|default("亚马逊") }} - 图创AI系统</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261221-test-targets') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261221-compact-settings') }}">
 </head>
 <body>
 {% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
@@ -254,121 +254,114 @@
 
 <dialog class="dlg operation-params op-settings" id="paramsDialog" aria-labelledby="paramsTitle">
     <header class="op-settings-head">
-        <span class="op-settings-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
-        </span>
         <h3 id="paramsTitle">运营参数</h3>
-        <span class="op-scope"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>仅对本人有效</span>
-        <button class="icon-btn" id="paramsClose" type="button" aria-label="关闭运营参数">
+        <button class="icon-btn" id="paramsHelp" type="button" aria-label="参数说明" aria-pressed="false" title="显示或隐藏参数说明">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2m0 3v.2"/></svg>
+        </button>
+        <button class="icon-btn" id="paramsClose" type="button" aria-label="关闭运营参数" autofocus>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
     </header>
     <div class="op-params-body">
-    <fieldset aria-labelledby="paramsTitle" disabled>
-        <section aria-labelledby="opTargetTitle">
-            <div class="op-section-head">
-                <h4 id="opTargetTitle">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg>
-                    补货目标
-                </h4>
-                <p>按商品分类设置库存覆盖天数，范围 1–365 天</p>
-            </div>
-            <div class="op-field-grid op-coverage">
-                {% for category, days in [('A', 80), ('B', 65), ('C', 55)] %}
-                <label class="op-field">
-                    <span><b>{{ category }}</b>类商品</span>
-                    <input aria-label="{{ category }}类目标天数" id="targetDays{{ category }}" type="number" min="1" max="365" step="1" value="{{ days }}" required>
-                    <span class="op-unit">天</span>
-                </label>
-                {% endfor %}
-            </div>
-            {% if active_platform == 'amazon' %}
-            <section class="op-sales-reference" aria-labelledby="salesReferenceTitle" hidden>
-                <div>
-                    <h5 id="salesReferenceTitle">日均销量参考日期</h5>
-                    <p>按完整销售日滚动计算，用于补货建议和飞书提醒</p>
+        <fieldset aria-labelledby="paramsTitle" disabled>
+            <section class="op-row op-targets" aria-labelledby="opTargetTitle">
+                <h4 id="opTargetTitle">补货目标</h4>
+                <div class="op-coverage">
+                    {% for category, days in [('A', 80), ('B', 65), ('C', 55)] %}
+                    <label class="op-field">
+                        <span>{{ category }} 类</span>
+                        <input aria-label="{{ category }}类目标天数" id="targetDays{{ category }}" type="number" min="1" max="365" step="1" value="{{ days }}" required>
+                        <span class="op-unit">天</span>
+                    </label>
+                    {% endfor %}
                 </div>
+                <p class="op-help">按商品分类设置库存覆盖天数，可填 1–365 天。</p>
+            </section>
+            {% if active_platform == 'amazon' %}
+            <section class="op-row op-sales-reference" aria-labelledby="salesReferenceTitle" hidden>
+                <h4 id="salesReferenceTitle">日均销量周期</h4>
                 <div class="op-reference-fields">
-                    <label>最近 <select id="salesReferenceDays" aria-label="日均销量参考天数"></select></label>
                     <span class="op-date-range">
                         <input id="salesReferenceStart" type="date" aria-label="日均销量参考起始日期" required disabled>
-                        至 <b id="salesReferenceEnd"></b>
+                        <span>至</span>
+                        <time id="salesReferenceEnd"></time>
                     </span>
+                    <select id="salesReferenceDays" aria-label="日均销量参考天数"></select>
                 </div>
+                <p class="op-help">按完整销售日滚动计算。可选天数或起始日期，用于补货建议和飞书提醒。</p>
             </section>
             {% endif %}
-        </section>
-        <section class="op-analysis" aria-labelledby="opMarginTitle">
-            <div class="op-section-head">
-                <h4 id="opMarginTitle">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v2l-7 8v5l-4 2v-7L3 6z"/></svg>
-                    <label for="marginThreshold">低毛利率阈值</label>
-                </h4>
-                <output id="marginPreview" for="marginThreshold" aria-atomic="true">正在读取筛选条件…</output>
-            </div>
-            <label class="op-field">
-                <input aria-label="低毛利率阈值百分比" id="marginThreshold" type="number" min="0" max="100" step="0.01" value="10" required>
-                <span class="op-unit">%</span>
-            </label>
-        </section>
-        {% if active_platform == 'amazon' %}
-        {% if can_write %}
-        <section class="op-purchase-stores" aria-labelledby="purchaseStoresTitle">
-            <div class="op-section-head">
-                <h4 id="purchaseStoresTitle">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12v9h16v-9M5 3h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM9 8l1-5m5 5-1-5M10 21v-6h4v6"/></svg>
-                    采购店铺
-                </h4>
-                <p id="purchaseStoreCount" aria-live="polite">正在加载…</p>
-                <label class="op-store-search">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
-                    <input id="purchaseStoreSearch" type="search" aria-label="搜索采购店铺" placeholder="搜索店铺编号" hidden>
+            <section class="op-row op-analysis" aria-labelledby="opMarginTitle">
+                <h4 id="opMarginTitle"><label for="marginThreshold">低毛利率阈值</label></h4>
+                <label class="op-field">
+                    <input aria-label="低毛利率阈值百分比" id="marginThreshold" type="number" min="0" max="100" step="0.01" value="10" required>
+                    <span class="op-unit">%</span>
                 </label>
-                <div class="op-store-actions">
-                    <button type="button" class="link-btn" id="purchaseStoresFiltered" hidden>按表格筛选勾选</button>
-                    <button type="button" class="link-btn" id="purchaseStoresAll">全选</button>
-                    <button type="button" class="link-btn" id="purchaseStoresClear">清空</button>
-                </div>
-            </div>
-            <div id="purchaseStoreList" role="group" aria-labelledby="purchaseStoresTitle"></div>
-            <p id="purchaseStoreEmpty" role="status" hidden>没有匹配的店铺，试试其他编号。</p>
-            <p id="purchaseStoreHint"></p>
-        </section>
-        {% endif %}
-        <section class="op-reminder" aria-labelledby="feishuReminderLabel">
-            <div class="op-section-head">
-                <h4 id="feishuReminderLabel">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20a2.5 2.5 0 0 0 4 0M12 2v1"/></svg>
-                    飞书每日补货提醒
-                </h4>
-                <button type="button" id="feishuReminder" role="switch" aria-checked="false"
-                        aria-labelledby="feishuReminderLabel" aria-describedby="feishuReminderHint feishuReminderSchedule" disabled>
-                    <span>未开启</span><i aria-hidden="true"></i>
+                <output class="op-help" id="marginPreview" for="marginThreshold" aria-atomic="true"></output>
+            </section>
+            {% if active_platform == 'amazon' %}
+            {% if can_write %}
+            <section class="op-purchase-stores" aria-labelledby="purchaseStoresTitle">
+                <button id="purchaseStoreToggle" type="button" class="op-row" aria-expanded="false" aria-controls="purchaseStorePanel">
+                    <span id="purchaseStoresTitle">采购店铺</span>
+                    <span class="op-store-value">
+                        <span id="purchaseStoreSummary"></span>
+                        <span id="purchaseStoreCount" aria-live="polite">正在加载…</span>
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </span>
                 </button>
-            </div>
-            <p id="feishuReminderHint">按我的补货目标和日均销量计算，只提醒我负责且需要补货的店铺。</p>
-            <p id="feishuReminderSchedule"></p>
-            {% if can_write and test_stores %}
-            <div class="op-reminder-test">
-                <p id="feishuTestHint">仅发给周俊成，按我已保存的 A/B/C 目标天数计算。<strong>确认同步会在赛狐创建真实采购计划。</strong></p>
-                <div>
-                    <select id="feishuTestStore" aria-label="测试店铺">
-                        <option value="">选择店铺</option>
-                        {% for store in test_stores %}<option value="{{ store }}">{{ store }} 号店</option>{% endfor %}
-                    </select>
-                    <button type="button" class="btn" id="feishuTestSend" aria-describedby="feishuTestHint" disabled>立即发送测试</button>
+                <div id="purchaseStorePanel" hidden>
+                    <div class="op-store-toolbar">
+                        <label class="op-store-search">
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
+                            <input id="purchaseStoreSearch" type="search" aria-label="搜索采购店铺" placeholder="搜索店铺编号" hidden>
+                        </label>
+                        <div class="op-store-actions">
+                            <button type="button" class="link-btn" id="purchaseStoresFiltered" hidden>按表格筛选勾选</button>
+                            <button type="button" class="link-btn" id="purchaseStoresAll">全选</button>
+                            <button type="button" class="link-btn" id="purchaseStoresClear">清空</button>
+                        </div>
+                    </div>
+                    <div id="purchaseStoreList" role="group" aria-labelledby="purchaseStoresTitle"></div>
+                    <p id="purchaseStoreEmpty" role="status" hidden>没有匹配的店铺，试试其他编号。</p>
                 </div>
-                <p id="feishuTestUnsaved" role="status" hidden>目标天数有改动，请先保存参数，再打开弹窗发送测试。</p>
-                <p id="feishuTestResult" role="status" aria-live="polite"></p>
-            </div>
+                <p id="purchaseStoreHint" class="op-help"></p>
+            </section>
             {% endif %}
-        </section>
-        {% endif %}
-    </fieldset>
+            <section class="op-reminder" aria-labelledby="feishuReminderLabel">
+                <div class="op-row">
+                    <h4 id="feishuReminderLabel">飞书每日补货提醒</h4>
+                    <span id="feishuReminderState"></span>
+                    <button type="button" id="feishuReminder" role="switch" aria-checked="false"
+                            aria-labelledby="feishuReminderLabel" aria-describedby="feishuReminderHint feishuReminderSchedule" disabled>
+                        <i aria-hidden="true"></i>
+                    </button>
+                </div>
+                <p id="feishuReminderHint" class="op-help">只推送我负责且需要补货的店铺，按我的补货目标和日均销量计算。</p>
+                <p id="feishuReminderSchedule" class="op-help"></p>
+                {% if can_write and test_stores %}
+                <div class="op-reminder-test">
+                    <div class="op-row">
+                        <label for="feishuTestStore">测试推送</label>
+                        <select id="feishuTestStore" aria-label="测试店铺">
+                            <option value="">选择店铺</option>
+                            {% for store in test_stores %}<option value="{{ store }}">{{ store }} 号店</option>{% endfor %}
+                        </select>
+                        <button type="button" class="btn" id="feishuTestSend" aria-describedby="feishuTestHint" disabled>立即发送测试</button>
+                    </div>
+                    <p id="feishuTestHint" class="op-help">仅发给周俊成，按我已保存的 A/B/C 目标天数计算。<strong>确认同步会在赛狐创建真实采购计划。</strong></p>
+                    <p id="feishuTestUnsaved" role="status" hidden>目标天数已修改，请先保存再发送测试。</p>
+                    <p id="feishuTestResult" role="status" aria-live="polite"></p>
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+            <p class="op-help op-save-hint">只调整采购店铺或提醒开关时，保留手填订货量。</p>
+        </fieldset>
     </div>
     <p id="paramsStatus" class="op-params-status" role="status" aria-live="polite"></p>
     <footer class="op-settings-foot">
-        <span>只调整采购店铺或提醒开关时，保留手填订货量</span>
+        <span>仅对本人有效</span>
         <button class="btn" id="paramsCancel" type="button">取消</button>
         <button class="btn primary" id="paramsSave" type="button" disabled>保存参数</button>
     </footer>
@@ -3158,8 +3151,13 @@ const CONF = {
     });
     const paramsDialog = $("#paramsDialog");
     const paramsBody = paramsDialog.querySelector("fieldset");
+    const paramsHelp = $("#paramsHelp");
+    paramsHelp.addEventListener("click", () => {
+        paramsHelp.setAttribute("aria-pressed", String(paramsHelp.getAttribute("aria-pressed") !== "true"));
+    });
     let parametersReady, parametersRequest;
     if (el.paramsBtn) el.paramsBtn.addEventListener("click", () => {
+        paramsHelp.setAttribute("aria-pressed", "false");
         paramsDialog.showModal();
         paramsDialog.querySelector(".op-params-body").scrollTop = 0;
         parametersReady = restoreOperationParameters();
@@ -3169,6 +3167,13 @@ const CONF = {
     let writableStores = [], savedPurchaseStores = null;
     const storeList = $("#purchaseStoreList");
     const storeSearch = $("#purchaseStoreSearch");
+    const storeToggle = $("#purchaseStoreToggle");
+    const storePanel = $("#purchaseStorePanel");
+    function setStorePanel(open) {
+        storeToggle.setAttribute("aria-expanded", String(open));
+        storePanel.hidden = !open;
+    }
+    storeToggle?.addEventListener("click", () => setStorePanel(storePanel.hidden));
     function readPurchaseStores(result) {
         if (!storeList) return;
         if (!Array.isArray(result.write_stores) || !(result.purchase_stores === null || Array.isArray(result.purchase_stores))) {
@@ -3181,15 +3186,21 @@ const CONF = {
         return [...storeList.querySelectorAll("input:checked")].map(input => input.value);
     }
     function updateStoreCount() {
-        const count = checkedStores().length;
+        const stores = checkedStores();
+        const count = stores.length;
         $("#purchaseStoreCount").textContent = `已选 ${count} / ${writableStores.length} 家`;
-        if (!writableStores.length) {
-            $("#purchaseStoreHint").textContent = "当前账号没有可写的采购店铺。";
-            return;
-        }
-        $("#purchaseStoreHint").textContent = count
-            ? "仅列出有写权限的店铺。保存后，赛狐采购计划只使用勾选的店铺，不受补货表筛选影响。"
-            : "未勾选店铺。保存后将无法创建赛狐采购计划，直到重新勾选。";
+        storeToggle.disabled = !writableStores.length;
+        const summary = $("#purchaseStoreSummary");
+        if (!writableStores.length) summary.textContent = "暂无可选店铺";
+        else if (!count) summary.textContent = "未选择";
+        else if (count <= 3) summary.textContent = stores.join("、") + " 号店";
+        else if (count === writableStores.length) summary.textContent = `全部 ${count} 家`;
+        else summary.textContent = `已选 ${count} 家`;
+        const hint = $("#purchaseStoreHint");
+        hint.classList.toggle("op-warning", !count && !!writableStores.length);
+        hint.textContent = !writableStores.length ? "当前账号没有店铺写权限。" : count
+            ? "赛狐采购只使用勾选的店铺，不受补货表筛选影响。"
+            : "未选择店铺，保存后将无法创建赛狐采购计划。";
     }
     function displayPurchaseStores() {
         if (!storeList) return;
@@ -3231,6 +3242,7 @@ const CONF = {
     let testingReminder = false;
     function updateTestButton() {
         if (!testButton) return;
+        $("#feishuTestHint").classList.toggle("op-show", !!testStore.value);
         const unsaved = savedOperationParameters && !paramsBody.disabled && ["target_a", "target_b", "target_c"].some(
             key => $("#" + parameterFields[key]).valueAsNumber !== savedOperationParameters[key]);
         $("#feishuTestUnsaved").hidden = !unsaved;
@@ -3279,7 +3291,7 @@ const CONF = {
     function displayReminder(enabled) {
         if (!reminder) return;
         reminder.setAttribute("aria-checked", String(enabled));
-        reminder.querySelector("span").textContent = enabled ? "已开启" : "未开启";
+        $("#feishuReminderSchedule").classList.toggle("op-show", enabled && !savedReminder);
         reminder.disabled = !savedOperationParameters || (!writableStores.length && !enabled && !savedReminder);
     }
     reminder?.addEventListener("click", () => displayReminder(reminder.getAttribute("aria-checked") !== "true"));
@@ -3287,6 +3299,7 @@ const CONF = {
     const marginPreview = $("#marginPreview");
     const marginThreshold = $("#marginThreshold");
     function updateMarginPreview() {
+        marginPreview.classList.toggle("op-warning", !marginThreshold.validity.valid);
         marginPreview.textContent = marginThreshold.validity.valid
             ? `「低毛利率」表仅显示毛利率 ≤ ${marginThreshold.valueAsNumber}% 的商品`
             : "请输入 0 到 100 之间的百分数，最多保留两位小数。";
@@ -3304,12 +3317,13 @@ const CONF = {
         if (!referenceDays || !reference) return;
         savedReference = reference;
         referenceDays.closest("section").hidden = false;
-        referenceDays.replaceChildren(...Array.from({length:reference.max_days}, (_, i) => new Option(`${i+1} 天`, i+1)));
+        referenceDays.replaceChildren(...Array.from({length:reference.max_days}, (_, i) => new Option(`近 ${i+1} 天`, i+1)));
         referenceDays.value = String(reference.days);
         referenceStart.disabled = false;
         referenceStart.max = reference.end;
         referenceStart.min = new Date(Date.parse(reference.end) - (reference.max_days - 1) * 86400000).toISOString().slice(0,10);
-        $("#salesReferenceEnd").textContent = reference.end;
+        $("#salesReferenceEnd").dateTime = reference.end;
+        $("#salesReferenceEnd").textContent = reference.end.replaceAll("-", "/");
         setReferenceStart();
     }
     referenceDays?.addEventListener("change", setReferenceStart);
@@ -3361,8 +3375,10 @@ const CONF = {
         $("#paramsStatus").textContent = "";
         updateTestButton();
         if (storeList) {
+            setStorePanel(false);
             storeList.replaceChildren();
             storeSearch.hidden = true;
+            $("#purchaseStoreSummary").textContent = "";
             $("#purchaseStoreEmpty").hidden = true;
             $("#purchaseStoreCount").textContent = "正在读取店铺权限…";
             $("#purchaseStoreHint").textContent = "";
@@ -3378,9 +3394,15 @@ const CONF = {
             if (paramsDialog.open) displayPurchaseStores();
             savedReminder = result.feishu_enabled === true;
             displayReminder(savedReminder);
-            if (reminder) $("#feishuReminderSchedule").textContent = writableStores.length
-                ? result.feishu_hint || "保存后生效，飞书侧栏可直接改量查看可售天数。"
-                : "当前账号没有店铺写权限，无法开启提醒。";
+            if (reminder) {
+                const schedule = writableStores.length
+                    ? result.feishu_hint || "保存后生效，飞书侧栏可直接改量查看可售天数。"
+                    : "当前账号没有店铺写权限，无法开启提醒。";
+                $("#feishuReminderSchedule").textContent = schedule;
+                $("#feishuReminderState").textContent = !writableStores.length ? "无写权限"
+                    : schedule.includes("暂停") ? "自动推送已暂停"
+                    : schedule.includes("只支持手动") ? "仅手动测试" : "";
+            }
             displayOperationParameters(savedOperationParameters);
             paramsBody.disabled = false;
             $("#paramsSave").disabled = false;
@@ -3390,7 +3412,7 @@ const CONF = {
             savedOperationParameters = null;
             writableStores = [];
             if (storeList) $("#purchaseStoreCount").textContent = "读取失败，请重新打开运营参数";
-            marginPreview.textContent = "读取参数失败，请重新打开运营参数。";
+            $("#paramsStatus").textContent = "读取参数失败，请重新打开运营参数。";
             toast("读取个人参数失败，请重新打开运营参数", "warn");
         }
     }
