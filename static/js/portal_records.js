@@ -184,19 +184,15 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         save.textContent = label;
         save.classList.toggle('destructive', dangerous);
         $('recordCancel').textContent = payload ? '取消' : '关闭';
-        dialog.showModal();
+        if (!dialog.open) dialog.showModal();
         form.querySelector('.record-body').scrollTop = 0;
         form.querySelector('input:not([type=checkbox]),textarea')?.focus();
     }
-    function shopNumbers() {
-        return field('shops', '店铺编号', query.shop, {required: true, multiline: 2,
+    function shopNumbers(value = query.shop) {
+        return field('shops', '店铺编号', value, {required: true, multiline: 2,
             placeholder: '多个编号用空格、逗号或换行分隔，如 2 26 59'});
     }
-    $('grantShops').onclick = () => {
-        const section = node('section');
-        const names = new Set(Array.from($('members').options, option => option.value));
-        if (query.operator) names.add(query.operator);
-        const operators = picker(section, '运营', names, query.operator ? [query.operator] : [], {customLimit: 5});
+    function shopKindField(selected = [String(kindFilter)]) {
         const kinds = node('fieldset');
         const choices = node('div', undefined, 'segments');
         for (const [kind, label] of shopKinds) {
@@ -204,15 +200,75 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
             input.type = 'checkbox';
             input.name = 'kinds';
             input.value = kind;
-            input.checked = kind === kindFilter;
+            input.checked = selected.includes(input.value);
             option.append(input, label);
             choices.append(option);
         }
         kinds.append(node('legend', '权限类型（可多选）'), choices);
+        return kinds;
+    }
+    $('grantShops').onclick = () => {
+        const section = node('section');
+        const names = new Set(Array.from($('members').options, option => option.value));
+        if (query.operator) names.add(query.operator);
+        const operators = picker(section, '运营', names, query.operator ? [query.operator] : [], {customLimit: 5});
         edit({title: '添加店铺权限', label: '确认添加', payload: {action: 'add', operators},
             hint: '可多选运营。所选权限适用于每位运营和每家店铺，已有权限会跳过。',
-            fields: [section, shopNumbers(), kinds]});
+            fields: [section, shopNumbers(), shopKindField()]});
     };
+    let departmentPaths;
+    $('grantShopDepartments').onclick = async () => {
+        const loading = node('p', '正在读取飞书部门…');
+        edit({title: '按部门授权', fields: [loading]});
+        try {
+            const result = await request({action: 'departments'});
+            if (!dialog.open || !loading.isConnected) return;
+            departmentPaths = new Map(result.departments.map(entry => [entry.id, entry.path]));
+            editDepartmentGrant();
+        } catch (error) {
+            if (loading.isConnected) loading.textContent = error.message;
+        }
+    };
+    function editDepartmentGrant(draft = {}) {
+        const section = node('section'), scope = node('div', undefined, 'department-scope');
+        const departments = picker(section, '部门', [...departmentPaths.keys()], draft.departments || [],
+            {display: id => departmentPaths.get(id)});
+        const children = node('label', undefined, 'option'), check = node('input');
+        check.type = 'checkbox';
+        check.name = 'include_children';
+        check.checked = !!draft.include_children;
+        children.append(check, '包含子部门');
+        scope.append(section, children);
+        edit({title: '按部门授权', label: '预览授权', payload: {action: 'preview_departments', departments},
+            hint: '可多选部门，默认只含直属在职成员。新加入的成员需另行授权。',
+            fields: [scope, shopNumbers(draft.shops), shopKindField(draft.kinds)]});
+    }
+    function previewDepartmentGrant(body, result) {
+        const {paths, operators, excluded, shops, kinds, version} = result;
+        function group(title, values) {
+            const section = node('section', undefined, 'grant-preview');
+            const tags = node('div', undefined, 'tags');
+            for (const value of values) tags.append(node('span', value, 'tag'));
+            section.append(node('b', title), tags);
+            return section;
+        }
+        const fields = [
+            group('授权部门（' + paths.length + '）', paths),
+            group('店铺编号（' + shops.length + '）', shops),
+            group('权限类型', kinds.map(kindName)),
+            group('授权成员（' + operators.length + ' 人）', operators),
+        ];
+        if (excluded.length) {
+            const skipped = group('已排除，不会授权', excluded);
+            skipped.classList.add('excluded');
+            fields.push(skipped);
+        }
+        fields.push(button('返回修改', () => editDepartmentGrant(body), 'text'));
+        edit({title: '确认部门授权', label: '确认授权', fields,
+            hint: '将为 ' + operators.length + ' 人开通 ' + shops.length + ' 家店铺的 ' + kinds.length
+                + ' 种权限。店铺权限按姓名保存，已有权限会跳过。',
+            payload: {...body, action: 'add_departments', version}});
+    }
     function revokeShops(row) {
         if (row) {
             const duplicateCount = rows.filter(r =>
@@ -298,7 +354,10 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
             return find('operator', body.operator.trim(), true);
         }
         const skipped = result.groups.length * result.shop_count - result.changed;
-        title.textContent = body.operators.length + ' 位运营 · ' + result.shop_count + ' 家店铺 · '
+        const operators = [...new Set(result.groups.map(group => group.operator))];
+        const audience = body.action === 'add_departments'
+            ? '部门授权 · ' + operators.length + ' 位成员' : operators.length + ' 位运营';
+        title.textContent = audience + ' · ' + result.shop_count + ' 家店铺 · '
             + body.kinds.length + ' 种权限，已添加 ' + result.changed + ' 条，已存在 ' + skipped + ' 条';
         for (const group of result.groups) {
             const subject = group.operator + ' · ' + kindName(group.kind);
@@ -306,7 +365,7 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
                 if (shops.length) items.append(node('span', subject + ' · ' + status + ' · 店铺 ' + shops.join('、'), 'tag'));
             }
         }
-        if (body.operators.length === 1) return find('operator', body.operators[0], true);
+        if (operators.length === 1) return find('operator', operators[0], true);
         chooseLookup();
         return search({}, true);
     }
@@ -347,19 +406,29 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         notice('recordError');
         const fields = new FormData(form);
         const body = {...editing, ...Object.fromEntries(fields)};
-        if (tab === 'shops' && body.action === 'add') {
-            body.operators = [...editing.operators];
+        if (tab === 'shops' && ['add', 'preview_departments'].includes(body.action)) {
+            if (body.action === 'preview_departments') {
+                body.departments = [...editing.departments];
+                body.include_children = fields.has('include_children');
+                if (!body.departments.length) return notice('recordError', '请至少选择一个部门。');
+            } else {
+                body.operators = [...editing.operators];
+                if (!body.operators.length) return notice('recordError', '请至少选择一位运营。');
+            }
             body.kinds = fields.getAll('kinds');
-            if (!body.operators.length) return notice('recordError', '请至少选择一位运营。');
             if (!body.kinds.length) return notice('recordError', '请至少选择一种权限类型。');
         }
         if ($('allowDepartment').checked) body.confirm_department = body.department.trim();
-        const caption = save.textContent;
-        save.textContent = '正在提交…';
+        const caption = save.textContent, submitted = editing;
+        save.textContent = body.action === 'preview_departments' ? '正在读取成员…' : '正在提交…';
         $('recordClose').disabled = $('recordCancel').disabled = save.disabled = true;
         form.querySelector('.record-body').inert = true;
         try {
             const result = await request(body);
+            if (body.action === 'preview_departments') {
+                previewDepartmentGrant(body, result);
+                return;
+            }
             if (result.confirm_department) {
                 $('departmentConfirm').hidden = false;
                 $('allowDepartment').required = true;
@@ -373,7 +442,7 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
             notice('recordError', error.message);
         } finally {
             $('recordClose').disabled = $('recordCancel').disabled = save.disabled = false;
-            save.textContent = caption;
+            if (editing === submitted) save.textContent = caption;
             form.querySelector('.record-body').inert = false;
         }
     };

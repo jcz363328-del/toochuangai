@@ -294,6 +294,69 @@ def check_records(page):
     expect(page.locator('tbody')).to_contain_text('差评分析系统')
 
 
+def check_department_grants(page):
+    saved = []
+    departments = [dict(id='a', path='运营部'), dict(id='b', path='运营部 / 一组'), dict(id='c', path='研发部')]
+    operators = ['王小明', '陈乐']
+
+    def respond(route):
+        request = route.request
+        assert request.headers['x-permission-csrf'] == TOKEN
+        body = request.post_data_json
+        action = body.pop('action')
+        if action == 'list':
+            return route.fulfill(json=dict(success=True, rows=[]))
+        if action == 'departments':
+            return route.fulfill(json=dict(success=True, departments=departments))
+        selection = dict(departments=['a', 'c'], include_children=True, shops='2 26 2', kinds=['1', '2'])
+        if action == 'preview_departments':
+            assert body == selection
+            return route.fulfill(json=dict(success=True, paths=[item['path'] for item in departments],
+                                           operators=operators, shops=[2, 26], kinds=[1, 2],
+                                           excluded=['同名（多个账号同名）'], version='roster'))
+        assert action == 'add_departments' and body == dict(selection, version='roster')
+        saved.append(body)
+        groups = [dict(operator=name, kind=kind, added=[26], existing=[2]) for name in operators for kind in (1, 2)]
+        return route.fulfill(json=dict(success=True, groups=groups, shop_count=2, changed=4))
+
+    page.route(ORIGIN + '/api/admin/portal_records/shops', respond)
+    page.set_viewport_size(dict(width=1366, height=900))
+    page.locator('[data-tab=shops]').click()
+    page.get_by_role('button', name='按部门授权').click()
+    search = page.get_by_role('searchbox', name='搜索并选择部门')
+    expect(search).to_be_visible()
+    expect(page.get_by_label('包含子部门')).not_to_be_checked()
+    page.locator('[name=shops]').fill('2 26 2')
+    page.locator('#recordSave').click()
+    expect(page.locator('#recordError')).to_contain_text('至少选择一个部门')
+    for name in ('运营部', '研发部'):
+        search.fill(name)
+        page.get_by_role('checkbox', name=name, exact=True).check()
+    page.get_by_label('包含子部门').check()
+    for kind in (1, 2):
+        page.locator(f'[name=kinds][value="{kind}"]').check()
+    page.get_by_role('button', name='预览授权').click()
+    expect(page.locator('#recordFields')).to_contain_text('运营部 / 一组')
+    expect(page.locator('#recordFields')).to_contain_text('同名（多个账号同名）')
+    expect(page.locator('#recordHint')).to_contain_text('2 人开通 2 家店铺的 2 种权限')
+    page.set_viewport_size(dict(width=390, height=844))
+    page.get_by_role('button', name='返回修改').click()
+    expect(page.locator('[name=shops]')).to_have_value('2 26 2')
+    expect(page.get_by_label('包含子部门')).to_be_checked()
+    expect(page.locator('#recordFields .picker-tags button')).to_have_count(2)
+    page.get_by_role('button', name='预览授权').click()
+    expect(page.locator('#recordTitle')).to_have_text('确认部门授权')
+    expect(page.locator('#recordFields')).to_contain_text('陈乐')
+    expect(page.locator('#recordSave')).to_be_in_viewport()
+    assert not saved
+    page.get_by_role('button', name='确认授权').click()
+    expect(page.locator('#shopResults summary')).to_contain_text('部门授权 · 2 位成员 · 2 家店铺 · 2 种权限')
+    expect(page.locator('#shopResults')).to_contain_text('已添加 4 条，已存在 4 条')
+    assert len(saved) == 1
+    for selector in ('html', '#shopTools', '#shopResults'):
+        assert page.locator(selector).evaluate('el => el.scrollWidth <= el.clientWidth + 1'), selector
+
+
 def main():
     mock = MockPortal()
     errors = []
@@ -309,6 +372,7 @@ def main():
         check_person(page, mock)
         check_mobile(page)
         check_records(page)
+        check_department_grants(page)
         assert not errors, errors
         browser.close()
     print('权限管理六个选项卡的桌面和手机测试通过，未连接数据库。')

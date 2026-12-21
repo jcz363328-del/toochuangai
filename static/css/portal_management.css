@@ -143,6 +143,14 @@ dialog footer{border-top:1px solid var(--line);justify-content:flex-end}
 #recordFields>label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
 #recordFields fieldset,#recordFields section{margin:0;min-width:0;font-size:13px}
 #recordFields legend,#recordFields .picker-title{margin-bottom:5px}
+#recordFields .option{overflow-wrap:anywhere}
+#recordFields .department-scope{min-width:0}
+#recordFields .department-scope .options{max-height:115px}
+#recordFields .department-scope>.option{margin-top:6px;padding-left:0}
+#recordFields .grant-preview .tags{margin-top:5px;max-height:125px;overflow:auto;overflow-wrap:anywhere}
+#recordFields .grant-preview .tag{max-width:100%}
+#recordFields .excluded .tag{background:#fff4e9;color:#954316}
+#recordFields>.text{justify-self:start;padding-inline:0}
 #recordFields .picker-input{font-weight:400;color:var(--ink)}
 #recordFields textarea{height:auto;resize:vertical;min-height:60px;font:inherit;font-weight:400;padding:9px 12px}
 #recordHint{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--ink)}
@@ -186,6 +194,8 @@ dialog footer{border-top:1px solid var(--line);justify-content:flex-end}
     #shopResults{margin:0 12px 12px}
     .record-actions{gap:6px}
     .record-actions button{padding-inline:9px}
+    #shopTools{gap:6px}
+    #shopTools button{min-width:0;padding-inline:8px}
     #recordFields select{max-width:none}
     .filters,#findMember{padding:12px;gap:8px}
     .filters .search{min-width:100%}

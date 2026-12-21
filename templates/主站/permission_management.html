@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>权限管理 - 图创AI系统</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal_management.css') }}?v=20261221-1">
-    <script defer src="{{ url_for('static', filename='js/portal_records.js') }}?v=20261221-1"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal_management.css') }}?v=20261221-2">
+    <script defer src="{{ url_for('static', filename='js/portal_records.js') }}?v=20261221-2"></script>
     <script defer src="{{ url_for('static', filename='js/portal_management.js') }}?v=20261221-1"></script>
 </head>
 <body>
@@ -43,6 +43,7 @@
                 </form>
                 <div id="shopTools" class="record-actions" hidden>
                     <button class="primary" id="grantShops"><i class="fa-solid fa-plus"></i>添加权限</button>
+                    <button class="outline" id="grantShopDepartments"><i class="fa-solid fa-users"></i>按部门授权</button>
                     <button class="outline danger" id="revokeShops">批量删除</button>
                 </div>
                 <div id="computerTools" class="record-actions" hidden>

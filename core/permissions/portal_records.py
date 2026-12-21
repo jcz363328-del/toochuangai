@@ -7,6 +7,7 @@ import re
 
 import pytds
 
+from core.permissions import shop_departments
 from core.permissions.portal_management import ManagementError, _check_version, _version
 from secret_settings import sql_server_config
 
@@ -78,6 +79,12 @@ def _shop_kind(value):
     return kind
 
 
+def _shop_kinds(values):
+    if not isinstance(values, list) or not values:
+        raise ManagementError('请至少选择一种权限类型。')
+    return sorted({_shop_kind(value) for value in values})
+
+
 def _shop_numbers(value):
     raw = _text(value, '店铺编号', required=True)
     # 逗号两侧可有空白，连续逗号仍视为缺少编号。
@@ -108,14 +115,11 @@ def _grant_shops(cursor, operator, kind, shops):
 
 def _add_shops(cursor, data):
     names = data.get('operators', [data.get('operator')])
-    types = data.get('kinds', [data.get('kind')])
     if not isinstance(names, list) or not names:
         raise ManagementError('请至少选择一位运营。')
-    if not isinstance(types, list) or not types:
-        raise ManagementError('请至少选择一种权限类型。')
     # 一次校验整批，按固定顺序加锁，所有组合共用同一事务。
     operators = sorted({_operator(name) for name in names})
-    kinds = sorted({_shop_kind(value) for value in types})
+    kinds = _shop_kinds(data.get('kinds', [data.get('kind')]))
     shops = _shop_numbers(data.get('shops'))
     groups = [_grant_shops(cursor, operator, kind, shops) for operator in operators for kind in kinds]
     changed = sum(len(group['added']) for group in groups)
@@ -125,6 +129,27 @@ def _add_shops(cursor, data):
         results = [dict(shop=shop, result='已存在' if shop in existing else '已添加') for shop in shops]
         return dict(results=results, changed=changed)
     return dict(groups=groups, shop_count=len(shops), changed=changed)
+
+
+def _department_preview(data):
+    shops = _shop_numbers(data.get('shops'))
+    kinds = _shop_kinds(data.get('kinds'))
+    selected = data.get('departments')
+    include_children = data.get('include_children', False)
+    paths, people = shop_departments.roster(selected, include_children)
+    # DianQuanXian 只能按姓名授权。不同飞书账号同名时不能把权限授给其中一人。
+    operators, excluded = [], []
+    for name, count in sorted(Counter(people.values()).items()):
+        if count > 1:
+            excluded.append(f'{name}（多个账号同名）')
+        elif len(name.encode('utf-16-le')) > 10:
+            excluded.append(f'{name}（姓名超过 5 个字符）')
+        else:
+            operators.append(name)
+    if not operators:
+        raise ManagementError('没有可授权的成员。已排除：' + '、'.join(excluded))
+    version = _version([sorted(set(selected)), include_children, paths, sorted(people.items()), shops, kinds])
+    return dict(paths=paths, operators=operators, excluded=excluded, shops=shops, kinds=kinds, version=version)
 
 
 def _delete_shops(cursor, data):
@@ -285,6 +310,17 @@ _ACTIONS = {
 
 def execute(section, data):
     action = data.get('action')
+    # 飞书查询在数据库事务前完成。确认时重新取名单，只向服务端解析出的成员授权。
+    if section == 'shops' and action == 'departments':
+        return dict(departments=shop_departments.choices())
+    if section == 'shops' and action in ('preview_departments', 'add_departments'):
+        preview = _department_preview(data)
+        if action == 'preview_departments':
+            return preview
+        if data.get('version') != preview['version']:
+            raise ManagementError('部门名单或授权范围已变化，请返回修改并重新预览。', 409)
+        action = 'add'
+        data = dict(action=action, operators=preview['operators'], kinds=preview['kinds'], shops=data['shops'])
     if not isinstance(action, str) or action not in _ACTIONS.get(section, {}):
         raise ManagementError('请选择有效的管理操作。')
     with closing(pytds.connect(**sql_server_config())) as db:
