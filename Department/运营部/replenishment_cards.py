@@ -143,7 +143,8 @@ def _risk(days):
 
 def _target_line(plan):
     t = plan["targets"]
-    line = f"目标天数　A 类 {t['A']} 天　B 类 {t['B']} 天　C 类 {t['C']} 天"
+    label = "发送人目标天数" if plan.get("reviewer_targets") else "目标天数"
+    line = f"{label}　A 类 {t['A']} 天　B 类 {t['B']} 天　C 类 {t['C']} 天"
     if plan.get("sales_reference_days"):
         line += f"　日销按近 {plan['sales_reference_days']} 天"
     return _md(line)

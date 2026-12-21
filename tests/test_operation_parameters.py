@@ -170,7 +170,8 @@ class OperationParametersTests(unittest.TestCase):
             session["feishu_user_name"] = "周俊成"
         with patch.object(app_module, "_get_feishu_user_access_token", return_value="fixture"), \
                 patch.object(notices, "account", return_value=("ou_login", "ou_msg")), \
-                patch.object(notices, "send_test", return_value={"count": 3, "quantity": 4000}) as send, \
+                patch.object(notices, "send_test", return_value={"count": 3, "quantity": 4000,
+                                                                "targets": {"A": 140, "B": 95, "C": 75}}) as send, \
                 patch.object(notices, "schedule_notifications") as schedule:
             for data in ({"store": "4", "name": "其他人"}, {"store": "4", "trial": False}, {}, {"store": "1,2"}):
                 self.assertEqual(400, client.post(url, json=data).status_code)
@@ -183,6 +184,7 @@ class OperationParametersTests(unittest.TestCase):
             result = client.post(url, json={"store": "4"})
             self.assertEqual(200, result.status_code)
             self.assertIn("4,000", result.get_json()["message"])
+            self.assertIn("A 类 140 天、B 类 95 天、C 类 75 天", result.get_json()["message"])
             send.assert_called_once_with("4", "ou_login")
             self.assertFalse(client.get(URL).get_json()["feishu_enabled"])
             schedule.assert_not_called()

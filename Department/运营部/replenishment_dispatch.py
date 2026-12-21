@@ -18,7 +18,9 @@ from secret_settings import get_feishu_message_config
 from . import daily_replenishment_operation as op
 from . import replenishment_cards as cards
 from .replenishment_cards import initial_state, render_card, save_card, start_listener
-from .replenishment_review import Error, assigned_operator, assignments, main_snapshot, plan_for_store, target_days
+from .replenishment_review import (
+    Error, assigned_operator, assignments, card_parameters, main_snapshot, plan_for_store, target_days,
+)
 
 FEISHU = "https://open.feishu.cn/open-apis"
 _deliveries = ThreadPoolExecutor(max_workers=1, thread_name_prefix="daily-replenishment-notices")
@@ -124,16 +126,19 @@ def _check_current(plan, name, recipient):
         raise Error("日期或运营已变化，停止发送")
     if not plan["trial"]:
         owner, expected = account(name)
+        target_owner = None
         if plan.get("manual_reviewer"):
             if (name != op.FEISHU_TEST_REVIEWER or owner != plan["manual_reviewer"] or expected != recipient
                     or plan["store"] not in op.get_store_permissions(name, allow_local_admin=False)["write_stores"]):
                 raise Error("手动发送人身份或权限已变化")
+            if plan.get("reviewer_targets"):
+                target_owner = owner
             owner = account(plan["operator"])[0]
         elif date.today() < AUTOMATIC_START:
             raise Error("今日已暂停自动发送")
         elif name != plan["operator"] or expected != recipient or owner not in op.subscribed_owners():
             raise Error("运营订阅或飞书账号已变化，停止发送")
-        parameters, _ = op._operation_parameters(owner=owner)
+        parameters = card_parameters(owner, target_owner=target_owner)
         shared = op.get_shared_today_snapshot()
         generation = op.load_snapshot_cached(shared, copy_payload=False)["generation"] if shared else {}
         if not shared or plan["targets"] != target_days(parameters) or generation.get("shared_revision") != plan["revision"]:
@@ -245,12 +250,13 @@ def send_test(store, owner):
     _, access = op.scoped_query_executor(operator, allow_local_admin=False)
     if store not in access["write_stores"]:
         raise Error("店铺运营权限已变化，请重新核对")
-    snapshot = main_snapshot(operator, access, operator_owner)
+    snapshot = main_snapshot(operator, access, operator_owner, target_owner=owner)
     plan = plan_for_store(snapshot, store, operator, date.today().isoformat())
     if not plan:
-        raise Error(f"{store} 号店按当前运营目标暂无待补货商品，未发送")
-    # Keep the same content version as the operator's own card. Only the server can set this flag.
+        raise Error(f"{store} 号店按你已保存的目标天数暂无待补货商品，未发送")
+    # Only the server sets these flags. Older manual cards used the operator's targets.
     plan["manual_reviewer"] = owner
+    plan["reviewer_targets"] = True
     origin = os.getenv("REPLENISHMENT_FEISHU_SIDEBAR_ORIGIN", "").strip() or cards.site_origin()
     if not origin or origin.rstrip("/") in {cards.TRIAL_ORIGIN, cards.LOCAL_WEB_ORIGIN}:
         raise Error("请先配置补货中心的飞书侧栏地址")

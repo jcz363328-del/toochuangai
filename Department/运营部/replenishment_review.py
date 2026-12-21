@@ -36,7 +36,17 @@ def assigned_operator(roster, store):
     return next(iter(names))
 
 
-def main_snapshot(name, access, owner):
+def card_parameters(owner, *, target_owner=None):
+    """Keep the store operator's sales window; only manual tests can use a different ABC target."""
+    parameters, _ = op._operation_parameters(owner=owner)
+    if target_owner and target_owner != owner:
+        reviewer, _ = op._operation_parameters(owner=target_owner)
+        parameters = dict(parameters, target_a=reviewer["target_a"], target_b=reviewer["target_b"],
+                          target_c=reviewer["target_c"])
+    return parameters
+
+
+def main_snapshot(name, access, owner, *, target_owner=None):
     """Compute fresh advice, excluding manual quantities from the operator's editable snapshot."""
     path = op.get_shared_today_snapshot()
     if path is None:
@@ -45,7 +55,7 @@ def main_snapshot(name, access, owner):
     generation = source["generation"]
     if not generation.get("shared_revision") or source.get("calculation_context") is None:
         raise Error("今日快照缺少计算依据，请重新生成")
-    parameters, _ = op._operation_parameters(owner=owner)
+    parameters = card_parameters(owner, target_owner=target_owner)
     # Keep all rows in the operator's normal scope: rule groups and confirmation indexes
     # must match the workspace. Other sheets are not needed to calculate order quantities.
     basis = {"generation": generation, "calculation_context": source["calculation_context"],

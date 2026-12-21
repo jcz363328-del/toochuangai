@@ -1000,8 +1000,12 @@ def send_feishu_test():
     except Exception:
         current_app.logger.exception("发送飞书补货测试卡时出现异常")
         return jsonify(success=False, message="未能确认发送结果，请先核对飞书消息"), 502
+    targets = result.get("targets")
+    target_text = (f"本次目标为 A 类 {targets['A']} 天、B 类 {targets['B']} 天、C 类 {targets['C']} 天。"
+                   if targets else "")
     return jsonify(success=True, **result,
-                   message=f"已发送给{FEISHU_TEST_REVIEWER}，{store} 号店共 {result['count']} 项、{result['quantity']:,} 件。确认同步后才会创建真实采购计划。")
+                   message=f"已发送给{FEISHU_TEST_REVIEWER}，{store} 号店共 {result['count']} 项、{result['quantity']:,} 件。"
+                           f"{target_text}确认同步后才会创建真实采购计划。")
 
 
 def _settings(source: Path | None = None, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -2421,7 +2425,7 @@ def create_confirmed_plan(user_name, owner, body, *, daily_plan=None):
     operator, snapshot_owner = user_name, owner
     manual = daily_plan and daily_plan.get("manual_reviewer")
     if manual:
-        # The reviewer is the creator. Row numbers, targets and store assignment belong to the operator.
+        # The reviewer is the creator. Store assignment, row scope and sales window belong to the operator.
         from .replenishment_dispatch import account
         if (user_name != FEISHU_TEST_REVIEWER or manual != owner or account(user_name)[0] != owner
                 or daily_plan["store"] not in get_store_permissions(user_name, allow_local_admin=False)["write_stores"]):
@@ -2452,8 +2456,14 @@ def create_confirmed_plan(user_name, owner, body, *, daily_plan=None):
             snapshot, is_shared = _resolve_snapshot_for_user(operator, access=access, owner=snapshot_owner)
             if snapshot is None:
                 return jsonify(success=False, message="请先生成今日快照"), 404
-            payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access,
-                                              sheet_names={base.SHEET_NAME})
+            if manual and daily_plan.get("reviewer_targets"):
+                # Rebuild the exact manual calculation for version and SKU checks. Never write
+                # the reviewer's targets or suggestions into the operator's personal snapshot.
+                from .replenishment_review import main_snapshot
+                payload = main_snapshot(operator, access, snapshot_owner, target_owner=owner)
+            else:
+                payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access,
+                                                  sheet_names={base.SHEET_NAME})
             main = (payload.get("sheets") or {}).get(base.SHEET_NAME) or {}
             if daily_plan is not None:
                 from .replenishment_review import validate_confirmation

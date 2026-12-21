@@ -104,7 +104,7 @@ class ReplenishmentCardTests(unittest.TestCase):
             dispatch.schedule_notifications(revision="v1")
             submit.assert_called_with(dispatch._run_notifications, self.app, "v1", None)
 
-    def test_manual_review_uses_store_owner_targets_and_verified_recipient(self):
+    def test_manual_review_uses_operator_scope_and_verified_reviewer_targets(self):
         self.payload["generation"]["operation_parameters"] = dict(op.OPERATION_PARAMETER_DEFAULTS, target_c=72)
         with patch.object(dispatch, "account", side_effect=lambda n: ("login"+n, "msg"+n)), \
              patch.object(dispatch, "assignments", return_value={"4": {"运营甲"}}), \
@@ -120,7 +120,7 @@ class ReplenishmentCardTests(unittest.TestCase):
             deliver.assert_not_called()
             result = dispatch.send_test("4", "login周俊成")
             self.assertEqual((450, 72), (result["quantity"], result["targets"]["C"]))
-            get_snapshot.assert_called_once_with("运营甲", self.access, "login运营甲")
+            get_snapshot.assert_called_once_with("运营甲", self.access, "login运营甲", target_owner="login周俊成")
             self.assertFalse(deliver.call_args.args[0]["trial"])
             self.assertEqual("login周俊成", deliver.call_args.args[0]["manual_reviewer"])
             self.assertEqual(("周俊成", "msg周俊成"), deliver.call_args.args[1:3])
@@ -128,6 +128,58 @@ class ReplenishmentCardTests(unittest.TestCase):
             self.assertEqual(set(), op.subscribed_owners())
             with self.assertRaises(review.Error):
                 cards.submit_plan("运营甲", "msg运营甲", cards.initial_state(deliver.call_args.args[0]))
+
+    def test_manual_card_recalculates_with_saved_reviewer_targets_and_checks_them_again(self):
+        row = make_row(store="4", sku="S4", category="A", daily=10, available=60)["values"]
+        row[0] = "运营甲"
+        self.payload["sheets"][op.base.SHEET_NAME] = {"columns": list(HEADERS), "rows": [row]}
+        self.payload["generation"]["shared_revision"] = "v1"
+        self.payload["calculation_context"] = empty_context(ocean=[], clearance=[])
+        op.save_json_snapshot(op.get_shared_snapshot_path(), self.payload)
+        identities = {"周俊成": ("ou_reviewer", "ou_msg"), "运营甲": ("ou_operator", "ou_operator_msg")}
+        operator = dict(op.OPERATION_PARAMETER_DEFAULTS, target_a=100)
+        reviewer = dict(op.OPERATION_PARAMETER_DEFAULTS, target_a=140, target_b=95, target_c=75,
+                        sales_reference_days=1)
+        op._operation_parameters(owner="ou_operator", values=operator)
+        op._operation_parameters(owner="ou_reviewer", values=reviewer)
+        with patch.dict(os.environ, REPLENISHMENT_FEISHU_SIDEBAR_ORIGIN="https://example.org"), \
+             patch.object(dispatch, "account", side_effect=identities.__getitem__), \
+             patch.object(dispatch, "assignments", return_value={"4": {"运营甲"}}), \
+             patch.object(review, "assignments", return_value={"4": {"运营甲"}}), \
+             patch.object(op, "get_store_permissions", return_value=self.access), \
+             patch.object(op, "scoped_query_executor", return_value=(None, self.access)), \
+             patch.object(op.permission_manager, "check_user_permission", return_value=(True, "")), \
+             patch.object(dispatch, "start_listener"), patch.object(dispatch, "deliver") as send, \
+             patch.object(op, "_purchase_plan_sku_map", return_value={"S4": "BUY-S4"}), \
+             patch.object(op, "_purchase_plan_notes", return_value={}), \
+             patch.object(op.purchase_audit, "_start"), patch.object(op.purchase_audit, "_write_result"), \
+             patch.object(op.sellfox_purchase, "create_once", return_value=({"planNo": "P1"}, False)) as create:
+            result = dispatch.send_test("4", "ou_reviewer")
+            plan, name, recipient = send.call_args.args[:3]
+            dispatch._check_current(plan, name, recipient)
+            self.assertEqual({"A": 140, "B": 95, "C": 75}, result["targets"])
+            self.assertEqual(800, result["quantity"])
+            self.assertNotIn("sales_reference_days", plan)
+            state = cards.initial_state(plan)
+            self.assertIn("A 类 140 天", str(cards.render_card(state)))
+            self.assertEqual(result["targets"], sidebar._view(state)["targets"])
+            regular = dispatch.dispatch("4")[0]
+            self.assertEqual((100, 400), (regular["targets"]["A"], regular["quantity"]))
+            create.assert_not_called()
+
+            # A changed target invalidates the stale card even if the operator has not changed.
+            op._operation_parameters(owner="ou_reviewer", values=dict(reviewer, target_a=120))
+            with self.assertRaisesRegex(review.Error, "目标天数"):
+                dispatch._check_current(plan, name, recipient)
+            self.assertFalse(cards.submit_plan(name, recipient, state)["success"])
+            create.assert_not_called()
+            updated = dispatch.send_test("4", "ou_reviewer")
+            self.assertEqual((120, 600), (updated["targets"]["A"], updated["quantity"]))
+            self.assertTrue(cards.submit_plan(name, recipient, cards.initial_state(send.call_args.args[0]))["success"])
+            create.assert_called_once()
+            self.assertEqual(600, create.call_args.args[0]["items"][0]["planNum"])
+            self.assertEqual("运营甲", create.call_args.kwargs["confirmation_owner"])
+            self.assertEqual(operator, op._operation_parameters(owner="ou_operator")[0])
 
     def test_manual_real_sync_uses_reviewer_as_creator_and_operator_snapshot_and_audit(self):
         plan = review.plan_for_store(self.payload, "4", "运营甲", self.day)
