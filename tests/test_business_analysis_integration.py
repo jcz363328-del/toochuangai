@@ -77,7 +77,7 @@ class BusinessAnalysisIntegrationTests(unittest.TestCase):
         self.assertNotIn("min-width: 1436px;", styles)
         self.assertIn(".key-task-matrix { min-width: 1080px; }", styles)
 
-    def test_fiscal_home_prioritizes_annual_goal_and_progress_comparison(self):
+    def test_fiscal_home_prioritizes_actuals_and_compares_progress(self):
         overview = (
             ROOT / "Department" / "总经办" / "business_analysis" / "app" / "components" / "FiscalOverview.tsx"
         ).read_text(encoding="utf-8")
@@ -87,20 +87,29 @@ class BusinessAnalysisIntegrationTests(unittest.TestCase):
         self.assertIn('"财年总目标"', overview)
         self.assertIn('data.scope.role === "member" && data.scope.operator', overview)
         self.assertIn("buildPeriodTimeline", overview)
-        self.assertIn("<h2>{periodName}时间与目标完成对比</h2>", overview)
+        self.assertIn("{periodName}时间与目标完成对比", overview)
+        self.assertLess(overview.index("amount(overall.actual)"), overview.index("amount(overall.periodTarget)"))
+        self.assertIn("amount(overall.ytdTarget)", overview)
+        self.assertIn("amount(remaining / days)", overview)
+        self.assertIn('aria-label="金额单位"', overview)
+        self.assertIn("sortFiscalRates(rows, ascending)", overview)
         self.assertNotIn('data.filters.periodType === "annual" ? buildFiscalTimeline', overview)
         self.assertIn("整季指标", overview)
         self.assertIn("整月指标", overview)
-        self.assertIn("整体指标与完成", overview)
+        self.assertIn("完整月指标", overview)
         self.assertIn("整月总指标", overview)
         self.assertIn("当月已完成", overview)
         self.assertIn("完成占比 = 当月实绩 ÷ 整月指标，不按数据日折算", overview)
-        self.assertIn("cumulativeActual / cumulativeTarget", overview)
-        self.assertIn('`完成占比<span style="float:right', overview)
+        trend = (ROOT / "Department" / "总经办" / "business_analysis" / "app" / "components" / "FiscalTrend.tsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("cumulativeActual / cumulativeTarget", trend)
+        self.assertIn("月末目标完成占比", trend)
+        self.assertIn('aria-label="趋势显示区间"', trend)
         self.assertIn('const rankingRateLabel = isMonthView ? "完成率"', overview)
-        self.assertIn('className="fiscal-progress-row is-time"', overview)
-        self.assertIn('className="fiscal-progress-row is-target"', overview)
-        self.assertIn("两条进度线采用相同的 0.00–100.00% 刻度", overview)
+        self.assertEqual(overview.count('className="fiscal-time-track"'), 1)
+        self.assertIn("timeline.fill * 100", overview)
+        self.assertIn("timeline.timeProgress * 100", overview)
         self.assertIn("店铺完整明细表", overview)
         self.assertIn("const storeRows = data.stores ?? [];", overview)
         self.assertIn("<StoreRankingGrid rows={storeRows}", overview)

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { aggregateMetric, buildStoreViews, summarizeOverallPerformance } from "../app/lib/dashboard.ts";
+import { buildFiscalTrend, buildPeriodTimeline, sortFiscalRates } from "../app/lib/fiscal-overview.ts";
 import { PartitionCache } from "../server/cache.mjs";
 import { createDashboardService } from "../server/dashboard.mjs";
 import { buildQueryContext, queryCatalog } from "../server/queries/catalog.mjs";
@@ -455,4 +456,53 @@ test("店铺层级调度器在本地零点触发刷新并继续排程", async ()
   assert.equal(timers.length, 2);
   scheduler.stop();
   assert.equal(scheduler.active, false);
+});
+
+test("财年进度包含数据日，剩余天数用于日均所需金额，完成率可超过 100%", () => {
+  const period = { start: "2026-06-01", end: "2027-05-01", latestActualDate: "2026-12-07" };
+  const timeline = buildPeriodTimeline(period, 85387349 / 211538590);
+  assert.equal(timeline.daysRemaining, 175);
+  assert.equal(Math.round(126151241 / timeline.daysRemaining), 720864);
+  assert.equal(timeline.timeProgress, 190 / 365);
+  assert.equal((timeline.variance * 100).toFixed(2), "-11.69");
+  const closed = buildPeriodTimeline({ ...period, latestActualDate: "2027-05-31" }, 1.12);
+  assert.equal(closed.daysRemaining, 0);
+  assert.equal(closed.fill, 1);
+  assert.equal(closed.completion, 1.12);
+  assert.equal((closed.variance * 100).toFixed(2), "12.00");
+  assert.equal(buildPeriodTimeline(period, null), null);
+  assert.equal(buildPeriodTimeline({ ...period, latestActualDate: null }, 0), null);
+  const february = { start: "2028-02-01", end: "2028-02-01", latestActualDate: "2028-02-28" };
+  assert.equal(buildPeriodTimeline(february, 0.9).daysRemaining, 1);
+});
+
+test("累计趋势分开数据日和月末目标，未来月份不补实绩，无金额权限不展示趋势", () => {
+  const payload = {
+    scope: { canViewAmounts: true },
+    period: { elapsedMonths: 2, latestActualDate: "2026-12-07", targetProrated: true },
+    monthly: [
+      { period: "2026-11", cumulativeActual: 88, cumulativeTarget: 100, cumulativeTargetToDate: 100 },
+      { period: "2026-12", cumulativeActual: 98, cumulativeTarget: 131, cumulativeTargetToDate: 107 },
+      { period: "2027-01", cumulativeActual: null, cumulativeTarget: 150, cumulativeTargetToDate: null },
+    ],
+  };
+  const now = buildFiscalTrend(payload, false);
+  assert.equal(now.length, 2);
+  assert.deepEqual(now[1], { label: "12/07", actual: 98, plan: 107, monthEndTarget: 131 });
+  assert.deepEqual(buildFiscalTrend(payload, true), [
+    ...now,
+    { label: "12月", actual: null, plan: 131, monthEndTarget: 131 },
+    { label: "1月", actual: null, plan: 150, monthEndTarget: 150 },
+  ]);
+  payload.period.targetProrated = false;
+  assert.equal(buildFiscalTrend(payload, true).length, 3);
+  payload.scope.canViewAmounts = false;
+  assert.deepEqual(buildFiscalTrend(payload, true), []);
+});
+
+test("部门达成率可双向排序，未设指标排末尾，明细表顺序保持不变", () => {
+  const rows = [null, 1.02, 0, 0.95].map(achievementRate => ({ achievementRate }));
+  assert.deepEqual(sortFiscalRates(rows, true).map(r => r.achievementRate), [0, 0.95, 1.02, null]);
+  assert.deepEqual(sortFiscalRates(rows, false).map(r => r.achievementRate), [1.02, 0.95, 0, null]);
+  assert.deepEqual(rows.map(r => r.achievementRate), [null, 1.02, 0, 0.95]);
 });

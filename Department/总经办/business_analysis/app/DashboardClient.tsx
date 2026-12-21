@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MoonIcon, SunIcon } from "@phosphor-icons/react";
 import type { ECElementEvent, EChartsOption } from "echarts";
 import EChart from "./components/EChart";
 import CompanyMarketPanel from "./components/CompanyMarketPanel";
@@ -1263,29 +1264,59 @@ export default function DashboardClient({ data: initialData }: { data: WorkbookD
     });
   };
 
+  const navigation = (
+    <nav className="dashboard-tabs" role="tablist" aria-label="分析模块">
+      {([
+        ["home", "首页"],
+        ["performance", "业绩分析"],
+        ["market", "大盘趋势"],
+        ["categories", visibleTab === "home" ? "品类阵营" : `品类阵营 · ${categorySegments.length}`],
+        ["operations", visibleTab === "home" ? "运营风险" : `运营风险 · ${integer(unshippedCount)}`],
+        ["stores", visibleTab === "home" ? "店铺层级" : `店铺层级 · ${performanceStores.length}`],
+        ["tasks", "关键任务"],
+        ...(accessScope?.role === "business_owner"
+          ? ([["company", "美国站市场与大盘对比"]] as ReadonlyArray<readonly [DashboardTab, string]>)
+          : []),
+      ] as ReadonlyArray<readonly [DashboardTab, string]>).map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={visibleTab === id}
+          className={visibleTab === id ? "active" : ""}
+          onClick={() => {
+            setActiveTab(id);
+            if (id === "categories") setFilters((currentFilters) => ({ ...currentFilters, operator: "", store: "" }));
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
+
   return (
     <main className="dashboard-shell">
-      <header className="app-bar" id="top">
+      <header className={visibleTab === "home" ? "app-bar fiscal-app-bar" : "app-bar"} id="top">
         <div className="app-bar-inner">
           <a className="brand" href="#top" aria-label="返回顶部">
             <span className="brand-mark">BA</span>
             <span><b>经营分析</b><small>BUSINESS ANALYTICS</small></span>
           </a>
+          {visibleTab === "home" && navigation}
           <div className="app-actions">
-            <span className="updated-at">金额：美元（USD）</span>
-            {visibleTab === "home" ? (
-              <span className="period-control fiscal-year-control"><span>财年</span><b>2026-2027</b></span>
-            ) : (
-              <label className="period-control"><span>期间</span><input type="month" value={period} onChange={(event) => setPeriod(event.target.value)} /></label>
-            )}
             {visibleTab !== "home" ? <>
+              <span className="updated-at">金额：美元（USD）</span>
+              <label className="period-control"><span>期间</span><input type="month" value={period} onChange={(event) => setPeriod(event.target.value)} /></label>
               <div className={`data-status status-${sourceMode}${live.source?.stale ? " is-stale" : ""}${live.phase === "refreshing" ? " is-refreshing" : ""}`} title={live.source?.warning ?? "数据连接状态"}>
                 <i /><span>{statusLabel}</span>
               </div>
               <span className="updated-at">{new Date(evaluatedAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
               <button className="icon-button refresh-button" type="button" onClick={() => void live.refresh(true)} disabled={live.phase === "refreshing"} aria-label="立即刷新">↻</button>
             </> : null}
-            <button className="icon-button" type="button" onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={`切换为${theme === "light" ? "深色" : "浅色"}模式`}>{theme === "light" ? "暗" : "明"}</button>
+            <button className="icon-button" type="button" onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={`切换为${theme === "light" ? "深色" : "浅色"}模式`}>
+              {theme === "light" ? <MoonIcon size={18} /> : <SunIcon size={18} />}
+            </button>
           </div>
         </div>
       </header>
@@ -1395,34 +1426,7 @@ export default function DashboardClient({ data: initialData }: { data: WorkbookD
       </section>
       </> : null}
 
-      <nav className="dashboard-tabs" role="tablist" aria-label="分析模块">
-        {([
-          ["home", "首页"],
-          ["performance", "业绩分析"],
-          ["market", "大盘趋势"],
-          ["categories", `品类阵营 · ${categorySegments.length}`],
-          ["operations", `运营风险 · ${integer(unshippedCount)}`],
-          ["stores", `店铺层级 · ${performanceStores.length}`],
-          ["tasks", "关键任务"],
-          ...(accessScope?.role === "business_owner"
-            ? ([["company", "美国站市场与大盘对比"]] as ReadonlyArray<readonly [DashboardTab, string]>)
-            : []),
-        ] as ReadonlyArray<readonly [DashboardTab, string]>).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={visibleTab === id}
-            className={visibleTab === id ? "active" : ""}
-            onClick={() => {
-              setActiveTab(id);
-              if (id === "categories") setFilters((currentFilters) => ({ ...currentFilters, operator: "", store: "" }));
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      {visibleTab !== "home" && navigation}
 
       <section className={`dashboard-section${visibleTab === "home" ? "" : " tab-hidden"}`} id="home" role="tabpanel">
         <FiscalOverview visible={visibleTab === "home"} theme={theme} />

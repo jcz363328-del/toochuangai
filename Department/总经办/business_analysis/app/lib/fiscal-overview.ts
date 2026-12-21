@@ -88,6 +88,65 @@ export interface FiscalOverviewPayload {
   };
 }
 
+const DAY_MS = 86_400_000;
+
+export function buildPeriodTimeline({ start, end, latestActualDate }: FiscalOverviewPayload["period"], completion: number | null) {
+  if (!start || !end || !latestActualDate || completion === null || !Number.isFinite(completion)) return null;
+
+  // The API identifies the last month by its first day. Include the entire data date.
+  const startMs = Date.parse(start);
+  const endExclusive = new Date(end);
+  endExclusive.setUTCMonth(endExclusive.getUTCMonth() + 1);
+  const endMs = endExclusive.getTime();
+  const latestMs = Date.parse(latestActualDate) + DAY_MS;
+  if (![startMs, endMs, latestMs].every(Number.isFinite) || endMs <= startMs) return null;
+
+  const timeProgress = Math.min(1, Math.max(0, (latestMs - startMs) / (endMs - startMs)));
+  return {
+    timeProgress,
+    completion,
+    fill: Math.max(0, Math.min(completion, 1)),
+    variance: completion - timeProgress,
+    daysRemaining: Math.max(0, (endMs - Math.max(startMs, latestMs)) / DAY_MS),
+    dateRange: `${start.replaceAll("-", ".")} – ${new Date(endMs - DAY_MS).toISOString().slice(0, 10).replaceAll("-", ".")}`,
+  };
+}
+
+export function buildFiscalTrend(data: FiscalOverviewPayload, fullPeriod: boolean) {
+  if (!data.scope.canViewAmounts) return [];
+  const { period, monthly } = data;
+  return monthly.flatMap((row, index) => {
+    const future = index >= period.elapsedMonths;
+    if (future && !fullPeriod) return [];
+    const partial = period.targetProrated && index === period.elapsedMonths - 1;
+    const month = Number(row.period.slice(5, 7));
+    const monthEnd = {
+      label: `${month}月`,
+      actual: future || partial ? null : row.cumulativeActual,
+      plan: row.cumulativeTarget,
+      monthEndTarget: row.cumulativeTarget,
+    };
+    if (!partial) return [monthEnd];
+
+    // Keep the prorated target paired with actuals. Month-end is still a future point.
+    const asOf = {
+      label: `${month}/${period.latestActualDate?.slice(8, 10)}`,
+      actual: row.cumulativeActual,
+      plan: row.cumulativeTargetToDate,
+      monthEndTarget: row.cumulativeTarget,
+    };
+    return fullPeriod ? [asOf, monthEnd] : [asOf];
+  });
+}
+
+export function sortFiscalRates(rows: FiscalRankingRow[], ascending: boolean) {
+  return [...rows].sort((a, b) => {
+    if (a.achievementRate === null) return b.achievementRate === null ? 0 : 1;
+    if (b.achievementRate === null) return -1;
+    return (a.achievementRate - b.achievementRate) * (ascending ? 1 : -1);
+  });
+}
+
 interface FiscalOverviewError {
   error?: { message?: string };
 }
