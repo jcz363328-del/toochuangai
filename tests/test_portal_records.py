@@ -74,7 +74,7 @@ class PortalRecordTests(unittest.TestCase):
 
     def test_batch_add_and_delete_are_atomic_and_report_each_distinct_shop(self):
         self.cursor.fetchall.return_value = [(3,), (3,)]
-        data = dict(operator="O'Ne", shops='3, 4，0,4', kind='1')
+        data = dict(operator="O'Ne", shops='3, 4，0  4', kind='1')
         added = self.run_action('shops', 'add', **data)
         self.assertIn('UPDLOCK, HOLDLOCK', self.cursor.execute.call_args_list[0].args[0])
         sql, params = self.cursor.execute.call_args.args
@@ -89,6 +89,45 @@ class PortalRecordTests(unittest.TestCase):
         self.assertIn('DELETE FROM dbo.DianQuanXian WHERE YunYing=%s AND LeiXing=%s', sql)
         self.assertEqual(params, ("O'Ne", 1, 3))
         self.assertEqual([item['result'] for item in deleted['results']], ['已删除 2 条', '未找到权限', '未找到权限'])
+
+    def test_grants_all_distinct_combinations_once_and_skips_only_matching_permissions(self):
+        self.cursor.fetchall.side_effect = [[(3,), (3,), (98,)], [(3,), (4,), (0,), (5,)], [], [(5,)]]
+        result = self.run_action('shops', 'add', operators=['王五', ' 小李 ', '小李'], kinds=['2', 1, 2],
+                                 shops=' 3  4 ,\t0\u300004，\n 5\n3\t5 ')
+        self.assertEqual(result['shop_count'], 4)
+        self.assertEqual(result['changed'], 10)
+        self.assertEqual(result['groups'], [
+            dict(operator='小李', kind=1, added=[4, 0, 5], existing=[3]),
+            dict(operator='小李', kind=2, added=[], existing=[3, 4, 0, 5]),
+            dict(operator='王五', kind=1, added=[3, 4, 0, 5], existing=[]),
+            dict(operator='王五', kind=2, added=[3, 4, 0], existing=[5]),
+        ])
+        inserts = [call.args[1] for call in self.cursor.execute.call_args_list if 'INSERT' in call.args[0]]
+        self.assertEqual(inserts, [('小李', 1, 4, 0, 5), ('王五', 1, 3, 4, 0, 5), ('王五', 2, 3, 4, 0)])
+        self.db.commit.assert_called_once()
+
+    def test_grants_validate_all_selections_before_writing(self):
+        values = dict(operators=['小李'], kinds=[1], shops='2 26 59')
+        for changes in [
+            {'operators': []}, {'operators': '小李'}, {'operators': ['小李', ' ']},
+            {'operators': ['小李', '超过五个字符']}, {'kinds': []}, {'kinds': '1'},
+            {'kinds': [1, True]}, {'kinds': [1, 3]}, {'shops': '2, ，26'},
+            {'shops': '2 x 26'}, {'shops': ' '.join(map(str, range(1001)))},
+        ]:
+            with self.subTest(changes=changes), self.assertRaises(ManagementError):
+                self.run_action('shops', 'add', **{**values, **changes})
+        with self.assertRaises(ManagementError):
+            self.run_action('shops', 'delete', **values)
+        self.cursor.execute.assert_not_called()
+        self.db.commit.assert_not_called()
+
+    def test_failure_on_later_grant_rolls_back_the_whole_batch(self):
+        self.cursor.fetchall.return_value = []
+        self.cursor.execute.side_effect = [None, None, None, OSError('第二次写入失败')]
+        with self.assertRaises(OSError):
+            self.run_action('shops', 'add', operators=['小李', '王五'], kinds=[1, 2], shops='2 26 59')
+        self.db.rollback.assert_called_once()
+        self.db.commit.assert_not_called()
 
     def test_clear_requires_matching_name_and_latest_full_result(self):
         self.cursor.fetchall.return_value = [(4, 1, '小李', 1), (5, 1, '小李', 2)]

@@ -40,8 +40,8 @@ def _edited_text(original, value, label, limit=None):
     return original if submitted == displayed else submitted
 
 
-def _operator(data):
-    return _text(data.get('operator'), '运营姓名', 5, required=True)
+def _operator(value):
+    return _text(value, '运营姓名', 5, required=True)
 
 
 def _operator_rows(cursor, operator, *, lock=False):
@@ -71,44 +71,81 @@ def _shops(cursor, data):
                 version=_version(rows) if operator else None)
 
 
-def _change_shops(cursor, data):
-    operator = _operator(data)
-    kind = _number(data.get('kind'), '权限类型')
+def _shop_kind(value):
+    kind = _number(value, '权限类型')
     if kind not in (1, 2):
         raise ManagementError('请选择类型 1 或 2。')
-    raw = _text(data.get('shops'), '店铺编号', required=True)
-    shops = list(dict.fromkeys(_number(item, '店铺编号', 0) for item in re.split('[,，]', raw)))
+    return kind
+
+
+def _shop_numbers(value):
+    raw = _text(value, '店铺编号', required=True)
+    # 逗号两侧可有空白，连续逗号仍视为缺少编号。
+    items = re.split(r'\s*[,，]\s*|\s+', raw)
+    shops = list(dict.fromkeys(_number(item, '店铺编号', 0) for item in items))
     if len(shops) > 1000:
         raise ManagementError('每次最多处理 1000 家店铺。')
+    return shops
+
+
+def _existing_shops(cursor, operator, kind):
     cursor.execute("""SELECT Dian FROM dbo.DianQuanXian WITH (UPDLOCK, HOLDLOCK)
                       WHERE YunYing=%s AND LeiXing=%s""", (operator, kind))
-    existing = Counter(row[0] for row in cursor.fetchall())
-    adding = data['action'] == 'add'
-    if adding:
-        changed = [shop for shop in shops if shop not in existing]
-    else:
-        changed = [shop for shop in shops if shop in existing]
-    if changed and adding:
-        placeholders = ','.join(['(%s)'] * len(changed))
+    return Counter(row[0] for row in cursor.fetchall())
+
+
+def _grant_shops(cursor, operator, kind, shops):
+    existing = _existing_shops(cursor, operator, kind)
+    added = [shop for shop in shops if shop not in existing]
+    if added:
+        placeholders = ','.join(['(%s)'] * len(added))
         cursor.execute(f"""INSERT INTO dbo.DianQuanXian (YunYing, LeiXing, Dian)
                            SELECT %s, %s, v.Dian FROM (VALUES {placeholders}) AS v(Dian)""",
-                       (operator, kind, *changed))
-    elif changed:
+                       (operator, kind, *added))
+    return dict(operator=operator, kind=kind, added=added,
+                existing=[shop for shop in shops if shop in existing])
+
+
+def _add_shops(cursor, data):
+    names = data.get('operators', [data.get('operator')])
+    types = data.get('kinds', [data.get('kind')])
+    if not isinstance(names, list) or not names:
+        raise ManagementError('请至少选择一位运营。')
+    if not isinstance(types, list) or not types:
+        raise ManagementError('请至少选择一种权限类型。')
+    # 一次校验整批，按固定顺序加锁，所有组合共用同一事务。
+    operators = sorted({_operator(name) for name in names})
+    kinds = sorted({_shop_kind(value) for value in types})
+    shops = _shop_numbers(data.get('shops'))
+    groups = [_grant_shops(cursor, operator, kind, shops) for operator in operators for kind in kinds]
+    changed = sum(len(group['added']) for group in groups)
+    if 'operators' not in data and 'kinds' not in data:
+        # 兼容旧版单选表单的逐店返回格式。
+        existing = set(groups[0]['existing'])
+        results = [dict(shop=shop, result='已存在' if shop in existing else '已添加') for shop in shops]
+        return dict(results=results, changed=changed)
+    return dict(groups=groups, shop_count=len(shops), changed=changed)
+
+
+def _delete_shops(cursor, data):
+    operator = _operator(data.get('operator'))
+    kind = _shop_kind(data.get('kind'))
+    shops = _shop_numbers(data.get('shops'))
+    existing = _existing_shops(cursor, operator, kind)
+    changed = [shop for shop in shops if shop in existing]
+    if changed:
         placeholders = ','.join(['%s'] * len(changed))
         cursor.execute(f"""DELETE FROM dbo.DianQuanXian WHERE YunYing=%s AND LeiXing=%s
                            AND Dian IN ({placeholders})""", (operator, kind, *changed))
     results = []
     for shop in shops:
-        if adding:
-            result = '已存在' if existing[shop] else '已添加'
-        else:
-            result = f'已删除 {existing[shop]} 条' if existing[shop] else '未找到权限'
+        result = f'已删除 {existing[shop]} 条' if existing[shop] else '未找到权限'
         results.append(dict(shop=shop, result=result))
     return dict(results=results, changed=len(changed))
 
 
 def _clear_shops(cursor, data):
-    operator = _operator(data)
+    operator = _operator(data.get('operator'))
     rows = _operator_rows(cursor, operator, lock=True)
     _check_version(data.get('version'), _version(rows))
     if not rows or data.get('confirm') != operator:
@@ -238,7 +275,7 @@ def _edit_parameter(cursor, data):
 
 
 _ACTIONS = {
-    'shops': {'list': _shops, 'add': _change_shops, 'delete': _change_shops, 'clear': _clear_shops},
+    'shops': {'list': _shops, 'add': _add_shops, 'delete': _delete_shops, 'clear': _clear_shops},
     'computers': {'list': _computers, 'last_used': _last_used, 'virtual': _virtual,
                   'update': _edit_computer, 'delete': _edit_computer},
     'parameters': {'list': _parameters, 'add': _edit_parameter,

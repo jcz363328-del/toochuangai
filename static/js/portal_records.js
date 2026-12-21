@@ -1,7 +1,7 @@
 'use strict';
 
 /* Additional tabs in the permission portal. Fetch business records only on demand. */
-function createPortalRecords({$, node, button, notice, success, api, table, paginate, firstPage}) {
+function createPortalRecords({$, node, button, notice, success, api, table, paginate, firstPage, picker}) {
     const lookups = {
         shops: [['operator', '运营', '输入完整运营姓名'], ['shop', '店铺', '输入店铺编号']],
         computers: [['user', '用户名', '输入姓名或部分文字'], ['cnid', 'CNID', '输入计算机登记编号']],
@@ -118,7 +118,7 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
             button(String(r.shop), () => find('shop', String(r.shop)), 'record-link'),
             button(r.operator, () => find('operator', r.operator), 'record-link'),
             node('span', kindName(r.kind), r.kind === 1 ? 'tag blue' : 'tag'),
-            button('删除权限', () => editShops(false, r), 'text danger'),
+            button('删除权限', () => revokeShops(r), 'text danger'),
         ]));
     }
     function renderComputers() {
@@ -188,28 +188,50 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         form.querySelector('.record-body').scrollTop = 0;
         form.querySelector('input:not([type=checkbox]),textarea')?.focus();
     }
-    function editShops(adding, row) {
-        const duplicateCount = row && rows.filter(r =>
-            r.operator === row.operator && r.shop === row.shop && r.kind === row.kind).length;
-        const common = {action: adding ? 'add' : 'delete'};
+    function shopNumbers() {
+        return field('shops', '店铺编号', query.shop, {required: true, multiline: 2,
+            placeholder: '多个编号用空格、逗号或换行分隔，如 2 26 59'});
+    }
+    $('grantShops').onclick = () => {
+        const section = node('section');
+        const names = new Set(Array.from($('members').options, option => option.value));
+        if (query.operator) names.add(query.operator);
+        const operators = picker(section, '运营', names, query.operator ? [query.operator] : [], {customLimit: 5});
+        const kinds = node('fieldset');
+        const choices = node('div', undefined, 'segments');
+        for (const [kind, label] of shopKinds) {
+            const option = node('label'), input = node('input');
+            input.type = 'checkbox';
+            input.name = 'kinds';
+            input.value = kind;
+            input.checked = kind === kindFilter;
+            option.append(input, label);
+            choices.append(option);
+        }
+        kinds.append(node('legend', '权限类型（可多选）'), choices);
+        edit({title: '添加店铺权限', label: '确认添加', payload: {action: 'add', operators},
+            hint: '可多选运营。所选权限适用于每位运营和每家店铺，已有权限会跳过。',
+            fields: [section, shopNumbers(), kinds]});
+    };
+    function revokeShops(row) {
         if (row) {
+            const duplicateCount = rows.filter(r =>
+                r.operator === row.operator && r.shop === row.shop && r.kind === row.kind).length;
             edit({title: '删除店铺权限', dangerous: true, label: '确认删除',
                 hint: '将删除 ' + row.operator + ' 在店铺 ' + row.shop + ' 的“' + kindName(row.kind)
                     + '”权限，共 ' + duplicateCount + ' 条记录。',
-                payload: {...common, operator: row.operator, shops: String(row.shop), kind: row.kind}});
+                payload: {action: 'delete', operator: row.operator, shops: String(row.shop), kind: row.kind}});
             return;
         }
-        edit({title: adding ? '添加店铺权限' : '批量删除店铺权限', dangerous: !adding,
-            label: adding ? '确认添加' : '确认删除', payload: common,
-            hint: adding ? '可同时添加多个店铺，已存在的权限会跳过。' : '将删除下列店铺中该运营的指定类型权限，包括重复记录。',
+        edit({title: '批量删除店铺权限', dangerous: true, label: '确认删除', payload: {action: 'delete'},
+            hint: '将删除下列店铺中该运营的指定类型权限，包括重复记录。',
             fields: [
                 field('operator', '运营', query.operator, {required: true, members: true, limit: 5}),
-                field('shops', '店铺编号', query.shop, {required: true, multiline: 2, placeholder: '多个编号用逗号分隔，如 2,26,59'}),
+                shopNumbers(),
                 field('kind', '权限类型', kindFilter || '', {choices: [['', '请选择类型'], ...shopKinds], required: true}),
             ]});
     }
-    $('grantShops').onclick = () => editShops(true);
-    $('revokeShops').onclick = () => editShops(false);
+    $('revokeShops').onclick = () => revokeShops();
     function clearShops() {
         edit({title: '删除该运营的全部权限', dangerous: true, label: '确认清空',
             hint: '将删除 ' + query.operator + ' 在所有店铺的两类权限，共 ' + rows.length + ' 条记录。此操作无法撤销。',
@@ -263,20 +285,38 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         edit({title: computer ? '删除计算机登记' : '删除参数', label: '确认删除', dangerous: true,
             hint: '确认删除 ' + subject + '？此操作无法撤销。', payload: {action: 'delete', id: row.id, version: row.version}});
     }
+    function showShopResults(body, result) {
+        const details = $('shopResults');
+        const title = details.querySelector('summary'), items = details.querySelector('div');
+        details.hidden = false;
+        details.open = true;
+        items.replaceChildren();
+        if (body.action === 'delete') {
+            title.textContent = body.operator + ' · ' + kindName(Number(body.kind))
+                + ' · 共 ' + result.results.length + ' 家店铺，变更 ' + result.changed + ' 家';
+            for (const item of result.results) items.append(node('span', '店铺 ' + item.shop + ' · ' + item.result, 'tag'));
+            return find('operator', body.operator.trim(), true);
+        }
+        const skipped = result.groups.length * result.shop_count - result.changed;
+        title.textContent = body.operators.length + ' 位运营 · ' + result.shop_count + ' 家店铺 · '
+            + body.kinds.length + ' 种权限，已添加 ' + result.changed + ' 条，已存在 ' + skipped + ' 条';
+        for (const group of result.groups) {
+            const subject = group.operator + ' · ' + kindName(group.kind);
+            for (const [shops, status] of [[group.added, '已添加'], [group.existing, '已存在']]) {
+                if (shops.length) items.append(node('span', subject + ' · ' + status + ' · 店铺 ' + shops.join('、'), 'tag'));
+            }
+        }
+        if (body.operators.length === 1) return find('operator', body.operators[0], true);
+        chooseLookup();
+        return search({}, true);
+    }
     function afterSave(body, result) {
         if (tab === 'shops') {
             if (body.action === 'clear') {
                 success('已删除 ' + result.deleted + ' 条店铺权限');
                 search(query);
             } else {
-                const details = $('shopResults');
-                details.hidden = false;
-                details.open = true;
-                details.querySelector('summary').textContent = body.operator + ' · ' + kindName(Number(body.kind))
-                    + ' · 共 ' + result.results.length + ' 家店铺，变更 ' + result.changed + ' 家';
-                details.querySelector('div').replaceChildren(...result.results.map(item =>
-                    node('span', '店铺 ' + item.shop + ' · ' + item.result, 'tag')));
-                find('operator', body.operator.trim(), true);
+                showShopResults(body, result);
             }
         } else if (tab === 'computers' && body.action !== 'delete') {
             success((body.action === 'virtual' ? '虚拟电脑已新增' : '登记已更新') + ' · CNID ' + result.id);
@@ -305,7 +345,14 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         event.preventDefault();
         if (save.disabled || !editing) return;
         notice('recordError');
-        const body = {...editing, ...Object.fromEntries(new FormData(form))};
+        const fields = new FormData(form);
+        const body = {...editing, ...Object.fromEntries(fields)};
+        if (tab === 'shops' && body.action === 'add') {
+            body.operators = [...editing.operators];
+            body.kinds = fields.getAll('kinds');
+            if (!body.operators.length) return notice('recordError', '请至少选择一位运营。');
+            if (!body.kinds.length) return notice('recordError', '请至少选择一种权限类型。');
+        }
         if ($('allowDepartment').checked) body.confirm_department = body.department.trim();
         const caption = save.textContent;
         save.textContent = '正在提交…';

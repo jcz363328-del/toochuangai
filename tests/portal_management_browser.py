@@ -195,10 +195,25 @@ def check_records(page):
         if body['action'] == 'list':
             return route.fulfill(json=dict(success=True, rows=rows[key], version='shop-version'))
         if key == 'shops':
-            assert body == dict(action='add', operator='王小明', shops='0，2', kind='1')
-            rows[key].append(dict(operator='王小明', shop=2, kind=1))
-            return route.fulfill(json=dict(success=True, changed=1, results=[
-                dict(shop=0, result='已存在'), dict(shop=2, result='已添加')]))
+            if len(body['operators']) == 1:
+                assert body == dict(action='add', operators=['王小明'], shops='0，2', kinds=['1'])
+            else:
+                assert body == dict(action='add', operators=['王小明', '陈乐'], shops='0  2\n59', kinds=['1', '2'])
+            shops = [0, 2] if len(body['operators']) == 1 else [0, 2, 59]
+            groups = []
+            for operator in body['operators']:
+                for kind in map(int, body['kinds']):
+                    group = dict(operator=operator, kind=kind, added=[], existing=[])
+                    for shop in shops:
+                        row = dict(operator=operator, shop=shop, kind=kind)
+                        if row in rows[key]:
+                            group['existing'].append(shop)
+                        else:
+                            group['added'].append(shop)
+                            rows[key].append(row)
+                    groups.append(group)
+            return route.fulfill(json=dict(success=True, shop_count=len(shops), groups=groups,
+                                           changed=sum(len(group['added']) for group in groups)))
         if key == 'computers':
             assert body == dict(action='last_used', id=2)
             return route.fulfill(json=dict(success=True, last_used='2026-12-19 09:30:00'))
@@ -218,8 +233,11 @@ def check_records(page):
     page.get_by_role('button', name='王小明', exact=True).click()
     expect(page.locator('#recordSummary')).to_contain_text('运营 · 王小明')
     page.locator('#grantShops').click()
+    expect(page.get_by_role('button', name='移除王小明')).to_be_visible()
     page.locator('[name=shops]').fill('0，2')
-    page.locator('[name=kind]').select_option('1')
+    page.locator('#recordSave').click()
+    expect(page.locator('#recordError')).to_contain_text('至少选择一种权限类型')
+    page.locator('[name=kinds][value="1"]').check()
     page.locator('#recordSave').click()
     expect(page.locator('#shopResults')).to_contain_text('已存在')
     expect(page.locator('#shopResults')).to_contain_text('已添加')
@@ -227,6 +245,35 @@ def check_records(page):
     page.set_viewport_size(dict(width=390, height=844))
     page.locator('#recordSummary .danger').click()
     expect(page.locator('#recordHint')).to_contain_text('共 2 条记录')
+    page.locator('#recordCancel').click()
+    page.locator('#recordSummary').get_by_text('2 · 阅读', exact=False).click()
+    page.locator('#grantShops').click()
+    expect(page.locator('[name=kinds][value="2"]')).to_be_checked()
+    page.get_by_role('button', name='移除王小明').click()
+    page.locator('[name=shops]').fill('0  2\n59')
+    page.locator('#recordSave').click()
+    expect(page.locator('#recordError')).to_contain_text('至少选择一位运营')
+    search = page.get_by_role('searchbox', name='搜索并选择运营')
+    search.fill('新运营')
+    page.get_by_role('button', name='添加姓名“新运营”').click()
+    page.get_by_role('button', name='移除新运营').click()
+    for name in ('王小明', '陈乐'):
+        search.fill(name)
+        page.get_by_role('checkbox', name=name).check()
+    expect(page.locator('#recordFields .picker-title')).to_contain_text('已选 2 项')
+    expect(page.locator('#recordSave')).to_be_in_viewport()
+    for selector in ('#recordDialog', '.record-body', '#recordFields'):
+        assert page.locator(selector).evaluate('el => el.scrollWidth <= el.clientWidth + 1'), selector
+    page.locator('[name=kinds][value="1"]').check()
+    page.locator('#recordSave').click()
+    expect(page.locator('#shopResults summary')).to_have_text('2 位运营 · 3 家店铺 · 2 种权限，已添加 10 条，已存在 2 条')
+    expect(page.locator('#shopResults')).to_contain_text('王小明 · 1 · 增删改 · 已存在 · 店铺 0、2')
+    expect(page.locator('#shopResults')).to_contain_text('陈乐 · 2 · 阅读 · 已添加 · 店铺 0、2、59')
+    expect(page.locator('tbody tr')).to_have_count(12)
+    expect(page.locator('#lookup')).to_have_value('')
+    page.locator('#revokeShops').click()
+    expect(page.locator('[name=operator]')).to_have_value('')
+    expect(page.locator('select[name=kind]')).to_be_visible()
     page.locator('#recordCancel').click()
     page.locator('[data-tab=computers]').click()
     page.get_by_role('button', name='PC_TEST_02').click()

@@ -126,7 +126,7 @@
         $('next').disabled = page === pages;
         return visible;
     }
-    const records = createPortalRecords({$, node, button, notice, success, api, table, paginate,
+    const records = createPortalRecords({$, node, button, notice, success, api, table, paginate, picker,
         firstPage: () => { page = 1; }});
     function render() {
         if (records.has(tab)) return records.render();
@@ -286,8 +286,7 @@
     const scope = form.elements.namedItem('scope');
     const overrides = form.elements.namedItem('override');
 
-    function picker(id, label, choices, selected, display) {
-        const section = $(id);
+    function picker(section, label, choices, selected, {display = key => key, customLimit = 0} = {}) {
         const values = new Set(selected);
         const title = node('div', undefined, 'picker-title');
         const count = node('small');
@@ -296,8 +295,8 @@
         const list = node('div', undefined, 'options');
         title.append(node('b', label), count);
         search.type = 'search';
-        search.placeholder = '搜索并选择' + label;
-        search.setAttribute('aria-label', search.placeholder);
+        search.setAttribute('aria-label', '搜索并选择' + label);
+        search.placeholder = '搜索并选择' + label + (customLimit ? '，也可输入完整姓名手动添加' : '');
         list.hidden = true;
         section.replaceChildren(title, chips, search, list);
         function sync() {
@@ -318,7 +317,8 @@
         }
         function filter() {
             list.hidden = false;
-            const query = search.value.trim().toLowerCase();
+            const name = search.value.trim();
+            const query = name.toLowerCase();
             list.replaceChildren();
             for (const key of choices) {
                 if (!includesQuery([display(key), key], query)) continue;
@@ -335,6 +335,19 @@
                 option.append(input, display(key));
                 list.append(option);
             }
+            if (customLimit && name && !choices.has(name)) {
+                if (name.length > customLimit) {
+                    list.append(node('span', label + '姓名不能超过 ' + customLimit + ' 个字符。', 'note'));
+                } else {
+                    list.append(button('添加姓名“' + name + '”', () => {
+                        choices.add(name);
+                        values.add(name);
+                        sync();
+                        search.value = '';
+                        search.focus();
+                    }, 'text'));
+                }
+            }
             if (!list.childElementCount) list.append(node('span', '没有匹配的' + label, 'note'));
             list.scrollTop = 0;
         }
@@ -346,15 +359,17 @@
         return values;
     }
     function hideOtherLists(event) {
-        for (const list of form.querySelectorAll('.options:not([hidden])')) {
+        for (const list of event.currentTarget.querySelectorAll('.options:not([hidden])')) {
             if (!list.parentElement.contains(event.target)) list.hidden = true;
         }
     }
     // 收起列表会改变后续控件的位置，等点击完成再收起，避免误点。
-    form.addEventListener('click', hideOtherLists);
-    form.addEventListener('focusin', event => {
-        if (event.target.matches(':focus-visible')) hideOtherLists(event);
-    });
+    for (const container of [form, $('recordForm')]) {
+        container.addEventListener('click', hideOtherLists);
+        container.addEventListener('focusin', event => {
+            if (event.target.matches(':focus-visible')) hideOtherLists(event);
+        });
+    }
 
     function updateScope() {
         const all = scope.value === 'all';
@@ -386,13 +401,13 @@
             form.querySelector('[name=scope][value=all]').disabled = admin;
             scope.value = all && !admin ? 'all' : 'custom';
             $('leader').checked = item.users.includes('@department_leader');
-            pickDepartments = picker('departmentPicker', '部门', data.departments, all ? [] : item.departments, name => name);
+            pickDepartments = picker($('departmentPicker'), '部门', data.departments, all ? [] : item.departments);
             const users = item.users.filter(id => id !== '@department_leader');
             const choices = new Set(users);
             for (const [id, name] of memberNames) {
                 if (!choices.has(name)) choices.add(id);
             }
-            pickMembers = picker('memberPicker', '成员', choices, users, displayMember);
+            pickMembers = picker($('memberPicker'), '成员', choices, users, {display: displayMember});
             updateScope();
         } else if (type === 'placement') {
             $('destinations').replaceChildren();

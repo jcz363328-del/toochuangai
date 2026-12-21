@@ -138,9 +138,11 @@ dialog footer{border-top:1px solid var(--line);justify-content:flex-end}
 #shopResults{margin:0 24px 18px;padding:10px 14px;background:#f6f9ff;border:1px solid var(--line);border-radius:10px;font-size:13px}
 #shopResults summary{cursor:pointer;font-weight:600}
 #shopResults div{max-height:155px;overflow:auto;margin-top:10px;gap:6px}
-#shopResults .tag{background:white;border:1px solid var(--line)}
+#shopResults .tag{background:white;border:1px solid var(--line);overflow-wrap:anywhere}
 #recordFields{display:grid;gap:14px}
-#recordFields label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
+#recordFields>label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
+#recordFields fieldset,#recordFields section{margin:0;min-width:0;font-size:13px}
+#recordFields legend,#recordFields .picker-title{margin-bottom:5px}
 #recordFields .picker-input{font-weight:400;color:var(--ink)}
 #recordFields textarea{height:auto;resize:vertical;min-height:60px;font:inherit;font-weight:400;padding:9px 12px}
 #recordHint{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--ink)}
