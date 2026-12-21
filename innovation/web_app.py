@@ -13,6 +13,7 @@ import pandas as pd  # 处理数据库中导出的相关数据
 from innovation.message_service import MessageService  # 导入统一消息发送服务
 from innovation.config import APP_CONFIG, DEPARTMENTS, INNOVATION_MANAGE_URL, RENAMED_DEPARTMENTS
 from innovation.grouped_todos import ARCHIVED_FLOW, GROUP_HANDLED, GROUP_PENDING, active_flow_predicate
+from innovation.scoring import SCORE_GRADES, has_score_note
 from department_permissions import permission_manager
 from tools import escape_sql_literal as _escape_sql_literal_for_pytds
 from tools import safe_print as _safe_print
@@ -2007,6 +2008,32 @@ def _proposal_status_join():
     """
 
 
+def _pending_committee_conditions():
+    """任一部门的当前或历史流转有委员会评分时，整条提案退出待承接筛选。"""
+    grades = ', '.join(_sql_nvarchar(grade) for grade in SCORE_GRADES)
+    score = "LTRIM(RTRIM(ISNULL(委员会打分, N'')))"
+    # SQL Server 会把空字符串转成 0，需与委员会明确给出的 0 分区分。
+    scored = f"""(
+        UPPER({score}) IN ({grades})
+        OR ISNULL(TRY_CAST(NULLIF({score}, N'') AS float), -1) BETWEEN 0 AND 100
+    )"""
+    conditions = [f"""NOT EXISTS (
+        SELECT 1 FROM chuangxin_liuzhuan1
+        WHERE 项目编号 = chuangxin_tibao1.编号 AND {scored}
+    )"""]
+
+    # 少量旧记录只在处理备注中保留了委员会评分。批量核实，避免误排普通部门评分。
+    rows = sf_db(f"""
+        SELECT 项目编号, 处理备注 FROM chuangxin_liuzhuan1
+        WHERE 项目编号 IS NOT NULL AND NOT {scored}
+          AND (处理备注 LIKE N'%%委员会打分%%' OR 处理备注 LIKE N'%%委员会评分%%')
+    """) or []
+    legacy_ids = {int(pid) for pid, notes in rows if has_score_note(notes, committee_only=True)}
+    if legacy_ids:
+        conditions.append(f"编号 NOT IN ({','.join(map(str, sorted(legacy_ids)))})")
+    return conditions
+
+
 @app.route('/api/get_innovations', methods=['GET'])
 def get_innovations():
     """获取创新项目列表API"""
@@ -2041,6 +2068,8 @@ def get_innovations():
                 return jsonify({'success': False, 'message': '无效的提案状态'}), 400
             status_join = _proposal_status_join()
             where_conditions.append(f"ISNULL(flow_status.status_rank, 0) = {_PROPOSAL_STATUS_RANK[status_filter]}")
+            if status_filter == '待承接':
+                where_conditions.extend(_pending_committee_conditions())
 
         # 部门筛选：直接在SQL中进行
         if department_filter:

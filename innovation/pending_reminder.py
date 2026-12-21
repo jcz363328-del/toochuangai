@@ -15,6 +15,7 @@ from bjc import sf_db
 
 from .config import DEPARTMENT_FEISHU_MAPPING, INNOVATION_MANAGE_URL
 from .grouped_todos import active_flow_predicate
+from .scoring import has_score_note, parse_recorded_score
 
 
 DEPARTMENT_ALIASES = {
@@ -321,33 +322,16 @@ def _format_elapsed(start_time, now_dt):
     return f"{days}天"
 
 
-_SCORE_GRADES = {"A+": 100, "A": 50, "B": 30, "C": 20, "D": 10, "E": 0}
 _SCORED_OPERATIONS = {"采纳，立即执行", "采纳，暂缓执行", "不采纳，不执行", "重复提案"}
-_SCORE_NOTE = re.compile(
-    r"(?:委员会打分|委员会评分|部门打分|部门评分|提案评分)[：:]\s*"
-    r"(?P<score>A\+|[A-E]|\d+(?:\.\d+)?)\s*(?:分|级)?(?=[\s;；，,。\[\]（）()]|$)",
-    re.IGNORECASE,
-)
-
-
-def _parse_recorded_score(value):
-    text = str(value if value is not None else "").strip().upper()
-    if text in _SCORE_GRADES:
-        return _SCORE_GRADES[text]
-    try:
-        score = float(text)
-    except (TypeError, ValueError):
-        return None
-    return score if 0 <= score <= 100 else None
 
 
 def _has_recorded_score(project_score, department_score, committee_score, handled_at, operation, notes, status=""):
     # Project/department scores default to 0; committee scores default to -1.
     # An explicit committee 0/E is therefore already a completed review.
-    if _parse_recorded_score(committee_score) is not None:
+    if parse_recorded_score(committee_score) is not None:
         return True
-    total = _parse_recorded_score(project_score)
-    score = _parse_recorded_score(department_score)
+    total = parse_recorded_score(project_score)
+    score = parse_recorded_score(department_score)
     if (total is not None and total > 0) or (score is not None and score > 0):
         return True
     if str(department_score or "").strip().upper() == "E":
@@ -360,7 +344,7 @@ def _has_recorded_score(project_score, department_score, committee_score, handle
     )
     if score == 0 and (handled_review or operation in _SCORED_OPERATIONS):
         return True
-    return any(_parse_recorded_score(match["score"]) is not None for match in _SCORE_NOTE.finditer(str(notes or "")))
+    return has_score_note(notes)
 
 
 def _load_scored_project_ids(project_ids, query_fn):
