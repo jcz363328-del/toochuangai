@@ -2,164 +2,97 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>培训视频 - 图创AI系统</title>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            font-family: 'Microsoft YaHei', Arial, sans-serif;
-            background: #f7f9fc;
-            color: #111827;
-        }
-        .page {
-            width: 100%;
-            max-width: 1440px;
-            margin: 0 auto;
-            padding: 24px 32px 32px;
-        }
-        .page-head {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 24px;
-        }
-        .title {
-            margin: 0;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 24px;
-            font-weight: 700;
-        }
-        .title i { color: #5b7cff; }
-        .back-btn {
-            min-width: 78px;
-            padding: 6px 10px;
-            border-radius: 8px;
-            background: #f3f4f6;
-            border: 1px solid #e5e7eb;
-            font-size: 12px;
-            color: #4b5563;
-            text-decoration: none;
-            text-align: center;
-        }
-        .panel {
-            background: #fff;
-            border: 1px solid #edf1f7;
-            border-radius: 12px;
-            padding: 16px;
-        }
-        .panel-hd {
-            display: flex;
-            align-items: baseline;
-            gap: 10px;
-            margin-bottom: 16px;
-        }
-        .panel-title {
-            margin: 0;
-            font-size: 18px;
-            font-weight: 700;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-        .panel-title i { color: #5b7cff; font-size: 15px; }
-        .panel-sub {
-            color: #94a3b8;
-            font-size: 13px;
-        }
-        .grid {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 16px;
-        }
-        .feature-card {
-            background: #fff;
-            border-radius: 16px;
-            padding: 24px;
-            border: 1px solid #edf1f7;
-            cursor: pointer;
-            transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
-            min-height: 140px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            gap: 12px;
-        }
-        .feature-card:hover {
-            border-color: #dbe4ff;
-            transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
-        }
-        .feature-icon {
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
-            background: linear-gradient(135deg, #6366f1, #8b5cf6);
-            color: #fff;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 16px;
-        }
-        .feature-name {
-            margin: 0;
-            font-size: 16px;
-            font-weight: 600;
-            line-height: 1.25;
-        }
-        .feature-desc {
-            margin: 0;
-            font-size: 13px;
-            color: #8a8f98;
-            line-height: 1.35;
-        }
-        .footer {
-            text-align: center;
-            color: #c3cad8;
-            padding: 22px 0 12px;
-            font-size: 12px;
-        }
-        @media (max-width: 1200px) {
-            .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
-        @media (max-width: 768px) {
-            .page { padding: 24px 16px 32px; }
-            .grid { grid-template-columns: 1fr; }
-            .title { font-size: 20px; }
-        }
-    </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/training_videos.css') }}">
+    <script defer src="{{ url_for('static', filename='js/training_videos.js') }}"></script>
 </head>
 <body>
-<div class="page">
-    <div class="page-head">
-        <h1 class="title"><i class="fa-solid fa-video"></i>培训视频</h1>
-        <a class="back-btn" href="{{ url_for('dashboard') }}">
-            <i class="fas fa-home"></i> 返回首页
+{% macro icon(name) -%}
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#{{ name }}"/></svg>
+{%- endmacro %}
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+        <g id="home"><path d="m3 10 9-7.5 9 7.5v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></g>
+        <g id="search"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></g>
+        <g id="grid"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></g>
+        <g id="list"><path d="M3 5h1m5 0h12M3 12h1m5 0h12M3 19h1m5 0h12"/></g>
+        <g id="calendar"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18"/></g>
+        <g id="play"><path fill="currentColor" stroke="none" d="M6 5.3a1.8 1.8 0 0 1 2.75-1.55l11 6.7a1.8 1.8 0 0 1 0 3.1l-11 6.7A1.8 1.8 0 0 1 6 18.7Z"/></g>
+        <g id="refresh"><path d="M20 9a8.5 8.5 0 0 0-14.5-3L3 9m0-6v6h6m-5 6a8.5 8.5 0 0 0 14.5 3l2.5-3m0 6v-6h-6"/></g>
+        <g id="folder"><path d="M2 6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/></g>
+    </defs>
+</svg>
+<header>
+    <div class="wrap topbar">
+        <a class="brand" href="{{ url_for('dashboard') }}">
+            <img src="{{ url_for('static', filename='branding/ai-brain-chip-transparent.svg') }}" alt="" width="46" height="46">
+            图创学习中心
         </a>
+        <a class="home-link" href="{{ url_for('dashboard') }}">{{ icon('home') }}返回首页</a>
     </div>
-
-    <div class="panel">
-        <div class="panel-hd">
-            <h2 class="panel-title"><i class="fa-regular fa-star"></i>教学模块</h2>
-            <span class="panel-sub">新增课程文件夹后，刷新页面即可同步</span>
+</header>
+<main class="wrap">
+    <div class="toolbar">
+        <div class="heading">
+            <h1>培训视频</h1>
+            <span id="courseCount" role="status">共 {{ modules|length }} 门课程</span>
         </div>
-        <div class="grid">
-            {% for module in modules %}
-            <a class="feature-card" href="{{ module.url }}" style="text-decoration:none;color:inherit">
-                <div class="feature-icon"><i class="fas fa-chalkboard-teacher"></i></div>
-                <h3 class="feature-name">{{ module.name }}</h3>
-                <p class="feature-desc">进入课程，查看视频目录</p>
+        {% if modules %}
+        <div class="controls" hidden>
+            <label class="search">
+                {{ icon('search') }}
+                <input type="search" placeholder="搜索课程名称" aria-label="搜索课程名称" id="courseSearch" aria-controls="courses">
+            </label>
+            <div class="views" role="group" aria-label="显示方式">
+                <button type="button" data-view="grid" aria-pressed="true" title="网格视图" aria-label="网格视图">{{ icon('grid') }}</button>
+                <button type="button" data-view="list" aria-pressed="false" title="列表视图" aria-label="列表视图">{{ icon('list') }}</button>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    {% if modules %}
+    <ul id="courses" class="courses">
+        {% for module in modules %}
+        {% set name = module.name %}
+        {% if '人力' in name or '管理' in name %}{% set cover = 'city' %}
+        {% elif '启动' in name or '发布' in name %}{% set cover = 'launch' %}
+        {% elif '战略分解' in name %}{% set cover = 'coast' %}
+        {% elif '战略' in name or '目标' in name %}{% set cover = 'summit' %}
+        {% elif 'ai' in name|lower or '智能' in name %}{% set cover = 'chip' %}
+        {% elif '设计' in name or '洛可可' in name %}{% set cover = 'studio' %}
+        {% else %}{% set cover = loop.cycle('city', 'coast', 'summit', 'studio') %}
+        {% endif %}
+        <li>
+            <a class="course" href="{{ module.url }}" title="{{ name }}" aria-label="{{ name }}">
+                <div class="cover">
+                    <img src="{{ url_for('static', filename='training/' ~ cover ~ '.svg') }}" alt="" loading="lazy">
+                </div>
+                <div class="info">
+                    <h2>{{ name }}</h2>
+                    <span class="date" hidden>{{ icon('calendar') }}</span>
+                </div>
+                <span class="play">{{ icon('play') }}</span>
             </a>
-            {% else %}
-            <p class="feature-desc">暂无教学模块。</p>
-            {% endfor %}
-        </div>
+        </li>
+        {% endfor %}
+    </ul>
+    <div class="empty" id="noResults" hidden>
+        {{ icon('search') }}
+        <h2>没有找到匹配的课程</h2>
+        <button type="button" id="clearSearch">清空搜索</button>
     </div>
-    <footer class="footer">© 2025 图创AI系统</footer>
-</div>
+    {% else %}
+    <div class="empty">
+        {{ icon('folder') }}
+        <h2>暂无培训课程</h2>
+        <p>在培训视频目录下添加课程文件夹后，刷新即可查看。</p>
+    </div>
+    {% endif %}
+    <footer>
+        <a href="{{ url_for('training_videos') }}">{{ icon('refresh') }}刷新课程</a>
+        {% if modules %}<span>新增课程文件夹后，刷新即可同步</span>{% endif %}
+    </footer>
+</main>
 </body>
 </html>

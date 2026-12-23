@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 240" fill="none">
+  <defs>
+    <radialGradient id="board" cx=".45" cy=".5" r=".76">
+      <stop stop-color="#57baff"/><stop offset=".5" stop-color="#454fde"/><stop offset="1" stop-color="#191864"/>
+    </radialGradient>
+    <linearGradient id="glass" x1=".15" x2=".7" y1="0" y2="1">
+      <stop stop-color="#8bfcff"/><stop offset=".16" stop-color="#558dff"/><stop offset=".61" stop-color="#3344dd"/><stop offset="1" stop-color="#6330db"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#2236b4"/><stop offset=".48" stop-color="#4b7aff"/><stop offset=".5" stop-color="#2529b8"/><stop offset="1" stop-color="#1c1577"/>
+    </linearGradient>
+    <linearGradient id="light">
+      <stop stop-color="#d7faff"/><stop offset=".47" stop-color="#46fdff"/><stop offset="1" stop-color="#baa3ff"/>
+    </linearGradient>
+    <pattern id="grid" width="96" height="48" patternUnits="userSpaceOnUse">
+      <path d="M0 0l96 48m0-48L0 48" stroke="#b8deff" stroke-opacity=".17" stroke-width="1.2"/>
+      <circle cx="48" cy="24" r="1.7" fill="#c1fcff" opacity=".44"/>
+    </pattern>
+    <g id="wires" stroke-linejoin="round">
+      <path d="M-10 50 111 108l47-22 65 33M24 0l102 51 34-17 98 48M-16 123l66 33 36-18 122 59 45-22M36 244l56-28 27 13 98-50M141 247l48-24 21 10 64-32 29 15 28-14" stroke="#a7caff" stroke-width="2" opacity=".6"/>
+      <path d="M-4 90l90 44 32-16 83 41M80 240l46-23M-8 195l59-29m43-88 20-10 102 49M176 4l83 42 62-31" stroke="#88faff" stroke-width="3"/>
+      <path d="M-6 202l58-28 28 14 57-28 25 12M238-4l46 23M-5 110l93 46m34-36 19-10" stroke="#ac9bff" stroke-width="4"/>
+      <g fill="#aeffff">
+        <circle cx="117" cy="118" r="4"/><circle cx="52" cy="166" r="4"/><circle cx="126" cy="217" r="4"/>
+        <circle cx="259" cy="46" r="3.5"/><circle cx="93" cy="78" r="3"/><circle cx="162" cy="172" r="4"/>
+      </g>
+    </g>
+    <g id="layer" stroke-linejoin="round">
+      <path d="M178 98v23q0 5 7 8l126 63q9 5 18 0l126-63q7-3 7-8V98Z" fill="url(#edge)"/>
+      <path d="m185 91 126-63q9-5 18 0l126 63q14 7 0 14l-126 63q-9 5-18 0l-126-63q-14-7 0-14Z" fill="url(#glass)" stroke="url(#light)" stroke-width="3"/>
+    </g>
+  </defs>
+  <path d="M0 0h640v240H0Z" fill="url(#board)"/>
+  <path d="M0 0h640v240H0Z" fill="url(#grid)"/>
+  <use href="#wires"/><use href="#wires" transform="translate(640 240) rotate(180)"/>
+  <path d="m162 134 158-79 158 79-158 79Z" stroke="#58d0ff" stroke-width="4" opacity=".7"/>
+  <use href="#layer" y="26"/>
+  <path d="m189 133 131 65 131-65v-17H189Z" fill="url(#light)"/>
+  <use href="#layer" y="-4"/>
+  <path d="m201 99 119 59 119-59v-9L320 37 201 90Z" fill="url(#light)"/>
+  <path d="m201 90 119-60 119 60-119 60Z" fill="url(#glass)" stroke="#a4f4ff" stroke-width="2"/>
+  <path d="M212 90 320 36l108 54-108 54Z" fill="#2022a7" opacity=".32"/>
+  <g fill="white" transform="matrix(1 -.5 .9 .45 318 92)">
+    <path fill-rule="evenodd" d="M-44 26-26-27h20l18 53H-3l-3-10h-20l-3 10Zm21-21h14l-7-22Z"/>
+    <path d="M19-27h15v53H19Z"/>
+  </g>
+  <g fill="#b4fbff">
+    <path d="M165 28q1 14 15 15-14 1-15 15-1-14-15-15 14-1 15-15Zm345 117q1 14 15 15-14 1-15 15-1-14-15-15 14-1 15-15Z"/>
+    <circle cx="110" cy="188" r="3.5"/><circle cx="462" cy="43" r="3.5"/><circle cx="501" cy="93" r="2.5"/>
+  </g>
+</svg>

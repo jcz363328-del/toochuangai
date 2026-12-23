@@ -1,0 +1,163 @@
+:root {
+    color-scheme: light;
+    --ink: #182540;
+    --muted: #687891;
+    --accent: #5065ed;
+    --line: #e3e8f2;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+    margin: 0;
+    color: var(--ink);
+    background: #f6f8fc;
+    font: 14px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+a { text-decoration: none; color: inherit; }
+button, input { color: inherit; font: inherit; padding: 0; border: 0; background: none; }
+button { cursor: pointer; }
+a:focus-visible, button:focus-visible { outline: 3px solid #8192ff; outline-offset: 3px; }
+.icon {
+    width: 19px;
+    height: 19px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.wrap { width: min(1320px, 92%); margin-inline: auto; }
+header { background: white; border-bottom: 1px solid var(--line); }
+.topbar, .toolbar, .heading, .controls, .search, .views, .brand, .home-link, .date, footer, footer a {
+    display: flex;
+    align-items: center;
+}
+.topbar, .toolbar { justify-content: space-between; }
+.topbar { min-height: 68px; }
+.brand { gap: 6px; font-weight: 700; font-size: 19px; }
+.brand img { margin-left: -5px; }
+.home-link {
+    color: #45536d;
+    border: 1px solid var(--line);
+    padding: 7px 13px;
+    gap: 7px;
+    font-size: 13px;
+    border-radius: 9px;
+}
+.home-link:hover { background: #f3f6ff; color: var(--accent); }
+.home-link .icon { width: 16px; }
+.toolbar { gap: 16px; margin: 34px 0 24px; }
+.heading { gap: 14px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 29px; letter-spacing: -.5px; }
+#courseCount { color: var(--muted); margin-top: 5px; }
+.controls { gap: 14px; }
+.search, .views {
+    border-radius: 11px;
+    background: white;
+    border: 1px solid #dfe5f0;
+    height: 42px;
+    color: var(--muted);
+}
+.search { padding-inline: 13px; gap: 9px; width: 294px; }
+.search:focus-within { border-color: #91a1ff; box-shadow: 0 0 0 3px #5065ed16; }
+.search input { width: 100%; min-width: 0; height: 100%; color: var(--ink); outline: none; }
+.search input::placeholder { color: #8290a7; }
+.views { padding: 3px; gap: 2px; }
+.views button { display: grid; place-items: center; width: 37px; height: 100%; border-radius: 7px; }
+.views button:hover { color: var(--accent); }
+.views [aria-pressed="true"] { color: var(--accent); background: #edf0ff; }
+
+.courses {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+}
+.course {
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
+    align-items: center;
+    background: white;
+    border-radius: 16px;
+    box-shadow: 0 1px 3px #20345308, 0 5px 16px #20345306, 0 0 0 1px #233f6910;
+    transition: transform .2s, box-shadow .2s;
+}
+.cover {
+    grid-column: 1 / -1;
+    width: 100%;
+    aspect-ratio: 8 / 3;
+    overflow: hidden;
+    border-radius: 16px 16px 0 0;
+    background: #e4eaff;
+}
+.cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.info { padding: 17px 14px 18px 21px; }
+h2 { font-size: 18px; line-height: 1.55; font-weight: 650; overflow-wrap: anywhere; text-wrap: balance; }
+.date { gap: 6px; margin-top: 6px; color: var(--muted); font-size: 13px; }
+.date .icon { width: 15px; height: 15px; }
+.play {
+    display: grid;
+    place-items: center;
+    width: 39px;
+    height: 39px;
+    margin-right: 20px;
+    border-radius: 50%;
+    background: #eef2ff;
+    color: var(--accent);
+    transition: background-color .2s, color .2s;
+}
+.course:is(:hover, :focus-visible) { transform: translateY(-3px); box-shadow: 0 10px 26px #263d781a, 0 0 0 1px #5065ed44; }
+.course:is(:hover, :focus-visible) .play { background: var(--accent); color: white; }
+.courses.list { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.list .course { grid-template-columns: 152px minmax(0, 1fr) auto; grid-template-rows: auto; padding: 12px; border-radius: 13px; }
+.list .cover { grid-column: auto; border-radius: 9px; aspect-ratio: 2.2; }
+.list .info { padding-block: 0; }
+.list h2 { font-size: 16px; }
+.list .play { margin-right: 8px; }
+.empty { text-align: center; padding: 75px 16px; border-radius: 16px; background: white; border: 1px solid var(--line); }
+.empty .icon { width: 36px; height: 36px; color: #8595ea; margin-bottom: 10px; }
+.empty p { margin-top: 8px; color: var(--muted); }
+.empty button { margin-top: 12px; padding: 7px 16px; background: #eef1ff; color: #4054d5; border-radius: 8px; }
+footer { justify-content: center; margin: 26px 0 32px; font-size: 13px; color: var(--muted); }
+footer a { padding-block: 8px; gap: 6px; color: #4b60db; }
+footer a:hover { text-decoration: underline; }
+footer .icon { width: 15px; }
+footer span { border-left: 1px solid #d3daea; margin-left: 13px; padding-left: 13px; line-height: 1.1; }
+
+@media (max-width: 1080px) {
+    .courses { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+}
+@media (max-width: 760px) {
+    .topbar { min-height: 60px; }
+    .brand { font-size: 17px; }
+    .brand img { width: 40px; height: 40px; }
+    .toolbar { margin: 22px 0 18px; flex-direction: column; align-items: stretch; }
+    h1 { font-size: 24px; }
+    .controls { gap: 10px; }
+    .search { flex: 1; width: auto; min-width: 0; }
+    .search input { font-size: 16px; }
+    .courses { gap: 16px; }
+    h2 { font-size: 16px; }
+    .info { padding: 14px 12px 14px 16px; }
+    .play { width: 34px; height: 34px; margin-right: 15px; }
+    .list .course { grid-template-columns: 80px minmax(0, 1fr) auto; padding: 10px; }
+    .list .cover { aspect-ratio: 1.5; }
+    .list h2 { font-size: 15px; }
+    .list .info { padding-inline: 10px; }
+    .list .play { width: 28px; height: 28px; margin: 0; }
+    .date { margin-top: 4px; font-size: 12px; }
+    footer { font-size: 12px; margin-top: 16px; }
+}
+@media (max-width: 650px) {
+    .courses { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .course, .play { transition: none; }
+    .course:is(:hover, :focus-visible) { transform: none; }
+}
