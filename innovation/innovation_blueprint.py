@@ -18,7 +18,7 @@ from innovation.web_app import (
     export_innovations, get_statistics, add_reward,
     upload_reward_image, update_reward, delete_reward,
     add_reward_with_image, uploaded_file, reward_image,
-    get_dashboard_data, get_innovation_compare, export_statistics, toggle_favorite,
+    get_dashboard_data, get_innovation_compare, search_innovation_compare, export_statistics, toggle_favorite,
     add_favorite_category, innovation_react, innovation_update_comment, innovation_get_react_stats, like_image_file,
     add_innovation_star_content, delete_innovation_star_content, edit_innovation_star_content,
     innovation_star_media_file, save_chuangxinxing_proposal_note,
@@ -358,6 +358,9 @@ def innovation_like_image_file(filename):
 def innovation_get_dashboard_data():
     """获取仪表板数据API"""
     return get_dashboard_data()
+
+innovation_bp.add_url_rule('/api/search_innovation_compare', view_func=search_innovation_compare, methods=['GET'])
+
 
 @innovation_bp.route('/api/get_innovation_compare', methods=['GET'])
 def innovation_get_innovation_compare():

@@ -46,6 +46,17 @@ def test_directory_preserves_ambiguity_and_prunes_departed_accounts(store):
     assert store.card('ou_old', now) is None
 
 
+def test_departments_only_include_fresh_unambiguous_matching_cards(store):
+    now = timestamp()
+    store.replace_directory({'甲': 'ou_a', '乙': None, '丙': 'ou_c', '丁': 'ou_d'},
+                            {'ou_a', 'ou_c', 'ou_d'}, 'today', now)
+    store.save('ou_a', dict(open_id='ou_a', name='甲（设计）', department='设计部'), now)
+    store.save('ou_c', dict(open_id='ou_c', name='其他人', department='运营部'), now)
+    store.save('ou_d', dict(open_id='ou_d', name='丁', department='摄影部'), now - cache.MAX_AGE - 1)
+    assert store.departments([' 甲 ', '甲', '乙', '丙', '丁', ''], now) == {'甲': '设计部'}
+    assert store.departments(['甲'], now + cache.MAX_AGE + 1) == {}
+
+
 def test_lease_prevents_two_workers_and_old_owner_cannot_finish_new_claim(store):
     now = timestamp()
     other = cache.ContactCache(store.path)

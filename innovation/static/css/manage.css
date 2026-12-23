@@ -96,6 +96,8 @@
     width: auto;
     padding: 0;
 }
+.innovation-proposal-meta .proposal-initiator { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.proposal-initiator-department { overflow-wrap: anywhere; }
 .innovation-proposal-actions .innovation-action-group {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -249,6 +251,68 @@
 #committeeScoreModal .modal-footer .btn-primary:hover { background: #4354cf; box-shadow: 0 3px 9px #4f60df24; }
 #committeeScoreModal .modal-footer .btn:active { transform: translateY(1px); }
 #committeeScoreModal button:focus-visible { outline: 3px solid #6c83dc66; outline-offset: 3px; }
+#committeeScoreModal .committee-compare-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 296px;
+    min-width: 0;
+    margin: 0 auto 0 0;
+    border: 1px solid #dce3ef;
+    border-radius: 8px;
+    color: #748299;
+    font-size: 13px;
+}
+#committeeScoreModal .committee-compare-search:focus-within { border-color: #8b9cec; box-shadow: 0 0 0 3px #4664df14; }
+.committee-compare-search > i { margin-left: 12px; }
+.committee-compare-search input { flex: 1; min-width: 0; padding: 9px; border: 0; color: #26344b; outline: 0; background: transparent; }
+.committee-compare-search input::placeholder { color: #8894a7; }
+.committee-compare-search button { border: 0; background: transparent; color: #4354cf; }
+.committee-compare-search .committee-compare-submit { align-self: stretch; padding: 0 13px; border-left: 1px solid #dce3ef; border-radius: 0 7px 7px 0; background: #f4f6ff; font-weight: 600; }
+.committee-compare-search .committee-compare-submit:hover { background: #e9edff; }
+#committeeCompareResults {
+    position: absolute;
+    z-index: 2;
+    bottom: calc(100% + 9px);
+    left: -1px;
+    width: min(420px, 100vw - 68px);
+    max-height: min(370px, 46vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid #dce3ef;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 8px 28px #18244324;
+}
+.compare-notice { padding: 16px; color: #536178; }
+.compare-match { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 12px 16px; text-align: left; }
+.compare-match + .compare-match { border-top: 1px solid #edf0f6; }
+.compare-match:hover, .compare-match:focus-visible { background: #f4f6ff; }
+#committeeScoreModal .compare-match:focus-visible { outline-offset: -3px; }
+.compare-match strong, .compare-match small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compare-match strong { font-weight: 600; color: #26344b; }
+.compare-match small { color: #748299; font-size: 12px; }
+.compare-match span { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+.compare-pages { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #edf0f6; padding: 7px; background: #fff; font-size: 12px; }
+.compare-pages button { padding: 5px 9px; }
+.compare-pages button:disabled { color: #acb5c6; }
+#similarCompareModal .modal-content { border: 0; border-radius: 16px; color: #26344b; }
+#similarCompareModal .modal-header, #similarCompareModal .modal-footer { padding: 16px 24px; border-color: #edf0f6; }
+#similarCompareModal .modal-title { font-size: 18px; font-weight: 700; }
+#similarCompareModal .modal-title i { margin-right: 6px; color: #4f60df; }
+#similarCompareModal .modal-body { padding: 0; }
+#similarCompareModal .btn { padding: 8px 18px; margin: 0; border-radius: 8px; color: #4354cf; background: #f4f6ff; border-color: #dce3ef; font-size: 13px; }
+#similarCompareModal .btn:hover { background: #e9edff; }
+.proposal-comparison { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 14px; line-height: 1.8; }
+.proposal-comparison th, .proposal-comparison td { vertical-align: top; padding: 14px 20px; overflow-wrap: anywhere; }
+.proposal-comparison th:first-child { width: 110px; color: #687992; font-size: 13px; }
+.proposal-comparison thead th { position: sticky; top: 0; z-index: 1; background: #f5f7fc; }
+.proposal-comparison thead th:nth-child(2) { color: #4354cf; background: #eef1ff; }
+.proposal-comparison tbody tr + tr > * { border-top: 1px solid #edf0f6; }
+.proposal-comparison tr > * + * { border-left: 1px solid #edf0f6; }
+.proposal-comparison td { white-space: pre-wrap; color: #42516b; }
+.proposal-comparison .person-emblem:empty { display: none; }
+.proposal-comparison [data-field="title"] td { font-weight: 600; color: #192238; }
 @media (max-width: 767px) {
     #committeeScoreModal .modal-dialog { width: calc(100% - 24px); height: calc(100% - 24px); margin: 12px auto; }
     #committeeScoreModal .modal-header { padding: 16px 18px; }
@@ -259,6 +323,14 @@
     #committeeScoreModal .committee-proposal-meta { column-gap: 14px; }
     #committeeScoreModal .modal-footer { padding: 12px 18px; }
     #committeeScoreModal .modal-footer .btn { min-height: 42px; }
+    #similarCompareModal .modal-header, #similarCompareModal .modal-footer { padding: 12px 16px; }
+    .proposal-comparison { font-size: 13px; }
+    .proposal-comparison th, .proposal-comparison td { padding: 10px 8px; }
+    .proposal-comparison th:first-child { width: 62px; padding-inline: 6px; font-size: 12px; }
+}
+@media (max-width: 600px) {
+    #committeeScoreModal .committee-compare-search { width: 100%; }
+    #committeeCompareResults { width: calc(100% + 2px); }
 }
 @media (max-width: 360px) {
     .innovation-manage-tools i { display: none; }

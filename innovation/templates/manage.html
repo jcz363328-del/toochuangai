@@ -7,7 +7,7 @@
 {% block page_label %}{{ management_title }}{% endblock %}
 
 {% block page_styles %}
-<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261217-interactions" rel="stylesheet">
+<link href="{{ url_for('innovation.static', filename='css/manage.css') }}?v=20261222-department" rel="stylesheet">
 <link href="{{ url_for('innovation.static', filename='css/proposal-reactions.css') }}?v=20261217-comment-avatar" rel="stylesheet">
 <link href="{{ url_for('innovation.static', filename='css/manage-filters.css') }}?v=20261217-page-size" rel="stylesheet">
 {% endblock %}
@@ -404,6 +404,34 @@
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- 列表相似提案和委员会查找对比共用 -->
+<div class="modal fade" id="similarCompareModal" tabindex="-1" aria-labelledby="proposalCompareTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-intersect" aria-hidden="true"></i> <span id="proposalCompareTitle">提案对比</span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <table class="proposal-comparison" aria-labelledby="proposalCompareTitle">
+                    <thead>
+                        <tr><th scope="col">对比项</th><th scope="col"></th><th scope="col"></th></tr>
+                    </thead>
+                    <tbody>
+                        <tr data-field="title"><th scope="row">标题</th><td></td><td></td></tr>
+                        <tr data-field="initiator"><th scope="row">发起人</th><td></td><td></td></tr>
+                        <tr data-field="initiation_time"><th scope="row">发起时间</th><td></td><td></td></tr>
+                        <tr data-field="content"><th scope="row">提案内容</th><td></td><td></td></tr>
+                        <tr data-field="solution"><th scope="row">解决方案</th><td></td><td></td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
             </div>
         </div>
     </div>
@@ -824,6 +852,7 @@
 <script src="/innovation/static/js/handle_auth.js?v=20261202-login"></script>
 <script src="/innovation/static/js/manage-filters.js?v=20261217-page-size"></script>
 <script src="/innovation/static/js/proposal-reactions.js?v=20261217-interactions"></script>
+<script src="/innovation/static/js/proposal-compare.js?v=20261222-compare"></script>
 
 <script>
 const handleLoginUserId = {{ feishu_user_id | tojson }};
@@ -867,9 +896,10 @@ function openStackedModal(modalId) {
     targetModal.dataset.stackedParentModalId = parentModal?.id || '';
     targetModal.dataset.stackedBodyPaddingRight = document.body.style.paddingRight || '';
 
+    let topBackdrop;
     targetModal.addEventListener('shown.bs.modal', function handleStackedModalShown() {
         const backdrops = document.querySelectorAll('.modal-backdrop');
-        const topBackdrop = backdrops[backdrops.length - 1];
+        topBackdrop = backdrops[backdrops.length - 1];
         if (topBackdrop) {
             topBackdrop.style.zIndex = String(targetZIndex - 5);
             topBackdrop.dataset.stackedModalBackdrop = modalId;
@@ -878,6 +908,11 @@ function openStackedModal(modalId) {
     }, { once: true });
 
     targetModal.addEventListener('hidden.bs.modal', function handleStackedModalHidden() {
+        // Bootstrap 会复用遮罩元素，独立打开对比框时需要恢复默认层级。
+        if (topBackdrop) {
+            topBackdrop.style.removeProperty('z-index');
+            delete topBackdrop.dataset.stackedModalBackdrop;
+        }
         targetModal.style.removeProperty('z-index');
         const remainingOpenModals = document.querySelectorAll('.modal.show');
         if (remainingOpenModals.length > 0) {
@@ -1750,8 +1785,9 @@ function renderInnovations() {
                             </div>
 
                             <div class="row text-muted small innovation-proposal-meta">
-                                <div class="col-sm-6">
-                                    发起人：${proposalPerson(innovation.initiator)}
+                                <div class="col-sm-6 proposal-initiator">
+                                    <span>发起人：${proposalPerson(innovation.initiator)}</span>
+                                    <span class="proposal-initiator-department">直属部门：${escapeHtml(innovation.initiator_department || '暂无')}</span>
                                 </div>
                                 <div class="col-sm-6">
                                     <i class="bi bi-calendar"></i> 发起时间：${formatSimpleDate(innovation.initiation_time)}
@@ -1843,86 +1879,6 @@ function renderInnovations() {
 
     // 更新分页导航
     updatePagination();
-}
-
-function makeCompareRow(label, leftVal, rightVal){
-    const render = label === '发起人' ? proposalPerson : escapeHtml;
-    const lv = render((leftVal || '').toString());
-    const rv = render((rightVal || '').toString());
-    return `
-        <tr>
-            <th style="width:90px;">${label}</th>
-            <td style="white-space: pre-wrap; word-break: break-word;">${lv || '<span class="text-muted">无</span>'}</td>
-            <td style="white-space: pre-wrap; word-break: break-word;">${rv || '<span class="text-muted">无</span>'}</td>
-        </tr>
-    `;
-}
-
-function openSimilarCompare(currentBianhao, targetBianhao){
-    if(!currentBianhao || !targetBianhao){
-        InnovationApp.showMessage('缺少对比编号', 'error');
-        return;
-    }
-    axios.get('/innovation/api/get_innovation_compare', {
-        params: {
-            current_bianhao: currentBianhao,
-            target_bianhao: targetBianhao
-        }
-    }).then(res => {
-        if(!(res.data && res.data.success)){
-            InnovationApp.showMessage((res.data && res.data.message) || '获取对比数据失败', 'error');
-            return;
-        }
-        const d = res.data.data || {};
-        const c = d.current || {};
-        const t = d.target || {};
-        const modalId = 'similarCompareModal';
-        const old = document.getElementById(modalId);
-        if(old) old.remove();
-        const html = `
-            <div class="modal fade" id="${modalId}" tabindex="-1">
-                <div class="modal-dialog modal-xl">
-                    <div class="modal-content">
-                        <div class="modal-header">
-                            <h5 class="modal-title"><i class="bi bi-intersect"></i> 相似提案一一对比</h5>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                        </div>
-                        <div class="modal-body">
-                            <div class="alert alert-light border small mb-2">
-                                当前提案：<strong>#${escapeHtml(c.bianhao || '')}</strong>　
-                                对比提案：<strong>#${escapeHtml(t.bianhao || '')}</strong>
-                            </div>
-                            <div class="table-responsive">
-                                <table class="table table-bordered table-sm align-middle">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th>字段</th>
-                                            <th>当前提案</th>
-                                            <th>相似提案</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        ${makeCompareRow('发起人', c.initiator, t.initiator)}
-                                        ${makeCompareRow('发起时间', c.initiation_time, t.initiation_time)}
-                                        ${makeCompareRow('标题', c.title, t.title)}
-                                        ${makeCompareRow('内容', c.content, t.content)}
-                                        ${makeCompareRow('解决方案', c.solution, t.solution)}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
-        document.body.insertAdjacentHTML('beforeend', html);
-        const modalEl = document.getElementById(modalId);
-        const m = new bootstrap.Modal(modalEl);
-        m.show();
-    }).catch(err => {
-        console.error('打开相似提案对比失败:', err);
-        InnovationApp.showMessage('打开相似提案对比失败', 'error');
-    });
 }
 
 function escapeHtml(text){
@@ -2277,6 +2233,14 @@ function openCommitteeScoreModal(innovationId) {
                         </div>
                     </div>
                     <div class="modal-footer">
+                        <form class="committee-compare-search" role="search" aria-label="查找对比提案">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input id="committeeCompareQuery" type="search" maxlength="100" autocomplete="off"
+                                   aria-label="提案编号或关键词" placeholder="输入提案编号或关键词"
+                                   aria-controls="committeeCompareResults">
+                            <button type="submit" class="committee-compare-submit" aria-controls="committeeCompareResults" aria-expanded="false">查找对比</button>
+                            <div id="committeeCompareResults" aria-live="polite" hidden></div>
+                        </form>
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
                         <button type="button" class="btn btn-primary" onclick="submitCommitteeScore(${innovationId})">确认打分</button>
                     </div>
@@ -2299,7 +2263,9 @@ function openCommitteeScoreModal(innovationId) {
     });
 
     // 显示模态框
-    const modal = new bootstrap.Modal(document.getElementById('committeeScoreModal'));
+    const modalElement = document.getElementById('committeeScoreModal');
+    initCommitteeCompare(modalElement, innovationId);
+    const modal = new bootstrap.Modal(modalElement);
     modal.show();
 
     // 设置当前委员会评分

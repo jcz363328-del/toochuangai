@@ -1,4 +1,7 @@
-from secret_settings import relocate_storage_path
+from contextlib import closing
+
+import pytds
+from secret_settings import relocate_storage_path, sql_server_config
 from innovation.leaderboard import load_points_leaderboard
 from innovation.reward_catalog import (
     REWARD_CATEGORIES, UNCATEGORIZED, normalize_reward_category,
@@ -12,6 +15,7 @@ from datetime import datetime  # 处理日期和时间
 import pandas as pd  # 处理数据库中导出的相关数据
 from innovation.message_service import MessageService  # 导入统一消息发送服务
 from innovation.config import APP_CONFIG, DEPARTMENTS, INNOVATION_MANAGE_URL, RENAMED_DEPARTMENTS
+from innovation.contact_cache import cache_store
 from innovation.grouped_todos import ARCHIVED_FLOW, GROUP_HANDLED, GROUP_PENDING, active_flow_predicate
 from innovation.scoring import SCORE_GRADES, has_score_note
 from department_permissions import permission_manager
@@ -2034,6 +2038,19 @@ def _pending_committee_conditions():
     return conditions
 
 
+def _attach_initiator_departments(proposals):
+    """直属部门取自飞书名片，与提案的承接部门分开。"""
+    store = cache_store()
+    departments = {}
+    if store:
+        try:
+            departments = store.departments(item['initiator'] for item in proposals)
+        except Exception:
+            app.logger.warning('读取发起人直属部门失败', exc_info=True)
+    for item in proposals:
+        item['initiator_department'] = departments.get(item['initiator'].strip(), '')
+
+
 @app.route('/api/get_innovations', methods=['GET'])
 def get_innovations():
     """获取创新项目列表API"""
@@ -2658,6 +2675,7 @@ def get_innovations():
             # 直接添加到结果列表（筛选已在SQL中完成）
             innovations.append(innovation_data)
 
+        _attach_initiator_departments(innovations)
         return jsonify({
             'success': True,
             'data': innovations,
@@ -5248,6 +5266,57 @@ def get_dashboard_data():
             'success': False,
             'message': f'获取看板数据失败: {str(e)}'
         }), 500
+
+
+@app.route('/api/search_innovation_compare', methods=['GET'])
+def search_innovation_compare():
+    """委员会打分时只查询候选提案摘要，选中后再加载两条提案的详情。"""
+    if not _innovation_has_permission('innovation_committee_score'):
+        return jsonify(success=False, message='仅委员会成员可使用此功能'), 403
+
+    current = request.args.get('current_bianhao', type=int)
+    query = request.args.get('search', '').strip()
+    page = request.args.get('page', 1, type=int)
+    if not current or current < 1 or not 1 <= page <= 100000 or len(query) > 100:
+        return jsonify(success=False, message='无效的提案搜索参数'), 400
+    if not query or query in ('#', '＃'):
+        return jsonify(success=True, data=[], has_more=False)
+
+    # 只有纯编号才参与编号匹配，避免“2号账号”等关键词命中所有含 2 的编号。
+    match = re.fullmatch(r'([#＃]?)\s*([0-9]+)', query)
+    number = match.group(2) if match else None
+    keyword = None if match and match.group(1) else query
+    page_size = 8
+    try:
+        with closing(pytds.connect(**sql_server_config())) as connection:
+            cursor = connection.cursor()
+            cursor.execute("""
+                SELECT 编号, 标题, 发起人, 发起时间
+                FROM chuangxin_tibao1
+                WHERE 编号 <> %(current)s
+                  AND ISNULL(创新类别, N'') NOT IN (N'创新专项', N'专项想法')
+                  AND (CHARINDEX(%(number)s, CAST(编号 AS NVARCHAR(50))) > 0
+                    OR CHARINDEX(%(keyword)s, CAST(标题 AS NVARCHAR(MAX))) > 0
+                    OR CHARINDEX(%(keyword)s, CAST(发起人 AS NVARCHAR(200))) > 0
+                    OR CHARINDEX(%(keyword)s, CAST(内容 AS NVARCHAR(MAX))) > 0
+                    OR CHARINDEX(%(keyword)s, CAST(解决方案 AS NVARCHAR(MAX))) > 0)
+                ORDER BY CASE WHEN CAST(编号 AS NVARCHAR(50)) = %(number)s THEN 0
+                              WHEN CHARINDEX(%(number)s, CAST(编号 AS NVARCHAR(50))) > 0 THEN 1
+                              WHEN CHARINDEX(%(keyword)s, CAST(标题 AS NVARCHAR(MAX))) > 0 THEN 2
+                              ELSE 3 END, 发起时间 DESC, 编号 DESC
+                OFFSET %(offset)s ROWS FETCH NEXT %(limit)s ROWS ONLY
+            """, dict(current=current, number=number, keyword=keyword,
+                      offset=(page - 1) * page_size, limit=page_size + 1))
+            rows = cursor.fetchall()
+        data = [
+            dict(bianhao=str(row[0]), title=row[1] or '', initiator=row[2] or '',
+                 initiation_time=str(row[3] or ''))
+            for row in rows[:page_size]
+        ]
+        return jsonify(success=True, data=data, has_more=len(rows) > page_size)
+    except Exception:
+        app.logger.exception('查询对比提案失败')
+        return jsonify(success=False, message='查询提案失败，请稍后重试'), 500
 
 
 @app.route('/api/get_innovation_compare', methods=['GET'])

@@ -79,6 +79,27 @@ class ContactCache:
             row = db.execute('SELECT uid FROM directory WHERE name=?', (name,)).fetchone()
         return (True, row[0]) if row else (False, None)
 
+    def departments(self, names, now=None):
+        """Read the same verified departments as the contact cards in one query."""
+        names = {name.strip() for name in names if name and name.strip()}
+        if not names:
+            return {}
+        cutoff = (time.time() if now is None else now) - MAX_AGE
+        placeholders = ','.join('?' for _ in names)
+        with closing(self.connect()) as db:
+            rows = db.execute(f'''
+                SELECT d.name, c.payload
+                FROM directory d JOIN cards c ON c.uid = d.uid
+                WHERE d.name IN ({placeholders}) AND c.updated >= ?
+                  AND (SELECT directory_updated FROM state WHERE id=1) >= ?
+            ''', (*names, cutoff, cutoff)).fetchall()
+        result = {}
+        for name, payload in rows:
+            card = json.loads(payload) or {}
+            if name == (card.get('name') or '').split('（', 1)[0].strip() and card.get('department'):
+                result[name] = card['department']
+        return result
+
     def claim(self, now=None):
         now = time.time() if now is None else now
         cycle, start = cycle_at(now)

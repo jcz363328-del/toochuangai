@@ -72,6 +72,19 @@ def proposals(monkeypatch, flow_db):
     return get
 
 
+def test_list_keeps_initiator_department_separate_from_receivers(proposals, flow_db, monkeypatch, tmp_path):
+    from innovation.contact_cache import ContactCache
+    store = ContactCache(tmp_path / 'cards.sqlite3')
+    store.replace_directory({'甲': 'ou_a'}, {'ou_a'}, 'today')
+    store.save('ou_a', dict(open_id='ou_a', name='甲', department='摄影部'))
+    monkeypatch.setattr(web_app, 'cache_store', lambda: store)
+    flow_db.execute("UPDATE chuangxin_tibao1 SET 发起人='甲' WHERE 编号=3077")
+    items = {item['id']: item for item in proposals()['data']}
+    assert items[3077]['initiator_department'] == '摄影部'
+    assert items[3077]['department'] == '品牌中心'
+    assert items[3076]['initiator_department'] == ''
+
+
 def test_status_matches_card_and_filters_before_count_and_pagination(proposals):
     all_items = proposals()
     assert all_items['total'] == 7
