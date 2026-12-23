@@ -253,14 +253,25 @@
         'FBA追踪码/IEN查询': ['sky', '查询追踪码、IEN 和物流单号'],
         '亚马逊站内信回复智能体': ['purple', '辅助回复亚马逊站内信'],
         '客服': ['indigo', '管理跟单信息与备注'],
-        '用研智能体': ['purple', '问卷、深访与用户研究'],
+        '用研智能体': ['teal', '问卷、深访与用户研究', '/static/branding/research-owl.png'],
     };
     function appIcon(item) {
         const palette = ['blue', 'indigo', 'coral', 'teal', 'purple', 'sky', 'amber'];
-        const tone = appDetails[item.menu]?.[0] || palette[item.menu.charCodeAt(0) % palette.length];
+        const [color, , image] = appDetails[item.menu] || [];
+        const tone = color || palette[item.menu.charCodeAt(0) % palette.length];
         const tile = node('span', 'app-icon ' + tone);
         tile.setAttribute('aria-hidden', 'true');
-        tile.append(node('i', item.iconClass || 'fa-solid fa-table-columns'));
+        const fallback = () => tile.replaceChildren(node('i', item.iconClass || 'fa-solid fa-table-columns'));
+        if (image) {
+            const avatar = document.createElement('img');
+            avatar.alt = '';
+            avatar.draggable = false;
+            avatar.addEventListener('error', fallback, {once: true});
+            avatar.src = image;
+            tile.append(avatar);
+        } else {
+            fallback();
+        }
         return tile;
     }
     function dialogFor(item) {

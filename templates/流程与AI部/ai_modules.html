@@ -454,7 +454,7 @@
             <p class="directory-copy">按需选择功能，快速进入对应工作台</p>
         <div class="modules-grid">
             <div class="module-card" data-permission="user_research" data-allowed="{{ 'true' if can_user_research else 'false' }}">
-                <div class="module-icon"><i class="fas fa-magnifying-glass-chart"></i></div>
+                <img class="module-icon" src="{{ url_for('static', filename='branding/research-owl.png') }}" alt="" width="31" height="31">
                 <h3>用研智能体</h3>
                 <p>检索历史问卷与深访，分析用户需求，查看原文出处</p>
                 <div><a href="{{ url_for('research_agent.page') }}">进入用研智能体</a></div>
