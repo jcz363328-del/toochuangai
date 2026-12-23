@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 
 def _annual_moments_file_size_label(size_bytes):
     try:
@@ -213,6 +215,17 @@ def _prepare_course_videos(videos, course, url_for):
     return videos
 
 
+def render_training_course(render_template, *, grouped_videos, **context):
+    """Keep chapter order, but put clip (2) before clip (10) within each chapter."""
+    def lesson_key(video):
+        parts = re.split(r'([0-9]+)', video['name'].casefold())
+        return [int(part) if i % 2 else part for i, part in enumerate(parts)]
+
+    for group in grouped_videos:
+        group['videos'].sort(key=lesson_key)
+    return render_template('培训与活动/course_training_videos.html', grouped_videos=grouped_videos, **context)
+
+
 def folder_training_videos(
     *, folder, page_title, endpoint, extensions, collect_files,
     redirect, render_template, session, url_for,
@@ -222,8 +235,8 @@ def folder_training_videos(
     groups = {}
     for video in _prepare_course_videos(collect_files(folder, extensions, endpoint), 'enterprise-ai', url_for):
         groups.setdefault(video['folder_name'], []).append(video)
-    return render_template(
-        '培训与活动/course_training_videos.html',
+    return render_training_course(
+        render_template,
         page_title=page_title,
         grouped_videos=[{'folder_name': name, 'videos': videos} for name, videos in groups.items()],
         folder_path=folder,
@@ -277,8 +290,8 @@ def chuanshi_training(
     groups = {}
     for video in videos:
         groups.setdefault(video['folder_name'], []).append(video)
-    return render_template(
-        '培训与活动/course_training_videos.html',
+    return render_training_course(
+        render_template,
         page_title='传世培训',
         grouped_videos=[{'folder_name': name, 'videos': items} for name, items in groups.items()],
         training_images=images,
@@ -358,8 +371,8 @@ def strategy_training_videos(
                     "folder_name": folder_name,
                     "videos": videos
                 })
-    return render_template(
-        '培训与活动/course_training_videos.html',
+    return render_training_course(
+        render_template,
         page_title='战略分解培训视频',
         grouped_videos=grouped_videos,
         folder_path=folder
@@ -492,8 +505,8 @@ def rococo_training_videos(
                 "folder_name": folder_name,
                 "videos": videos
             })
-    return render_template(
-        '培训与活动/course_training_videos.html',
+    return render_training_course(
+        render_template,
         page_title='洛可可培训',
         grouped_videos=grouped_videos,
         folder_path=root_folder

@@ -77,6 +77,21 @@ class TrainingLibraryTests(unittest.TestCase):
         with module.app.test_request_context('/'):
             self.assertEqual(302, module.training_module(course).status_code)
 
+    def test_lesson_numbers_sort_within_each_chapter_and_keep_original_urls(self):
+        for chapter, numbers in [('A', [10, 2]), ('B', [1])]:
+            folder = self.training / 'Training' / chapter
+            folder.mkdir(parents=True)
+            for number in numbers:
+                (folder / f'lesson-{number}.MP4').write_bytes(b'video')
+        with module.app.test_request_context('/'):
+            session['feishu_user_id'] = 'test-training'
+            html = module.training_module('module:Training')
+        base = '/training_videos/modules/module:Training/files/'
+        self.assertIn(f'src="{base}A/lesson-2.MP4"', html)
+        paths = ['A/lesson-2.MP4', 'A/lesson-10.MP4', 'B/lesson-1.MP4']
+        positions = [html.index(f'data-src="{base}{path}"') for path in paths]
+        self.assertEqual(positions, sorted(positions))
+
     def test_chuanshi_includes_other_chapters_and_preserves_old_video_urls(self):
         root = self.training / library.LEGACY_FOLDERS['chuanshi']
         for chapter in ['视频', '图片', '产品培训']:

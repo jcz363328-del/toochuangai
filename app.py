@@ -4213,8 +4213,11 @@ def training_module(course):
                 'status_url': url_for('training_playback_status', course=course, relpath=relative),
                 'size_label': _training_media._annual_moments_file_size_label(path.stat().st_size),
             })
-    return render_template('培训与活动/course_training_videos.html', page_title=folder.name,
-                           grouped_videos=[{'folder_name': name, 'videos': videos} for name, videos in groups.items()])
+    return _training_media.render_training_course(
+        render_template,
+        page_title=folder.name,
+        grouped_videos=[{'folder_name': name, 'videos': videos} for name, videos in groups.items()],
+    )
 
 
 @app.route('/training_videos/modules/<course>/files/<path:relpath>')
