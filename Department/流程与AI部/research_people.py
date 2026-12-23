@@ -7,12 +7,17 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, OrderedDict, defaultdict
 from datetime import datetime, timezone
 from io import BytesIO, StringIO
+from itertools import chain, islice
 from pathlib import Path
+from threading import Lock
+from time import monotonic
+from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
 
+from . import research_images
 from .research_workbench import (
     CONTACT,
     Problem,
@@ -45,11 +50,14 @@ def dictionary(db):
 
 
 def save_tag(db, who, data):
-    who.require_operator()
+    if data.get("code") or not who.can_add_tags:
+        who.require_operator()
     db.lock("dictionary")
     tags = dictionary(db)
     code = text(data.get("code"), 40)
     name = text(data.get("label"), 128, True)
+    if not norm(name):
+        raise Problem("标签名称需要包含文字或数字")
     old = tags.get(code)
 
     def values(key):
@@ -160,15 +168,16 @@ def put(profile, code, value, who, p=None):
 
 def visible(profile, who, tags):
     # Inspect each contribution independently. A restricted change cannot suppress a previous public value.
+    private = who.can_read_private
     values = {}
     for code, history in profile.items():
-        if code not in tags or (tags[code]["is_private"] and not who.operator):
+        if code not in tags or (tags[code]["is_private"] and not private):
             continue
         last = next((r for r in reversed(history) if not r["d"] or who.sees(r["d"])), None)
         if (
             last
             and last["v"]
-            and (who.operator or (not CONTACT.search(last["v"]) and public(last["v"]) == last["v"]))
+            and (private or (not CONTACT.search(last["v"]) and public(last["v"]) == last["v"]))
         ):
             values[code] = last["v"]
     return values
@@ -224,20 +233,26 @@ def index(db):
 
 
 def save_user(db, who, data):
-    who.require_operator()
+    if not who.can_add_tags or not data.get("id"):
+        who.require_operator()
     fields = data.get("fields")
     if not isinstance(fields, dict) or not fields:
         raise Problem("请填写至少一项资料")
     db.lock("profiles")
     tags = dictionary(db)
     uid = text(data.get("id"), 32)
+    if not who.operator and (not uid or any(
+        k not in tags or tags[k]["is_builtin"] or tags[k]["is_private"] or not k.startswith("tag_")
+        for k in fields
+    )):
+        raise Problem("只能为已有档案设置自定义标签", 403)
     fields = {k: text(v, 2000) for k, v in fields.items()}
     if not fields.keys() <= tags.keys() or "A" in fields or not uid and not any(fields.values()):
         raise Problem("请检查档案字段")
     keys, bad = identities(db, fields)
     if bad:
         raise Problem("请检查平台用户名、国际号码或邮箱格式")
-    known = index(db)
+    known = index(db) if keys else {}
     duplicates = sorted({known[k] for k in keys if k in known} - {uid})
     if duplicates:
         raise Problem("发现可能重复的档案，请打开已有档案补充", 409, matches=duplicates)
@@ -268,6 +283,8 @@ def merge(db, who, data):
         a[code] = history + a.get(code, [])
     store_user(db, who, target, a, rev)
     db.run("UPDATE dbo.research_user_accounts SET user_id=%s WHERE user_id=%s", target, source)
+    if research_images.installed(db):
+        db.run("UPDATE dbo.research_user_images SET user_id=%s WHERE user_id=%s", target, source)
     db.run(
         "UPDATE dbo.research_responses SET user_id=%s,updated_at=SYSUTCDATETIME() WHERE user_id=%s",
         target,
@@ -284,21 +301,136 @@ def merge(db, who, data):
 
 
 def profiles(db, who, tags):
-    for row in db.all(
-        "SELECT id,profile_cipher FROM dbo.research_users WHERE merged_into IS NULL ORDER BY updated_at DESC,id"
-    ):
+    sql = "SELECT id,profile_cipher FROM dbo.research_users WHERE merged_into IS NULL ORDER BY updated_at DESC,id"
+    include_empty = who.can_read_private
+    for row in db.all(sql):
         fields = visible(db.open(row["profile_cipher"]), who, tags)
-        if fields or who.operator:
+        if fields or include_empty:
             yield row["id"], fields
 
 
 # Counts, choices and rows must all come from the same permission-filtered profiles.
 DIRECTORY_FILTERS = ("BQ", "H", "M", "U", "V", "Y", "BT")
+DIRECTORY_DETAILS = ("M", "N", "O", "G", "H")  # 年龄、族裔、肤色、职业、国家
+DIRECTORY_FIELDS = ("B", *DIRECTORY_DETAILS)
+DIRECTORY_MISSING = {
+    "", "-", "--", "—", "/", "?", "？", "未知", "不详", "暂无", "未填写", "未提供", "未记录", "未收集",
+    "待确认", "未确认", "不确定", "不清楚", "不愿透露", "暂不透露", "保密", "unknown", "null", "n/a", "na", "none",
+}
 DIRECTORY_COVERAGE = {"brand": ("BQ",), "region": ("H",), "preference": ("U", "V", "Y")}
+DIRECTORY_COLUMNS = frozenset(DIRECTORY_FIELDS + DIRECTORY_FILTERS)
 
 
-def people(db, who, query):
+class DirectoryCache:
+    """Short-lived, process-local projections. Never cache account data or profile histories."""
+
+    def __init__(self):
+        self.entries = OrderedDict()
+        self.lock = Lock()
+
+    def get(self, scope, version):
+        with self.lock:
+            now = monotonic()
+            for key in [key for key, (expires, _, _) in self.entries.items() if expires <= now]:
+                del self.entries[key]
+            if scope in self.entries and self.entries[scope][1] == version:
+                self.entries.move_to_end(scope)
+                return self.entries[scope][2]
+
+    def put(self, scope, version, rows):
+        if len(rows) > 10000:
+            return
+        with self.lock:
+            self.entries[scope] = (monotonic() + 180, version, rows)
+            self.entries.move_to_end(scope)
+            while len(self.entries) > 6:
+                self.entries.popitem(last=False)
+
+
+def directory_scope(db, who, tags):
+    # Bind to the current data key, subject, department grants and field visibility.
+    if not db.key:
+        return ""
+    return db.token(pack([
+        "directory-v1", who.uid, sorted(who.departments.items()), who.admin, who.full,
+        who.operator, who.can_read_private, who.can_view_portraits,
+        sorted((code, bool(tag["is_private"])) for code, tag in tags.items()),
+    ]))
+
+
+def _directory_profiles(db, who, tags, cache, scope):
+    portraits = who.can_view_portraits and research_images.installed(db)
+    # Recheck active IDs, revisions, ordering and image associations even on hits.
+    # An import, edit or merge on another worker must be visible on the next request.
+    select = "SELECT u.id,u.revision" + (",p.portrait_id" if portraits else "")
+    source = " FROM dbo.research_users u"
+    if portraits:
+        source += """ LEFT JOIN (
+            SELECT user_id, MIN(id) AS portrait_id FROM dbo.research_user_images
+            WHERE match_status='linked' AND image_kind='portrait' GROUP BY user_id
+        ) p ON p.user_id=u.id"""
+    source += " WHERE u.merged_into IS NULL ORDER BY u.updated_at DESC,u.id"
+    if cache is not None and scope:
+        # Compare a fixed-size stamp in SQL Server instead of transferring thousands of IDs.
+        version = db.one(
+            "SELECT HASHBYTES('SHA2_256', (" + select + source + " FOR JSON PATH)) AS stamp"
+        )["stamp"]
+        saved = cache.get(scope, version)
+        if saved is not None:
+            yield from saved
+            return
+
+    snapshot = []
+    include_empty = who.can_read_private
+    for row in db.all(select + ",u.profile_cipher" + source):
+        fields = visible(db.open(row["profile_cipher"]), who, tags)
+        if not fields and not include_empty:
+            continue
+        if cache is not None and scope:
+            fields = {k: v for k, v in fields.items() if k in DIRECTORY_COLUMNS}
+            snapshot.append((row["id"], fields, row.get("portrait_id")))
+        yield row["id"], fields, row.get("portrait_id")
+    if cache is not None and scope:
+        cache.put(scope, version, snapshot)
+
+
+def _page_columns(db, who, tags, rows, columns):
+    """Fetch extra fields only for this page. Keep the shared projection small."""
+    if not rows:
+        return
+    profiles_by_id = {r["id"]: r["fields"] for r in rows}
+    ids = list(profiles_by_id)
+    params = ",".join(["%s"] * len(ids))
+    extra = columns - DIRECTORY_COLUMNS - PLATFORMS.keys()
+    if extra:
+        for row in db.all(
+            f"SELECT id,profile_cipher FROM dbo.research_users WHERE merged_into IS NULL AND id IN ({params})",
+            *ids,
+        ):
+            fields = visible(db.open(row["profile_cipher"]), who, tags)
+            profiles_by_id[row["id"]].update({k: fields[k] for k in extra if k in fields})
+    accounts = {platform: code for code, platform in PLATFORMS.items() if code in columns}
+    if accounts and who.can_read_private:
+        for row in db.all(
+            f"""SELECT user_id,platform,value_cipher FROM dbo.research_user_accounts
+                WHERE user_id IN ({params}) ORDER BY created_at,id""",
+            *ids,
+        ):
+            code = accounts.get(row["platform"])
+            if code:
+                fields = profiles_by_id[row["user_id"]]
+                value = db.open(row["value_cipher"])
+                fields[code] = fields[code] + "；" + value if fields.get(code) else value
+
+
+def people(db, who, query, *, cache=None):
     tags = dictionary(db)
+    scope = directory_scope(db, who, tags) if cache is not None else ""
+    requested = query.get("columns", list(DIRECTORY_DETAILS))
+    if not isinstance(requested, list) or any(not isinstance(k, str) for k in requested):
+        raise Problem("展示列格式无效")
+    private = who.can_read_private
+    columns = {k for k in {*requested, "B"} if k in tags and (private or not tags[k]["is_private"])}
     q = text(query.get("q"), 100).casefold()
     key, value = text(query.get("code"), 40), text(query.get("value"), 100).casefold()
     offset = integer(query.get("offset", 0))
@@ -310,16 +442,19 @@ def people(db, who, query):
     if not isinstance(filters, dict) or any(k not in DIRECTORY_FILTERS for k in filters):
         raise Problem("无效的用户筛选条件")
     selected = {k: text(v, 2000) for k, v in filters.items() if v}
-    rows = []
+    ranked = defaultdict(list)
     total = 0
     summary = dict(all=0, **dict.fromkeys(DIRECTORY_COVERAGE, 0))
     facets = {k: Counter() for k in DIRECTORY_FILTERS}
     matched = set()
-    if who.operator and q:
+    if who.can_read_private and q:
         keys, _ = identities(db, {c: q for c in PLATFORMS})
         lookup = index(db)
         matched = {lookup[k] for k in keys if k in lookup}
-    for uid, fields in profiles(db, who, tags):
+    # Full-text search needs fields outside the list projection. Never cache search terms.
+    if q or (value and key not in DIRECTORY_COLUMNS):
+        cache = None
+    for uid, fields, portrait_id in _directory_profiles(db, who, tags, cache, scope):
         summary["all"] += 1
         present = {name for name, codes in DIRECTORY_COVERAGE.items() if any(fields.get(k) for k in codes)}
         for name in present:
@@ -339,12 +474,20 @@ def people(db, who, query):
             continue
         if q and uid not in matched and q not in uid and not any(q in v.casefold() for v in fields.values()):
             continue
-        if offset <= total < offset + size:
-            rows.append(
-                {"id": uid, "fields": {k: fields[k] for k in ("B", *DIRECTORY_FILTERS) if k in fields}}
-            )
+        # Rank only visible data. Keep at most one page prefix per rank, preserving SQL order.
+        complete = sum(fields.get(k, "").strip().casefold() not in DIRECTORY_MISSING for k in DIRECTORY_DETAILS)
+        group = ranked[bool(portrait_id), complete]
+        if len(group) < offset + size:
+            row = {"id": uid, "fields": {k: fields[k] for k in columns if k in fields and k in DIRECTORY_COLUMNS}}
+            if portrait_id:
+                row.update(has_portrait=True, portrait_id=portrait_id)
+            group.append(row)
         total += 1
+    ordered = chain.from_iterable(ranked[key] for key in sorted(ranked, reverse=True))
+    rows = list(islice(ordered, offset, offset + size))
+    _page_columns(db, who, tags, rows, columns)
     return {
+        "directory_scope": scope,
         "rows": rows,
         "total": total,
         "summary": summary,
@@ -356,10 +499,12 @@ def detail(db, who, uid):
     tags = dictionary(db)
     profile, revision = user(db, uid)
     fields = visible(profile, who, tags)
-    if not fields and not who.operator:
+    if not fields and not who.can_read_private:
         raise Problem("用户不存在", 404)
     response = {"id": uid, "fields": fields}
-    if who.operator:
+    if who.can_view_portraits:
+        response["images"] = research_images.profile_images(db, who, uid)
+    if who.can_read_private:
         accounts = db.all(
             "SELECT platform,value_cipher FROM dbo.research_user_accounts WHERE user_id=%s", uid
         )
@@ -378,6 +523,46 @@ def detail(db, who, uid):
         if who.sees(p["department"])
     ]
     return response
+
+
+def user_template(db):
+    """Blank import workbook. Only schema labels and instructions are exported."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    tags = dictionary(db)
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "用户信息"
+    columns = "A B C D E F H I J M N O G BQ BT U V W Y T".split()
+    sheet.append([tags[k]["label"] for k in columns])
+    for i, code in enumerate(columns, 1):
+        col = sheet.column_dimensions[get_column_letter(i)]
+        col.width = 30 if code in {"F", "T", "W"} else 21
+        col.number_format = "@"
+    sheet.freeze_panes = "C2"
+    guide = book.create_sheet("填写说明")
+    guide.append(["字段名", "分区", "可见范围", "填写说明"])
+    guide.append(["每行一位用户", "仅导入首表", "最多 10,000 行", "用户记录ID、Instagram、TikTok、WhatsApp、邮箱至少填一项。"])
+    guide.append(["账号与编号", "按文本填写", "留空不填", "请保留前导零及国际区号。可删减首表列，或按下方字段名添加列。"])
+    for tag in tags.values():
+        guide.append([tag["label"], tag["section_name"], "保密" if tag["is_private"] else "常规", tag["description"]])
+        for cell in guide[guide.max_row]:
+            cell.data_type = "s"
+    for key, width in zip("ABCD", (36, 24, 18, 84)):
+        guide.column_dimensions[key].width = width
+    guide.freeze_panes = "B4"
+    for page in book:
+        page.row_dimensions[1].height = 30
+        for cell in page[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="2457AB")
+            cell.alignment = Alignment(vertical="center", horizontal="center")
+    stream = BytesIO()
+    book.save(stream)
+    stream.seek(0)
+    return stream
 
 
 def read_rows(file, legacy=False):
@@ -406,12 +591,16 @@ def read_rows(file, legacy=False):
         headers = [str(x or "").strip() for x in next(rows)]
         start_line = 2
         if legacy and not any(h.startswith("用户记录ID") for h in headers):
-            headers = [str(x or "").strip() for x in next(rows)]
-            start_line = 3
+            # The original merged workbook has section headings above its field names.
+            # A regular one-line header need not contain a historical record ID.
+            second = next(rows, None)
+            if any(re.fullmatch(r"用户记录ID(?:[（(][\d,]+\s*条[）)])?", str(v or "").strip()) for v in second or ()):
+                headers = [str(x or "").strip() for x in second]
+                start_line = 3
+            elif second is not None:
+                rows = chain((second,), rows)
         if legacy:
-            headers = [
-                re.sub(r"[（(][\d,]+\s*条[）)]$", "", x.removeprefix("【保密】")).strip() for x in headers
-            ]
+            headers = [re.sub(r"[（(][\d,]+\s*条[）)]$", "", x).strip() for x in headers]
         if len(headers) > 300 or not all(headers) or len({norm(h) for h in headers}) != len(headers):
             raise Problem("表头存在空列、重名或超过 300 列，请核对")
         output = []
@@ -424,7 +613,7 @@ def read_rows(file, legacy=False):
         if not output:
             raise Problem("未读到有效记录")
         return hashlib.sha256(content).hexdigest(), headers, output
-    except (BadZipFile, StopIteration, UnicodeError, ValueError, KeyError, csv.Error) as exc:
+    except (BadZipFile, StopIteration, UnicodeError, ValueError, KeyError, IndexError, ParseError, csv.Error) as exc:
         raise Problem("文件无效，请检查首张表和表头") from exc
     finally:
         if book:
@@ -484,37 +673,144 @@ def flush_legacy(db, batch):
     batch.clear()
 
 
+USER_HEADERS = {
+    "A": ("用户ID", "原始记录ID"),
+    "B": ("姓名", "用户昵称", "用户名", "客户姓名"),
+    "C": ("Ins账号", "IG账号", "Ins", "Instagram链接", "Instagram主页"),
+    "D": ("TK账号", "TK", "TikTok链接", "TikTok主页"),
+    "E": ("WhatsApp手机号", "WA账号"),
+    "F": ("客户邮箱", "用户邮箱", "E-mail"),
+    "G": ("职业/身份", "职业"),
+    "H": ("地区", "国家或地区"),
+    "I": ("省份",),
+    "L": ("地址",),
+    "M": ("年龄",),
+    "N": ("种族",),
+    "P": ("头发颜色",),
+    "Q": ("眉毛颜色",),
+    "R": ("眼睛颜色",),
+    "W": ("睫毛长度偏好",),
+    "Y": ("睫毛颜色喜好",),
+    "AC": ("偏好的假睫毛梗类型",),
+    "AE": ("佩戴场景",),
+    "AI": ("对毛假睫毛佩戴年限",),
+    "AK": ("一副假睫毛重复使用次数",),
+    "AW": ("选择胶水最看重什么",),
+    "BG": ("每个月化妆消费投入",),
+    "BQ": ("品牌",),
+    "BT": ("用户阶段",),
+    "CA": ("是否愿意参与付费深度访谈",),
+}
+
+
+def import_users(db, who, file, data):
+    who.require_user_import()
+    file_hash, headers, rows = read_rows(file, legacy=True)
+    tags = dictionary(db)
+    names = mapping(tags)
+    for code, labels in USER_HEADERS.items():
+        if code in tags:
+            for label in labels:
+                names.setdefault(norm(label), code)
+    columns, ignored = {}, []
+    for header in headers:
+        code = names.get(norm(header.removeprefix("【保密】")))
+        if not code or (header.startswith("【保密】") and not tags[code]["is_private"]):
+            ignored.append(header)
+        else:
+            columns[header] = code
+    if not set(columns.values()).intersection(PLATFORMS):
+        raise Problem("请在表头中至少包含用户记录ID、Instagram账号、TikTok账号、WhatsApp账号或邮箱中的一列")
+
+    # Bind confirmation to the uploader, file and field mapping. Recheck identities under the write lock.
+    digest = db.token(pack(["import-users", who.uid, file_hash, columns]))
+    write = bool(data.get("confirm"))
+    if write:
+        if data["confirm"] != digest:
+            raise Problem("文件或字段映射已变化，请重新预览", 409)
+        if ignored and data.get("ignore_unmapped") != "1":
+            raise Problem("请确认跳过未识别的列后再导入")
+        db.lock("profiles")
+    lookup = index(db)
+    frequencies = Counter()
+    prepared = []
+    for line, answers in rows:
+        fields, ambiguous = {}, set()
+        for label, value in answers.items():
+            code = columns.get(label)
+            if not code:
+                continue
+            if code in fields and fields[code] != value:
+                ambiguous.add(code)
+                if code in PLATFORMS:
+                    frequencies.update(identities(db, {code: value})[0].keys())
+            else:
+                fields[code] = value
+        keys, bad = identities(db, fields)
+        frequencies.update(keys.keys())
+        prepared.append((line, fields, keys, bad, ambiguous))
+
+    counts, issues, reasons, batch = Counter(), [], {}, []
+    for line, fields, keys, bad, ambiguous in prepared:
+        hits = {lookup[k] for k in keys if k in lookup}
+        if ambiguous:
+            reason = "多列内容不一致（" + "、".join(tags[k]["label"] for k in sorted(ambiguous)) + "）"
+        elif bad:
+            reason = "格式有误（" + "、".join(tags[k]["label"] for k in sorted(bad)) + "）"
+        elif not keys:
+            reason = "缺少用户记录ID或有效联系方式"
+        elif len(hits) > 1:
+            reason = "同一行的编号或账号对应多份档案"
+        elif hits and all(k in lookup for k in keys):
+            counts["skipped"] += 1
+            continue
+        elif hits:
+            reason = "部分账号已登记，请核对已有档案"
+        elif any(frequencies[k] > 1 for k in keys):
+            reason = "文件内存在重复编号或同平台账号"
+        else:
+            counts["created"] += 1
+            if write:
+                profile = {}
+                for code, value in fields.items():
+                    if code not in PLATFORMS:
+                        put(profile, code, value, who)
+                batch.append((ident(), db.seal(profile), who.uid, keys))
+                if len(batch) >= 80:
+                    flush_legacy(db, batch)
+            continue
+        counts["conflict"] += 1
+        issues.append(line)
+        reasons.setdefault(reason, []).append(line)
+    flush_legacy(db, batch)
+    return {
+        "digest": digest, "saved": write, "total": len(rows), "counts": dict(counts),
+        "issues": issues, "reasons": reasons, "ignored": ignored, "mapped": len(columns),
+    }
+
+
 def ingest(db, who, file, data, legacy=False):
+    if legacy:
+        return import_users(db, who, file, data)
     who.require_operator()
-    digest, headers, rows = read_rows(file, legacy)
+    digest, headers, rows = read_rows(file)
     write = data.get("confirm") == digest
     if write:
         db.lock("profiles")
-    p = None if legacy else project(db, who, data.get("id"), write)
-    if p and p["status"] != "active":
+    p = project(db, who, data.get("id"), write)
+    if p["status"] != "active":
         raise Problem("请在进行中的项目导入结果")
     tags = dictionary(db)
     mapping_by_name = mapping(tags)
     columns = [mapping_by_name.get(norm(h)) for h in headers]
-    if legacy and ("A" not in columns or None in columns):
-        raise Problem("用户首表必须包含用户记录ID，且每一列都要匹配字段库")
     if len(set(filter(None, columns))) != len(list(filter(None, columns))):
         raise Problem("多列指向同一字段，请先核对表头")
     lookup = index(db)
-    frequencies = Counter()
-    if legacy:
-        for _, answers in rows:
-            raw = {mapping_by_name[norm(k)]: v for k, v in answers.items()}
-            frequencies.update(identities(db, raw)[0].keys())
-    existing = (
-        {
-            r["source_key"]
-            for r in db.all("SELECT source_key FROM dbo.research_responses WHERE project_id=%s", p["id"])
-        }
-        if p
-        else set()
-    )
-    counts, issues, batch = Counter(), [], []
+    existing = {
+        r["source_key"]
+        for r in db.all("SELECT source_key FROM dbo.research_responses WHERE project_id=%s", p["id"])
+    }
+    counts, issues = Counter(), []
     for line, answers in rows:
         external = next(
             (v for h, v in answers.items() if norm(h) in ("答卷编号", "提交编号", "recordid")), None
@@ -524,22 +820,10 @@ def ingest(db, who, file, data, legacy=False):
             counts["skipped"] += 1
             continue
         fields = {mapping_by_name[norm(k)]: v for k, v in answers.items() if norm(k) in mapping_by_name}
-        if not legacy:
-            fields.pop("A", None)
+        fields.pop("A", None)
         keys, bad = identities(db, fields)
-        hits = {lookup[k] for k in keys if k in lookup and (legacy or keys[k][0] != "email")}
-        if legacy:
-            legacy_id = next((k for k, v in keys.items() if v[0] == "legacy"), None)
-            if legacy_id in lookup:
-                counts["skipped"] += 1
-                continue
-            # Avoid merging two source IDs on a shared phone, recycled account or placeholder.
-            if not legacy_id or hits or bad or any(frequencies[k] > 1 for k in keys):
-                issues.append(line)
-                counts["conflict"] += 1
-                continue
-            status = "created"
-        elif len(hits) > 1 or bad or any(lookup[k] not in hits for k in keys if k in lookup):
+        hits = {lookup[k] for k in keys if k in lookup and keys[k][0] != "email"}
+        if len(hits) > 1 or bad or any(lookup[k] not in hits for k in keys if k in lookup):
             status = "conflict"
             issues.append(line)
         elif hits:
@@ -557,18 +841,10 @@ def ingest(db, who, file, data, legacy=False):
             lookup.update(dict.fromkeys(keys, uid))
             if write:
                 profile, rev = user(db, uid) if hits else ({}, 0)
-                if legacy:
-                    for code, value in fields.items():
-                        if code not in PLATFORMS:
-                            put(profile, code, value, who)
-                    batch.append((uid, db.seal(profile), who.uid, new_keys))
-                    if len(batch) >= 80:
-                        flush_legacy(db, batch)
-                else:
-                    review = apply_answers(profile, answers, tags, who, p, mapping_by_name, bad)
-                    store_user(db, who, uid, profile, rev, new_keys, p["id"])
+                review = apply_answers(profile, answers, tags, who, p, mapping_by_name, bad)
+                store_user(db, who, uid, profile, rev, new_keys, p["id"])
         existing.add(source)
-        if write and p:
+        if write:
             db.run(
                 """INSERT dbo.research_responses(id,project_id,user_id,source_key,answers_cipher,
                 review_cipher,match_status,pending_count,created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
@@ -582,8 +858,7 @@ def ingest(db, who, file, data, legacy=False):
                 len(review["pending"]),
                 who.uid,
             )
-    flush_legacy(db, batch)
-    if p and write and counts["skipped"] != len(rows):
+    if write and counts["skipped"] != len(rows):
         set_progress(
             db,
             p,
@@ -597,7 +872,7 @@ def ingest(db, who, file, data, legacy=False):
 
 
 def pending(db, who, pid):
-    who.require_operator()
+    who.require_private_read()
     project(db, who, pid)
     result = []
     for item in db.all(
@@ -705,9 +980,11 @@ def recruitment(db, who, data, record=False):
 
     from .research_workbench import terms
 
-    who.require_operator()
     if record:
+        who.require_operator()
         db.lock("profiles")
+    else:
+        who.require_private_read()
     p = project(db, who, data.get("id"), record)
     if p["status"] != "active":
         raise Problem("只可在进行中的项目筛选招募对象")

@@ -102,6 +102,66 @@ def test_conversation_list_paginates_by_latest_activity(knowledge):
     assert history.list("alice")["conversations"][0]["id"] == first["conversation_id"]
 
 
+def test_reuse_only_recent_verified_same_subject_scope_and_source_version(web_client):
+    headers = {"X-Research-CSRF": web_client.csrf_token}
+    app = web_client.application
+    with app.app_context():
+        library = routes.store()
+        sid = add(library)
+    complete = app.extensions["research_chat_complete"]
+    complete.return_value = '{"findings":[{"text":"定性发现","evidence_ids":["E1"]}]}'
+
+    def ask(**overrides):
+        response = web_client.post("/api/ai/user-research/analyze", headers=headers,
+                                   json={"question": "棕毛需求", "preview": True, **overrides})
+        assert response.status_code == 200 and "analysis_key" not in response.json
+        return response.json
+
+    with patch.object(routes.permission_manager, "check_user_permission", return_value=(True, "ok")):
+        original = ask(request_id="first")
+        reused = ask(request_id="second")
+        assert reused["reused"] and original["findings"] == reused["findings"]
+        assert original["turn_id"] != reused["turn_id"] and complete.call_count == 1
+        assert not ask(source_ids=[sid]).get("reused")
+        library.save(source_id=sid, title="新版本", url="https://a.feishu.cn/docx/test", content="棕毛新记录")
+        assert not ask().get("reused")
+        assert complete.call_count == 3
+        with library.connect() as db:
+            db.execute("UPDATE research_turns SET created_at='2020-01-01'")
+        assert not ask().get("reused")
+        with web_client.session_transaction() as state:
+            state["feishu_user_id"] = "other"
+        with app.app_context():
+            headers["X-Research-CSRF"] = routes.csrf_signer().dumps("other")
+        assert not ask().get("reused")
+        complete.return_value = '{"findings":[{"text":"无依据","evidence_ids":["E90"]}]}'
+        assert ask(question="棕毛测试")["mode"] == "evidence_only"
+        assert ask(question="棕毛测试")["mode"] == "evidence_only"
+        assert complete.call_count == 7
+
+
+def test_preview_is_temporary_and_checks_current_access(web_client):
+    app = web_client.application
+    with app.app_context():
+        library = routes.store()
+        key = add(library)
+        history = ResearchHistory(library)
+        turn = start(history, owner="research-user", request_id="job")
+        history.stage("research-user", turn["id"], {
+            "mode": "preview", "sources": [{"source_id": key, "content": "临时证据"}],
+        })
+    assert history.preview("other", "job") is None
+    path = "/api/ai/user-research/analysis-preview/job"
+    with patch.object(routes.permission_manager, "check_user_permission", return_value=(True, "ok")):
+        response = web_client.get(path)
+        assert response.headers["Cache-Control"] == "private, no-store"
+        assert response.json["preview"]["sources"][0]["content"] == "临时证据"
+        app.extensions["research_access_identity"] = lambda uid: {"user_id": uid, "department_names": []}
+        assert web_client.get(path).json["preview"]["mode"] == "access_changed"
+        history.finish("research-user", turn["id"], error="失败")
+        assert web_client.get(path).json["preview"] is None
+
+
 def test_analysis_routes_persist_and_replay_without_model(web_client):
     headers = {"X-Research-CSRF": web_client.csrf_token}
     app = web_client.application

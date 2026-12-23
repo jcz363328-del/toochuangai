@@ -76,7 +76,12 @@ def run():
         output = ROOT / 'outputs'
         output.mkdir(exist_ok=True)
         try:
-            with patch.object(routes.permission_manager, 'check_user_permission', side_effect=lambda uid, key: (key != 'user_research_manage' or uid == 'qa-research-user', 'test')), sync_playwright() as p:
+            with (
+                patch.object(routes.permission_manager, 'check_user_permission', side_effect=lambda uid, key: (key != 'user_research_manage' or uid == 'qa-research-user', 'test')),
+                patch.object(routes.research_spark, 'configured', return_value=True),
+                patch.object(routes.research_spark, 'complete', side_effect=complete) as spark,
+                sync_playwright() as p,
+            ):
                 browser = p.chromium.launch(headless=True, channel='chrome')
                 page = browser.new_page(viewport={'width':1536, 'height':1000})
                 page.set_default_timeout(10000)
@@ -102,11 +107,18 @@ def run():
                 drawer.get_by_text('问卷', exact=True).first.click()
                 drawer.get_by_role('checkbox').check()
                 drawer.locator('.ant-drawer-close').click()
+                model = page.get_by_role('button', name='切换分析模型')
+                expect(model).to_contain_text('系统默认模型')
+                model.click()
+                page.locator('.model-option').filter(has_text='DGX Spark').click()
+                expect(model).to_contain_text('GPT-OSS 120B')
                 page.locator('.ant-sender textarea').fill('棕毛用户最关注什么？')
                 page.get_by_role('button', name='开始分析', exact=True).click()
                 expect(page.locator('.history-label')).to_have_count(1)
                 expect(page.locator('.answer-content')).to_have_count(1)
                 expect(page.locator('.ant-bubble')).to_have_count(2)
+                spark.assert_called_once()
+                expect(page.locator('.answer-author')).to_contain_text('DGX Spark')
                 expect(page.locator('.statistics-card')).to_have_count(1)
                 expect(page.locator('.statistics-sample')).to_contain_text('全表 5 条记录')
                 expect(page.locator('.statistics-sample')).to_contain_text('本题未回答 1 条')
@@ -122,6 +134,11 @@ def run():
                 page.mouse.move(5, 5)
                 page.reload()
                 expect(page.locator('.answer-content')).to_have_count(1)
+                expect(model).to_contain_text('GPT-OSS 120B')
+                model.click()
+                page.locator('.model-option').filter(has_text='系统默认模型').click()
+                expect(model).to_contain_text('系统默认模型')
+                expect(page.locator('.answer-author')).to_contain_text('DGX Spark')
                 assert page.locator('.citation').first.get_attribute('href') == citation
                 page.get_by_role('button', name='会话操作：棕毛用户最关注什么？').click()
                 page.get_by_role('menuitem', name='重命名').click()
@@ -177,11 +194,17 @@ def run():
                 page.locator('.ant-sender textarea').fill('棕毛分析中刷新测试')
                 page.get_by_role('button', name='开始分析', exact=True).click()
                 assert started.wait(5)
+                expect(model).to_be_disabled()
+                spark.assert_called_once()
+                expect(page.locator('.research-preview')).to_be_visible()
+                expect(page.locator('.research-preview')).to_contain_text('查看参考原文')
+                expect(page.locator('.answer-content')).to_have_count(0)
                 page.reload()
                 pending = page.locator('.history-label').filter(has_text='棕毛分析中刷新测试')
                 expect(pending).to_contain_text('分析中')
                 pending.click()
                 expect(page.locator('.analysis-loading')).to_be_visible()
+                expect(page.locator('.research-preview')).to_be_visible()
                 gate.set()
                 expect(page.locator('.answer-content')).to_have_count(1, timeout=10000)
                 page.get_by_role('button', name='会话操作：棕毛分析中刷新测试').click()
@@ -192,6 +215,9 @@ def run():
                 expect(page.get_by_role('dialog')).not_to_be_visible()
                 page.set_viewport_size({'width':390, 'height':844})
                 expect(page.get_by_role('button', name='打开历史会话')).to_be_visible()
+                model.click()
+                page.locator('.model-option').filter(has_text='DGX Spark').click()
+                expect(model).to_contain_text('DGX Spark')
                 page.screenshot(animations='disabled', path=str(output / 'research-antx-mobile.png'))
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
                 page.get_by_role('button', name='打开历史会话').click()
@@ -204,6 +230,7 @@ def run():
                 # A reader can use shared evidence but gets no import/export controls or other users' history.
                 page.goto(base + '/_test_login?user=qa-viewer')
                 expect(page.locator('.ant-sender')).to_be_visible()
+                expect(model).to_contain_text('系统默认模型')
                 expect(page.get_by_role('button', name='添加研究资料')).to_have_count(0)
                 expect(page.get_by_role('button', name='更多操作')).to_have_count(0)
                 page.get_by_role('button', name='打开历史会话').click()

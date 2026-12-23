@@ -37,7 +37,7 @@ class ResearchHistory:
     @staticmethod
     def _expire(db, owner):
         cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(timespec="seconds")
-        db.execute("""UPDATE research_turns SET status='failed',error=?,updated_at=?
+        db.execute("""UPDATE research_turns SET status='failed',answer=NULL,error=?,updated_at=?
             WHERE owner_id=? AND status='running' AND created_at<?""",
                    ("上次分析中断，请重新提交问题。", now(), owner, cutoff))
 
@@ -94,6 +94,31 @@ class ResearchHistory:
                         json.dumps(scope, ensure_ascii=False), timestamp, timestamp))
             db.execute("UPDATE research_conversations SET updated_at=? WHERE id=?", (timestamp, conversation_id))
             return self._turn(db.execute("SELECT * FROM research_turns WHERE id=?", (turn_id,)).fetchone()), True
+
+    def recent(self, owner, question, scope, fingerprint):
+        """Only original, verified answers for the very same inputs can be reused."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(timespec="microseconds")
+        with self.knowledge.connect() as db:
+            row = db.execute("""SELECT answer FROM research_turns
+                WHERE owner_id=? AND status='complete' AND created_at>=? AND question=? AND scope=?
+                AND json_extract(answer,'$.analysis_key')=? ORDER BY sequence DESC LIMIT 1""",
+                (owner, cutoff, question, json.dumps(scope, ensure_ascii=False), fingerprint)).fetchone()
+        answer = json.loads(row["answer"]) if row else None
+        if answer and answer.get("mode") == "analysis" and answer.get("findings"):
+            return answer
+
+    def stage(self, owner, turn_id, preview):
+        # Only verified source material is available while generation is in progress.
+        with self.knowledge.connect() as db:
+            db.execute("""UPDATE research_turns SET answer=?
+                WHERE owner_id=? AND id=? AND status='running'""",
+                (json.dumps(preview, ensure_ascii=False), owner, turn_id))
+
+    def preview(self, owner, request_id):
+        with self.knowledge.connect() as db:
+            row = db.execute("""SELECT answer FROM research_turns
+                WHERE owner_id=? AND request_id=? AND status='running'""", (owner, request_id)).fetchone()
+        return json.loads(row["answer"]) if row and row["answer"] else None
 
     def finish(self, owner, turn_id, answer=None, error=""):
         with self.knowledge.connect() as db:

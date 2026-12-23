@@ -86,6 +86,67 @@ def test_directory_filters_visible_profiles_before_pagination(monkeypatch):
             people.people(db, who, invalid)
 
 
+def test_directory_prioritizes_portraits_and_complete_visible_fields_before_paging(monkeypatch):
+    monkeypatch.delenv("RESEARCH_OPERATOR_IDS", raising=False)
+    monkeypatch.setattr(people.research_images, "installed", lambda _: True)
+    tags = {k: {"is_private": k in ("B", "N")} for k in ("B", "M", "N", "O", "G", "H", "BQ")}
+    monkeypatch.setattr(people, "dictionary", lambda _: tags)
+    full = {"M": "25–34", "N": "自报样例", "O": "测试色号", "G": "测试职业", "H": "测试地区", "BQ": "甲"}
+    # Simulate SQL's most-recent-first order. One group spans multiple pages.
+    source = [
+        ("no-photo", False, full),
+        ("sparse", True, {"H": "测试地区", "B": "昵称", "BQ": "甲"}),
+        ("placeholder", True, {**full, "G": " 待确认 "}),
+        ("four", True, {**full, "N": ""}),
+        ("complete", True, full),
+        ("other-brand", True, {**full, "BQ": "乙"}),
+        ("older", True, full),
+        ("empty", False, {"H": "测试地区", "BQ": "甲"}),
+    ]
+
+    class Fixture:
+        def all(self, sql):
+            if "research_user_accounts" in sql:
+                return []
+            return [
+                {"id": uid, "profile_cipher": fields, "portrait_id": uid if image and "portrait_id" in sql else None}
+                for uid, image, fields in source
+            ]
+
+        def token(self, value):
+            return value
+
+        def open(self, fields):
+            return {k: [{"v": v, "d": ""}] for k, v in fields.items()}
+
+    db = Fixture()
+    owner = wb.Actor("owner", {wb.TEAM: "qa"})
+    expected = ["complete", "other-brand", "older", "placeholder", "four", "sparse", "no-photo", "empty"]
+    for offset in range(0, len(source) + 1, 2):
+        page = people.people(db, owner, {"size": 2, "offset": offset})
+        assert [r["id"] for r in page["rows"]] == expected[offset : offset + 2]
+        assert page["total"] == page["summary"]["all"] == len(source)
+    filtered = people.people(db, owner, {"filters": {"BQ": "甲"}, "q": "测试地区", "size": 2})
+    assert [r["id"] for r in filtered["rows"]] == ["complete", "older"]
+    assert filtered["total"] == len(source) - 1
+    reader = wb.Actor("reader", {wb.AI: "qa"})
+    rows = people.people(db, reader, {})["rows"]
+    assert [r["id"] for r in rows[:3]] == ["no-photo", "four", "complete"]
+    assert all("N" not in r["fields"] and "portrait_id" not in r for r in rows)
+
+
+def test_directory_cache_is_bounded_and_expires(monkeypatch):
+    monkeypatch.setattr(people, "monotonic", lambda: 100)
+    cache = people.DirectoryCache()
+    for i in range(7):
+        cache.put(str(i), "v1", [i])
+    assert cache.get("0", "v1") is None
+    assert cache.get("6", "v1") == [6]
+    assert cache.get("6", "v2") is None
+    monkeypatch.setattr(people, "monotonic", lambda: 281)
+    assert cache.get("6", "v1") is None and not cache.entries
+
+
 def test_sync_outage_not_reported_as_slow_collection():
     t = datetime(2026, 12, 19)
     p = {
@@ -170,6 +231,9 @@ def test_end_to_end(web_client, monkeypatch):  # noqa: F811
         app.extensions["research_workbench_db"] = factory
         assert client.post(prefix + "save", json={}).status_code == 403
         assert len(get("overview")["tags"]) == 84
+        assert get("overview")["can_import_users"] is False
+        get("user-template", status=403)
+        call("import-users", 403, files={"file": (BytesIO(b"IG\nqa_user"), "users.csv")})
         params = {
             "department": names[0],
             "title": "自然睫毛测试",
@@ -185,6 +249,10 @@ def test_end_to_end(web_client, monkeypatch):  # noqa: F811
         assert call("submit", **params)["duplicate"]
         call("progress", 403, id=pid, event="start")
         names[:] = [wb.TEAM]
+        assert get("overview")["can_import_users"] is True
+        template = client.get(prefix + "user-template")
+        assert template.status_code == 200 and template.data.startswith(b"PK")
+        assert template.headers["Cache-Control"] == "private, no-store"
         assert client.get(prefix + "file", query_string={"id": pid}).data == b"qa"
         call("progress", id=pid, event="start", source_url="https://test.feishu.cn/base/Test?table=tblTest")
         with app.app_context():
@@ -216,6 +284,23 @@ def test_end_to_end(web_client, monkeypatch):  # noqa: F811
         assert get("project", id=pid)["stats"]["睫毛风格偏好"]["values"]["自然"] == 5
         rows = get("pending", id=pid)["rows"]
         rid = next(x["id"] for x in rows if x["match_status"] == "matched")
+        from Department.流程与AI部 import research_workbench_api as workbench_api
+
+        admin = wb.Actor("dev_admin_user_001", {}, admin=True)
+        with patch.dict(os.environ, RESEARCH_LOCAL_FULL_READ="1", RESEARCH_LOCAL_USER_TAGS="0", TC_CONTAINER_MODE="0"), patch.object(
+            workbench_api, "actor", return_value=admin
+        ):
+            overview = get("overview")
+            assert overview["can_read_private"] and not overview["operator"]
+            assert any(tag["code"] == "N" for tag in overview["tags"])
+            record = get("person", id=uid)
+            assert record["fields"]["B"] == "demo-private" and record["accounts"] and record["history"]
+            assert get("project", id=pid)["project"]["file_name"] == "questions.txt"
+            assert client.get(prefix + "file", query_string={"id": pid}).data == b"qa"
+            assert get("pending", id=pid)["rows"] == rows
+            assert "rows" in get("candidates", id=pid)
+            for action in ("save", "merge", "tag", "progress", "confirm", "invited", "import-results"):
+                call(action, 403, id=pid)
         code = call("tag", label="本次体验")["code"]
         call("confirm", id=pid, response_id=rid, question="待确认问题", code=code)
         record = get("person", id=uid)

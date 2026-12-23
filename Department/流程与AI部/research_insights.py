@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from flask import current_app
 
-from .research_people import dictionary, distributions, profiles
+from .research_people import DirectoryCache, dictionary, directory_scope, distributions, profiles
 from .research_workbench import (
     CONTACT,
     actor,
@@ -28,6 +28,36 @@ def allowed(key):
     return bool(
         current and (key.startswith("wb:shared:") or current == "full" and key.startswith("wb:full:"))
     )
+
+
+def profile_summary(db, who, tags, choices):
+    """Reuse only public counts, never the underlying answers or contact details."""
+    cache = current_app.extensions.setdefault("research_public_summaries", DirectoryCache())
+    scope = (directory_scope(db, who, tags), tuple(choices))
+    version = db.one("""SELECT HASHBYTES('SHA2_256', (SELECT id,revision FROM dbo.research_users
+        WHERE merged_into IS NULL ORDER BY updated_at DESC,id FOR JSON PATH)) AS stamp""")["stamp"]
+    if scope[0]:
+        saved = cache.get(scope, version)
+        if saved is not None:
+            return saved
+    counts = {k: Counter() for k in choices}
+    total = 0
+    for _, fields in profiles(db, who, tags):
+        if not any(
+            not tags[k]["is_private"] and not CONTACT.search(v) and public(v) == v
+            for k, v in fields.items()
+        ):
+            continue
+        total += 1
+        for code in choices:
+            v = fields.get(code)
+            if v and len(v) <= 60 and not CONTACT.search(v) and public(v) == v:
+                counts[code][v] += 1
+    summary = [(code, total, sum(c.values()), {v: n for v, n in c.most_common(12) if n >= 5})
+               for code, c in counts.items()]
+    if scope[0]:
+        cache.put(scope, version, summary)
+    return summary
 
 
 def evidence(question, kind):
@@ -124,28 +154,15 @@ def evidence(question, kind):
             choices = [k for k in sorted(scores, key=scores.get, reverse=True) if scores[k]][:2]
             if choices:
                 # Even an operator's answer uses only the public projections.
-                counts = {k: Counter() for k in choices}
-                total = 0
-                for _, fields in profiles(db, who, tags):
-                    if not any(
-                        not tags[k]["is_private"] and not CONTACT.search(v) and public(v) == v
-                        for k, v in fields.items()
-                    ):
-                        continue
-                    total += 1
-                    for code in choices:
-                        v = fields.get(code)
-                        if v and len(v) <= 60 and not CONTACT.search(v) and public(v) == v:
-                            counts[code][v] += 1
-                for code, c in counts.items():
+                for code, total, answered, values in profile_summary(db, who, tags, choices):
                     distribution(
                         "profiles",
                         "用户画像 · " + tags[code]["label"],
                         "可见档案（按人去重，按整项值统计）",
                         tags[code]["label"],
                         total,
-                        sum(c.values()),
-                        {v: n for v, n in c.most_common(12) if n >= 5},
+                        answered,
+                        values,
                         "/ai/user-research?study=people",
                     )
     return docs, stats[:4]

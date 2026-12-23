@@ -6,11 +6,12 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="research-csrf" content="{{ csrf_token }}">
   <title>用研智能体 · 图创 AI</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='branding/research-owl.png') }}">
   {% for css in frontend.css %}<link rel="stylesheet" href="{{ url_for('static', filename='user-research/' + css) }}">{% endfor %}
   <script type="module" src="{{ url_for('static', filename='user-research/' + frontend.file) }}"></script>
 </head>
 <body>
-  <script type="application/json" id="research-config">{{ {'csrf': csrf_token, 'canManage': can_manage, 'canAdminAccess': can_admin_access, 'access': access, 'catalogUrl': catalog_url, 'backUrl': '/'} | tojson }}</script>
+  <script type="application/json" id="research-config">{{ {'csrf': csrf_token, 'canManage': can_manage, 'canAdminAccess': can_admin_access, 'access': access, 'catalogUrl': catalog_url, 'backUrl': '/', 'sparkConfigured': spark_configured} | tojson }}</script>
   <div id="research-root"><p style="padding:40px;color:#8390a4;font-family:sans-serif">正在打开用研智能体…</p></div>
   <noscript>请启用 JavaScript 以使用用研智能体。</noscript>
 </body>

@@ -129,7 +129,8 @@ def run():
                 tab("用户管理")
                 page.get_by_text("登记用户", exact=True).click()
                 page.get_by_placeholder("每行一项", exact=False).fill(
-                    "IG：case_two\n国家：测试地区\n来源品牌：测试品牌\n用户生命周期阶段：潜在用户"
+                    "IG：case_two\n国家：测试地区\n来源品牌：测试品牌\n用户生命周期阶段：潜在用户\n"
+                    "年龄段：25–34\n族裔：自报样例\n肤色：测试色号\n职业与用户角色：测试职业"
                 )
                 button("识别并预填").click()
                 button("保存资料").click()
@@ -138,8 +139,14 @@ def run():
                 directory = panel.locator(".ud")
                 users = directory.locator(".ud-person")
                 expect(users).to_have_count(2)
+                expect(directory.locator(".ud-table th")).to_have_text(
+                    ["用户档案", "年龄", "种族", "肤色", "职业", "国家", "操作"]
+                )
                 sidebar.get_by_text("潜在用户", exact=True).click()
                 expect(users).to_have_count(1)
+                expect(directory.locator(".ud-table td.ud-field")).to_have_text(
+                    ["25–34", "自报样例", "测试色号", "测试职业", "测试地区"]
+                )
                 directory.locator(".ud-search .ant-select").first.click()
                 page.locator(".ud-option").get_by_text("测试品牌", exact=True).click()
                 expect(directory.locator(".ud-results")).to_have_attribute("aria-busy", "false")
@@ -147,12 +154,63 @@ def run():
                 directory.get_by_text("更多筛选", exact=True).click()
                 directory.get_by_placeholder("输入字段关键词").fill("无匹配品牌")
                 expect(directory.get_by_text("没有符合条件的用户")).to_be_visible()
-                directory.get_by_text("重置筛选").click()
+
+                # A cached page must be usable before the revalidation response arrives.
+                def check_cached_page(route):
+                    assert users.count() == 2
+                    assert "正在更新" in directory.locator(".ud-count").inner_text()
+                    assert directory.locator(".ud-results").get_attribute("aria-busy") == "false"
+                    route.continue_()
+
+                page.route("**/workbench/people", check_cached_page, times=1)
+                with page.expect_response("**/workbench/people"):
+                    directory.get_by_text("重置筛选").click()
+                expect(directory.locator(".ud-count")).not_to_contain_text("正在更新")
                 expect(users).to_have_count(2)
+                expect(directory.locator(".ud-identity .ud-avatar")).to_have_count(2)
+
+                # Keep UI tests isolated from real customer photographs.
+                def directory_with_photo(route):
+                    response = route.fetch()
+                    payload = response.json()
+                    payload["rows"][0]["portrait_id"] = "a" * 64
+                    route.fulfill(response=response, json=payload)
+
+                def profile_with_images(route):
+                    response = route.fetch()
+                    payload = response.json()
+                    payload["images"] = [
+                        {"id": "a" * 64, "kind": "portrait"},
+                        {"id": "b" * 64, "kind": "product"},
+                    ]
+                    route.fulfill(response=response, json=payload)
+
+                page.route("**/workbench/person?*", profile_with_images, times=1)
+                page.route("**/workbench/people", directory_with_photo, times=1)
+                page.route(
+                    "**/workbench/image?*",
+                    lambda route: route.fulfill(path=str(ROOT / "static/branding/research-owl.png")),
+                )
                 directory.locator(".metric-region").click()
                 expect(users).to_have_count(1)
+                thumb = directory.locator("td:first-child .ud-portrait img")
+                expect(thumb).to_be_visible()
+                thumb.evaluate("img => img.decode()")
+                assert "size=thumb" in thumb.get_attribute("src")
+                assert thumb.bounding_box()["height"] >= 48
+                thumb.click()
+                preview = page.locator(".ant-image-preview-img")
+                expect(preview).to_be_visible()
+                assert "size=thumb" not in preview.get_attribute("src")
+                expect(page.locator(".wb-profile-head")).not_to_be_visible()
+                page.keyboard.press("Escape")
+                expect(preview).not_to_be_visible()
                 users.first.press("Enter")
                 expect(page.locator(".wb-profile-head")).to_contain_text("潜在用户")
+                expect(page.locator(".wb-photos img")).to_have_count(2)
+                expect(page.get_by_alt_text("客户照片 1")).to_be_visible()
+                expect(page.get_by_alt_text("产品图片 1")).to_be_visible()
+                page.locator(".wb-photos img").first.evaluate("img => img.decode()")
                 expect(page.locator(".wb-profile-group").get_by_text("测试品牌", exact=True)).to_be_visible()
                 page.keyboard.press("Escape")
                 page.locator(".wb-title").get_by_text("登记用户", exact=True).click()
@@ -180,6 +238,91 @@ def run():
                 page.set_viewport_size({"width": 1360, "height": 870})
                 page.locator(".research-shortcuts").get_by_text("用户管理").click()
                 expect(users).to_have_count(2)
+                page.locator(".wb-title").get_by_text("上传用户信息", exact=True).click()
+                modal = page.locator(".ant-modal").filter(has=page.locator(".ud-import"))
+                with page.expect_download() as download:
+                    modal.get_by_text("下载 Excel 模板").click()
+                assert download.value.suggested_filename.endswith(".xlsx")
+                modal.locator('input[type="file"]').set_input_files({
+                    "name": "qa.csv",
+                    "mimeType": "text/csv",
+                    "buffer": "IG,国家,多余列\nqa_new,测试地区,测试\n,测试地区,".encode(),
+                })
+                modal.get_by_text("预览并查重", exact=True).click()
+                expect(modal.locator(".ud-import-summary b")).to_have_text(["1", "0", "1"])
+                expect(modal.locator(".ud-import-issues")).to_contain_text("原表第 3 行")
+                expect(users).to_have_count(2)
+                with page.expect_download() as review:
+                    modal.get_by_text("下载核对清单").click()
+                assert "缺少用户记录ID" in review.value.path().read_text(encoding="utf-8-sig")
+                submit = modal.get_by_role("button", name="确认导入 1 条")
+                expect(submit).to_be_disabled()
+                modal.get_by_text("仅导入已识别的列").click()
+                expect(submit).to_be_enabled()
+                page.set_viewport_size({"width": 375, "height": 800})
+                assert modal.locator(".ud-import").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+                submit.click()
+                expect(modal.get_by_text("导入完成", exact=True)).to_be_visible()
+                modal.locator(".ant-btn-primary").click()
+                expect(users).to_have_count(3)
+                button("列设置").click()
+                settings = page.locator(".ud-columns")
+                expect(settings).to_be_visible()
+                assert settings.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+                page.get_by_placeholder("搜索字段或标签").fill("来源品牌")
+                settings.get_by_text("来源品牌", exact=True).click()
+                button("移除职业").click()
+                button("上移来源品牌").click()
+                button("保存为默认").click()
+                labels = ["用户档案", "年龄", "种族", "肤色", "来源品牌", "国家", "操作"]
+                page.set_viewport_size({"width": 1360, "height": 870})
+                expect(directory.locator(".ud-table th")).to_have_text(labels)
+                expect(directory.locator(".ud-table")).to_contain_text("测试品牌")
+                button("新增标签").click()
+                page.get_by_placeholder("例如，试用意愿").fill("体验意愿")
+                page.get_by_placeholder("每行一个选项，留空可自由填写").fill("愿意\n暂不")
+                button("创建标签").click()
+                expect(directory.locator(".ud-table th")).to_have_text(labels[:-1] + ["体验意愿", "操作"])
+                users.first.click()
+                button("添加标签").click()
+                page.locator(".ud-tag-choice .ant-select").click()
+                page.locator(".ant-select-item-option-content").get_by_text("体验意愿", exact=True).or_(
+                    page.locator('.ant-select-item-option[title="体验意愿"]')
+                ).first.click()
+                page.locator(".ud-tag-form > .ant-select").click()
+                page.locator('.ant-select-item-option[title="愿意"]').click()
+                button("保存标签").click()
+                expect(page.locator(".wb-profile")).to_contain_text("体验意愿 · 愿意")
+                page.keyboard.press("Escape")
+                expect(directory.locator(".ud-tag-value")).to_have_text("愿意")
+                page.goto(f"http://127.0.0.1:{server.server_port}/ai/user-research?study=people")
+                expect(directory.locator(".ud-table th")).to_have_text(labels[:-1] + ["体验意愿", "操作"])
+                expect(directory.locator(".ud-tag-value")).to_have_text("愿意")
+                button("列设置").click()
+                button("恢复默认").click()
+                button("保存为默认").click()
+                expect(directory.locator(".ud-table th")).to_have_text(
+                    ["用户档案", "年龄", "种族", "肤色", "职业", "国家", "操作"]
+                )
+                # Changing the effective department must not replay the operator's page.
+                button("关闭工作台").click()
+                expect(panel).not_to_be_visible()
+                page.set_viewport_size({"width": 1360, "height": 870})
+                app.extensions["research_access_identity"] = lambda uid: {
+                    "user_id": uid, "department_names": [wb.AI],
+                }
+
+                def check_new_scope(route):
+                    assert users.count() == 0
+                    route.continue_()
+
+                page.route("**/workbench/people", check_new_scope, times=1)
+                with page.expect_response("**/workbench/people"):
+                    page.locator(".research-shortcuts").get_by_text("用户管理").click()
+                expect(directory.locator(".ud-table")).to_be_visible()
+                expect(directory.locator(".ud-table")).not_to_contain_text("自报样例")
+                expect(directory.locator(".ud-restricted").first).to_be_visible()
+                expect(directory.get_by_text("新增标签", exact=True)).not_to_be_visible()
                 assert not errors, errors
                 browser.close()
                 print("Workbench browser QA passed")

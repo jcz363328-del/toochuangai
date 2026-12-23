@@ -9,6 +9,7 @@ import json
 from io import BytesIO
 from pathlib import Path
 import threading
+from time import monotonic
 from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 
@@ -17,6 +18,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from department_permissions import is_local_superadmin, permission_manager, require_permission
 from secret_settings import relocate_storage_path
+from . import research_spark
 from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
 from .research_history import HistoryConflict, ResearchHistory
 from .research_access import ResearchAccess, ScopedResearchStore, GROUPS
@@ -67,6 +69,8 @@ def scoped_store(knowledge=None, *, user_id=None):
     knowledge = knowledge or store()
     policy = ResearchAccess(knowledge)
     owner = str(user_id or session["feishu_user_id"])
+    local_admin = (user_id is None and owner == "dev_admin_user_001" and is_local_superadmin()
+                   and not permission_manager._get_debug_user_from_session().get("open_id"))
     resolver = current_app.extensions.get("research_access_identity")
     if resolver:
         identity = resolver(owner)
@@ -75,12 +79,14 @@ def scoped_store(knowledge=None, *, user_id=None):
         context = permission_manager._permission_context(owner)
         identity = {"user_id": owner, "name": session.get("feishu_user_name", owner) if owner == session.get("feishu_user_id") else owner,
                     "department_names": context["valid_departments"]}
-        principal = policy.principal(identity, lambda root: permission_manager._user_in_department_tree(
-            context["user_departments"], root, include_excluded=True))
+        # The loopback administrator's explicit group overrides inherited rules. Its
+        # synthetic department IDs cannot be resolved by the Feishu directory.
+        principal = policy.principal(identity, None if local_admin else lambda root:
+                                     permission_manager._user_in_department_tree(
+                                         context["user_departments"], root, include_excluded=True))
     # The local middleware supplies this synthetic administrator. Never grant the
     # caller's temporary access to a previewed account or an impersonated member.
-    if (user_id is None and owner == "dev_admin_user_001" and is_local_superadmin()
-            and not permission_manager._get_debug_user_from_session().get("open_id")):
+    if local_admin:
         principal = dict(principal, group="LKK", label="LKK", reason="本地管理员", matched_rules=[])
     return ScopedResearchStore(knowledge, principal, policy)
 
@@ -97,10 +103,12 @@ def page():
     if not manifest_path.is_file():
         abort(503, description="用研页面资源暂不可用，请联系管理员完成前端构建。")
     frontend = json.loads(manifest_path.read_text(encoding="utf-8"))["src/main.tsx"]
-    response = Response(render_template("流程与AI部/research_agent.html", can_manage=can_admin_access(scoped),
+    manage = can_admin_access(scoped)
+    response = Response(render_template("流程与AI部/research_agent.html", can_manage=manage,
                         csrf_token=csrf_signer().dumps(str(session["feishu_user_id"])),
-                        catalog_url=DEFAULT_CATALOG if can_admin_access(scoped) else "", frontend=frontend,
-                        access=scoped.principal, can_admin_access=can_admin_access(scoped)))
+                        catalog_url=DEFAULT_CATALOG if manage else "", frontend=frontend,
+                        access=scoped.principal, can_admin_access=manage,
+                        spark_configured=research_spark.configured()))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -214,6 +222,17 @@ def change_conversation(conversation_id):
         return jsonify(message="会话不存在或已删除"), 404
 
 
+@research_agent_bp.get("/api/ai/user-research/analysis-preview/<request_id>")
+@require_permission("user_research")
+def analysis_preview(request_id):
+    knowledge = store()
+    owner = str(session["feishu_user_id"])
+    preview = ResearchHistory(knowledge).preview(owner, request_id)
+    if preview:
+        preview = scoped_store(knowledge).sanitize_answer(preview)
+    return private_json(preview=preview)
+
+
 @research_agent_bp.post("/api/ai/user-research/analyze")
 @require_permission("user_research")
 @csrf_protected
@@ -222,6 +241,9 @@ def ask():
     if not isinstance(data, dict):
         return jsonify(message="问题格式无效"), 400
     question = str(data.get("question") or "").strip()
+    model = data.get("model", "default")
+    if model not in ("default", "spark"):
+        return jsonify(message="请选择默认模型或 DGX Spark。"), 400
     kind, source_ids = data.get("kind", ""), data.get("source_ids", [])
     if not 2 <= len(question) <= 3000:
         return jsonify(message="请输入 2–3000 字的需求或问题"), 400
@@ -239,19 +261,34 @@ def ask():
     try:
         knowledge = store()
         scoped = scoped_store(knowledge)
-        visible_ids = {source["id"] for source in scoped.sources()}
-        if any(key not in visible_ids for key in source_ids):
+        if source_ids and not set(source_ids).issubset(source["id"] for source in scoped.sources()):
             return jsonify(message="所选资料不存在或当前账号无权访问，请调整资料范围。"), 403
         history = ResearchHistory(knowledge)
-        turn, created = history.begin(owner, question, {"kind": kind, "source_ids": source_ids}, conversation_id, request_id)
+        scope = {"kind": kind, "source_ids": source_ids}
+        # Preserve the request fingerprint for clients that predate model selection.
+        if model == "spark":
+            scope["model"] = model
+        turn, created = history.begin(owner, question, scope, conversation_id, request_id)
         if not created:
             if turn["status"] != "complete":
                 return jsonify(message="该请求尚未完成或已中断，请在历史会话中查看。",
                                conversation_id=turn["conversation_id"]), 409
             return private_json(**scoped.sanitize_answer(turn["answer"]), conversation_id=turn["conversation_id"], turn_id=turn["id"])
-        complete = current_app.extensions.get("research_chat_complete")
+        complete = research_spark.complete if model == "spark" else current_app.extensions.get("research_chat_complete")
         from .research_insights import evidence
-        result = analyze(scoped, question, complete, kind=kind, source_ids=source_ids, supplement=evidence)
+        started = monotonic()
+        def lookup(fingerprint):
+            if model == "spark" and not research_spark.configured():
+                return None
+            prior = history.recent(owner, question, scope, fingerprint)
+            return prior if prior and scoped.sanitize_answer(prior)["mode"] == "analysis" else None
+
+        def preview(answer):
+            history.stage(owner, turn["id"], answer)
+
+        result = analyze(scoped, question, complete, kind=kind, source_ids=source_ids, supplement=evidence,
+                         on_ready=preview if request_id and data.get("preview") is True else None, lookup=lookup)
+        result["elapsed_ms"] = round((monotonic() - started) * 1000)
         if not history.finish(owner, turn["id"], answer=result):
             return jsonify(message="该会话已在其他页面删除，本次结果未保存。"), 409
         return private_json(**scoped_store(knowledge).sanitize_answer(result), conversation_id=turn["conversation_id"], turn_id=turn["id"])

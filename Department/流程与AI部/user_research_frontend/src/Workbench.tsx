@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Alert, App, Button, Drawer, Empty, Input, Modal, Progress, Grid, Spin, Table, Tag } from 'antd';
+import { Alert, App, Button, Drawer, Empty, Image, Input, Modal, Progress, Grid, Spin, Table, Tag } from 'antd';
 import {
   AppstoreOutlined,
   ArrowLeftOutlined,
@@ -16,7 +16,9 @@ import {
   TagsOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
-import { AvatarMark, numberLabel, StageLabel, stageTone, useDirectory, UserDirectory } from './UserDirectory';
+import { AvatarMark, clearDirectoryPages, numberLabel, StageLabel, stageTone, useDirectory, UserDirectory } from './UserDirectory';
+import { UserImport } from './UserImport';
+import { AssignTag, CreateTag } from './DirectorySettings';
 import { api, errorText, timeLabel, safeHref } from './api';
 import './workbench.css';
 
@@ -55,7 +57,12 @@ type Field = {
   description: string;
 };
 type Overview = {
+  directory_scope?: string;
   operator: boolean;
+  can_read_private: boolean;
+  can_view_portraits: boolean;
+  can_import_users: boolean;
+  can_add_tags: boolean;
   departments: string[];
   full: boolean;
   notifications: boolean;
@@ -67,6 +74,7 @@ type User = {
   fields: Dict;
   revision?: number;
   accounts?: { platform: string; value: string }[];
+  images?: { id: string; kind: 'portrait' | 'product' }[];
   studies: Project[];
   history?: Record<string, { v: string; at: string }[]>;
 };
@@ -165,12 +173,18 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
   const [uid, setUid] = useState('');
   const content = useRef<HTMLDivElement>(null);
   const peopleActive = page === '用户管理';
-  const directory = useDirectory(peopleActive && !!data, revision);
+  const directory = useDirectory(peopleActive && !!data, revision, data?.directory_scope, data?.tags);
   useEffect(() => {
     content.current?.scrollTo(0, 0);
   }, [page]);
   const refresh = useCallback(async () => {
-    setData(await read<Overview>('overview'));
+    try {
+      setData(await read<Overview>('overview'));
+    } catch (error) {
+      clearDirectoryPages();
+      setData(undefined);
+      throw error;
+    }
     setOverviewError('');
     bump((x) => x + 1);
   }, []);
@@ -204,17 +218,25 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
         if (!live) return;
         if (
           data &&
-          (data.operator !== latest.operator ||
+          (data.directory_scope !== latest.directory_scope ||
+            data.operator !== latest.operator ||
+            data.can_read_private !== latest.can_read_private ||
+            data.can_view_portraits !== latest.can_view_portraits ||
+            data.can_import_users !== latest.can_import_users ||
+            data.can_add_tags !== latest.can_add_tags ||
             data.full !== latest.full ||
             String(data.departments) !== String(latest.departments))
-        )
+        ) {
+          clearDirectoryPages();
+          setData(undefined);
           location.reload();
-        else {
+        } else {
           setData(latest);
           setOverviewError('');
         }
       } catch (error) {
         if (!live) return;
+        clearDirectoryPages();
         if (data) onClose();
         else setOverviewError(errorText(error));
       }
@@ -250,7 +272,7 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
     { title: '调研台账', icon: <ProfileOutlined /> },
     { title: '提报需求', icon: <FormOutlined /> },
     { title: '用户管理', icon: <TeamOutlined /> },
-    ...(data?.operator ? [{ title: '标签库', icon: <TagsOutlined /> }] : []),
+    ...(data?.can_read_private ? [{ title: '标签库', icon: <TagsOutlined /> }] : []),
   ];
   const phase = directory.query.filters.BT;
   const statusRows = peopleActive
@@ -277,7 +299,15 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
   const scopeLabel = data && (
     <span className="wb-scope">
       <SafetyCertificateOutlined />
-      {data.operator ? '用户部经办人' : data.full ? '全部调研 · 保密信息隐藏' : '按部门授权'}
+      {data.operator
+        ? '用户部经办人'
+        : data.can_read_private
+          ? '本地管理员 · 全部可见'
+          : data.can_view_portraits
+            ? '本地测试 · 可预览客户照片'
+            : data.full
+              ? '全部调研 · 保密信息隐藏'
+              : '按部门授权'}
     </span>
   );
   const sidebar = (
@@ -538,12 +568,16 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
                   <UserDirectory
                     directory={directory}
                     operator={data.operator}
+                    canReadPrivate={data.can_read_private}
+                    canImport={data.can_import_users}
+                    canAddTags={data.can_add_tags}
+                    refresh={refresh}
                     tags={data.tags}
                     open={setUid}
                     upload={() => setUpload('users')}
                   />
                 )}
-                {data && page === '标签库' && <Tags data={data} run={run} refresh={refresh} />}
+                {data?.can_read_private && page === '标签库' && <Tags data={data} run={run} refresh={refresh} />}
               </Spin>
             </div>
           </div>
@@ -575,9 +609,11 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
           upload={() => setUpload('results')}
         />
       )}
-      {upload && (
+      {upload === 'users' && data?.can_import_users && (
+        <UserImport close={() => setUpload(undefined)} refresh={refresh} />
+      )}
+      {upload === 'results' && data?.operator && (
         <ImportFile
-          users={upload === 'users'}
           id={pid}
           close={() => setUpload(undefined)}
           refresh={refresh}
@@ -740,10 +776,10 @@ function ProjectPanel({
     void run(async () => {
       const item = await read<Study>('project', { id });
       setDetail(item);
-      if (item.metrics.pending && data.operator) setPending((await read<{ rows: Pending[] }>('pending', { id })).rows);
+      if (item.metrics.pending && data.can_read_private) setPending((await read<{ rows: Pending[] }>('pending', { id })).rows);
       else setPending([]);
     });
-  }, [run, id, revision, data.operator]);
+  }, [run, id, revision, data.can_read_private]);
   const p = detail?.project;
   const [finish, setFinish] = useState(false);
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -779,6 +815,9 @@ function ProjectPanel({
             </small>
             {p.file_name && (
               <a href={'/api/ai/user-research/workbench/file?id=' + id}>下载题目或提纲 · {p.file_name}</a>
+            )}
+            {p.source_url && safeHref(p.source_url) && (
+              <a href={safeHref(p.source_url)} target="_blank" rel="noopener noreferrer">查看飞书结果表</a>
             )}
           </div>
           {p.conclusion && (
@@ -844,7 +883,7 @@ function ProjectPanel({
               </div>
             </form>
           )}
-          {data.operator && p.status === 'active' && <Recruit key={revision} data={data} id={id} run={run} />}
+          {data.can_read_private && p.status === 'active' && <Recruit key={revision} data={data} id={id} run={run} />}
           {pending.length > 0 && (
             <>
               <h3>待复核 · {detail.metrics.pending} 条记录</h3>
@@ -892,7 +931,7 @@ function Review({
           <p>
             {q}　{v}
           </p>
-          {!conflict && (
+          {data.operator && !conflict && (
             <form
               className="wb-row"
               onSubmit={(e) => {
@@ -920,7 +959,7 @@ function Review({
           )}
         </div>
       ))}
-      {conflict && (
+      {data.operator && conflict && (
         <form
           className="wb-row"
           onSubmit={(e) => {
@@ -940,14 +979,12 @@ function Review({
   );
 }
 function ImportFile({
-  users,
   id,
   close,
   run,
   refresh,
   busy,
 }: {
-  users: boolean;
   id: string;
   close: () => void;
   run: Run;
@@ -959,7 +996,7 @@ function ImportFile({
   return (
     <Modal
       open
-      title={users ? '导入存量用户' : '导入问卷或深访结果'}
+      title="导入问卷或深访结果"
       onCancel={close}
       confirmLoading={busy}
       okButtonProps={{ disabled: !file }}
@@ -974,18 +1011,14 @@ function ImportFile({
           form.set('id', id);
           form.set('file', file);
           if (preview) form.set('confirm', preview.digest);
-          const result = await send<Preview>(users ? 'import-users' : 'import-results', form);
+          const result = await send<Preview>('import-results', form);
           setPreview(result);
           if (result.saved) await refresh();
         })
       }
     >
       <div className="wb wb-stack">
-        <p>
-          {users
-            ? '仅读取第一张表，按用户记录ID去重。账号异常或重复的行暂不写入，请核对原表后重导。'
-            : '首行是问题，建议包含答卷编号。按同平台账号匹配，不明确的答案待复核。无联系方式仅参与统计。'}
-        </p>
+        <p>首行是问题，建议包含答卷编号。按同平台账号匹配，不明确的答案待复核。无联系方式仅参与统计。</p>
         <input
           type="file"
           accept=".xlsx,.csv"
@@ -1014,6 +1047,36 @@ function ImportFile({
   );
 }
 
+function ProfileGallery({ images }: { images: NonNullable<User['images']> }) {
+  return (['portrait', 'product'] as const).map((kind) => {
+    const items = images.filter((image) => image.kind === kind);
+    if (!items.length) return null;
+    const title = kind === 'portrait' ? '客户照片' : '产品图片';
+    return (
+      <section className="wb-box wb-stack wb-profile-group" key={kind}>
+        <h3>
+          {title}
+          <Tag color="orange">保密</Tag>
+          <small>{items.length} 张</small>
+        </h3>
+        <div className="wb-row wb-photos">
+          <Image.PreviewGroup>
+            {items.map((item, i) => (
+              <Image
+                key={item.id}
+                width={100}
+                height={100}
+                alt={title + ' ' + (i + 1)}
+                src={'/api/ai/user-research/workbench/image?id=' + encodeURIComponent(item.id)}
+              />
+            ))}
+          </Image.PreviewGroup>
+        </div>
+      </section>
+    );
+  });
+}
+
 function UserPanel({
   uid,
   data,
@@ -1030,6 +1093,8 @@ function UserPanel({
   openStudy: (id: string) => void;
 }) {
   const [person, setPerson] = useState<User>();
+  const [assigning, setAssigning] = useState(false);
+  const { message } = App.useApp();
   const [editing, edit] = useState(uid === 'new');
   const [patch, setPatch] = useState<Dict>({});
   const [notes, setNotes] = useState('');
@@ -1099,6 +1164,22 @@ function UserPanel({
                 <small>档案编号　{person.id}</small>
               </div>
             </div>
+            {!editing && data.can_add_tags && (
+              <div className="wb-row">
+                <Button aria-label="添加标签" icon={<PlusOutlined />} onClick={() => setAssigning(true)}>添加标签</Button>
+                {data.tags.filter(t => !t.is_builtin && person.fields[t.code]).map(t =>
+                  <Tag color="blue" key={t.code}>{t.label} · {person.fields[t.code]}</Tag>
+                )}
+              </div>
+            )}
+            {assigning && data.can_add_tags && <AssignTag tags={data.tags} fields={person.fields}
+              close={() => setAssigning(false)} refresh={refresh}
+              save={async (code, value) => {
+                await send('save', { id: person.id, revision: person.revision, fields: { [code]: value } });
+                await Promise.all([load(), refresh()]);
+                void message.success('用户标签已保存');
+              }} />}
+            {data.can_view_portraits && !!person.images?.length && <ProfileGallery images={person.images} />}
             {person.accounts?.length ? (
               <div className="wb-box wb-stack">
                 <h3>
@@ -1293,7 +1374,31 @@ function UserPanel({
 }
 function Tags({ data, run, refresh }: { data: Overview; run: Run; refresh: () => Promise<void> }) {
   const [selected, choose] = useState('');
+  const [creating, setCreating] = useState(false);
   const t = data.tags.find((x) => x.code === selected);
+  if (!data.operator) {
+    const field = t || data.tags[0];
+    if (!field) return <Empty description="暂无标签" />;
+    return (
+      <section className="wb-box wb-stack">
+        <div className="wb-row wb-title">
+          <h2>标签库 · {data.tags.length} 个字段</h2>
+          {data.can_add_tags && <Button aria-label="新增标签" onClick={() => setCreating(true)} icon={<PlusOutlined />}>新增标签</Button>}
+        </div>
+        {creating && data.can_add_tags && <CreateTag close={() => setCreating(false)}
+          created={async code => { await refresh(); choose(code); }} />}
+        <select aria-label="查看字段" value={field.code} onChange={(e) => choose(e.target.value)}>
+          {data.tags.map((item) => (
+            <option key={item.code} value={item.code}>{item.section_name} · {item.label}</option>
+          ))}
+        </select>
+        <h3>{field.label} {field.is_private && <Tag color="orange">保密</Tag>}</h3>
+        <p>{field.description}</p>
+        {!!field.options.length && <p>标签选项　{field.options.join('、')}</p>}
+        {!!field.aliases.length && <p>同义问法　{field.aliases.join('、')}</p>}
+      </section>
+    );
+  }
   return (
     <div className="wb-grid">
       <form
@@ -1412,22 +1517,24 @@ function Recruit({ data, id, run }: { data: Overview; id: string; run: Run }) {
                     {identity(r.id)}
                   </Button>
                   <span>{Object.values(r.matched).slice(0, 3).join(' · ') || '待人工核对'}</span>
-                  <Button
-                    size="small"
-                    onClick={() =>
-                      modal.confirm({
-                        title: '已在其他渠道联系这位用户？',
-                        content: '此处仅记录邀请时间，不会发送消息。',
-                        onOk: () =>
-                          run(async () => {
-                            await send('invited', { id, user_id: r.id, code, value });
-                            await find();
-                          }),
-                      })
-                    }
-                  >
-                    登记已邀请
-                  </Button>
+                  {data.operator && (
+                    <Button
+                      size="small"
+                      onClick={() =>
+                        modal.confirm({
+                          title: '已在其他渠道联系这位用户？',
+                          content: '此处仅记录邀请时间，不会发送消息。',
+                          onOk: () =>
+                            run(async () => {
+                              await send('invited', { id, user_id: r.id, code, value });
+                              await find();
+                            }),
+                        })
+                      }
+                    >
+                      登记已邀请
+                    </Button>
+                  )}
                 </div>
                 {profile?.id === r.id && <p>{profile.accounts?.map((a) => a.platform + ' ' + a.value).join(' / ')}</p>}
               </div>

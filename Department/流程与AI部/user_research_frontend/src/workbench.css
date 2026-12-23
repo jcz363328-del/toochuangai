@@ -235,6 +235,14 @@
   gap: 15px;
   padding: 4px;
 }
+.wb-photos .ant-image {
+  overflow: hidden;
+  border-radius: 10px;
+  background: #f5f7fa;
+}
+.wb-photos img {
+  object-fit: cover;
+}
 .wb-profile-head .ud-avatar {
   width: 52px;
   height: 52px;

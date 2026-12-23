@@ -67,6 +67,40 @@ class Actor:
         return TEAM in self.departments and (not configured or self.uid in configured)
 
     @property
+    def can_read_private(self):
+        # Department-wide research visibility (full) never implies access to personal data.
+        # actor() sets admin only for the loopback administrator outside impersonation.
+        return self.operator or (
+            self.admin and env("TC_CONTAINER_MODE") == "0" and env("RESEARCH_LOCAL_FULL_READ") == "1"
+        )
+
+    def require_private_read(self):
+        if not self.can_read_private:
+            raise Problem("当前账号无权查看保密资料", 403)
+
+    @property
+    def can_view_portraits(self):
+        return self.can_read_private or (
+            self.admin and env("TC_CONTAINER_MODE") == "0" and env("RESEARCH_LOCAL_PORTRAIT_PREVIEW") == "1"
+        )
+
+    @property
+    def can_import_users(self):
+        return self.operator or (
+            self.admin and env("TC_CONTAINER_MODE") == "0" and env("RESEARCH_LOCAL_USER_IMPORT") == "1"
+        )
+
+    @property
+    def can_add_tags(self):
+        return self.operator or (
+            self.admin and self.can_read_private and env("RESEARCH_LOCAL_USER_TAGS") == "1"
+        )
+
+    def require_user_import(self):
+        if not self.can_import_users:
+            raise Problem("当前账号没有上传用户信息的权限", 403)
+
+    @property
     def full(self):
         return self.admin or bool(FULL.intersection(self.departments))
 

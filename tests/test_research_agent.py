@@ -55,6 +55,19 @@ def test_chunks_have_no_lost_text():
     assert all(len(s) <= 100 for s in chunks)
 
 
+def test_compact_prompt_keeps_relevant_excerpt_and_original_citation(knowledge):
+    text = "背景资料。" * 210 + "用户反馈胶水刺激，想要更温和的胶水。" + "其他记录。" * 25
+    knowledge.save(title="深访", url="https://a.feishu.cn/docx/qa", content=text)
+    complete = Mock(return_value='{"findings":[{"text":"反馈","evidence_ids":["E1"]}]}')
+    previews = []
+    result = analyze(knowledge, "胶水刺激", complete, on_ready=previews.append)
+    payload = json.loads(complete.call_args[0][0][1]["content"])
+    excerpt = payload["evidence"][0]["content"]
+    assert "胶水刺激" in excerpt and len(excerpt) < len(text) // 2
+    assert previews[0]["mode"] == "preview" and not previews[0]["findings"]
+    assert result["sources"][0]["content"] == text
+
+
 def test_citations_are_resolved_from_source_and_invalid_points_discarded(knowledge):
     add(knowledge)
     complete = Mock(return_value=json.dumps({

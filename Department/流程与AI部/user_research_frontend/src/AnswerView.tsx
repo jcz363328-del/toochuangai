@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Button, Drawer, Empty, Progress, Tag } from 'antd';
+import { Button, Drawer, Empty, Progress, Spin, Tag } from 'antd';
 import { Sources } from '@ant-design/x';
 import { FileSearchOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
 import { safeHref, type Answer, type Evidence, type SurveyStatistic } from './api';
@@ -33,13 +33,25 @@ function Citation({ source }: { source: Evidence }) {
 export function AnswerView({ answer, onEvidence }: { answer: Answer; onEvidence: (sources: Evidence[]) => void }) {
   const statisticsId = useId();
   const lookup = new Map(answer.sources.map(source => [source.evidence_id, source]));
+  if (answer.mode === 'preview') {
+    const stat = answer.statistics?.[0];
+    const source = stat ? lookup.get(stat.evidence_id) : answer.sources[0];
+    return <section className="research-preview">
+      <div className="analysis-loading"><Spin size="small" />已找到相关资料，正在整理结论和建议…</div>
+      {stat ? <>
+        <strong>{stat.question}</strong>
+        <p>{stat.table} · {stat.answered} 条有效记录{stat.multiple && ' · 多选'}</p>
+        {[...stat.options].sort((a, b) => b.count - a.count).slice(0, 3).map(option =>
+          <div className="preview-option" key={option.label}>
+            <span>{option.label}</span><b>{option.count} / {stat.answered}　{option.percent.toFixed(1)}%</b>
+          </div>)}
+      </> : source && <><strong>相关原文</strong><p>{source.content.slice(0, 200)}{source.content.length > 200 && '…'}</p></>}
+      {source && <a href={safeHref(source.local_url || source.url)} target="_blank" rel="noopener noreferrer">{source.title} ↗</a>}
+      <Button type="link" size="small" onClick={() => onEvidence(answer.sources)}>查看参考原文</Button>
+    </section>;
+  }
   return <div className="answer-content">
     {answer.coverage && <div className="analysis-coverage">本次检索覆盖 {answer.coverage.sources} 份资料 · {answer.coverage.passages} 个原文片段<span>此处为资料范围，不是受访者人数</span></div>}
-    {answer.statistics !== undefined && <section className="statistics-section" aria-label="数据支撑">
-      <h3>数据支撑</h3>
-      {answer.statistics.length ? <><p className="statistics-intro">以下按相关题目的完整回答统计，不合并不同问卷的样本。</p><div className="statistics-grid">{answer.statistics.map(stat => <StatisticsCard stat={stat} key={stat.statistic_id} anchor={`${statisticsId}-${stat.statistic_id}`} />)}</div></>
-        : <p className="statistics-empty">本次未提取到可核对的完整题目统计，以下仅作为定性参考，不据此推算整体占比。</p>}
-    </section>}
     {([['findings', '需求洞察'], ['actions', '建议与验证方向']] as const).map(([key, heading]) => !!answer[key]?.length && <section className="answer-section" key={key}>
       <h3>{heading}</h3>
       {answer[key].map((point, index) => <div className="answer-point" key={index}>
@@ -49,6 +61,11 @@ export function AnswerView({ answer, onEvidence }: { answer: Answer; onEvidence:
       </div>)}
     </section>)}
     {!!answer.gaps?.length && <div className="evidence-boundary"><strong>证据边界</strong>{answer.gaps.map((gap, index) => <p key={index}>{gap}</p>)}</div>}
+    {answer.statistics !== undefined && <section className="statistics-section" aria-label="数据支撑">
+      <h3>数据支撑</h3>
+      {answer.statistics.length ? <><p className="statistics-intro">以下按相关题目的完整回答统计，不合并不同问卷的样本。</p><div className="statistics-grid">{answer.statistics.map(stat => <StatisticsCard stat={stat} key={stat.statistic_id} anchor={`${statisticsId}-${stat.statistic_id}`} />)}</div></>
+        : <p className="statistics-empty">本次未提取到可核对的完整题目统计，分析仅作为定性参考，不据此推算整体占比。</p>}
+    </section>}
     {answer.mode !== 'analysis' && !!answer.sources.length && <Sources title="检索到的相关资料" rootClassName="fallback-sources" items={answer.sources.map(source => ({ key: source.evidence_id, title: source.title, url: safeHref(source.local_url || source.url), icon: <FileTextOutlined /> }))} />}
     {!!answer.sources.length && <Button type="text" className="evidence-trigger" icon={<FileSearchOutlined />} onClick={() => onEvidence(answer.sources)}>查看 {answer.sources.length} 条参考原文 <RightOutlined /></Button>}
   </div>;

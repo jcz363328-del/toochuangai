@@ -7,6 +7,7 @@ from flask import current_app, jsonify, request, send_file
 from department_permissions import require_permission
 from secret_settings import env
 
+from . import research_images
 from . import research_people as people
 from .research_workbench import (
     Problem,
@@ -24,18 +25,33 @@ from .research_workbench import (
 def overview(db, who):
     tags = people.dictionary(db)
     return {
+        "directory_scope": people.directory_scope(db, who, tags),
         "operator": who.operator,
+        "can_read_private": who.can_read_private,
+        "can_view_portraits": who.can_view_portraits,
+        "can_import_users": who.can_import_users,
+        "can_add_tags": who.can_add_tags,
         "departments": sorted(who.departments),
         "full": who.full,
         "notifications": bool(env("RESEARCH_NOTICE_CHAT_ID")),
         "projects": ledger(db, who),
-        "tags": [v for v in tags.values() if not v["is_private"] or who.operator],
+        "tags": [v for v in tags.values() if not v["is_private"] or who.can_read_private],
     }
+
+
+def user_template(db, who):
+    who.require_user_import()
+    return send_file(
+        people.user_template(db),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name="用户信息上传模板.xlsx",
+    )
 
 
 def study(db, who, pid):
     row = project(db, who, pid)
-    if not who.operator:
+    if not who.can_read_private:
         row.pop("source_url")
         row.pop("file_name")
     history = db.all(
@@ -50,7 +66,7 @@ def study(db, who, pid):
              FROM dbo.research_responses WHERE project_id=%s""",
         pid,
     )
-    if not who.operator:
+    if not who.can_read_private:
         metrics.pop("pending")
     return {
         "project": iso(row),
@@ -61,7 +77,7 @@ def study(db, who, pid):
 
 
 def attachment(db, who, pid):
-    who.require_operator()
+    who.require_private_read()
     row = project(db, who, pid)
     if not row["file_name"]:
         raise Problem("没有附件", 404)
@@ -115,11 +131,18 @@ def execute(action, writing):
             "project": lambda db: study(db, who, pid),
             "file": lambda db: attachment(db, who, pid),
             "person": lambda db: people.detail(db, who, text(pid, 32, True)),
+            "user-template": lambda db: user_template(db, who),
+            "image": lambda db: research_images.serve(
+                db, who, text(pid, 64, True), thumbnail=data.get("size") == "thumb"
+            ),
             "pending": lambda db: people.pending(db, who, pid),
             "candidates": lambda db: people.recruitment(db, who, data),
         }
         writes = {
-            "people": lambda db: people.people(db, who, data),
+            "people": lambda db: people.people(
+                db, who, data,
+                cache=current_app.extensions.setdefault("research_directory_cache", people.DirectoryCache()),
+            ),
             "submit": lambda db: submit(db, who, data, request.files.get("file")),
             "similar": lambda db: ledger(db, who),
             "progress": lambda db: advance(db, who, data),

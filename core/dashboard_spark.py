@@ -1,4 +1,4 @@
-"""Single-purpose, server-side adapter for the dashboard's DGX Spark chat."""
+"""Server-side DGX Spark connection and dashboard chat streaming."""
 import json
 import time
 
@@ -95,10 +95,18 @@ def _stream(upstream, deadline):
     yield _event(error='模型回复中断，请重试。')
 
 
-def respond(*, check_only=False):
+def configured_key():
+    """Use this credential only with the approved DGX endpoint and model."""
     key = env('SPARK_API_KEY')
     if (not key or env('SPARK_BASE_URL', BASE_URL).rstrip('/') != BASE_URL
             or env('SPARK_MODEL', MODEL) != MODEL):
+        return ''
+    return key
+
+
+def respond(*, check_only=False):
+    key = configured_key()
+    if not key:
         return _error('模型服务配置不完整，请联系管理员。', 503)
     try:
         body = None if check_only else _messages()

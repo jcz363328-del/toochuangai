@@ -347,7 +347,8 @@ class KnowledgeStore:
             row = db.execute("SELECT * FROM jobs ORDER BY started_at DESC,rowid DESC LIMIT 1").fetchone()
         return dict(row) if row else None
 
-    def retrieve(self, question, *, kind="", source_ids=None, limit=14):
+    @staticmethod
+    def query_terms(question):
         # Chinese bigrams + English words work without a remote embedding service.
         expansions = {
             "棕毛": "brown ginger lashes", "胶水": "glue bond seal adhesive", "刺激": "irritation sensitive burning",
@@ -359,6 +360,10 @@ class KnowledgeStore:
         for term, english in expansions.items():
             if term in question:
                 query.update(tokens(english))
+        return query
+
+    def retrieve(self, question, *, kind="", source_ids=None, limit=14):
+        query = self.query_terms(question)
         sql = """SELECT c.source_id,c.position,c.content,s.title,s.url,s.kind,s.topic,s.stage,s.digest
                  FROM chunks c JOIN sources s ON s.id=c.source_id WHERE s.status='ready'"""
         args = []
@@ -419,12 +424,33 @@ SYSTEM_PROMPT = """你是图创的用户研究分析师。只能依据给定的�
 text 内不要写 E1 等证据编号，编号仅写进 evidence_ids。少量反馈不能概括为“普遍”“大多数用户”，应写“本次证据中的部分用户”。
 用中文回答，保留必要英文术语。证据不足要在 gaps 说明需要补充什么，不把外部常识当成研究结论。
 仅输出 JSON，不加代码围栏：
-{"findings":[{"text":"结论及理由，存在统计时包含具体数据和口径","kind":"fact或inference","evidence_ids":["E1"],"statistic_ids":["S1"]}],
+{"findings":[{"text":"定性结论及理由","kind":"fact","evidence_ids":["E1"],"statistic_ids":[]}],
 "actions":[{"text":"基于证据的可验证产品建议","evidence_ids":["E1"],"statistic_ids":[]}],"gaps":["证据局限与待验证问题"]}
-findings 最多5条，actions 最多3条，gaps 最多3条。每条100字以内。"""
+示例仅展示格式。统计结论必须同时抄录 statistics 同一项中的 evidence_id 和 statistic_id，不能按编号猜测对应关系。
+一般给出两条发现、一条可执行建议和一条局限，每条不超过70字。明确要求详细分析或多项对比时可扩展至5条发现、3条建议、3条局限。"""
 
 
-def analyze(store, question, complete, *, kind="", source_ids=None, supplement=None):
+def _excerpt(content, query, budget):
+    """Select a contiguous passage near the question, keeping the full citation in history."""
+    if len(content) <= budget:
+        return content
+    step = budget // 2
+    starts = [*range(0, len(content) - budget, step), len(content) - budget]
+    start = max(starts, key=lambda i: len(set(tokens(content[i:i + budget])) & query))
+    end = start + budget
+    if start:
+        boundary = max(content.rfind(mark, max(0, start - 80), start) for mark in "。！？\n")
+        if boundary >= 0:
+            start = boundary + 1
+    if end < len(content):
+        boundary = re.search(r"[。！？\n]", content[end:end + 80])
+        if boundary:
+            end += boundary.end()
+    return ("…" if start else "") + content[start:end] + ("…" if end < len(content) else "")
+
+
+def analyze(store, question, complete, *, kind="", source_ids=None, supplement=None, on_ready=None, lookup=None):
+    from .research_spark import SparkUnavailable
     from .research_statistics import select_statistics, verified_numeric_claim
 
     evidence = store.retrieve(question, kind=kind, source_ids=source_ids)
@@ -446,23 +472,38 @@ def analyze(store, question, complete, *, kind="", source_ids=None, supplement=N
         evidence.append(dict(item, evidence_id=f"E{len(evidence)+1}"))
     for stat in numbers:
         statistics.append(dict(stat, statistic_id=f"S{len(statistics)+1}"))
+    passages_for_model = list(evidence)
     # Complete distributions may span retrieval chunks. Give each one an explicit evidence entry.
     for stat in statistics:
         stat["evidence_id"] = f"E{len(evidence) + 1}"
         evidence.append({"evidence_id": stat["evidence_id"], "source_id": stat["source_id"], "position": stat["position"],
                          "title": stat["title"], "url": stat["url"], "local_url": stat["local_url"], "kind": stat["kind"],
                          "topic": "", "stage": stat["stage"], "digest": stat["digest"], "content": stat["text"]})
+    # Statistics already carry their own evidence ID. Send each distribution just once.
+    query = KnowledgeStore.query_terms(question)
+    budget = 1400 if re.search(r"详细|逐项|深入|全面|长文|完整报告", question) else 360
     payload = [{"evidence_id": e["evidence_id"], "title": e["title"], "type": e["kind"],
-                "stage": e["stage"], "passage": e["position"], "content": e["content"]} for e in evidence]
+                "stage": e["stage"], "passage": e["position"],
+                "content": _excerpt(e["content"], query, budget)} for e in passages_for_model]
     base = {"mode": "analysis", "sources": evidence, "findings": [], "actions": [], "gaps": [],
             "statistics": statistics, "coverage": {"sources": len({e["source_id"] for e in evidence}),
                 "passages": len({(e["source_id"], e["position"]) for e in evidence})}}
     statistical_payload = [{key: stat[key] for key in ("statistic_id", "evidence_id", "title", "table", "question", "multiple",
                            "answered", "total_records", "missing", "options")} for stat in statistics]
+    prompt = json.dumps({"question": question, "evidence": payload, "statistics": statistical_payload},
+                        ensure_ascii=False, separators=(",", ":"))
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}]
+    fingerprint = None
+    if lookup is not None and not unavailable:
+        versions = [(e["source_id"], e["digest"], e["position"]) for e in evidence]
+        fingerprint = hashlib.sha256(json.dumps([messages, versions], ensure_ascii=False).encode()).hexdigest()
+        previous = lookup(fingerprint)
+        if previous:
+            return dict(base, reused=True, **{k: previous[k] for k in ("findings", "actions", "gaps")})
+    if on_ready is not None:
+        on_ready(dict(base, mode="preview", findings=[], actions=[], gaps=[]))
     try:
-        raw = complete([{"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": json.dumps({"question": question, "evidence": payload,
-                         "statistics": statistical_payload}, ensure_ascii=False)}])
+        raw = complete(messages)
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
         answer = json.loads(raw)
         if not isinstance(answer, dict):
@@ -492,6 +533,10 @@ def analyze(store, question, complete, *, kind="", source_ids=None, supplement=N
         if not base["findings"] and not base["actions"]:
             base["mode"] = "evidence_only"
             base["gaps"].append("现有片段不足以形成有出处的分析，先展示相关原文供参考。")
+        elif fingerprint and base["findings"] and not dropped:
+            base["analysis_key"] = fingerprint
+    except SparkUnavailable as exc:
+        base.update(mode="evidence_only", findings=[], actions=[], gaps=[str(exc) + " 本次仅展示检索到的原文。"])
     except Exception as exc:
         logging.getLogger(__name__).warning("Research analysis fallback: %s", type(exc).__name__)
         base.update(mode="evidence_only", findings=[], actions=[],

@@ -3,7 +3,8 @@ import { Alert, App as AntApp, Avatar, Button, Drawer, Dropdown, Empty, Grid, In
 import { Bubble, Conversations, Prompts, Sender, Welcome } from '@ant-design/x';
 import type { SenderRef } from '@ant-design/x/es/sender';
 import { AppstoreOutlined, TeamOutlined, ArrowLeftOutlined, ArrowUpOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
-import { api, config, errorText, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence } from './api';
+import { CheckOutlined, DownOutlined, RobotOutlined } from '@ant-design/icons';
+import { api, config, errorText, modelLabels, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence } from './api';
 import { useWorkspace } from './useWorkspace';
 import { AnswerView, EvidenceDrawer } from './AnswerView';
 
@@ -117,23 +118,47 @@ export default function ResearchApp() {
               <Bubble placement="end" shape="corner" content={turn.question} rootClassName="question-bubble"
                 footer={<span className="turn-meta">{timeLabel(turn.created_at)} · {scopeLabel(turn.scope)}</span>} />
               <Bubble placement="start" variant="borderless" rootClassName="answer-bubble" avatar={<Avatar className="answer-avatar" src="/static/branding/research-owl.png" alt="用研助手" />}
-                header={<span className="answer-author">用研智能体 <span>{turn.status === 'running' ? '正在分析' : '研究助手'}</span></span>}
-                loading={turn.status === 'running'} loadingRender={() => <div className="analysis-loading"><Spin size="small" /><span>正在检索研究资料，整理需求与原文依据…<small>完成后会自动保存到历史会话</small></span></div>}
+                header={<span className="answer-author">用研智能体 <span>
+                  {turn.answer?.mode === 'no_evidence' ? '仅检索' : modelLabels[turn.scope.model || 'default']}
+                  {turn.answer?.reused && ' · 已复用近期分析'}
+                  {turn.status === 'running' ? ' · 正在分析' : turn.answer?.elapsed_ms != null && ' · ' + (turn.answer.elapsed_ms / 1000).toFixed(1) + ' 秒'}
+                </span></span>}
+                loading={turn.status === 'running' && !turn.answer} loadingRender={() => <div className="analysis-loading"><Spin size="small" /><span>正在检索研究资料和用户反馈…<small>完成后会自动保存到历史会话</small></span></div>}
                 content={turn.answer ? <AnswerView answer={turn.answer} onEvidence={setEvidence} /> : turn.status === 'failed' ? <div className="failed-answer"><Alert type="warning" showIcon title={turn.error || '分析未完成，请重新提交问题。'} /><Button type="link" disabled={workspace.locked} onClick={() => { workspace.setQuestion(turn.question); senderRef.current?.focus(); }}>重新填写此问题</Button></div> : null} />
-              {turn.answer && turn.answer.mode !== 'access_changed' && <Button type="link" onClick={()=>setEntry({page:'提报需求',question:turn.question})}>转为调研需求</Button>}
+              {turn.status === 'complete' && turn.answer && turn.answer.mode !== 'access_changed' && <Button type="link" onClick={()=>setEntry({page:'提报需求',question:turn.question})}>转为调研需求</Button>}
             </article>)}
           </div>
         </div>
       </div>
       <div className="composer-area">
         {workspace.notice && <Alert type="warning" showIcon closable onClose={() => workspace.setNotice('')} title={workspace.notice} className="page-notice" />}
-        <div className="composer-scope"><Button type="text" size="small" icon={<FolderOpenOutlined />} onClick={() => setKnowledgeOpen(true)}>{scopeLabel(workspace.scope)}</Button><span>每个问题独立分析</span></div>
+        {workspace.modelUnavailable && <Alert className="page-notice" type="warning" showIcon title="当前服务未配置 DGX Spark，请切回系统默认模型或联系管理员。" />}
+        <div className="composer-scope">
+          <Button type="text" size="small" icon={<FolderOpenOutlined />} onClick={() => setKnowledgeOpen(true)}>{scopeLabel(workspace.scope)}</Button>
+          {!mobile && <span>每个问题独立分析</span>}
+          <Dropdown trigger={['click']} placement="topRight" disabled={workspace.locked || workspace.running}
+            menu={{ selectable: true, selectedKeys: [workspace.model],
+              items: (['default', 'spark'] as const).map(key => ({
+                key, disabled: key === 'spark' && !config.sparkConfigured,
+                label: <span className="model-option">
+                  <span>{modelLabels[key]}<small>{key === 'default' ? '沿用原有用研模型' : config.sparkConfigured ? '公司部署 · 低推理强度' : '当前服务未配置'}</small></span>
+                  {workspace.model === key && <CheckOutlined />}
+                </span>,
+                onClick: () => workspace.chooseModel(key),
+              })),
+            }}>
+            <Button className="model-switch" icon={<RobotOutlined />} size="small" aria-label="切换分析模型"
+              title={modelLabels[workspace.model]} disabled={workspace.locked || workspace.running}>
+              {mobile && workspace.model === 'spark' ? 'DGX Spark' : modelLabels[workspace.model]}<DownOutlined />
+            </Button>
+          </Dropdown>
+        </div>
         <Sender ref={senderRef} rootClassName="research-sender" value={workspace.question} onChange={value => workspace.setQuestion(value.slice(0, 3000))}
           onSubmit={() => void workspace.send()} disabled={workspace.locked || workspace.running} loading={workspace.busy}
           autoSize={{ minRows: 2, maxRows: 6 }} placeholder="描述你想分析的需求，例如：新手希望睫毛更容易佩戴，已有研究支持哪些改进方向？"
           onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void workspace.send(); } }}
           prefix={config.canManage ? <Tooltip title="添加资料到共享研究库"><Button aria-label="添加研究资料" type="text" icon={<PaperClipOutlined />} onClick={() => setImportOpen(true)} /></Tooltip> : <FileSearchOutlined className="sender-prefix" />}
-          suffix={<Button type="primary" shape="circle" icon={<ArrowUpOutlined />} aria-label="开始分析" loading={workspace.busy} disabled={workspace.locked || workspace.running || workspace.question.trim().length < 2} onClick={() => void workspace.send()} />}
+          suffix={<Button type="primary" shape="circle" icon={<ArrowUpOutlined />} aria-label="开始分析" loading={workspace.busy} disabled={workspace.locked || workspace.running || workspace.modelUnavailable || workspace.question.trim().length < 2} onClick={() => void workspace.send()} />}
           footer={<div className="sender-footer"><span><CheckCircleFilled /> 自动保存到当前会话</span><span>{workspace.question.length ? `${workspace.question.length} / 3000` : 'Enter 发送 · Shift + Enter 换行'}</span></div>} />
         <p className="composer-note">结论仅适用于当前研究样本；点击蓝色出处查看已保存原文。</p>
       </div>

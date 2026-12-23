@@ -128,11 +128,23 @@ button, input, textarea { font: inherit; }
 .fallback-sources a { color: #245bdb; }
 .analysis-loading { display: flex; align-items: center; gap: 12px; color: #7e8da7; font-size: 12px; margin: 20px 0; }
 .analysis-loading small { display: block; font-size: 10px; color: #a4aebe; margin-top: 5px; }
+.research-preview { width: min(520px, 100%); padding: 14px 16px; border: 1px solid #e2eafb; border-radius: 14px; background: #f8faff; color: #304463; font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
+.research-preview .analysis-loading { margin: 0 0 12px; color: #416cbc; }
+.research-preview p { margin: 4px 0 10px; color: #607590; }
+.research-preview a { display: inline-block; margin-top: 10px; font-size: 12px; }
+.preview-option { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid #e5ebf5; }
+.preview-option b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .failed-answer .ant-alert { font-size: 12px; }
 .composer-area { flex-shrink: 0; width: min(960px, 100%); margin: 0 auto; padding: 0 40px 17px; }
 .composer-scope { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 9px; }
 .composer-scope button { color: #8b98ad; font-size: 11px; padding-left: 2px; }
-.composer-scope > span { color: #a5adbb; font-size: 10px; }
+.composer-scope > span { color: #8b98ad; font-size: 10px; margin-right: auto; }
+.composer-scope > button:first-child { min-width: 0; }
+.composer-scope > button:first-child span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-scope .model-switch { flex: none; height: 29px; padding: 0 10px; gap: 6px; background: #f3f7ff; border-color: #dce7ff; color: #3159b5; font-size: 12px; box-shadow: none; }
+.model-switch .anticon-down { font-size: 10px; }
+.model-option { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px; gap: 18px; font-size: 13px; }
+.model-option small { display: block; font-size: 11px; color: #75849b; margin-top: 3px; }
 .research-sender { background: #fff; border-radius: 15px; border-color: #dce4f1; box-shadow: 0 5px 28px #27457908; }
 .research-sender .ant-sender-content { padding: 18px 18px 10px; align-items: flex-end; }
 .research-sender .ant-sender-input { font-size: 13px; line-height: 1.8; }

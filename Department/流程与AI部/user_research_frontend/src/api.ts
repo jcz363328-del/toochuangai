@@ -1,5 +1,5 @@
 export interface AccessProfile { user_id: string; name: string; group: 'LKK' | 'TK' | 'COMMON'; label: string; reason: string; department_names: string[]; revision: number }
-export interface Config { csrf: string; canManage: boolean; canAdminAccess: boolean; access: AccessProfile; catalogUrl: string; backUrl: string }
+export interface Config { csrf: string; canManage: boolean; canAdminAccess: boolean; access: AccessProfile; catalogUrl: string; backUrl: string; sparkConfigured: boolean }
 export const config: Config = JSON.parse(document.getElementById('research-config')!.textContent!);
 export interface Source {
   id: string; title: string; url: string; local_url?: string; kind: string; topic: string;
@@ -19,11 +19,13 @@ export interface SurveyStatistic {
   url: string; local_url: string; saved_at: string; digest: string; stage?: string;
 }
 export interface Point { text: string; kind: string; evidence_ids: string[]; statistic_ids?: string[] }
-export interface Answer { mode: string; findings: Point[]; actions: Point[]; gaps: string[]; sources: Evidence[];
+export interface Answer { mode: string; elapsed_ms?: number; reused?: boolean; findings: Point[]; actions: Point[]; gaps: string[]; sources: Evidence[];
   statistics?: SurveyStatistic[]; coverage?: { sources: number; passages: number } }
 export interface Scope { kind: string; source_ids: string[] }
+export type AnalysisModel = 'default' | 'spark';
+export const modelLabels: Record<AnalysisModel, string> = { default: '系统默认模型', spark: 'DGX Spark · GPT-OSS 120B' };
 export interface Turn {
-  id: string; sequence: number; question: string; scope: Scope; created_at: string;
+  id: string; sequence: number; question: string; scope: Scope & {model?: AnalysisModel}; created_at: string;
   status: string; answer: Answer | null; error: string;
 }
 export interface Conversation { id: string; title: string; updated_at: string; turn_count: number; running: boolean }

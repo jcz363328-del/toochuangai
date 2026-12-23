@@ -235,7 +235,7 @@ class ScopedResearchStore:
         if any(not key or not self.can_read(key) for key in referenced):
             return {"mode": "access_changed", "sources": [], "statistics": [], "findings": [], "actions": [],
                     "gaps": ["此回答引用的资料权限已变化，当前账号无法查看；请按当前可见资料重新分析。"]}
-        return answer
+        return {k: v for k, v in answer.items() if k != "analysis_key"}
 
     def sanitize_detail(self, detail):
         for turn in detail["turns"]:

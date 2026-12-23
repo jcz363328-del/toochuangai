@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Button, Empty, Input, Pagination, Select, Spin, Tooltip } from 'antd';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, Button, Empty, Image, Input, Pagination, Select, Spin, Tooltip } from 'antd';
 import {
+  ControlOutlined,
   DownOutlined,
   FilterOutlined,
   GlobalOutlined,
+  LockOutlined,
   PlusOutlined,
   ReloadOutlined,
   RightOutlined,
@@ -11,16 +13,19 @@ import {
   ShopOutlined,
   HeartOutlined,
   TeamOutlined,
+  TagOutlined,
   UpOutlined,
   UploadOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { api, errorText } from './api';
+import { ColumnSettings, CreateTag, useColumns, type Column, type DirectoryField } from './DirectorySettings';
 import './directory.css';
 
-type Profile = { id: string; fields: Record<string, string> };
+type Profile = { id: string; fields: Record<string, string>; portrait_id?: string };
 type Scope = 'all' | 'region' | 'brand' | 'preference';
 type Directory = {
+  directory_scope?: string;
   rows: Profile[];
   total: number;
   summary: Record<Scope, number>;
@@ -42,42 +47,87 @@ export const stageTone = (stage: string) =>
     stage
   ] || 'slate';
 
-export function useDirectory(active: boolean, revision: number) {
+// Tab memory only. Scope comes from the authenticated overview, never from browser storage.
+const pages = new Map<string, { until: number; result: Directory }>();
+export function clearDirectoryPages() {
+  pages.clear();
+}
+
+export function useDirectory(active: boolean, revision: number, scope?: string, tags: DirectoryField[] = []) {
+  const layout = useColumns(tags);
+  const projection = layout.columns.map(c => c.code).join(',');
   const [query, setQuery] = useState(initialQuery);
   const [result, setResult] = useState<Directory>();
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const update = (changes: Partial<Query>) => setQuery((old) => ({ ...old, page: 1, ...changes }));
   const filter = (code: string, value?: string) => update({ filters: { ...query.filters, [code]: value } });
-  useEffect(() => {
+  const lastRevision = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    // A manual refresh or a completed write invalidates all pages, including other filters.
+    const changed = lastRevision.current !== undefined && lastRevision.current !== revision;
+    if (changed) clearDirectoryPages();
+    if (revision) lastRevision.current = revision;
     if (!active) return;
     const controller = new AbortController();
-    setLoading(true);
-    setError('');
     const { page, size, ...params } = query;
+    const columns = projection ? projection.split(',') : [];
+    const body = JSON.stringify({ ...params, size, offset: (page - 1) * size, columns });
+    const hasAccounts = columns.some(code => ['A', 'C', 'D', 'E', 'F'].includes(code));
+    const key = scope && !hasAccounts && !query.q && !query.value ? scope + ':' + body : '';
+    const now = performance.now();
+    for (const [id, item] of pages) {
+      if (item.until <= now || item.result.directory_scope !== scope) pages.delete(id);
+    }
+    const cached = pages.get(key)?.result;
+    // Facets and overview counts are independent of the active filter. Keep the
+    // controls stable on a miss, without showing rows for the previous query.
+    setResult(old => {
+      if (cached || changed || !old || old.directory_scope !== scope) return cached;
+      return { ...old, rows: [] };
+    });
+    setLoading(!cached);
+    setRefreshing(!!cached);
+    setError('');
     const timer = window.setTimeout(
       async () => {
         try {
           const next = await api<Directory>('/workbench/people', {
             method: 'POST',
             signal: controller.signal,
-            body: JSON.stringify({ ...params, size, offset: (page - 1) * size }),
+            body,
           });
           if (controller.signal.aborted) return;
+          if (scope && next.directory_scope !== scope) {
+            clearDirectoryPages();
+            setResult(undefined);
+            location.reload();
+            return;
+          }
           if (page > 1 && !next.rows.length) {
             setQuery({ ...query, page: Math.max(1, Math.ceil(next.total / size)) });
             return;
           }
           if (!next.summary || !next.facets) throw new Error('用户查询接口版本过旧，请更新主服务后重试。');
+          if (key) {
+            pages.delete(key);
+            if (pages.size >= 8) pages.delete(pages.keys().next().value!);
+            pages.set(key, { until: performance.now() + 30000, result: next });
+          }
           setResult(next);
         } catch (e) {
           if (!controller.signal.aborted) {
+            clearDirectoryPages();
             setResult(undefined);
             setError(errorText(e));
           }
         } finally {
-          if (!controller.signal.aborted) setLoading(false);
+          if (!controller.signal.aborted) {
+            setLoading(false);
+            setRefreshing(false);
+          }
         }
       },
       query.q || query.value ? 280 : 0,
@@ -86,8 +136,8 @@ export function useDirectory(active: boolean, revision: number) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [active, query, revision, retry]);
-  return { query, result, loading, error, filter, update, reload: () => setRetry((x) => x + 1) };
+  }, [active, query, revision, retry, scope, projection]);
+  return { layout, query, result, loading, refreshing, error, filter, update, reload: () => setRetry((x) => x + 1) };
 }
 
 const metrics: { key: Scope; title: string; icon: ReactNode; hint: string }[] = [
@@ -125,64 +175,89 @@ export function StageLabel({ stage }: { stage: string }) {
     </span>
   );
 }
-const dash = <span className="ud-missing">—</span>;
-function Preference({ fields }: { fields: Profile['fields'] }) {
-  const items = ['U', 'V', 'Y'].flatMap(
-    (k) =>
-      fields[k]
-        ?.split(/[；;]/)
-        .map((v) => ({ k, v: v.trim() }))
-        .filter((item) => item.v) ?? [],
-  );
-  if (!items.length) return dash;
-  return (
-    <Tooltip
-      title={items.map(({ k, v }, i) => (
-        <div key={i}>
-          {quickFilters[k]}　{v}
-        </div>
-      ))}
-    >
-      <div className="ud-pref">
-        {items.slice(0, 2).map(({ k, v }, i) => (
-          <span key={i} className={'ud-badge pref-' + k}>
-            {v}
-          </span>
-        ))}
-        {items.length > 2 && <small>+{items.length - 2}</small>}
-      </div>
-    </Tooltip>
-  );
-}
-function UserRow({ user, open }: { user: Profile; open: (id: string) => void }) {
+function UserRow({
+  user,
+  columns,
+  open,
+  preview,
+  ethnicityRestricted,
+}: {
+  user: Profile;
+  columns: Column[];
+  open: (id: string) => void;
+  preview: (url: string) => void;
+  ethnicityRestricted: boolean;
+}) {
   const { id, fields: f } = user;
   const shortId = id.slice(0, 8).toUpperCase();
+  const [failedPortrait, setFailedPortrait] = useState<string>();
+  const portrait = user.portrait_id && user.portrait_id !== failedPortrait
+    ? '/api/ai/user-research/workbench/image?id=' + encodeURIComponent(user.portrait_id)
+    : '';
+  const photoButton = useRef<HTMLButtonElement>(null);
+  const [nearby, setNearby] = useState(false);
+  useEffect(() => {
+    if (!photoButton.current || nearby) return;
+    if (!window.IntersectionObserver) {
+      setNearby(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setNearby(true);
+    }, { root: photoButton.current.closest('.wb-scroll'), rootMargin: '160px 0px' });
+    observer.observe(photoButton.current);
+    return () => observer.disconnect();
+  }, [nearby, portrait]);
   return (
     <tr onClick={() => open(id)}>
       <td>
-        <button type="button" className="ud-person" aria-label={'查看档案 ' + shortId}>
-          <AvatarMark id={id} />
-          <span>
-            <strong title={f.B || shortId}>{f.B || shortId}</strong>
-            {f.B && <small>{shortId}</small>}
-          </span>
-        </button>
+        <div className="ud-identity">
+          {portrait ? (
+            <button
+              type="button"
+              className="ud-portrait"
+              ref={photoButton}
+              title="放大客户照片"
+              aria-label={'放大客户照片 ' + shortId}
+              onClick={(event) => {
+                event.stopPropagation();
+                preview(portrait);
+              }}
+            >
+              {nearby && <img
+                key={portrait}
+                alt="客户照片"
+                loading="lazy"
+                decoding="async"
+                src={portrait + '&size=thumb'}
+                onError={() => setFailedPortrait(user.portrait_id)}
+              />}
+            </button>
+          ) : (
+            <AvatarMark id={id} />
+          )}
+          <button type="button" className="ud-person" aria-label={'查看档案 ' + shortId}>
+            <span>
+              <strong title={f.B || shortId}>{f.B || shortId}</strong>
+              {f.B && <small>{shortId}</small>}
+            </span>
+          </button>
+        </div>
       </td>
-      <td data-label="用户阶段">{f.BT ? <StageLabel stage={f.BT} /> : dash}</td>
-      <td data-label="来源品牌">
-        {f.BQ ? (
-          <span className="ud-brand" title={f.BQ}>
-            {f.BQ}
-          </span>
-        ) : (
-          dash
-        )}
-      </td>
-      <td data-label="国家 / 地区">{f.H || dash}</td>
-      <td data-label="年龄段">{f.M || dash}</td>
-      <td data-label="睫毛偏好">
-        <Preference fields={f} />
-      </td>
+      {columns.map(({ code, label }) => (
+        <td key={code} data-label={label} className={'ud-field ud-field-' + code}>
+          {code === 'N' && ethnicityRestricted ? (
+            <Tooltip title="族裔为保密字段，当前账号无权查看">
+              <span className="ud-restricted"><LockOutlined />受限</span>
+            </Tooltip>
+          ) : f[code] ? (
+            code === 'BT' ? <StageLabel stage={f[code]} /> :
+              <span className={'ud-value' + (code.startsWith('tag_') ? ' ud-tag-value' : '')} title={f[code]}>{f[code]}</span>
+          ) : (
+            <span className="ud-missing">—</span>
+          )}
+        </td>
+      ))}
       <td>
         <span className="ud-go">
           查看
@@ -195,19 +270,31 @@ function UserRow({ user, open }: { user: Profile; open: (id: string) => void }) 
 export function UserDirectory({
   directory,
   operator,
+  canReadPrivate,
+  canImport,
+  canAddTags,
+  refresh,
   tags,
   open,
   upload,
 }: {
   directory: ReturnType<typeof useDirectory>;
   operator: boolean;
-  tags: { code: string; label: string; is_private: boolean }[];
+  canReadPrivate: boolean;
+  canImport: boolean;
+  canAddTags: boolean;
+  refresh: () => Promise<void>;
+  tags: DirectoryField[];
   open: (id: string) => void;
   upload: () => void;
 }) {
-  const { query, result, loading, error, update, filter, reload } = directory;
+  const { layout, query, result, loading, refreshing, error, update, filter, reload } = directory;
+  const [settings, setSettings] = useState(false);
+  const [creating, setCreating] = useState(false);
   const { filters, coverage, page, size } = query;
   const [more, setMore] = useState(false);
+  const [portrait, setPortrait] = useState('');
+  const ethnicityRestricted = !tags.some((tag) => tag.code === 'N');
   const panel = useRef<HTMLDivElement>(null);
   const advanced = ['BT', 'M', 'U', 'Y'];
   const advancedCount = advanced.filter((k) => k !== 'BT' && filters[k]).length + Number(!!query.value);
@@ -236,14 +323,21 @@ export function UserDirectory({
     <section className="ud">
       <div className="wb-title wb-row">
         <h2>用户总览</h2>
-        {operator && (
+        {(canImport || operator || canAddTags) && (
           <div className="wb-row">
-            <Button icon={<UploadOutlined />} onClick={upload}>
-              导入用户
-            </Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
-              登记用户
-            </Button>
+            {canAddTags && (
+              <Button aria-label="新增标签" icon={<TagOutlined />} onClick={() => setCreating(true)}>新增标签</Button>
+            )}
+            {canImport && (
+              <Button type={operator ? 'default' : 'primary'} icon={<UploadOutlined />} onClick={upload}>
+                上传用户信息
+              </Button>
+            )}
+            {operator && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
+                登记用户
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -277,7 +371,7 @@ export function UserDirectory({
           <div className="ud-search">
             <Input
               prefix={<SearchOutlined />}
-              placeholder={operator ? '搜索编号、资料或完整账号' : '搜索编号或资料关键词'}
+              placeholder={canReadPrivate ? '搜索编号、资料或完整账号' : '搜索编号或资料关键词'}
               allowClear
               maxLength={100}
               value={query.q}
@@ -302,7 +396,9 @@ export function UserDirectory({
                 showSearch={{ optionFilterProp: 'label' }}
                 value={query.code}
                 onChange={(code) => update({ code })}
-                options={tags.filter((t) => !t.is_private).map((t) => ({ value: t.code, label: t.label }))}
+                options={tags
+                  .filter((t) => !t.is_private || (canReadPrivate && !['A', 'C', 'D', 'E', 'F'].includes(t.code)))
+                  .map((t) => ({ value: t.code, label: t.label }))}
               />
               <Input
                 value={query.value}
@@ -316,6 +412,7 @@ export function UserDirectory({
           <div className="ud-count">
             <span role="status">
               {loading ? '正在查询…' : result ? '共 ' + numberLabel(result.total) + ' 份档案' : '查询失败'}
+              {refreshing && ' · 正在更新'}
             </span>
             {filters.BT && (
               <button className="ud-clear-stage" onClick={() => filter('BT')} aria-label="清除用户阶段">
@@ -327,6 +424,9 @@ export function UserDirectory({
                 重置筛选
               </Button>
             )}
+            <Button aria-label="列设置" type="text" size="small" icon={<ControlOutlined />} onClick={() => setSettings(true)}>
+              列设置
+            </Button>
           </div>
         </div>
         {error ? (
@@ -344,19 +444,27 @@ export function UserDirectory({
           <Spin spinning={loading} delay={100}>
             <div className="ud-results" aria-busy={loading}>
               {result?.rows.length ? (
-                <table className="ud-table" aria-label="用户档案列表">
+                <table className="ud-table" aria-label="用户档案列表"
+                  style={{ '--ud-table-width': 258 + layout.columns.length * 118 + 'px' } as React.CSSProperties}>
                   <thead>
                     <tr>
-                      {['用户档案', '用户阶段', '来源品牌', '国家 / 地区', '年龄段', '睫毛偏好', '操作'].map((t) => (
-                        <th scope="col" key={t}>
-                          {t}
-                        </th>
+                      <th scope="col">用户档案</th>
+                      {layout.columns.map(({ code, label }) => (
+                        <th scope="col" key={code} title={label} className={'ud-field-' + code}>{label}</th>
                       ))}
+                      <th scope="col">操作</th>
                     </tr>
                   </thead>
                   <tbody>
                     {result.rows.map((user) => (
-                      <UserRow key={user.id} user={user} open={open} />
+                      <UserRow
+                        key={user.id}
+                        user={user}
+                        columns={layout.columns}
+                        open={open}
+                        preview={setPortrait}
+                        ethnicityRestricted={ethnicityRestricted}
+                      />
                     ))}
                   </tbody>
                 </table>
@@ -373,6 +481,10 @@ export function UserDirectory({
             </div>
           </Spin>
         )}
+        <Image.PreviewGroup
+          items={portrait ? [portrait] : []}
+          preview={{ open: !!portrait, onOpenChange: (show) => !show && setPortrait('') }}
+        />
         {result && result.total > 0 && (
           <Pagination
             current={page}
@@ -390,6 +502,12 @@ export function UserDirectory({
           />
         )}
       </div>
+      {settings && <ColumnSettings layout={layout} close={() => setSettings(false)} />}
+      {creating && canAddTags && <CreateTag close={() => setCreating(false)} offerColumn
+        created={async (code, show) => {
+          await refresh();
+          if (show) layout.saveColumns([...layout.columns.map(t => t.code), code]);
+        }} />}
     </section>
   );
 }
