@@ -42,11 +42,39 @@ def test_source_and_field_scope():
         "V": [{"v": "old", "d": "品牌中心"}, {"v": "new", "d": "彩妆品类事业部"}],
     }
     tags = {"B": {"is_private": True}, "V": {"is_private": False}}
-    assert people.visible(f, wb.Actor("a", {"流程与AI部": 1}), tags) == {"V": "new"}
+    assert people.visible(f, wb.Actor("a", {wb.AI: 1}), tags) == {"V": "new", "B": "private"}
+    assert people.visible(f, wb.Actor("b", {"品牌中心": 1}), tags) == {"V": "new"}
     assert people.visible(f, wb.Actor("u", {"睫毛品类事业部": 1}), tags) == {"V": "old"}
     assert people.account("D", "https://www.tiktok.com/@Sample") == "sample"
     assert people.account("C", "https://www.tiktok.com/@Sample") == ""
     assert people.account("F", "not an email") == ""
+
+
+@pytest.mark.parametrize("name", [wb.AI, "AI部"])
+def test_workbench_admin_uses_verified_department_not_preview_or_session(web_client, monkeypatch, name):
+    from flask import session
+
+    monkeypatch.setenv("RESEARCH_OPERATOR_IDS", "permitted-user-team-member")
+    app = web_client.application
+    app.extensions.pop("research_access_identity", None)
+    row = {"name": name, "department_id": "test", "status": "active"}
+    monkeypatch.setattr(wb.permission_manager, "_permission_context", lambda uid: {"user_departments": [row]})
+    with app.test_request_context("/"):
+        session["feishu_user_id"] = "member"
+        admin = wb.actor()
+        assert admin.workbench_admin and admin.full and admin.operator
+        assert admin.can_add_tags and admin.can_import_users and admin.can_view_portraits and admin.can_read_private
+        assert not wb.Actor("member", {wb.TEAM: "qa"}).operator
+        assert wb.Actor("permitted-user-team-member", {wb.TEAM: "qa"}).operator
+        for key, value in (("permission_debug_user_open_id", "another"), ("permission_debug_departments", [wb.AI])):
+            session[key] = value
+            assert not wb.actor().operator and not wb.actor().can_read_private
+            session.pop(key)
+        for source in ("session_fallback", "local_dev_session"):
+            row["source"] = source
+            assert not wb.actor().operator
+        row.update(status="unmapped", source="api")
+        assert not wb.actor().operator
 
 
 def test_directory_filters_visible_profiles_before_pagination(monkeypatch):
@@ -129,7 +157,7 @@ def test_directory_prioritizes_portraits_and_complete_visible_fields_before_pagi
     filtered = people.people(db, owner, {"filters": {"BQ": "甲"}, "q": "测试地区", "size": 2})
     assert [r["id"] for r in filtered["rows"]] == ["complete", "older"]
     assert filtered["total"] == len(source) - 1
-    reader = wb.Actor("reader", {wb.AI: "qa"})
+    reader = wb.Actor("reader", {"品牌中心": "qa"})
     rows = people.people(db, reader, {})["rows"]
     assert [r["id"] for r in rows[:3]] == ["no-photo", "four", "complete"]
     assert all("N" not in r["fields"] and "portrait_id" not in r for r in rows)
@@ -202,7 +230,8 @@ def isolated():
 
 
 @pytest.mark.skipif(os.getenv("RESEARCH_TEST_SQL") != "1", reason="SQL temp tables opt-in")
-def test_end_to_end(web_client, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("handling_department", [wb.TEAM, wb.AI])
+def test_end_to_end(web_client, monkeypatch, handling_department):  # noqa: F811
     monkeypatch.delenv("RESEARCH_OPERATOR_IDS", raising=False)
     client = web_client
     app = client.application
@@ -248,7 +277,8 @@ def test_end_to_end(web_client, monkeypatch):  # noqa: F811
         pid = call("submit", files={"file": (BytesIO(b"qa"), "questions.txt")}, **params)["id"]
         assert call("submit", **params)["duplicate"]
         call("progress", 403, id=pid, event="start")
-        names[:] = [wb.TEAM]
+        names[:] = [handling_department]
+        assert get("overview")["workbench_admin"] is (handling_department == wb.AI)
         assert get("overview")["can_import_users"] is True
         template = client.get(prefix + "user-template")
         assert template.status_code == 200 and template.data.startswith(b"PK")
@@ -287,7 +317,7 @@ def test_end_to_end(web_client, monkeypatch):  # noqa: F811
         from Department.流程与AI部 import research_workbench_api as workbench_api
 
         admin = wb.Actor("dev_admin_user_001", {}, admin=True)
-        with patch.dict(os.environ, RESEARCH_LOCAL_FULL_READ="1", RESEARCH_LOCAL_USER_TAGS="0", TC_CONTAINER_MODE="0"), patch.object(
+        with patch.dict(os.environ, RESEARCH_LOCAL_FULL_ACCESS="0", RESEARCH_LOCAL_FULL_READ="1", RESEARCH_LOCAL_USER_TAGS="0", TC_CONTAINER_MODE="0"), patch.object(
             workbench_api, "actor", return_value=admin
         ):
             overview = get("overview")
@@ -301,6 +331,9 @@ def test_end_to_end(web_client, monkeypatch):  # noqa: F811
             assert "rows" in get("candidates", id=pid)
             for action in ("save", "merge", "tag", "progress", "confirm", "invited", "import-results"):
                 call(action, 403, id=pid)
+            monkeypatch.setenv("RESEARCH_LOCAL_FULL_ACCESS", "1")
+            assert get("overview")["workbench_admin"] and get("overview")["operator"]
+            assert call("tag", label="本地管理测试")["code"]
         code = call("tag", label="本次体验")["code"]
         call("confirm", id=pid, response_id=rid, question="待确认问题", code=code)
         record = get("person", id=uid)
@@ -318,6 +351,9 @@ def test_end_to_end(web_client, monkeypatch):  # noqa: F811
         ).get_json()
         assert any(x["title"] == "自然睫毛测试" for x in answer["sources"])
         names[:] = [wb.AI]
+        assert get("person", id=uid)["fields"]["B"] == "demo-private"
+        assert client.get(prefix + "file", query_string={"id": pid}).data == b"qa"
+        names[:] = ["品牌中心"]
         assert "demo-private" not in str(get("person", id=uid))
         get("file", status=403, id=pid)
         assert len(get("overview")["projects"]) == 1

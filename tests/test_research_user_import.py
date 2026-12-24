@@ -22,6 +22,7 @@ def xlsx(book):
 
 
 def test_import_authority_is_separate_from_photo_access(monkeypatch):
+    monkeypatch.delenv("RESEARCH_LOCAL_FULL_ACCESS", raising=False)
     admin = wb.Actor("dev_admin_user_001", {}, admin=True)
     monkeypatch.setenv("TC_CONTAINER_MODE", "0")
     monkeypatch.setenv("RESEARCH_LOCAL_PORTRAIT_PREVIEW", "1")
@@ -29,7 +30,8 @@ def test_import_authority_is_separate_from_photo_access(monkeypatch):
     assert admin.can_view_portraits and not admin.can_import_users
     monkeypatch.setenv("RESEARCH_LOCAL_USER_IMPORT", "1")
     assert admin.can_import_users and not admin.operator
-    assert not wb.Actor("member", {wb.AI: "qa"}).can_import_users
+    assert wb.Actor("member", {wb.AI: "qa"}).can_import_users
+    assert not wb.Actor("member", {"品牌中心": "qa"}).can_import_users
     monkeypatch.setenv("TC_CONTAINER_MODE", "1")
     with pytest.raises(wb.Problem) as error:
         upload(None, admin, "")
@@ -41,6 +43,7 @@ def database(monkeypatch):
     if os.getenv("RESEARCH_TEST_SQL") != "1":
         pytest.skip("SQL temp tables opt-in")
     monkeypatch.delenv("RESEARCH_OPERATOR_IDS", raising=False)
+    monkeypatch.delenv("RESEARCH_LOCAL_FULL_ACCESS", raising=False)
     monkeypatch.delenv("RESEARCH_LOCAL_FULL_READ", raising=False)
     monkeypatch.setenv("TC_CONTAINER_MODE", "0")
     monkeypatch.setenv("RESEARCH_LOCAL_USER_IMPORT", "1")
@@ -126,7 +129,7 @@ def test_directory_cache_validates_access_revisions_and_imports(database, monkey
 def test_custom_tags_and_directory_columns(database, monkeypatch):
     db, local = database
     operator = wb.Actor("owner", {wb.TEAM: "qa"})
-    reader = wb.Actor("other", {wb.AI: "qa"})
+    reader = wb.Actor("other", {"品牌中心": "qa"})
     uid = people.save_user(db, operator, {"fields": {
         "B": "昵称", "C": "qa_person", "F": "test@example.org", "J": "城一",
         "M": "25", "N": "保密样例", "H": "甲", "BQ": "品牌甲",

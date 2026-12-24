@@ -59,6 +59,7 @@ type Field = {
 type Overview = {
   directory_scope?: string;
   operator: boolean;
+  workbench_admin: boolean;
   can_read_private: boolean;
   can_view_portraits: boolean;
   can_import_users: boolean;
@@ -220,6 +221,7 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
           data &&
           (data.directory_scope !== latest.directory_scope ||
             data.operator !== latest.operator ||
+            data.workbench_admin !== latest.workbench_admin ||
             data.can_read_private !== latest.can_read_private ||
             data.can_view_portraits !== latest.can_view_portraits ||
             data.can_import_users !== latest.can_import_users ||
@@ -299,15 +301,17 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
   const scopeLabel = data && (
     <span className="wb-scope">
       <SafetyCertificateOutlined />
-      {data.operator
-        ? '用户部经办人'
-        : data.can_read_private
-          ? '本地管理员 · 全部可见'
-          : data.can_view_portraits
-            ? '本地测试 · 可预览客户照片'
-            : data.full
-              ? '全部调研 · 保密信息隐藏'
-              : '按部门授权'}
+      {data.workbench_admin
+        ? '用研管理员 · 全部权限'
+        : data.operator
+          ? '用户部经办人'
+          : data.can_read_private
+            ? '本地管理员 · 全部可见'
+            : data.can_view_portraits
+              ? '本地测试 · 可预览客户照片'
+              : data.full
+                ? '全部调研 · 保密信息隐藏'
+                : '按部门授权'}
     </span>
   );
   const sidebar = (

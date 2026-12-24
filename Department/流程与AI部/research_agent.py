@@ -21,7 +21,7 @@ from secret_settings import relocate_storage_path
 from . import research_spark
 from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
 from .research_history import HistoryConflict, ResearchHistory
-from .research_access import ResearchAccess, ScopedResearchStore, GROUPS
+from .research_access import ResearchAccess, ScopedResearchStore, GROUPS, directory_people
 from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, analyze, passages, safe_url
 from .research_media import BROWSER_MIMES
 from .research_workbench_api import register as register_workbench
@@ -70,7 +70,8 @@ def scoped_store(knowledge=None, *, user_id=None):
     policy = ResearchAccess(knowledge)
     owner = str(user_id or session["feishu_user_id"])
     local_admin = (user_id is None and owner == "dev_admin_user_001" and is_local_superadmin()
-                   and not permission_manager._get_debug_user_from_session().get("open_id"))
+                   and not permission_manager._get_debug_user_from_session().get("open_id")
+                   and not permission_manager._get_debug_departments_from_session())
     resolver = current_app.extensions.get("research_access_identity")
     if resolver:
         identity = resolver(owner)
@@ -428,11 +429,7 @@ def lookup_people(query):
     if not 1 <= len(query) <= 120:
         raise ValueError("请输入完整姓名或飞书账号 ID")
     with pytds.connect(**sql_server_config()) as db:
-        cursor = db.cursor()
-        cursor.execute("""SELECT DISTINCT TOP 20 LTRIM(RTRIM(FeiShu_ID)),LTRIM(RTRIM(YONGHU))
-            FROM dbo.feishu_id WHERE (LTRIM(RTRIM(YONGHU))=%s OR LTRIM(RTRIM(FeiShu_ID))=%s)
-            AND LEFT(LTRIM(FeiShu_ID),3) IN (N'ou_',N'ou-') ORDER BY 2,1""", (query, query))
-        return [{"user_id": row[0], "name": row[1]} for row in cursor.fetchall()]
+        return directory_people(db.cursor(), query)
 
 
 @research_agent_bp.get("/api/ai/user-research/access/me")

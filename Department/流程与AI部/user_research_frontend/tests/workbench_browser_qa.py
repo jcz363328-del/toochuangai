@@ -309,7 +309,7 @@ def run():
                 expect(panel).not_to_be_visible()
                 page.set_viewport_size({"width": 1360, "height": 870})
                 app.extensions["research_access_identity"] = lambda uid: {
-                    "user_id": uid, "department_names": [wb.AI],
+                    "user_id": uid, "department_names": ["品牌中心"],
                 }
 
                 def check_new_scope(route):
@@ -323,6 +323,16 @@ def run():
                 expect(directory.locator(".ud-table")).not_to_contain_text("自报样例")
                 expect(directory.locator(".ud-restricted").first).to_be_visible()
                 expect(directory.get_by_text("新增标签", exact=True)).not_to_be_visible()
+                button("关闭工作台").click()
+                expect(panel).not_to_be_visible()
+                app.extensions["research_access_identity"] = lambda uid: {
+                    "user_id": uid, "department_names": [wb.AI],
+                }
+                with page.expect_response("**/workbench/people"):
+                    page.locator(".research-shortcuts").get_by_text("用户管理").click()
+                expect(panel.locator(".wb-toolbar .wb-scope")).to_contain_text("用研管理员")
+                expect(directory.locator(".ud-table")).to_contain_text("自报样例")
+                expect(directory.get_by_text("新增标签", exact=True)).to_be_visible()
                 assert not errors, errors
                 browser.close()
                 print("Workbench browser QA passed")

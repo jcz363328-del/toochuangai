@@ -60,9 +60,21 @@ class Actor:
     uid: str
     departments: dict
     admin: bool = False
+    preview: bool = False
+
+    @property
+    def workbench_admin(self):
+        # The local identity is verified by actor() on each request. Partial
+        # read/import switches must never grant unrestricted writes.
+        local_write = self.admin and env("TC_CONTAINER_MODE") == "0" and env("RESEARCH_LOCAL_FULL_ACCESS") == "1"
+        return not self.preview and (AI in self.departments or local_write)
 
     @property
     def operator(self):
+        if self.preview:
+            return False
+        if self.workbench_admin:
+            return True
         configured = set(filter(None, re.split(r"[,;；\s]+", env("RESEARCH_OPERATOR_IDS"))))
         return TEAM in self.departments and (not configured or self.uid in configured)
 
@@ -111,15 +123,20 @@ class Actor:
 
     def require_operator(self):
         if not self.operator:
-            raise Problem("仅授权用户部经办人可操作", 403)
+            raise Problem("仅用研管理员或授权用户部经办人可操作", 403)
 
 
 def actor():
     uid = str(session["feishu_user_id"])
+    debug = (permission_manager._get_debug_user_from_session().get("open_id")
+             or permission_manager._get_debug_departments_from_session())
+    local = uid == "dev_admin_user_001" and is_local_superadmin() and not debug
+    preview = bool(debug) or (uid.startswith("dev_") and not local)
     resolver = current_app.extensions.get("research_access_identity")
     if resolver:
         names = resolver(uid).get("department_names", [])
-        return Actor(uid, {ALIASES.get(n, n): n for n in names if ALIASES.get(n, n) in FULL | LIMITED})
+        return Actor(uid, {ALIASES.get(n, n): n for n in names if ALIASES.get(n, n) in FULL | LIMITED},
+                     local, preview)
     ctx = permission_manager._permission_context(uid)
     departments = {}
     for row in ctx["user_departments"]:
@@ -127,6 +144,8 @@ def actor():
             continue
         name = row.get("name", "")
         dept = ALIASES.get(name, name)
+        if row.get("source") == "local_dev_session" and dept in (AI, TEAM):
+            continue
         identifier = str(row.get("open_department_id") or row.get("department_id") or row.get("id") or "")
         if not identifier or identifier.startswith("session:"):
             continue
@@ -141,10 +160,7 @@ def actor():
             )
         if dept:
             departments[dept] = identifier
-    debug = permission_manager._get_debug_user_from_session().get("open_id")
-    if debug:
-        departments.pop(TEAM, None)
-    return Actor(uid, departments, uid == "dev_admin_user_001" and is_local_superadmin() and not debug)
+    return Actor(uid, departments, local, preview)
 
 
 def ident():

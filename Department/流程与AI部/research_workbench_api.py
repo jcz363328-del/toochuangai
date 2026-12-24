@@ -27,6 +27,7 @@ def overview(db, who):
     return {
         "directory_scope": people.directory_scope(db, who, tags),
         "operator": who.operator,
+        "workbench_admin": who.workbench_admin,
         "can_read_private": who.can_read_private,
         "can_view_portraits": who.can_view_portraits,
         "can_import_users": who.can_import_users,

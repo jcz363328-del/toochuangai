@@ -17,6 +17,15 @@ DEFAULT_DEPARTMENTS = {
 DEFAULT_PEOPLE = {"孙洁": "LKK", "侯梁": "LKK", "王奕宁": "LKK", "宋亚倩": "TK", "张莉": "TK"}
 
 
+def directory_people(cursor, query, *, legacy=False):
+    """Open IDs belong to one Feishu app. Only migration may consult the old app."""
+    table = "dbo.feishu_id" if legacy else "dbo.feishu_id_tc"
+    cursor.execute(f"""SELECT DISTINCT TOP 20 LTRIM(RTRIM(FeiShu_ID)),LTRIM(RTRIM(YONGHU))
+        FROM {table} WHERE (LTRIM(RTRIM(YONGHU))=%s OR LTRIM(RTRIM(FeiShu_ID))=%s)
+        AND LEFT(LTRIM(FeiShu_ID),3) IN (N'ou_',N'ou-') ORDER BY 2,1""", (query, query))
+    return [{"user_id": row[0], "name": row[1]} for row in cursor.fetchall()]
+
+
 def catalog_group(value):
     text = str(value or "").strip().upper().replace(" ", "")
     if not text:

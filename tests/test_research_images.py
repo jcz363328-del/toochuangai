@@ -23,6 +23,7 @@ def private_storage(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "ROOT", tmp_path)
     monkeypatch.setattr(media, "TUCHUANGAI_STORAGE_ROOT", tmp_path / "data")
     monkeypatch.setenv("TC_CONTAINER_MODE", "0")
+    monkeypatch.delenv("RESEARCH_LOCAL_FULL_ACCESS", raising=False)
     monkeypatch.delenv("RESEARCH_LOCAL_FULL_READ", raising=False)
     monkeypatch.delenv("DOCKER_STORAGE_PATH", raising=False)
 
@@ -165,7 +166,10 @@ def test_private_read_never_follows_a_preview_or_forwarded_request(monkeypatch, 
         assert who.can_read_private == (variant == "local")
         assert who.can_view_portraits == (variant == "local")
         assert not who.operator
-        assert not wb.Actor("member", {wb.AI: "qa"}).can_read_private
+        assert not wb.Actor("member", {"品牌中心": "qa"}).can_read_private
+        monkeypatch.setenv("RESEARCH_LOCAL_FULL_ACCESS", "1")
+        assert wb.actor().operator == (variant in ("local", "disabled"))
+        assert wb.actor().can_read_private == (variant in ("local", "disabled"))
 
 
 @pytest.mark.skipif(os.getenv("RESEARCH_TEST_SQL") != "1", reason="SQL temp tables opt-in")
@@ -174,7 +178,7 @@ def test_private_image_sql_and_merge(tmp_path, monkeypatch):
     path, refs = sample_archive(tmp_path)
     images = importer.extract(path, refs, True)
     owner = wb.Actor("operator", {wb.TEAM: "qa"})
-    reader = wb.Actor("viewer", {wb.AI: "qa"})
+    reader = wb.Actor("viewer", {"品牌中心": "qa"})
     sql = (Path(__file__).resolve().parents[1] / "migrations/20261222_research_user_images.sql").read_text(
         encoding="utf-8"
     )
@@ -188,6 +192,7 @@ def test_private_image_sql_and_merge(tmp_path, monkeypatch):
         assert importer.insert(db, images) == 2
         assert importer.insert(db, images) == 0
         assert "images" not in people.detail(db, reader, source)
+        assert people.detail(db, wb.Actor("ai", {wb.AI: "qa"}), source) == people.detail(db, owner, source)
         assert people.detail(db, owner, source)["images"] == [{"id": images[0]["id"], "kind": "portrait"}]
         monkeypatch.setenv("RESEARCH_LOCAL_PORTRAIT_PREVIEW", "1")
         local = wb.Actor("dev_admin_user_001", {}, admin=True)

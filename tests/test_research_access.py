@@ -24,6 +24,53 @@ def scoped(store, group):
     return ScopedResearchStore(store, {'user_id': 'test', 'group': group})
 
 
+def test_research_login_directory_and_rule_rebind(knowledge):
+    from migrations import rebind_user_research_access as migrate
+
+    cursor = Mock()
+    cursor.fetchall.return_value = [('ou_current', '测试一')]
+    target = [{'name': '测试一', 'user_id': 'ou_current'}]
+    assert routes.directory_people(cursor, '测试一') == target
+    assert "FROM dbo.feishu_id_tc " in cursor.execute.call_args.args[0]
+    policy = ResearchAccess(knowledge)
+    policy.set_rule('user', 'ou_old', '测试一', 'LKK', 'test')
+    old = [{'name': '测试一', 'user_id': 'ou_old'}]
+    status = dict(is_activated=True, is_frozen=False, is_resigned=False, is_exited=False, is_unjoin=False)
+    reader = Mock()
+    reader.get.return_value = {'user': {'open_id': 'ou_current', 'status': status, 'name': '测试一'}}
+
+    def directory(_, query, legacy=False):
+        result = old if legacy else target
+        return result if query in result[0].values() else []
+
+    with patch.object(migrate, 'directory_people', side_effect=directory):
+        with patch.dict(status, is_resigned=True), pytest.raises(ValueError):
+            migrate.plan_rebind(policy.rules(), cursor, reader)
+        plan = migrate.plan_rebind(policy.rules(), cursor, reader)
+        assert len(plan) == 1
+        migrate.apply_rebind(policy, plan)
+        assert not migrate.plan_rebind(policy.rules(), cursor, reader)
+    assert policy.principal({'user_id': 'ou_old', 'name': '测试一'})['group'] == 'COMMON'
+    assert policy.principal({'user_id': 'ou_current'})['group'] == 'LKK'
+    assert any(event['action'] == 'rebind_user' for event in policy.audit())
+    with patch.object(migrate, 'directory_people', return_value=target + old), pytest.raises(ValueError):
+        migrate.plan_rebind(policy.rules(), cursor, reader)
+
+
+def test_rebinding_rolls_back_batch_if_access_changed(knowledge):
+    from migrations.rebind_user_research_access import apply_rebind
+
+    policy = ResearchAccess(knowledge)
+    policy.set_rule('user', 'ou_old1', '测试甲', 'LKK', 'test')
+    policy.set_rule('user', 'ou_old2', '测试乙', 'TK', 'test')
+    rows = [r for r in policy.rules() if r['subject_type'] == 'user']
+    policy.delete_rule(rows[1]['id'], 'test')
+    before = policy.rules(), policy.revision(), policy.audit()
+    with pytest.raises(ValueError):
+        apply_rebind(policy, [(rows[0], 'ou_new1'), (rows[1], 'ou_new2')])
+    assert (policy.rules(), policy.revision(), policy.audit()) == before
+
+
 def login_group(client, group):
     departments = {'LKK': ['流程与AI部'], 'TK': ['TK运营部'], 'COMMON': ['研发部']}
     client.application.extensions['research_access_identity'] = lambda owner: {

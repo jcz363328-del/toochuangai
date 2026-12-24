@@ -14,7 +14,7 @@ import pytds
 from secret_settings import relocate_storage_path, sql_server_config
 from department_permissions import permission_manager
 from Department.流程与AI部.research_knowledge import KnowledgeStore
-from Department.流程与AI部.research_access import ResearchAccess, DEFAULT_PEOPLE
+from Department.流程与AI部.research_access import ResearchAccess, DEFAULT_PEOPLE, directory_people
 from Department.流程与AI部.research_feishu import FeishuResearchReader
 
 
@@ -28,12 +28,10 @@ def seed(*, open_entry=False):
         with pytds.connect(**sql_server_config()) as db:
             cursor = db.cursor()
             for name, group in DEFAULT_PEOPLE.items():
-                cursor.execute("""SELECT DISTINCT LTRIM(RTRIM(FeiShu_ID)) FROM dbo.feishu_id
-                    WHERE LTRIM(RTRIM(YONGHU))=%s AND LEFT(LTRIM(FeiShu_ID),3) IN (N'ou_',N'ou-')""", (name,))
-                matches = cursor.fetchall()
-                if len(matches) != 1:
+                matches = directory_people(cursor, name)
+                if len(matches) != 1 or matches[0]['name'] != name:
                     raise RuntimeError(f'{name} 未匹配到唯一账号，请在控制台确认后再初始化；未扩大入口权限。')
-                bindings.append((name, group, matches[0][0]))
+                bindings.append((name, group, matches[0]['user_id']))
         existing = {rule['subject_key'] for rule in policy.rules() if rule['subject_type'] == 'user'}
         for name, group, user_id in bindings:
             if user_id not in existing:
