@@ -1,9 +1,11 @@
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from openpyxl import load_workbook
@@ -118,6 +120,33 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
         self.assertEqual(["SKU-A", 1234.56, 78.9, 0.0639], restored["sheets"]["低毛利率"]["rows"][0])
         self.assertEqual(9007199254740993, restored["generation"]["decimal_total"])
         self.assertIsInstance(restored["generation"]["decimal_total"], int)
+
+    def test_concurrent_cold_reads_share_one_parse_without_blocking_other_snapshots(self):
+        shared = Path(self.temp_dir.name) / "shared.json"
+        other = Path(self.temp_dir.name) / "other.json"
+        for path in (shared, other):
+            path.write_text('{"sheets":{}}', encoding="utf-8")
+        started, release = Event(), Event()
+        original = operation.load_snapshot
+
+        def slow_read(path):
+            if path == shared:
+                started.set()
+                self.assertTrue(release.wait(5))
+            return original(path)
+
+        with patch.object(operation, "load_snapshot", side_effect=slow_read) as parse, \
+                ThreadPoolExecutor(max_workers=3) as pool:
+            first = pool.submit(operation.load_snapshot_cached, shared)
+            try:
+                self.assertTrue(started.wait(2))
+                second = pool.submit(operation.load_snapshot_cached, shared)
+                self.assertEqual({}, pool.submit(operation.load_snapshot_cached, other).result(2)["sheets"])
+            finally:
+                release.set()
+            first.result()["sheets"]["edited"] = {}
+            self.assertEqual({}, second.result()["sheets"])
+            self.assertEqual(2, parse.call_count)
 
     def test_json_snapshot_failed_write_preserves_previous_version(self):
         path = Path(self.temp_dir.name) / "snapshot.json"
@@ -253,7 +282,8 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
     def request(self, method, path, **kwargs):
         with patch.object(app_module.permission_manager, "check_user_permission", return_value=(True, "test")):
             access = {"read_stores": {"1"}, "write_stores": {"1"}, "can_write": True}
-            with patch.object(operation, "scoped_query_executor", return_value=(lambda sql: [], access)):
+            with patch.object(operation, "get_store_permissions", return_value=access), \
+                    patch.object(operation, "scoped_query_executor", return_value=(lambda sql: [], access)):
                 return self.client.open(path, method=method, **kwargs)
 
     def test_sellfox_create_uses_login_identity_and_server_fields(self):
@@ -385,11 +415,19 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
         write.assert_not_called()
 
     def test_page_is_independent_from_daily_replenishment(self):
-        response = self.request("GET", "/ai/daily-replenishment-operation")
+        with patch.object(app_module.permission_manager, "check_user_permission", return_value=(True, "test")), \
+                patch.object(operation, "get_store_permissions", return_value={"read_stores": {"1"}, "can_write": False}), \
+                patch.object(operation, "_visible_skus", side_effect=AssertionError("Do not load SKUs for HTML")), \
+                patch.object(operation, "_resolve_snapshot_for_user", side_effect=AssertionError("Do not rebuild for HTML")), \
+                patch.object(operation, "load_snapshot_cached", side_effect=AssertionError("Do not parse for HTML")):
+            response = self.client.get("/ai/daily-replenishment-operation")
         self.assertEqual(200, response.status_code)
         html = response.get_data(as_text=True)
         self.assertIn("智能补货中心-亚马逊", html)
         self.assertIn("/api/ai/daily-replenishment-operation/refresh", html)
+        self.assertIn("正在读取今日补货数据", html)
+        self.assertNotIn('id="shippingPlan"', html)
+        self.assertIn(operation._client_cache_prefix("dev_operation_test_user"), html)
 
     def test_all_column_filters_support_multiple_values(self):
         response = self.request("GET", "/ai/daily-replenishment-operation")

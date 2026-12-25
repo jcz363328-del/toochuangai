@@ -48,6 +48,21 @@ class ReplenishmentEntryAccessTests(unittest.TestCase):
             with self.subTest(rows=rows):
                 self.assertEqual('amazon', self.platform(rows))
 
+    def test_default_platform_visits_each_ancestor_once_even_if_feishu_fails(self):
+        def lookup(department_id):
+            if department_id == 'team':
+                return {'parent_department_id': 'operations'}
+            raise TimeoutError()
+
+        with patch.object(self.manager, 'get_department_info', side_effect=lookup) as get_info:
+            self.assertEqual('amazon', self.platform([{'department_id': 'team', 'name': '运营小组'}]))
+            self.assertEqual(['team', 'operations'], [args[0] for args, _ in get_info.call_args_list])
+
+    def test_default_platform_still_matches_parent_by_name_without_a_mapped_id(self):
+        parents = {'team': {'parent_department_id': 'root'}, 'root': {'name': '内容生产工厂'}}
+        self.manager.get_department_info = parents.get
+        self.assertEqual('tiktok', self.platform([{'department_id': 'team', 'name': '小组'}]))
+
     def test_simulated_identity_uses_selected_members_department(self):
         self.manager.get_user_departments = lambda uid: [
             {'department_id': 'child', 'name': '短视频二组', 'status': 'active'}
@@ -80,7 +95,7 @@ class ReplenishmentEntryAccessTests(unittest.TestCase):
         self.app.add_url_rule('/ai/daily-replenishment-tiktok', endpoint='daily_replenishment_tiktok.page', view_func=lambda: '')
         with self.app.test_request_context('/ai/daily-replenishment-operation'), \
              patch.object(op, 'default_replenishment_platform', return_value='tiktok'), \
-             patch.object(op, 'scoped_query_executor', side_effect=AssertionError('Amazon must not load before redirect')):
+             patch.object(op, 'get_store_permissions', side_effect=AssertionError('Amazon must not load before redirect')):
             response = op.page.__wrapped__()
             self.assertEqual(302, response.status_code)
             self.assertEqual('/ai/daily-replenishment-tiktok', response.location)
@@ -91,8 +106,8 @@ class ReplenishmentEntryAccessTests(unittest.TestCase):
         for query in ('?platform=amazon', '?embedded=1'):
             with self.subTest(query=query), self.app.test_request_context('/ai/daily-replenishment-operation' + query), \
                  patch.object(op, 'default_replenishment_platform', side_effect=AssertionError('Explicit selection must win')), \
-                 patch.object(op, 'scoped_query_executor', return_value=(lambda sql: [], access)), \
-                 patch.object(op, '_resolve_snapshot_for_user', return_value=(None, False)), \
+                 patch.object(op, 'get_store_permissions', return_value=access), \
+                 patch.object(op, '_resolve_snapshot_for_user', side_effect=AssertionError('HTML must not resolve snapshots')), \
                  patch.object(op, 'render_template', return_value='Amazon'):
                 response = op.page.__wrapped__()
                 self.assertEqual(200, response.status_code)

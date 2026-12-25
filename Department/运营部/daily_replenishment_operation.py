@@ -290,8 +290,10 @@ def get_shared_snapshot_path() -> Path:
     return get_output_dir() / '_每日快照' / '_shared_full_v1' / f'{date.today():%Y%m%d}日常补货运营.json'
 
 
-def _scope_snapshot_payload(payload: dict[str, Any], access: dict[str, Any], *, sheet_names: set[str] | None = None) -> dict[str, Any]:
-    """Filter a shared snapshot to the current user's DianQuanXian store scope."""
+def _scope_snapshot_payload(payload: dict[str, Any], access: dict[str, Any], *,
+                            sheet_names: set[str] | None = None, share_cells: bool = False) -> dict[str, Any]:
+    """Filter by DianQuanXian. Shared cells must stay read-only or be detached before editing."""
+    copy_cell = (lambda value: value) if share_cells else copy.deepcopy
     scoped = {key: copy.deepcopy(value) for key, value in payload.items()
               if key != "sheets" and key not in _SNAPSHOT_INPUTS}
     scoped["sheets"] = {}
@@ -330,16 +332,16 @@ def _scope_snapshot_payload(payload: dict[str, Any], access: dict[str, Any], *, 
         scoped["sheets"][name] = sheet
         old_rows = source_sheet.get("rows") or []
         kept_indexes = [index for index, row in enumerate(old_rows) if rule(row)]
-        sheet["rows"] = [copy.deepcopy(old_rows[index]) for index in kept_indexes]
+        sheet["rows"] = [copy_cell(old_rows[index]) for index in kept_indexes]
         comments = source_sheet.get("comments") or {}
         sheet["comments"] = {
-            str(new_index): copy.deepcopy(comments[str(old_index)])
+            str(new_index): copy_cell(comments[str(old_index)])
             for new_index, old_index in enumerate(kept_indexes)
             if str(old_index) in comments
         }
         styles = source_sheet.get("styles") or {}
         sheet["styles"] = {
-            str(new_index): copy.deepcopy(styles[str(old_index)])
+            str(new_index): copy_cell(styles[str(old_index)])
             for new_index, old_index in enumerate(kept_indexes)
             if str(old_index) in styles
         }
@@ -553,7 +555,8 @@ def _select_snapshot_for_user(user_name: str, *, access=None, owner=None) -> tup
                 if not _personal_snapshot_matches(personal, revision, owner, parameters, access):
                     payload = _recalculate_personal_quantities(user_name, owner, parameters, access, source_payload=source)
                     payload.pop("_quantity_updates", None)
-                    save_json_snapshot(personal, payload)
+                    # This private result is handed off to the read-only cache.
+                    save_json_snapshot(personal, payload, copy_cache=False)
                 return personal, False
     # Old snapshots remain readable until the first shared refresh after upgrade.
     if owner:
@@ -798,10 +801,14 @@ def _recalculate_personal_quantities(user_name, owner, values, access, *, source
         if snapshot is None:
             return None
         source_payload = load_snapshot_cached(snapshot, copy_payload=False)
-    payload = _scope_snapshot_payload(source_payload, access)
+    payload = _scope_snapshot_payload(source_payload, access, share_cells=True)
     main = payload.get("sheets", {}).get(base.SHEET_NAME)
     if main is None:
         return None
+    # Only the main sheet's scalar values and order comments change in place.
+    # The low-margin sheet gets a replacement list. All other cells are read-only.
+    main["rows"] = [list(row) for row in main["rows"]]
+    main["comments"] = {index: dict(notes) for index, notes in main["comments"].items()}
     settings = _settings(overrides=values)
     generation = payload.setdefault("generation", {})
     for key in ("as_of_date", "sales_start", "sales_end"):
@@ -1270,18 +1277,27 @@ def load_snapshot(path: Path) -> dict[str, Any]:
         workbook.close()
 
 
+@lru_cache(maxsize=128)
+def _snapshot_load_lock(cache_key: str):
+    return Lock()
+
+
 def load_snapshot_cached(path: Path, *, copy_payload: bool = True) -> dict[str, Any]:
-    """按文件修改时间缓存解析后的快照，避免每次进入页面重读 Excel。"""
+    """Coalesce concurrent cold reads of the same snapshot, without blocking other accounts."""
     cache_key = str(path.resolve())
-    modified = path.stat().st_mtime_ns
-    with _snapshot_cache_lock:
-        cached = _snapshot_cache.get(cache_key)
+    with _snapshot_load_lock(cache_key):
+        modified = path.stat().st_mtime_ns
+        with _snapshot_cache_lock:
+            cached = _snapshot_cache.get(cache_key)
         if cached and cached[0] == modified:
-            return copy.deepcopy(cached[1]) if copy_payload else cached[1]
-    payload = load_snapshot(path)
-    with _snapshot_cache_lock:
-        _snapshot_cache[cache_key] = (modified, payload)
-    # Shared references are read-only and only used by the authorization projector.
+            payload = cached[1]
+        else:
+            payload = load_snapshot(path)
+            # An atomic refresh may have published a newer file during parsing.
+            if path.stat().st_mtime_ns == modified:
+                with _snapshot_cache_lock:
+                    _snapshot_cache[cache_key] = (modified, payload)
+    # All shared references are read-only. Never hold a cache lock during a deep copy.
     return copy.deepcopy(payload) if copy_payload else payload
 
 
@@ -1318,6 +1334,10 @@ def _access_scope_key(access: dict[str, Any]) -> str:
     return hashlib.sha256(f"{stores}|{skus}".encode("utf-8")).hexdigest()[:16]
 
 
+def _client_cache_prefix(owner: str) -> str:
+    return f"daily-replenishment-operation:v4:{_snapshot_owner_key(owner)}:"
+
+
 def _attach_client_cache_meta(
     meta: dict[str, Any],
     path: Path | None,
@@ -1331,7 +1351,7 @@ def _attach_client_cache_meta(
         return meta
     scope_hash = _access_scope_key(access)
     owner = owner or (_parameter_owner() if has_request_context() else user_name)
-    prefix = f"daily-replenishment-operation:v4:{_snapshot_owner_key(owner)}:"
+    prefix = _client_cache_prefix(owner)
     meta["client_cache_prefix"] = prefix
     meta["client_cache_key"] = f"{prefix}{path.stat().st_mtime_ns}:{scope_hash}"
     return meta
@@ -1351,30 +1371,33 @@ def replenishment_sidebar():
 def page():
     # Shared portal/favorite links choose a department default. Explicit platform
     # switches and embedded views must keep the platform the user selected.
+    started = perf_counter()
     if (request.args.get('embedded') != '1' and request.args.get('platform') != 'amazon'
             and default_replenishment_platform(permission_manager) == 'tiktok'):
         response = redirect(url_for('daily_replenishment_tiktok.page'))
         response.headers['Cache-Control'] = 'private, no-store'
+        response.headers["Server-Timing"] = f"platform;dur={(perf_counter() - started) * 1000:.1f}"
         return response
+    routed = perf_counter()
     user_name = _current_user_name()
-    _, access = scoped_query_executor(user_name)
-    stores = set(access["read_stores"])
-    snapshot_path, is_shared = _resolve_snapshot_for_user(user_name, access=access)
-    snapshot_meta = _snapshot_payload(snapshot_path, user_name=user_name)
-    snapshot_meta["download_available"] = snapshot_path is not None
-    _attach_client_cache_meta(snapshot_meta, snapshot_path, user_name, access)
+    # Only the toolbar needs store rights. Leave SKU lookup, synchronization
+    # and any personal rebuild to /data, even on a browser cache hit.
+    access = get_store_permissions(user_name)
+    test_stores = _test_stores() if access["can_write"] else []
+    authorized = perf_counter()
     response = current_app.make_response(
         render_template(
             "运营部/daily_replenishment_operation.html",
-            snapshot=snapshot_meta,
-            # Keep the first response small; the browser loads the scoped snapshot
-            # asynchronously from /data instead of parsing thousands of embedded rows.
+            snapshot={"pending": True, "client_cache_prefix": _client_cache_prefix(_parameter_owner())},
             initial_data=None,
-            operator_stores=sorted(stores),
-            test_stores=_test_stores() if access["can_write"] else [],
+            operator_stores=sorted(access["read_stores"]),
+            test_stores=test_stores,
             can_write=bool(access["can_write"]),
             platform_workspace=request.args.get("embedded") != "1",
         )
+    )
+    response.headers["Server-Timing"] = (
+        f"platform;dur={(routed - started) * 1000:.1f}, stores;dur={(authorized - routed) * 1000:.1f}"
     )
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
@@ -1495,12 +1518,16 @@ def sellfox_quantity_version():
 @daily_replenishment_operation_bp.get("/api/ai/daily-replenishment-operation/data")
 @require_permission(PERMISSION_NAME)
 def data():
+    started = perf_counter()
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     stores = set(access["read_stores"])
-    snapshot, is_shared = _resolve_snapshot_for_user(user_name, access=access)
+    authorized = perf_counter()
+    snapshot, _ = _resolve_snapshot_for_user(user_name, access=access)
+    timing = (f"scope;dur={(authorized - started) * 1000:.1f}, "
+              f"snapshot;dur={(perf_counter() - authorized) * 1000:.1f}")
     if snapshot is None:
-        return jsonify({"success": False, "message": "今日的智能补货中心-亚马逊快照尚未生成"}), 404
+        return jsonify({"success": False, "message": "今日的智能补货中心-亚马逊快照尚未生成"}), 404, {"Server-Timing": timing}
     snapshot_meta = _snapshot_payload(snapshot, user_name=user_name)
     snapshot_meta["download_available"] = True
     _attach_client_cache_meta(snapshot_meta, snapshot, user_name, access)
@@ -1510,15 +1537,27 @@ def data():
     selected_sheet = request.args.get("sheet")
     if selected_sheet and selected_sheet not in SNAPSHOT_SHEET_ORDER:
         return jsonify(success=False, message="未知工作表"), 400
-    # Authorization is freshly queried above on every initial and lazy request.
+    # Honor the browser's cached main sheet only after rechecking the account,
+    # current store/SKU scope and the synchronized personal snapshot version.
+    initial = not selected_sheet and request.args.get("view") == "initial"
+    cache_key = snapshot_meta.get("client_cache_key") if initial else None
+    if cache_key and not request.if_none_match.star_tag and request.if_none_match.contains_weak(cache_key):
+        response = current_app.response_class(status=304)
+        response.set_etag(cache_key, weak=True)
+        response.headers["Server-Timing"] = timing
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
     source = load_snapshot_cached(snapshot, copy_payload=False)
-    wanted = {selected_sheet} if selected_sheet else ({base.SHEET_NAME} if request.args.get("view") == "initial" else None)
-    payload = _scope_snapshot_payload(source, access, sheet_names=wanted)
+    wanted = {selected_sheet} if selected_sheet else ({base.SHEET_NAME} if initial else None)
+    payload = _scope_snapshot_payload(source, access, sheet_names=wanted, share_cells=True)
     if selected_sheet and selected_sheet not in payload["sheets"]:
         return jsonify(success=False, message="当前快照不包含此工作表"), 404
     payload["available_sheets"] = [name for name in SNAPSHOT_SHEET_ORDER if name in source.get("sheets", {})]
     payload.update(success=True, stores=sorted(stores), snapshot=snapshot_meta)
     response = jsonify(payload)
+    if cache_key:
+        response.set_etag(cache_key, weak=True)
+    response.headers["Server-Timing"] = timing
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

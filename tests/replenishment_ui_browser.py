@@ -47,13 +47,14 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.writes = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
 
-    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None, data_override=None, lazy_sheets=False, hold_charts=False, test_stores=None):
+    def open_page(self, platform='tiktok', writable=True, empty=False, purchase_targets=None, data_override=None, lazy_sheets=False, hold_charts=False, test_stores=None, pending=False):
         data = data_override or fixture()
         initial_data = {**data, 'sheets': {'日常补货': data['sheets']['日常补货']}} if lazy_sheets else data
         env = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=select_autoescape())
         env.globals['url_for'] = lambda endpoint, **kwargs: '/static/' + kwargs['filename'] if endpoint == 'static' else '/api/' + endpoint
         template = {'tiktok': '内容生产工厂/daily_replenishment_tiktok.html', 'walmart': '运营部/walmart_workspace.html'}.get(platform, '运营部/daily_replenishment_operation.html')
-        html = env.get_template(template).render(snapshot=data['snapshot'], can_write=writable, operator_stores=['1', '2'], initial_data=None if empty else initial_data,
+        snapshot = {'pending': True, 'client_cache_prefix': data['snapshot']['client_cache_prefix']} if pending else data['snapshot']
+        html = env.get_template(template).render(snapshot=snapshot, can_write=writable, operator_stores=['1', '2'], initial_data=None if empty or pending else initial_data,
             test_stores=test_stores or [], shipping_p90_reference=REFERENCE, purchase_targets=purchase_targets or {}, platform_name='沃尔玛' if platform == 'walmart' else None,
             purchase_defaults={'trigger_d': 30, 'target_d': 45, 'd_min_daily_sales': 5, 'min_order_gap': 50})
 
@@ -122,6 +123,36 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.page.goto('http://replenishment.test/', wait_until='commit' if hold_charts else 'load')
         if not empty:
             expect(self.page.locator('#grid tbody tr[data-index]').first).to_be_visible()
+
+    def test_amazon_validates_browser_cache_before_showing_rows_and_recovers_from_corruption(self):
+        data = fixture()
+        prefix = 'daily-replenishment-operation:v4:fixture:'
+        key = prefix + '123456:0123456789abcdef'
+        data['snapshot'].update(client_cache_prefix=prefix, client_cache_key=key)
+        requests = []
+        self.page.on('request', lambda request: requests.append(request.url))
+        self.open_page('amazon', data_override=data, pending=True)
+        page = self.page
+        self.assertFalse(any(url.endswith('.operation_parameters') for url in requests))
+        self.assertFalse(any('echarts.min.js' in url for url in requests))
+        self.assertLess(next(i for i, url in enumerate(requests) if '.data?view=initial' in url),
+                        next(i for i, url in enumerate(requests) if 'amazon-wordmark.png' in url))
+        pending = []
+        endpoint = '**/api/daily_replenishment_operation.data?view=initial'
+        page.route(endpoint, lambda route: pending.append(route), times=1)
+        with page.expect_request(endpoint):
+            page.reload(wait_until='domcontentloaded')
+        expect(page.locator('#grid')).to_contain_text('正在读取今日补货数据')
+        expect(page.locator('#grid tr[data-index]')).to_have_count(0)
+        self.assertEqual(f'W/"{key}"', pending[0].request.headers['if-none-match'])
+        pending[0].fulfill(status=304)
+        expect(page.locator('#grid tr[data-index]').first).to_contain_text('TK-001')
+        page.evaluate("key => localStorage.setItem(key, '{')", key)
+        data['sheets']['日常补货']['rows'][0][3] = 'NEW-SKU'
+        page.route(endpoint, lambda route: route.fulfill(status=304), times=1)
+        page.reload()
+        expect(page.locator('#grid tr[data-index]').first).to_contain_text('NEW-SKU')
+        self.assertEqual([], self.errors)
 
     def test_amazon_card_switch_and_parameters(self):
         self.open_page(platform="amazon", test_stores=["1", "2"])
@@ -321,7 +352,7 @@ class ReplenishmentBrowserTests(unittest.TestCase):
     def test_amazon_rapid_reopen_keeps_newer_store_permissions(self):
         self.open_page("amazon")
         page = self.page
-        expect(page.locator("#paramsSave")).to_be_enabled()
+        expect(page.locator("#paramsSave")).to_be_disabled()
         endpoint = "**/api/daily_replenishment_operation.operation_parameters"
         pending = []
         page.route(endpoint, lambda route: pending.append(route), times=1)

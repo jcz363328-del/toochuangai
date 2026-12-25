@@ -218,7 +218,8 @@ class OperationParametersTests(unittest.TestCase):
             session["feishu_user_name"] = "周俊成"
         with patch.object(app_module, "_get_feishu_user_access_token", return_value="fixture"), \
                 patch.object(notices, "account", return_value=("ou_login", "ou_msg")), \
-                patch.object(operation, "get_store_permissions", return_value={"write_stores":{"12","2","4","5"}}), \
+                patch.object(operation, "get_store_permissions", return_value={
+                    "read_stores": {"12","2","4","5"}, "write_stores": {"12","2","4","5"}, "can_write": True}), \
                 patch.object(review, "assignments", return_value={"12":{"运营甲"}, "2":{"运营乙"},
                              "3":{"只读店"}, "4":{"甲","乙"}, "5":set()}):
             html = client.get(page).get_data(as_text=True)
@@ -387,7 +388,7 @@ class OperationParametersTests(unittest.TestCase):
             self.assertEqual(200, default)
             self.assertEqual(400, custom)
 
-    def test_embedded_page_recalculates_legacy_shared_context(self):
+    def test_embedded_page_defers_legacy_shared_recalculation_to_initial_data(self):
         dataset = build_sample_dataset()
         dataset["rows"] = [make_row(store="12", available=60, daily=10)]
         context = empty_context()
@@ -401,6 +402,11 @@ class OperationParametersTests(unittest.TestCase):
             original = shared.read_bytes()
         with patch.object(base, "sf_db", side_effect=AssertionError("Unexpected database query")):
             response = self.client.get("/ai/daily-replenishment-operation?embedded=1")
+            with app_module.app.app_context():
+                self.assertFalse(operation._parameter_snapshot_path("dev_PARAM_A").exists())
+            data = self.client.get("/api/ai/daily-replenishment-operation/data?view=initial")
+            self.assertEqual(200, data.status_code)
+            self.assertEqual(200, data.get_json()["sheets"][base.SHEET_NAME]["rows"][0][13])
         self.assertEqual(200, response.status_code)
         self.assertIn("/api/ai/daily-replenishment-operation/refresh", response.get_data(as_text=True))
         with app_module.app.app_context():

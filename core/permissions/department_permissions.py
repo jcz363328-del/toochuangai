@@ -1541,11 +1541,13 @@ class FeishuPermissionManager:
             unique.append(one)
         return unique
 
-    def _is_department_under_roots(self, department_id, root_ids, max_depth=16):
-        """判断部门是否属于指定根部门树（包含根本身）。"""
+    def _department_matches_root_name(self, department_id, root_name, max_depth=16):
+        """在同一次父级遍历中匹配根部门 ID 和名称，避免未命中时重复请求飞书。"""
         dep_id = str(department_id or '').strip()
-        if not dep_id or not root_ids:
+        target = str(root_name or '').strip()
+        if not dep_id or not target:
             return False
+        root_ids = self._get_department_root_ids(target)
         if dep_id in root_ids:
             return True
         visited = set()
@@ -1560,43 +1562,12 @@ class FeishuPermissionManager:
                 info = self.get_department_info(current) or {}
             except Exception:
                 info = {}
-            parent_ids = self._extract_parent_department_ids(info)
-            for pid in parent_ids:
-                if pid in root_ids:
-                    return True
-                if pid and pid not in visited:
-                    queue.append(pid)
-            depth += 1
-        return False
-
-    def _department_matches_root_name(self, department_id, root_name, max_depth=16):
-        """判断部门是否属于指定根部门树，支持按根名称追溯父级。"""
-        dep_id = str(department_id or '').strip()
-        target = str(root_name or '').strip()
-        if not dep_id or not target:
-            return False
-        root_ids = self._get_department_root_ids(target)
-        if root_ids and self._is_department_under_roots(dep_id, root_ids, max_depth=max_depth):
-            return True
-        visited = set()
-        queue = [dep_id]
-        depth = 0
-        while queue and depth < max_depth:
-            current = queue.pop(0)
-            if current in visited:
-                continue
-            visited.add(current)
-            mapped_name = str(DEPARTMENT_ID_MAPPING.get(current) or '').strip()
-            if mapped_name == target:
-                return True
-            try:
-                info = self.get_department_info(current) or {}
-            except Exception:
-                info = {}
             info_name = str(info.get('name') or '').strip()
             if info_name == target:
                 return True
             for pid in self._extract_parent_department_ids(info):
+                if pid in root_ids:
+                    return True
                 if pid and pid not in visited:
                     queue.append(pid)
             depth += 1

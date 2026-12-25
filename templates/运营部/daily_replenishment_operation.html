@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-{{ platform_name|default("亚马逊") }} - 图创AI系统</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261221-column-drag') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261225-initial-load') }}">
 </head>
 <body>
 {% set active_platform = "walmart" if platform_name == "沃尔玛" else "amazon" %}
@@ -46,12 +46,12 @@
     <section class="pagehead">
         <div class="head-main">
             <div class="head-meta">
-                <span class="meta-chip {% if snapshot.available %}accent{% else %}danger{% endif %}" id="metaStatus">
-                    {% if snapshot.available %}数据已载入{% else %}今日尚未生成{% endif %}
+                <span class="meta-chip {% if snapshot.pending %}plain{% elif snapshot.available %}accent{% else %}danger{% endif %}" id="metaStatus" role="status">
+                    {% if snapshot.pending %}正在加载{% elif snapshot.available %}数据已载入{% else %}今日尚未生成{% endif %}
                 </span>
                 <span class="meta-chip" id="metaSnapshot">
                     <svg class="ic sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/></svg>
-                    {% if snapshot.available %}快照 {{ snapshot.modified_at }}{% else %}暂无快照{% endif %}
+                    {% if snapshot.pending %}快照 —{% elif snapshot.available %}快照 {{ snapshot.modified_at }}{% else %}暂无快照{% endif %}
                 </span>
                 <span class="meta-chip" id="metaSales">
                     <svg class="ic sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16l5-5 3 3 6-7"/><path d="M4 20h16"/></svg>
@@ -147,7 +147,9 @@
                 </div>
                 {% endif %}
                 <div class="tablewrap" id="wrap">
-                    <table class="grid" id="grid"></table>
+                    <table class="grid" id="grid">
+                        {% if snapshot.pending %}<tbody><tr><td><div class="empty" role="status">正在读取今日补货数据…</div></td></tr></tbody>{% endif %}
+                    </table>
                 </div>
 
                 <div class="ws-foot">
@@ -397,9 +399,6 @@
     </footer>
 </dialog>
 
-<script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}" defer fetchpriority="low"
-        onload="window.dispatchEvent(new Event('replenishment:charts-ready'))"
-        onerror="document.documentElement.dataset.chartLoadFailed='true';window.dispatchEvent(new Event('replenishment:charts-ready'))"></script>
 <script>
 {% block workspace_config %}
 const CONF = {
@@ -977,6 +976,21 @@ const CONF = {
     const salesChartInstances = new Map();
     let salesChartObserver = null;
     let drawerSalesChart = null;
+    let chartsRequested = false;
+
+    function loadCharts() {
+        if (chartsRequested || window.echarts) return;
+        chartsRequested = true;
+        const script = document.createElement("script");
+        script.src = {{ url_for('static', filename='vendor/echarts/echarts.min.js')|tojson }};
+        const ready = () => window.dispatchEvent(new Event("replenishment:charts-ready"));
+        script.onload = ready;
+        script.onerror = () => {
+            document.documentElement.dataset.chartLoadFailed = "true";
+            ready();
+        };
+        document.head.append(script);
+    }
 
     function disposeSalesCharts() {
         if (salesChartObserver) salesChartObserver.disconnect();
@@ -1071,6 +1085,8 @@ const CONF = {
     function salesSparkline(row, rowIndex) {
         const sku = String(cellOf(row, "SKU") || "");
         const data = trendCache.get(sku);
+        if (!data && !state.sheets["近15天销量"] && state.availableSheets.includes("近15天销量"))
+            return '<span class="spark-missing">走势加载中…</span>';
         if (!data) return '<span class="spark-missing">请刷新快照</span>';
         return `<div class="sales-spark" data-tone="${trendTone(rowIndex)}" data-sku="${esc(sku)}" tabindex="0" role="img" aria-label="${esc(sku)} 近15天销量走势，最新 ${fmtInt(data.days[14].qty)} 件。悬停或用方向键查看逐日销量"></div>`;
     }
@@ -1089,14 +1105,15 @@ const CONF = {
         const skuCol = columns.indexOf("SKU");
         const measure = document.createElement("canvas").getContext("2d");
         measure.font = "700 13px Inter, Microsoft YaHei, sans-serif";
-        const skuWidth = Math.max(86, Math.min(200, Math.ceil(Math.max(0, ...computeRows().slice(0, state.limit).map(({row}) => measure.measureText(String(row[skuCol] || "")).width))) + 24));
+        const visibleRows = state.rows.slice(0, state.limit);
+        const skuWidth = Math.max(86, Math.min(200, Math.ceil(Math.max(0, ...visibleRows.map(({row}) => measure.measureText(String(row[skuCol] || "")).width))) + 24));
         const cols = visible.map(i => {
             const name = i === -2 ? "状态" : i === -1 ? "近15天销量走势" : String(columns[i]);
             measure.font = "650 12px Inter, Microsoft YaHei, sans-serif";
             const headerWidth = Math.ceil(measure.measureText(name).width) + 84;
             const baseWidth = i === -2 ? 310 : i === -1 ? 188
                 : state.active === MAIN_SHEET && String(columns[i]) === "SKU" ? skuWidth : pxOf(String(columns[i]));
-            const siteWidth = name === "站点" ? Math.min(300, Math.max(110, ...computeRows().slice(0, state.limit).map(({row}) => Math.ceil(measure.measureText(String(row[i] || "")).width) + 28))) : 0;
+            const siteWidth = name === "站点" ? Math.min(300, Math.max(110, ...visibleRows.map(({row}) => Math.ceil(measure.measureText(String(row[i] || "")).width) + 28))) : 0;
             const w = Math.max(baseWidth, headerWidth, siteWidth);
             totalPx += w;
             return `<col${i >= 0 ? ` data-i="${i}"` : ""} style="width:${w}px">`;
@@ -1476,8 +1493,8 @@ const CONF = {
     }
 
     function renderTable() {
-        renderHead();
         state.rows = computeRows();
+        renderHead();
         renderBody();
         updateCounts();
         requestAnimationFrame(syncPins);
@@ -2101,19 +2118,30 @@ const CONF = {
         }
     }
 
-    function readLocalCache() {
-        const key = (CONF.snapshot || {}).client_cache_key;
+    // The page supplies only an account prefix. Ask the server to validate the
+    // candidate key before reading any stored rows into the workspace.
+    function cachedSnapshotKey() {
+        const prefix = CONF.snapshot?.client_cache_prefix;
+        if (!prefix) return null;
+        try {
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key?.startsWith(prefix) && /^\d+:[a-f0-9]{16}$/.test(key.slice(prefix.length))) return key;
+            }
+        } catch (_) { /* Private browsing may disable storage. */ }
+        return null;
+    }
+
+    function readLocalCache(key = CONF.snapshot?.client_cache_key) {
         if (!key) return null;
         try {
             const raw = localStorage.getItem(key);
             const entry = raw ? JSON.parse(raw) : null;
-            if (entry?.day === cacheDay()) return entry.data;
+            if (entry?.day === cacheDay() && entry.data?.snapshot?.client_cache_key === key &&
+                Array.isArray(entry.data.sheets?.[MAIN_SHEET]?.rows)) return entry.data;
             localStorage.removeItem(key);
-            return null;
-        } catch (err) {
-            localStorage.removeItem(key);
-            return null;
-        }
+        } catch (_) { /* A damaged or inaccessible entry is a cache miss. */ }
+        return null;
     }
 
     function resetQuantityTracking(data) {
@@ -2181,7 +2209,8 @@ const CONF = {
         state.generation = g;
         seedTrendCache(data);
         const snap = data.snapshot || {};
-        const stores = (data.stores && data.stores.length ? data.stores : CONF.stores) || [];
+        CONF.snapshot = snap;
+        const stores = data.stores ?? CONF.stores ?? [];
 
         if (g.sales_end) el.metaSales.innerHTML = `${icon("trend", "sm")}${trialNotice && g.recent_days ? "近 " + esc(g.recent_days) + " 天" : ""}销量截止 ${esc(g.sales_end)}`;
         if (snap.modified_at) el.metaSnapshot.innerHTML = `${icon("clock", "sm")}快照 ${esc(String(snap.modified_at).slice(5, 16))}`;
@@ -2197,14 +2226,27 @@ const CONF = {
         window.dispatchEvent(new Event("replenishment:data-ready"));
         if (persist) saveLocalCache(data);
         // Draw the main sheet before fetching optional chart data.
+        if (state.availableSheets.includes("近15天销量")) loadCharts();
         if (!state.sheets["近15天销量"] && state.availableSheets.includes("近15天销量")) {
             const epoch = snapshotEpoch;
             setTimeout(() => {
                 if (epoch !== snapshotEpoch) return;
                 void ensureSheet("近15天销量").then(() => {
-                    if (epoch === snapshotEpoch && state.active === MAIN_SHEET) renderBody();
+                    if (epoch === snapshotEpoch && state.active === MAIN_SHEET) {
+                        // Keep focus and edits in the other cells when sales arrive.
+                        disposeSalesCharts();
+                        el.grid.querySelectorAll("tbody tr[data-index] .spark-cell").forEach(cell => {
+                            const index = Number(cell.closest("tr").dataset.index);
+                            cell.innerHTML = salesSparkline(state.sheets[MAIN_SHEET].rows[index], index);
+                        });
+                        mountSalesCharts();
+                    }
                     if (epoch === snapshotEpoch && state.seaView) renderSeaRecommendations();
-                }).catch(() => {});
+                }).catch(() => {
+                    if (epoch === snapshotEpoch) {
+                        el.grid.querySelectorAll(".spark-missing").forEach(node => { node.textContent = "走势加载失败"; });
+                    }
+                });
             }, 100);
         }
     }
@@ -2237,20 +2279,32 @@ const CONF = {
         toast(message, "warn");
     }
 
-    async function load(attempt = 0) {
+    async function load(attempt = 0, cacheKey = null) {
         let r, d;
+        const epoch = snapshotEpoch;
         try {
             const url = new URL(CONF.dataUrl, location.href);
             url.searchParams.set("view", "initial");
-            r = await fetch(url, { cache: CONF.previewOnly ? "no-cache" : "no-store" });
+            const headers = cacheKey ? {"If-None-Match": `W/"${cacheKey}"`} : {};
+            r = await fetch(url, { headers, cache: CONF.previewOnly ? "no-cache" : "no-store" });
+            if (epoch !== snapshotEpoch) return;
+            if (r.status === 304 && cacheKey) {
+                const cached = readLocalCache(cacheKey);
+                if (!cached) return load(attempt);
+                apply(cached, false);
+                return;
+            }
             d = await r.json();
         } catch (err) {
+            if (epoch !== snapshotEpoch) return;
             if (attempt < 1) { await sleep(1000); return load(attempt + 1); }
             showLoadError(err);
             return;
         }
+        if (epoch !== snapshotEpoch) return;
         if (r.status === 404) {
             setStatus("今日尚未生成", "warn");
+            el.metaSnapshot.textContent = "暂无快照";
             renderEmpty("今日的智能补货快照尚未生成",
                 CONF.canWrite ? "点击右上角“生成”，后台会生成 7 个工作表" : "当前为只读权限，请联系有写权限的运营生成",
                 CONF.canWrite ? "生成" : "");
@@ -2611,6 +2665,7 @@ const CONF = {
     async function openPurchasePlanDialog() {
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成采购计划", "warn"); return; }
         if (state.purchaseSubmitting) { toast("采购计划仍在创建中，请等待赛狐回执", "warn"); return; }
+        parametersReady ??= restoreOperationParameters();
         await parametersReady;
         if (!savedOperationParameters) { toast("未能读取采购店铺，请重新打开运营参数后重试", "warn"); return; }
         const stores = effectivePurchaseStores();
@@ -3373,7 +3428,7 @@ const CONF = {
         saveLocalCache({success:true, sheets:state.sheets, available_sheets:state.availableSheets, generation:state.generation, snapshot:result.snapshot});
     }
     async function restoreOperationParameters() {
-        // 首屏读取和连续打开弹窗可能重叠，只接受最新一次的权限和勾选结果。
+        // 连续打开弹窗时只接受最新一次的权限和勾选结果。
         parametersRequest?.abort();
         const controller = new AbortController();
         parametersRequest = controller;
@@ -3623,7 +3678,7 @@ const CONF = {
                 state.quick = "order";
                 state.search = saved.search || "";
                 el.search.value = state.search;
-                renderAll();
+                if (state.sheets[MAIN_SHEET]) renderAll();
             }
             preferencesReady = true;
             if (movedWhileLoading) schedulePreferencesSave();
@@ -3639,7 +3694,6 @@ const CONF = {
         const chart = document.querySelector("[data-trend] .trend-large[data-sku]");
         if (chart) void loadTrend(chart.dataset.sku);
     });
-    parametersReady = CONF.parametersUrl ? restoreOperationParameters() : null;
     const cached = readLocalCache();
     if (cached && cached.sheets) {
         cached.message = "已从本机缓存直接加载";
@@ -3647,9 +3701,24 @@ const CONF = {
     } else if (CONF.initialData && CONF.initialData.success) {
         apply(CONF.initialData);
     } else {
-        await load();
+        await load(0, cachedSnapshotKey());
     }
-    await Promise.all([parametersReady, CONF.preferencesUrl ? restorePreferences() : null]);
+    // The platform links work with text alone while their large logos download.
+    function loadPlatformLogos() {
+        for (const placeholder of document.querySelectorAll("[data-platform-logo]")) {
+            const logo = new Image();
+            logo.className = placeholder.className;
+            logo.alt = "";
+            logo.decoding = "async";
+            logo.fetchPriority = "low";
+            logo.onload = () => placeholder.replaceWith(logo);
+            logo.src = placeholder.dataset.platformLogo;
+        }
+    }
+    if (chartsRequested && !window.echarts && !document.documentElement.dataset.chartLoadFailed)
+        window.addEventListener("replenishment:charts-ready", loadPlatformLogos, {once: true});
+    else loadPlatformLogos();
+    if (CONF.preferencesUrl) await restorePreferences();
     if (CONF.sellfoxVersionUrl) {
         window.addEventListener("focus", checkSyncedQuantities);
         document.addEventListener("visibilitychange", checkSyncedQuantities);

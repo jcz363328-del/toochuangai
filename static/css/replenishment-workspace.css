@@ -2147,6 +2147,8 @@ html:has(.workspace-platform-bar) { overflow-x: hidden; }
     cursor: progress;
 }
 .replenishment-platform-switch img { display: block; width: 24px; height: 24px; object-fit: contain; }
+.replenishment-platform-switch [data-platform-logo] { display: grid; place-items: center; width: 24px; height: 24px; }
+.replenishment-platform-switch [data-platform-logo]:not(.switch-logo-amazon) { background: #ebe8df; border-radius: 6px; }
 .replenishment-platform-switch .switch-logo-amazon { width: 62px; height: 22px; transform: translateY(1px); }
 
 .tab[aria-expanded="false"] + .sidebar-status { display: none; }

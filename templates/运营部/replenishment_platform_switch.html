@@ -6,7 +6,11 @@
         ('walmart', 'walmart_replenishment.page', 'walmart-spark-transparent.png', 'Walmart')
     ] %}
     <a href="{{ url_for(endpoint, platform='amazon') if key == 'amazon' else url_for(endpoint) }}" aria-label="{{ label }}"{% if key == active_platform %} aria-current="page"{% endif %}>
+        {% if snapshot is defined and snapshot.pending %}
+        <b class="switch-logo-{{ key }}" data-platform-logo="{{ url_for('static', filename='branding/' ~ logo) }}" aria-hidden="true">{{ label if key == 'amazon' else label[0] }}</b>
+        {% else %}
         <img class="switch-logo-{{ key }}" src="{{ url_for('static', filename='branding/' ~ logo) }}" alt="" decoding="async" fetchpriority="low">
+        {% endif %}
         {% if key != 'amazon' %}<span>{{ label }}</span>{% endif %}
     </a>
     {% endfor %}

@@ -220,6 +220,40 @@ class SharedRefreshTests(unittest.TestCase):
         self.assertEqual(['1'], [r[1] for r in first['sheets'][op.base.SHEET_NAME]['rows']])
         self.assertEqual(['2'], [r[1] for r in second['sheets'][op.base.SHEET_NAME]['rows']])
 
+    def test_initial_cache_rechecks_scope_owner_revision_and_synced_quantities(self):
+        self.refresh()
+        initial = {'view': 'initial'}
+        response = self.read('account-B', query_string=initial)
+        headers = {'If-None-Match': response.headers['ETag']}
+        self.assertEqual((response.get_json()['snapshot']['client_cache_key'], True), response.get_etag())
+        with patch.object(op, '_scope_snapshot_payload', side_effect=AssertionError('No row copy on a hit')):
+            hit = self.read('account-B', query_string=initial, headers=headers)
+            self.assertEqual(304, hit.status_code)
+            self.assertEqual(b'', hit.get_data())
+            self.assertTrue(hit.cache_control.no_store)
+        self.assertEqual(200, self.read('account-A', query_string=initial, headers=headers).status_code)
+        self.assertEqual(200, self.read('account-B', query_string={'sheet': '每日库存'}, headers=headers).status_code)
+        changed = self.read('account-B', '2', query_string=initial, headers=headers)
+        self.assertEqual(['2'], [r[1] for r in changed.get_json()['sheets'][op.base.SHEET_NAME]['rows']])
+        self.refresh()
+        refreshed = self.read('account-B', '2', query_string=initial, headers={'If-None-Match': changed.headers['ETag']})
+        self.assertEqual(200, refreshed.status_code)
+        with self.app.app_context(), op._parameter_db() as db:
+            db.execute("INSERT INTO sellfox_quantities(day,sku,quantity) VALUES (?,?,?)",
+                       (date.today().isoformat(), 'SKU-B', 851))
+        synced = self.read('account-B', '2', query_string=initial, headers={'If-None-Match': refreshed.headers['ETag']})
+        self.assertEqual(851, synced.get_json()['sheets'][op.base.SHEET_NAME]['rows'][0][13])
+
+    def test_personal_recalculation_never_edits_shared_cached_rows_or_comments(self):
+        self.refresh()
+        with self.app.app_context():
+            shared = op.load_snapshot_cached(op.get_shared_today_snapshot(), copy_payload=False)
+            before = copy.deepcopy(shared)
+            op._operation_parameters(owner='account-B', values=dict(op.OPERATION_PARAMETER_DEFAULTS, target_a=120))
+        personal = self.read('account-B').get_json()
+        self.assertEqual(600, personal['sheets'][op.base.SHEET_NAME]['rows'][0][13])
+        self.assertEqual(before, shared)
+
     def test_parameter_save_reuses_shared_inputs_without_changing_other_accounts(self):
         self.refresh()
         before = self.read('account-A').get_json()
