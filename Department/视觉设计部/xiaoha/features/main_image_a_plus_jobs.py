@@ -141,6 +141,7 @@ def run_main_image_a_plus_mobile_adaptation_job(
     get_main_image_a_plus_mobile_layout_for_source,
     get_main_image_a_plus_mobile_reference_inputs,
     get_uploaded_input_dimensions,
+    image_bytes_to_data_url,
     load_image_bytes_from_url,
     prepare_main_image_a_plus_reference_input,
     rank_main_image_a_plus_quality_review,
@@ -152,10 +153,15 @@ def run_main_image_a_plus_mobile_adaptation_job(
     job_id = str(job_context.get("job_id") or "")
     source_image = str(job_context.get("main_image_a_plus_desktop_source") or "").strip()
     if not source_image:
-        raise RuntimeError("请先生成一张电脑端 A+ 成品，再进行手机端适配。")
+        raise RuntimeError("请先选择需要适配的原图。")
+    from .mobile_adaptation import composition_rules, place_transparent_subject, validate_count
+    from .amazon_a_plus_psd import select_closest_aspect_ratio
+    count = job_context.get("mobile_screen_count")
+    if count is not None:
+        validate_count(count)
 
     if job_id:
-        set_task_progress(job_id, 12, "正在读取电脑端 A+ 成品")
+        set_task_progress(job_id, 12, "正在读取原图")
     source_bytes, source_mime_type = load_image_bytes_from_url(source_image)
     source_input = {
         "data": source_bytes,
@@ -163,18 +169,30 @@ def run_main_image_a_plus_mobile_adaptation_job(
         "type": source_mime_type,
     }
     source_size = get_uploaded_input_dimensions(source_input)
-    target_layout = get_main_image_a_plus_mobile_layout_for_source(source_size)
+    target_layout = get_main_image_a_plus_mobile_layout_for_source(source_size, screen_count=count)
     target_width, target_height = target_layout["target_size"]
-    request_aspect_ratio = select_main_image_a_plus_safe_aspect_ratio((target_width, target_height))
+    request_aspect_ratio = (select_closest_aspect_ratio if count else select_main_image_a_plus_safe_aspect_ratio)(
+        (target_width, target_height)
+    )
     source_reference = prepare_main_image_a_plus_reference_input(
         source_input
     )
-    mobile_layout_references = get_main_image_a_plus_mobile_reference_inputs()
+    mobile_layout_references = [] if count else get_main_image_a_plus_mobile_reference_inputs()
     reference_pair_count = len(mobile_layout_references) // 2
     generation_inputs = [source_reference, *mobile_layout_references]
     if job_id:
-        set_task_progress(job_id, 20, "正在建立电脑端元素清单")
+        set_task_progress(job_id, 20, "正在核对原图中的主体、文字和图文组合")
     source_elements = analyze_main_image_a_plus_mobile_element_inventory(source_reference)
+    if count:
+        cutout = place_transparent_subject(source_bytes, target_layout["target_size"], source_elements)
+        if cutout:
+            return {
+                "images": [image_bytes_to_data_url(cutout, "image/png")],
+                "text": "", "channel": "透明主体等比排版", "mobile_screen_count": count,
+                "target_size": target_layout["target_size"], "section_heights": target_layout["section_heights"],
+                "section_count": count, "section_height": 450, "mobile_adaptation_source": source_image,
+                "main_image_a_plus_mode": MAIN_IMAGE_A_PLUS_MODE_MOBILE_ADAPT,
+            }
     element_inventory = format_main_image_a_plus_mobile_element_inventory(source_elements)
     safe_margin_instruction = build_main_image_a_plus_mobile_safe_margin_instruction(
         source_elements,
@@ -184,7 +202,13 @@ def run_main_image_a_plus_mobile_adaptation_job(
         set_task_progress(
             job_id,
             36,
-            f"正在参考 {reference_pair_count} 组样本重排为 {target_layout['mobile_screen_count']} 屏手机版",
+            f"正在重排为 {target_layout['mobile_screen_count']} 屏手机版",
+        )
+    if count:
+        safe_margin_instruction += composition_rules(count, request_aspect_ratio)
+        safe_margin_instruction += (
+            f"成品内的文字和标志距左右边缘至少 {target_layout['text_margin_x']}px，"
+            f"距上下边缘至少 {target_layout['text_margin_y']}px，避免密集小字。"
         )
     base_generation_prompt = build_main_image_a_plus_mobile_adaptation_prompt(
         element_inventory,
@@ -300,13 +324,13 @@ def run_main_image_a_plus_mobile_adaptation_job(
         "text": (
             ""
         ),
-        "channel": "Images API 原生 4K · 手机端排版适配",
+        "channel": "Images API · 手机端排版适配",
         "mobile_adaptation_source": source_image,
         "requested_aspect_ratios": (request_aspect_ratio,),
         "target_size": (target_width, target_height),
-        "section_count": 1,
-        "section_heights": (target_height,),
-        "section_height": target_height,
+        "section_count": count or 1,
+        "section_heights": target_layout["section_heights"] if count else (target_height,),
+        "section_height": target_height // (count or 1),
         "main_image_a_plus_layout_key": target_layout["key"],
         "main_image_a_plus_layout_label": target_layout["label"],
         "main_image_a_plus_mode": MAIN_IMAGE_A_PLUS_MODE_MOBILE_ADAPT,

@@ -126,6 +126,9 @@ def review_main_image_a_plus_candidate(
             f"{strict_visual_note}"
             + (
                 f"手机端应形成 {mobile_screen_count} 个约 600×450 的清晰阅读屏，并与电脑端逐项对照 critical 元素数量、出现次数、文字原文和阅读顺序；"
+                "原图可以是任意照片或设计稿。仅允许调整元素位置、等比大小和换行，核查原图中的图文对应关系、主体身份、数量和细节。"
+                "单屏采用横向 4:3 构图。多屏按最终成品高度等分，检查各屏交界处是否切断人物面部、商品、文字或同组图文，发现问题记入 layout_issues。"
+                "原图没有广告元素或文字时，保持简洁原貌，不要因未添加标题、卖点或装饰扣分。"
                 "missing_elements 只填写清单中 retention_priority=critical 的缺失项，flexible_background 的合理裁切不能判缺失。"
                 "不得把桌面版直接缩窄或机械竖排；横向复合模块应像批准样本一样按语义拆解重排，同时保留 Before/After、双眼型和步骤图等天然内容组。"
                 "最终适配必须是一张从顶部到底部连续设计的完整长图。只要出现横向接缝、逐屏风格变化、重复小画面、画中画边框、两侧补片、虚化边、模糊带、毛玻璃、纯色边框、镜像或拉伸像素，"
@@ -290,7 +293,7 @@ def review_main_image_a_plus_candidate(
             critical_issues.extend(review["missing_elements"])
             critical_issues.extend(review["duplicated_elements"])
             critical_issues.extend(review["text_mismatches"])
-        if strict_visual_quality:
+        if strict_visual_quality or (is_mobile and layout.get("explicit_mobile_size")):
             critical_issues.extend(review["layout_issues"])
         quality_dimensions = [composition_score, depth_score]
         if is_mobile:

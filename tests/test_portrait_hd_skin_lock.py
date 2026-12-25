@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import io
 import inspect
 import unittest
@@ -107,12 +108,12 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         self.assertNotIn("supports_jimeng_generation", render_source)
         self.assertNotIn("输入 Agent 的生图要求", render_source)
 
-    def test_jimeng_upscale_submits_official_8k_scale_fifty_request_and_polls_result(self) -> None:
+    def test_jimeng_upscale_submits_8k_minimum_detail_request_and_polls_result(self) -> None:
         source = self.make_image_input((640, 960))
 
         with (
             patch.object(site, "get_jimeng_public_upload_base_url", return_value=""),
-            patch.object(site, "prepare_jimeng_hd_input_base64", return_value="encoded-image"),
+            patch.object(site, "load_image_bytes_from_url", return_value=(source["data"], "image/png")) as download,
             patch.object(site, "_JIMENG_TASK_LOCK") as task_lock,
             patch.object(
                 site,
@@ -128,13 +129,19 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         submit.assert_called_once()
         action, body = submit.call_args.args[:2]
         self.assertEqual(action, site.JIMENG_SUBMIT_ACTION)
+        encoded, = body["binary_data_base64"]
+        with Image.open(io.BytesIO(base64.b64decode(encoded))) as uploaded:
+            self.assertEqual(uploaded.size, (640, 960))
+            self.assertEqual(uploaded.getpixel((30, 10)), (80, 120, 160))
+        download.assert_called_once_with("https://example.com/8k.png")
+        self.assertTrue(result["images"][0].startswith("data:image/png;base64,"))
         self.assertEqual(
             body,
             {
                 "req_key": "jimeng_i2i_seed3_tilesr_cvtob",
-                "binary_data_base64": ["encoded-image"],
+                "binary_data_base64": [encoded],
                 "resolution": "8k",
-                "scale": 50,
+                "scale": 0,
             },
         )
         poll.assert_called_once_with("jimeng_i2i_seed3_tilesr_cvtob", "task-8k", timeout=120)
@@ -151,10 +158,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
                 "save_uploaded_inputs_for_jimeng",
                 return_value=["https://img.example.com/source.png"],
             ),
-            patch.object(
-                site,
-                "prepare_jimeng_hd_input_base64",
-            ) as prepare_base64,
+            patch.object(site, "load_image_bytes_from_url", return_value=(source["data"], "image/png")),
             patch.object(
                 site,
                 "jimeng_signed_post",
@@ -170,11 +174,11 @@ class PortraitHdSkinLockTests(unittest.TestCase):
             {
                 "req_key": "jimeng_i2i_seed3_tilesr_cvtob",
                 "resolution": "8k",
-                "scale": 50,
+                "scale": 0,
                 "image_urls": ["https://img.example.com/source.png"],
             },
         )
-        prepare_base64.assert_not_called()
+        self.assertNotIn("binary_data_base64", body)
 
     def test_jimeng_poll_keeps_slot_during_transient_query_failure(self) -> None:
         with (
@@ -298,7 +302,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         portrait_hd.assert_not_called()
         self.assertEqual(result["images"], ["https://example.com/8k.png"])
 
-    def test_batch_and_single_jobs_preserve_nano_original_pixels_and_bytes(self) -> None:
+    def test_batch_and_single_jobs_keep_resolution_but_use_original_colors(self) -> None:
         sources = [self.make_image_input((32, 48)), self.make_image_input((40, 20))]
         outputs = [self.make_image_input((128, 192)), self.make_image_input((160, 80))]
         original_urls = [site.uploaded_input_to_data_url(image) for image in outputs]
@@ -327,7 +331,12 @@ class PortraitHdSkinLockTests(unittest.TestCase):
                 self.assertEqual(call.kwargs["model"], site.NANO_BANANA_MODEL)
                 self.assertEqual(len(call.kwargs["uploaded_files"]), 1)
                 self.assertIn(site.PORTRAIT_HD_SKIN_LOCK_RULES, call.kwargs["prompt"])
-            self.assertEqual(result["images"], original_urls if batch else original_urls[:1])
+            for url in result["images"]:
+                self.assertTrue(url.startswith("data:image/png;base64,"))
+                with Image.open(io.BytesIO(site.load_image_bytes_from_url(url)[0])) as image:
+                    self.assertEqual(image.getpixel((0, 0)), (80, 120, 160))
+            if batch:
+                self.assertTrue(all(url.startswith("data:image/png;base64,") for url in result["source_images"]))
             expected = [(128, 192), (160, 80)] if batch else [(128, 192)]
             self.assertEqual([self.read_result_size(image) for image in result["images"]], expected)
 
@@ -352,7 +361,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         self.assertIn("像素宽度和像素高度必须分别与第1张原图完全一致", prompt)
         self.assertIn("完整保留原图上下左右四边", prompt)
 
-    def test_hd_result_is_restored_to_source_size_without_letterbox_borders(self) -> None:
+    def test_hd_result_does_not_crop_a_different_frame_into_the_source(self) -> None:
         source = self.make_image_input((10, 10))
         generated = Image.new("RGB", (30, 10), (20, 180, 20))
         for y in range(generated.height):
@@ -368,8 +377,8 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         restored_bytes, _mime_type = site.load_image_bytes_from_url(restored_url)
         with Image.open(io.BytesIO(restored_bytes)) as restored:
             self.assertEqual(restored.size, (10, 10))
-            self.assertGreater(restored.getpixel((0, 5))[1], restored.getpixel((0, 5))[0])
-            self.assertGreater(restored.getpixel((9, 5))[1], restored.getpixel((9, 5))[2])
+            self.assertEqual(restored.getpixel((0, 5)), (80, 120, 160))
+            self.assertEqual(restored.getpixel((9, 5)), (80, 120, 160))
 
     def test_hd_result_with_nearby_model_ratio_fills_every_output_edge(self) -> None:
         source = self.make_image_input((12, 20))
@@ -383,7 +392,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         with Image.open(io.BytesIO(restored_bytes)) as restored:
             self.assertEqual(restored.size, (12, 20))
             for point in ((0, 0), (11, 0), (0, 19), (11, 19)):
-                self.assertEqual(restored.getpixel(point), (40, 170, 220))
+                self.assertEqual(restored.getpixel(point), (80, 120, 160))
 
     def test_openrouter_hd_uses_source_ratio_and_returns_exact_source_size(self) -> None:
         source = self.make_image_input((137, 91))

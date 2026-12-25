@@ -24,10 +24,16 @@ def build_uploaded_input_from_image_url_raw(
 def build_portrait_hd_prompt(
     prompt,
     *,
+    output_size="",
+    padded=False,
     PORTRAIT_HD_COLOR_LOCK_RULES,
     PORTRAIT_HD_SKIN_LOCK_RULES,
 ) -> str:
     base_prompt = str(prompt or "").strip()
+    size_rule = (
+        f"保持第1张图完整构图与宽高比，以 {output_size} 输出，只提升清晰度。"
+        if output_size else "最终画布的像素宽度和像素高度必须分别与第1张原图完全一致，只提升清晰度。"
+    )
     rules = (
         f"最高优先级硬性规则：{PORTRAIT_HD_SKIN_LOCK_RULES}{PORTRAIT_HD_COLOR_LOCK_RULES}\n"
         "图片使用规则：\n"
@@ -37,9 +43,11 @@ def build_portrait_hd_prompt(
         "- 最终皮肤必须逐项保持第1张原图状态，不得磨皮、祛斑、去痣、去痘印、去细纹、提亮或调色。\n"
         "- 最终整张画面的色温、色调、白平衡和全部颜色关系必须逐项保持第1张原图状态，只能增加清晰度，禁止任何自动校色或风格化调色。\n"
         "- 最终结果必须仍然是第一张图片中的同一个人。\n"
-        "- 最终画布的像素宽度和像素高度必须分别与第1张原图完全一致，只提升清晰度。\n"
+        f"- {size_rule}\n"
         "- 禁止裁剪、扩图、补边、旋转、拉伸、改变宽高比或重新取景；必须完整保留原图上下左右四边的所有内容。"
     )
+    if padded:
+        rules += "\n- 输入图外缘的灰边用于定位，请保持灰边位置、宽度占比和图像边界，禁止填充或去除。"
     if base_prompt:
         return f"{base_prompt}\n\n{rules}"
     return rules
@@ -63,35 +71,36 @@ def finalize_portrait_hd_result(
     result,
     source_input,
     *,
-    get_uploaded_input_dimensions,
-    restore_portrait_hd_source_size,
+    get_uploaded_file_bytes,
+    load_image_bytes_from_url,
+    image_bytes_to_data_url,
+    preserve_native_resolution=False,
+    frame=None,
 ) -> dict[str, Any]:
-    processed_result = dict(result)
-    target_width, target_height = get_uploaded_input_dimensions(source_input)
-    processed_result["images"] = [
-        restore_portrait_hd_source_size(str(image_url), source_input)
-        for image_url in list(result.get("images") or [])
-    ]
-    processed_result["target_size"] = (target_width, target_height)
-    return processed_result
+    from .hd_fidelity import protect_result
+
+    source_data = get_uploaded_file_bytes(source_input)
+    processed = dict(result, images=[])
+    for url in result.get("images") or []:
+        data, _ = load_image_bytes_from_url(str(url))
+        png, size, fallback = protect_result(
+            source_data, data, preserve_native_resolution=preserve_native_resolution, frame=frame,
+        )
+        processed["images"].append(image_bytes_to_data_url(png, "image/png"))
+        processed["target_size"] = size
+        if fallback:
+            note = "模型返回的画幅或内容与原图错位，已改用原图等比处理和轻度锐化。"
+            processed["hd_notice"] = note
+            processed["text"] = "\n".join(filter(None, [processed.get("text"), note]))
+    return processed
 
 
-def get_portrait_hd_inputs(
-    uploaded_files,
-    *,
-    get_model_reference_files,
-) -> list[Any]:
+def get_portrait_hd_inputs(uploaded_files) -> list[Any]:
     normalized_files = list(uploaded_files or [])
     if not normalized_files:
         raise RuntimeError("高清失败：请先上传 1 张主图。")
-    portrait_inputs = [normalized_files[0]]
-    if len(normalized_files) >= 2:
-        portrait_inputs.append(normalized_files[1])
-        return portrait_inputs
-    reference_files = get_model_reference_files()
-    if reference_files:
-        portrait_inputs.append(reference_files[0])
-    return portrait_inputs
+    # A second reference must be explicitly supplied by the caller.
+    return normalized_files[:2]
 
 
 def get_latest_feature_result(feature_key) -> dict[str, Any] | None:

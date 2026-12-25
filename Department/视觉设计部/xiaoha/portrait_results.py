@@ -5,40 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 
-def restore_portrait_hd_source_size(
-    image_url,
-    source_input,
-    *,
-    Image,
-    ImageOps,
-    cover_image_to_canvas_without_distortion,
-    get_uploaded_input_dimensions,
-    image_bytes_to_data_url,
-    io,
-    load_image_bytes_from_url,
-) -> str:
-    """Return an exact source-sized HD frame without stretching or letterbox borders."""
-    target_width, target_height = get_uploaded_input_dimensions(source_input)
-    image_bytes, _mime_type = load_image_bytes_from_url(image_url)
-    try:
-        with Image.open(io.BytesIO(image_bytes)) as image:
-            converted = ImageOps.exif_transpose(image).convert("RGB")
-            if converted.size == (target_width, target_height):
-                return image_url
-            resized = cover_image_to_canvas_without_distortion(
-                converted,
-                target_width,
-                target_height,
-            )
-            output = io.BytesIO()
-            resized.save(output, format="PNG")
-        return image_bytes_to_data_url(output.getvalue(), "image/png")
-    except Exception as exc:
-        if isinstance(exc, RuntimeError) and str(exc).startswith("图片下载失败："):
-            raise
-        raise RuntimeError(f"高清结果尺寸恢复失败：{exc}") from exc
-
-
 def finalize_portrait_upscale_result(
     result,
     target_size,

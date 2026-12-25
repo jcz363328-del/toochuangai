@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import math
+import re
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -220,9 +221,19 @@ def run_job(api, context):
             raise ValueError("图层分离需要且仅支持 1 张原图。")
     else:
         prompt = compose_edit_prompt(mode, context.get("prompt"), marks, context.get("seedream_region_notes"))
-        if mode == "seedream_mark_edit" and marks:
-            raw = api.normalize_uploaded_input(files[0])["data"]
-            files = [files[0], annotated_input(raw, marks), *files[1:]]
+        if mode == "seedream_mark_edit":
+            count = len(files) - 1
+            for label in re.findall(r"参考图\s*(\d+)", prompt):
+                if not 1 <= int(label) <= count:
+                    raise ValueError(f"未接入参考图{label}，请检查图片连线和编辑要求中的编号。")
+            if marks:
+                raw = api.normalize_uploaded_input(files[0])["data"]
+                files = [files[0], annotated_input(raw, marks), *files[1:]]
+            if count:
+                # The editor numbers auxiliary images independently of the locator overlay.
+                offset = 2 if marks else 1
+                mapping = "、".join(f"参考图{i}对应图{i + offset}" for i in range(1, count + 1))
+                prompt = f"编辑要求中的原图对应图1，{mapping}。标记编号只表示编辑位置。\n" + prompt
     if len(files) > 10:
         raise ValueError("包含标记图在内，最多提交 10 张参考图。")
     result = api.call_ark_seedream_images_api(
@@ -294,6 +305,7 @@ def render_layer_materials(api, result, key):
                 pixels = layer.get("pixel_size")
                 dimensions = f"{pixels[0]} × {pixels[1]}" if isinstance(pixels, list) and len(pixels) == 2 else str(layer.get("size") or "—")
                 st.caption("原始尺寸：" + dimensions)
+                api.render_mobile_adaptation([str(path)], f"layer_{index}", feature_key=key)
                 st.download_button("下载该图层", data=lambda p=path: p.read_bytes(), file_name=path.name,
                                    key=f"{key}_material_download_{index}_{folder.name}", on_click="ignore")
                 if (folder / "layers.zip").is_file():

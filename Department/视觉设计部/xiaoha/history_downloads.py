@@ -128,6 +128,7 @@ def flatten_history_items(
                     "created_at": created_at,
                     "model": model_name,
                     "feature_name": feature_name,
+                    "feature_key": record.get("feature_key", ""),
                     "download_name": download_name,
                     "selection_id": selection_id,
                 }

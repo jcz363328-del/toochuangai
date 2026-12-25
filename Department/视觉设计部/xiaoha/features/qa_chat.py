@@ -355,6 +355,7 @@ def render_conversation(site, store, account, chat, default_model, ratio):
                                 component_key="qa_result_" + turn["id"], include_full_src=True,
                                 full_images=[site.normalize_history_image_source(p) for p in turn["images"]],
                             )
+                        site.render_mobile_adaptation(turn["images"], "qa_"+turn["id"], feature_key="ai_qa_image")
                         for i, source in enumerate(turn["images"]):
                             path = Path(source)
                             st.download_button(f"下载原图 {i + 1}", data=lambda p=path: p.read_bytes(),

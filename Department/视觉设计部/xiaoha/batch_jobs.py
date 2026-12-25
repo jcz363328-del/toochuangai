@@ -264,7 +264,7 @@ def process_batch_group(
             raise
     if job_context["output_mode"] == "image":
         target_size = job_context.get("target_size")
-        if target_size:
+        if target_size and feature_key not in {"hd_batch", JIMENG_HD_FEATURE_KEY}:
             batch_result["images"] = [
                 resize_image_to_exact_size(image_url, int(target_size[0]), int(target_size[1]))
                 for image_url in (batch_result.get("images") or [])
@@ -387,6 +387,7 @@ def process_batch_group(
     return {
         "group_index": group_index,
         "source_name": source_name,
+        "hd_notice": batch_result.get("hd_notice"),
         "images": list(batch_result.get("images") or []),
         "text": str(batch_result.get("text") or "").strip(),
         "outpaint_alignment": outpaint_alignment,

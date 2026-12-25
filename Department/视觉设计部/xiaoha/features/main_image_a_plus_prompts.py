@@ -342,6 +342,13 @@ def build_main_image_a_plus_mobile_adaptation_prompt(
         or max(round(target_height / MAIN_IMAGE_A_PLUS_MOBILE_SCREEN_HEIGHT), 1)
     )
     pair_count = max(int(reference_pair_count or 0), 0)
+    if resolved_layout.get("explicit_mobile_size"):
+        return (
+            "请按原图完整重排，输出一张连续的手机端成品。"
+            "以下清单用于逐项核对，禁止遗漏、替换、重复、改写或添加内容。"
+            "构图主次清楚，同组图文靠近，组间留白均衡，文字清晰。\n"
+            f"{element_inventory}\n{safe_margin_instruction}"
+        )
     reference_note = (
         f"输入图片共包含 1 张任务原稿和 {pair_count} 组版式参考对：第 1 张是本次待适配的电脑版 A+；"
         f"第 2 张起每两张为一组，顺序固定为电脑版示例、对应手机版示例，共 {pair_count} 组。"

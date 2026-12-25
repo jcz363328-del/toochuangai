@@ -130,6 +130,12 @@ def render_project_history(api):
                 except (OSError, ValueError, KeyError, TypeError):
                     st.caption("预览暂不可用，可打开项目查看图层。")
                 st.markdown(project["project_name"])
+                folder = Path(project["seedream_artifact_dir"])
+                layers = project["layers"]
+                api.render_mobile_adaptation(
+                    [lambda layers=layers, folder=folder: canvas.png_bytes(layers, canvas.load_document(folder, canvas.initial_document(layers)))],
+                    "history_"+project["project_id"], feature_key="seedream_layers",
+                )
                 st.caption(f"{len(project['layers'])} 个图层（含底图） · 更新于 {project['updated_at']}")
                 if st.button("打开项目", key="open_seedream_project_" + project["project_id"], use_container_width=True):
                     open_project(api, project["project_id"])

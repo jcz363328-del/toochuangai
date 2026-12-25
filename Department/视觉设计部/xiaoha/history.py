@@ -120,20 +120,18 @@ def render_history_gallery(
     columns_per_row,
     thumb_height,
     enable_a_plus_crop_downloads,
-    MAIN_IMAGE_A_PLUS_FEATURE_KEY,
     build_history_download_archive_bytes,
     build_history_download_public_url,
     datetime,
     get_history_columns_per_row,
     get_history_item_selection_key,
     html,
-    is_main_image_a_plus_mobile_canvas,
+    render_mobile_adaptation,
     partial,
     render_main_image_a_plus_crop_downloads,
     render_main_image_a_plus_text_editor,
     render_zoomable_image_gallery,
     st,
-    submit_main_image_a_plus_mobile_adaptation,
 ):
     if not items:
         return
@@ -213,6 +211,9 @@ def render_history_gallery(
                     embed_full_src=False,
                     native_fullscreen_context_menu=True,
                 )
+                original = download_source or str(item.get("original_image") or "").strip()
+                if original:
+                    render_mobile_adaptation([original], selection_keys[item_index], feature_key=item.get("feature_key", ""))
                 if enable_a_plus_crop_downloads and download_source:
                     render_main_image_a_plus_crop_downloads(
                         [download_source],
@@ -223,21 +224,6 @@ def render_history_gallery(
                         download_source,
                         key_prefix=f"{key_prefix}_text_edit_{row_start + column_index}",
                     )
-                    dimension_source = str(item.get("display_image") or download_source).strip()
-                    if not is_main_image_a_plus_mobile_canvas(dimension_source):
-                        mobile_adaptation_active = str(
-                            (st.session_state.background_jobs.get(MAIN_IMAGE_A_PLUS_FEATURE_KEY) or {}).get("status")
-                            or ""
-                        ).strip().lower() in {"queued", "running"}
-                        if st.button(
-                            "生成手机端适配版",
-                            key=f"{key_prefix}_mobile_{row_start + column_index}",
-                            type="primary",
-                            use_container_width=True,
-                            disabled=mobile_adaptation_active,
-                        ):
-                            submit_main_image_a_plus_mobile_adaptation(download_source)
-                            st.rerun()
 
     selected_items = [
         item

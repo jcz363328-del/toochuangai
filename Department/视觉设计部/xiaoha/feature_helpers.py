@@ -415,6 +415,8 @@ def store_completed_background_job_result(
         hero_results[feature_key] = frontend_result
         st.session_state.a_plus_first_screen_hero_results = hero_results
     account_name = str(frontend_result.get("history_account_name") or st.session_state.get("auth_username") or "admin")
+    # A mobile version has its own result slot, but belongs in the source tool's history.
+    feature_key = job_info.get("mobile_history_key") or feature_key
     history_records = list(frontend_result.get("history_records") or [])
     if history_records:
         store_local_history_records(account_name, feature_key, history_records)

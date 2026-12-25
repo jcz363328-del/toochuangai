@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from contextvars import ContextVar
+from hashlib import sha256
 from math import gcd
 from typing import Any
 
@@ -12,23 +13,57 @@ from PIL import Image, ImageChops, ImageFilter
 from ..generation_settings import media_image_parameters, seedream_size_for_canvas
 
 
-DEFAULT_PROMPT = "保留底稿尺寸和原有元素，把一个主卖点自然融入纸面留白。尽可能利用所有素材元素，保持整体协调、衔接自然。产品等比呈现，图文完整，避免裁断、遮挡或局部缺失，输出整图。"
+DEFAULT_PROMPT = "保留底稿尺寸和原有元素，在留白中自由组合参考图里的商品、细节和图文，延续首屏构图，形成一幅连续无分区的 A+ 长图。每个卖点只出现一次，图文准确对应，产品等比。"
+DISPLAY_ORDERS = ("产品参数 → 主要卖点", "主要卖点 → 产品参数", "按素材顺序")
 sending_fusion_prompt = ContextVar("sending_fusion_prompt", default=False)
 
 
-def build_fusion_prompt(user_override: str, extra_notes: str = "") -> str:
+def normalize_display_order(value: str | None) -> str:
+    if value is None:
+        return DISPLAY_ORDERS[0]
+    if not isinstance(value, str) or len(value) > 100 or len(value.splitlines()) > 1:
+        raise ValueError("卖点展示顺序请填写一行，最多 100 个字符。")
+    stages = {}
+    for part in re.split(r"→|➡\ufe0f?|[-=]?>|[、，,＞]", value):
+        label = part.strip()
+        if label:
+            stages.setdefault(label.casefold(), label)
+    return " → ".join(stages.values()) or DISPLAY_ORDERS[0]
+
+
+def build_fusion_prompt(user_override: str, extra_notes: str = "", *, display_order: str | None = None) -> str:
     """Use the same editing instructions for the workbench and the canvas."""
+    order = normalize_display_order(display_order)
+    placement = (
+        "按素材顺序从上到下引导视线，从第2张起依次读到首次出现的独立信息。同图内沿用原有阅读顺序。"
+        if order == "按素材顺序" else
+        f"从上到下的阅读顺序为「{order}」。同类信息按素材顺序阅读。缺少依据的类别直接跳过，不补写标题或占位。"
+    )
     return "\n".join(part for part in (
         DEFAULT_PROMPT,
-        "第1张是完整底稿，第2张起仅提供卖点素材。保留底稿原有的人物、商品、Logo、文字、边框和底部装饰，"
-        "不得移动、重绘或遮挡。只编辑没有这些元素的留白，延续原有配色、字体、光影与背景纹理。",
-        "围绕一个真实卖点，把商品细节和对应文案作为一组，在可用留白中居中排版。"
-        "留白较高时，放大商品细节，将图文上下分布到留白的下半部，让整组图文占可用留白高度约四分之三，"
-        "避免全挤在首屏下沿。"
-        "素材可以取舍，不整张拼贴，不重复或编造信息。",
-        "新增图文距有效底稿左右边缘各留至少 6% 的宽度。文字沿用素材原文，逐字核对首尾字母、数字和单位。"
-        "过长时换行或等比缩小，不能截字、截断产品或压住边框。",
+        "第1张是完整底稿。锁定原有人物、商品、Logo、文字、边框和底部装饰，不得移动、删除、重绘或遮挡。"
+        "仅在底稿留白内新增内容。第2张起均为卖点参考图，逐图按元素提取商品轮廓、局部细节、使用效果、参数和原文。"
+        "舍弃参考图的矩形画幅、原排版、底色和边框。不同参考图的元素可以自由组合，同一张图里的独立卖点也可分开布局。",
         extra_notes.strip(), user_override,
+        "先核对是否同款。每条卖点的产品部位或使用效果、原文、数值、单位及标注须在同一张主图中有明确对应关系。"
+        "同图多个卖点也要分别配对，标注紧邻所指部位。禁止跨图拼凑同一卖点、互换文案或混用不同款式。"
+        "舍弃看不清、相互矛盾或对应不明的信息。无文字时仅呈现可见细节，不推测参数、功效或认证。"
+        "补充要求和排序标签不能作为商品事实的依据。",
+        "对照底稿和全部素材按含义去重。底稿已有的卖点不再新增，同义表述、不同角度和参数与卖点中的重复信息只保留最清晰完整的一组。"
+        "同一事实不得换成标题、图标或角标再次出现。保留其余不同的有效信息。",
+        f"{placement}顺序只控制阅读先后，不按图号、类别或卖点划分版面。排序标签、图号和箭头不印在成品上。",
+        "从首屏与留白交界处沿用原有配色、光向和纹理向下自然延展，让所有新增元素共用同一片连续背景。"
+        "禁止直接拼贴主图、平铺缩略图或整块截图。不要新增分隔线、独立底板、边框、色块分栏、等高卡片或横向硬切。"
+        "仅保留自然接触阴影，不新增无关装饰、道具、光晕、炫光或粒子光效。",
+        "承接首屏主体朝向，等比放大最有表现力的商品细节作为焦点。主次元素大小错落，"
+        "让下一处细节伸入上一处轮廓旁的空隙，相邻元素可前后轻叠，避免遮挡文字、标注和关键部位。"
+        "顺着商品轮廓就近排入对应标题和说明，沿用底稿字体，参数名称、数值和单位紧邻对齐。"
+        "文字与所指细节可留约半行到一行的距离，按轮廓灵活收紧，避免逐行居中或机械左右交替。"
+        "长图下半部过空时优先放大有效细节，不靠拉大间距填满画面。空间不足先调整图文比例和换行，"
+        "仍放不下再按顺序保留完整卖点。无可靠新增内容就保留留白。",
+        "输出前通看整幅，若能看出某张参考图的边界、拼接缝或横贯画面的空带，调整新增元素的位置和背景衔接，保持主体与文字清晰。"
+        "逐条对照来源复核图文、顺序和重复项。文字沿用素材原文，核对首尾字母、数字和单位。"
+        "新增图文距有效底稿左右边缘各留至少 6% 的宽度，长文换行，避免截字、遮挡或元素缺失。",
     ) if part)
 
 
@@ -197,6 +232,24 @@ def _pad_template(base, ratio, max_edge):
     return canvas, (left, top, left + template.width, top + template.height)
 
 
+def _unique_inputs(files, get_uploaded_file_bytes):
+    """Keep the base separate and preserve the original numbering for user notes."""
+    if len(files) == 2:
+        return files, ""
+    unique = [files[0]]
+    sources = {}
+    mapping = []
+    for number, material in enumerate(files[1:], 1):
+        key = sha256(get_uploaded_file_bytes(material)).digest()
+        if key not in sources:
+            unique.append(material)
+            sources[key] = len(unique)
+        mapping.append(f"素材{number}对应图{sources[key]}")
+    if len(unique) == len(files):
+        return unique, ""
+    return unique, "\n重复素材已合并。补充要求中的素材编号仅按以下对应关系处理，" + "、".join(mapping) + "。"
+
+
 def run_first_screen_selling_points_job(
     job_context,
     *,
@@ -224,10 +277,15 @@ def run_first_screen_selling_points_job(
     settings = job_context.get("generation_settings") or {}
     model = str(settings.get("model") or job_context["model"])
     seedream = is_ark_seedream_model(model)
-    prompt = job_context.get("prompt") or build_fusion_prompt(
-        build_a_plus_first_screen_user_override(str(job_context.get("a_plus_first_screen_requirements") or ""))
-    )
-    prompt += f"\n第1张的有效底稿为 {size[0]}×{size[1]}。输出一张完整成品，保留四边，不在图中标注尺寸或坐标。"
+    prompt = job_context.get("prompt") or ""
+    if not prompt.startswith(DEFAULT_PROMPT + "\n"):
+        prompt = build_fusion_prompt(
+            build_a_plus_first_screen_user_override(str(prompt or job_context.get("a_plus_first_screen_requirements") or "")),
+            display_order=(job_context.get("feature") or {}).get("selling_point_order"),
+        )
+    files, mapping = _unique_inputs(files, get_uploaded_file_bytes)
+    prompt += mapping or "\n补充要求中的素材1对应输入图2，依此类推。"
+    prompt += f"\n第1张的有效底稿为 {size[0]}×{size[1]}。输出一张完整成品，保留四边。底稿尺寸和画布坐标不印在图中，商品尺寸按素材原文保留。"
     canvas_size, frame = size, None
     token = sending_fusion_prompt.set(True)
     try:

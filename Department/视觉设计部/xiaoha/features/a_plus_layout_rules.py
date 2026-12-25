@@ -31,21 +31,31 @@ def infer_main_image_a_plus_screen_count(
 def get_main_image_a_plus_mobile_layout_for_source(
     source_size,
     *,
+    screen_count=None,
     MAIN_IMAGE_A_PLUS_LAYOUTS,
     MAIN_IMAGE_A_PLUS_MOBILE_SCREEN_HEIGHT,
     get_main_image_a_plus_layout,
     infer_main_image_a_plus_screen_count,
 ) -> dict[str, Any]:
-    screen_count = infer_main_image_a_plus_screen_count(source_size)
+    explicit_size = screen_count is not None
+    if screen_count is None:
+        screen_count = infer_main_image_a_plus_screen_count(source_size)
+    else:
+        from .mobile_adaptation import validate_count
+        validate_count(screen_count)
     target_width = int(MAIN_IMAGE_A_PLUS_LAYOUTS["mobile_equal"]["target_size"][0])
     target_height = screen_count * MAIN_IMAGE_A_PLUS_MOBILE_SCREEN_HEIGHT
     layout = get_main_image_a_plus_layout("mobile_equal")
+    if explicit_size:
+        # The historical four-screen margin would consume 40% of a single landscape screen.
+        layout.update(text_margin_x=36, text_margin_y=min(90, round(target_height * 0.05)))
     layout.update(
         {
             "label": f"手机端｜{target_width}×{target_height}｜{screen_count} 屏自然重排",
             "target_size": (target_width, target_height),
             "section_heights": (MAIN_IMAGE_A_PLUS_MOBILE_SCREEN_HEIGHT,) * screen_count,
             "mobile_screen_count": screen_count,
+            "explicit_mobile_size": explicit_size,
             "source_size": tuple(max(int(value), 1) for value in source_size),
         }
     )

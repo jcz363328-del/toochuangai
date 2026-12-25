@@ -136,7 +136,7 @@ class SeedreamOfficialRoutingTests(unittest.TestCase):
             payload={'method':'seedream-5-5','image':data_url,'images':[data_url],'feature':'remove_eyelashes'}
             raw=json.dumps(payload).encode()
             handler=SimpleNamespace(headers={'Content-Length':str(len(raw))},rfile=io.BytesIO(raw),send_json=Mock())
-            with self.subTest(hd=hd),patch.object(site,'call_ark_seedream_images_api',return_value={'images':[data_url]}) as ark,patch.object(site,'finalize_portrait_hd_result',side_effect=lambda result,source:result),patch.object(site,'process_batch_group',return_value={'images':[data_url]}) as process,patch.object(site,'record_infinite_canvas_usage') as usage:
+            with self.subTest(hd=hd),patch.object(site,'call_ark_seedream_images_api',return_value={'images':[data_url]}) as ark,patch.object(site,'process_batch_group',return_value={'images':[data_url]}) as process,patch.object(site,'record_infinite_canvas_usage') as usage:
                 if hd:
                     site.JimengStaticRequestHandler.serve_infinite_canvas_model_hd(handler,query)
                     ark.assert_called_once()

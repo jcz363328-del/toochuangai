@@ -110,6 +110,19 @@ def png_bytes(layers, document):
     return output.getvalue()
 
 
+def element_png(layers, document, element_id):
+    item = next((entry for entry in document["layers"] if entry["id"] == element_id), None)
+    if item is None:
+        raise ValueError("请选择当前画布的图层。")
+    asset = next(layer for layer in layers if f"layer-{layer['z_index']}" == element_id)
+    size = tuple(max(1, round(item[key])) for key in ("width", "height"))
+    output = io.BytesIO()
+    with Image.open(asset["source"]) as source:
+        source.convert("RGBA").resize(size, Image.Resampling.LANCZOS).save(output, "PNG")
+    return {"name": asset.get("name") or element_id,
+            "url": "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")}
+
+
 def export_archive(layers, document):
     output = io.BytesIO()
     assets = []
@@ -162,6 +175,8 @@ def render_layer_canvas(api, result, key, *, header_container=None):
         st.download_button("导出图层 ZIP", data=lambda: export_archive(layers, load_document(folder, initial)),
                            file_name="layer-canvas.zip", mime="application/zip", key=key+"_canvas_zip_"+signature,
                            on_click="ignore")
+    api.render_mobile_adaptation([lambda: png_bytes(layers, load_document(folder, initial))],
+                                 "composite_"+signature, feature_key=key)
     editor = components.declare_component("seedream_layer_canvas", path=str(Path(__file__).with_name("seedream_layer_editor")))
     assets = []
     preview_edge = min(1200, int(math.sqrt(16000000 / len(layers))))
@@ -172,6 +187,7 @@ def render_layer_canvas(api, result, key, *, header_container=None):
                        "name": layer.get("name") or ("底图" if layer["z_index"] == 0 else f"图层 {layer['z_index']}"),
                        "image": preview_url(str(path), stat.st_mtime_ns, stat.st_size, preview_edge)})
     value = editor(signature=signature, document=document, original=initial, assets=assets,
+                   download=st.session_state.pop(saved_key+"_download", None),
                    waiting_css=WAITING_ANIMATION_CSS, waiting_html=build_waiting_animation_html(),
                    saved_token=st.session_state.get(saved_key), key=key+"_canvas_"+signature, default=None)
     if isinstance(value, dict) and value.get("signature") == signature and value.get("token") != st.session_state.get(saved_key):
@@ -180,6 +196,8 @@ def render_layer_canvas(api, result, key, *, header_container=None):
             if not isinstance(token, str) or not 1 <= len(token) <= 80:
                 raise ValueError("保存标识无效。")
             document = validate_document(value.get("document"), initial["layers"], (initial["width"], initial["height"]))
+            if "exportId" in value:
+                st.session_state[saved_key+"_download"] = element_png(layers, document, value["exportId"])
             save_document(folder, document)
             st.session_state[saved_key] = token
             st.rerun()

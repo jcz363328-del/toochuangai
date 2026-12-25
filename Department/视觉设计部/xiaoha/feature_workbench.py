@@ -6,6 +6,7 @@ from .waiting_animation import waiting_status
 
 from .action_dock import create_action_dock
 from .features.background_texture import BACKGROUND_TEXTURE_STYLES, BACKGROUND_TEXTURE_UPLOAD_KEY, apply_first_texture
+from .features.first_screen_selling_points import DISPLAY_ORDERS, normalize_display_order
 
 from types import SimpleNamespace
 from typing import Any
@@ -53,7 +54,6 @@ def render_openrouter_feature(
     MAIN_IMAGE_A_PLUS_MODE_FREE = runtime.MAIN_IMAGE_A_PLUS_MODE_FREE
     MAIN_IMAGE_A_PLUS_MODE_HERO_DESIGN = runtime.MAIN_IMAGE_A_PLUS_MODE_HERO_DESIGN
     MAIN_IMAGE_A_PLUS_MODE_LABELS = runtime.MAIN_IMAGE_A_PLUS_MODE_LABELS
-    MAIN_IMAGE_A_PLUS_MODE_MOBILE_ADAPT = runtime.MAIN_IMAGE_A_PLUS_MODE_MOBILE_ADAPT
     MAIN_IMAGE_A_PLUS_MODE_SINGLE_TEST = runtime.MAIN_IMAGE_A_PLUS_MODE_SINGLE_TEST
     MAIN_IMAGE_A_PLUS_MODE_TEMPLATE = runtime.MAIN_IMAGE_A_PLUS_MODE_TEMPLATE
     MAIN_IMAGE_A_PLUS_SINGLE_TEST_DEFAULT_PROMPT = runtime.MAIN_IMAGE_A_PLUS_SINGLE_TEST_DEFAULT_PROMPT
@@ -107,7 +107,6 @@ def render_openrouter_feature(
     hashlib = runtime.hashlib
     html = runtime.html
     is_jimeng_model = runtime.is_jimeng_model
-    is_main_image_a_plus_mobile_size = runtime.is_main_image_a_plus_mobile_size
     load_image_bytes_from_url = runtime.load_image_bytes_from_url
     load_upload_cache = runtime.load_upload_cache
     mimetypes = runtime.mimetypes
@@ -147,7 +146,6 @@ def render_openrouter_feature(
     st = runtime.st
     submit_feature_job = runtime.submit_feature_job
     submit_main_image_a_plus_manual_element_job = runtime.submit_main_image_a_plus_manual_element_job
-    submit_main_image_a_plus_mobile_adaptation = runtime.submit_main_image_a_plus_mobile_adaptation
     sync_main_image_a_plus_manual_element_job = runtime.sync_main_image_a_plus_manual_element_job
     uploaded_input_to_data_url = runtime.uploaded_input_to_data_url
 
@@ -257,7 +255,7 @@ def render_openrouter_feature(
         :is(.st-key-fusion_hero,.st-key-fusion_materials) [data-testid="stPopoverButton"] {background:#101b31!important;color:#dce2f8!important;border:1px solid #303958!important;border-radius:9px!important;}
         :is(.st-key-fusion_hero,.st-key-fusion_materials) [data-testid="stPopoverButton"] p {color:#dce2f8!important;}
         .st-key-fusion_settings {border-color:#303958!important;background:#0c1529;}
-        .st-key-fusion_settings textarea {min-height:clamp(220px,24vh,380px)!important;resize:vertical;background:#091325!important;color:#edf0ff!important;}
+        .st-key-fusion_settings textarea {min-height:clamp(120px,15vh,260px)!important;resize:vertical;background:#091325!important;color:#edf0ff!important;}
         .st-key-fusion_settings textarea::placeholder {color:#8996b3!important;opacity:1;}
         .st-key-fusion_settings [data-baseweb="textarea"] {border:1px solid #303958!important;border-radius:10px;background:#091325!important;}
         .st-key-fusion_settings [data-testid="stHorizontalBlock"] {align-items:end;}
@@ -338,10 +336,8 @@ def render_openrouter_feature(
         meta_items.append('<span class="meta-pill">单页独立 · 四页连续</span>')
         meta_items.append('<span class="meta-pill">原生分辨率重构 · 非拉伸裁切</span>')
     elif supports_a_plus_first_screen_selling_points:
-        meta_items.append('<span class="meta-pill">首屏 1464×600–1200 自适应</span>')
-        meta_items.append('<span class="meta-pill">A+ 总高度 2400 / 3000 / 3600</span>')
-        meta_items.append('<span class="meta-pill">最多 10 张 · 多主图卖点融合</span>')
-        meta_items.append('<span class="meta-pill">真实元素保留 · 卖点自动去重</span>')
+        meta_items.append('<span class="meta-pill">1 张底稿 · 1–9 张卖点素材</span>')
+        meta_items.append('<span class="meta-pill">按底稿尺寸输出</span>')
     elif supports_outpaint:
         meta_items.append('<span class="meta-pill">Nano Banana 3 / Seedream 5.5 可选</span>')
         meta_items.append('<span class="meta-pill">画布宽高最大可扩至原图 3 倍</span>')
@@ -349,12 +345,12 @@ def render_openrouter_feature(
         meta_items.append('<span class="meta-pill">整图一次生成 · 无矩形拼接</span>')
         meta_items.append('<span class="meta-pill">每张原图可选返回 1–4 张结果</span>')
     elif feature.get("key") == JIMENG_HD_FEATURE_KEY:
-        meta_items.append('<span class="meta-pill">即梦智能超清 · 原生 8K · scale 50</span>')
+        meta_items.append('<span class="meta-pill">即梦智能超清 · 8K · 最低细节生成强度</span>')
         meta_items.append(
             '<span class="meta-pill">全局串行队列 · 所有任务依次执行</span>'
         )
     elif feature.get("key") == "hd_batch":
-        meta_items.append('<span class="meta-pill">输出尺寸与原图完全一致 · 无补边 · 无拉伸</span>')
+        meta_items.append('<span class="meta-pill">原图比例和色彩 · 不裁切 · 不拉伸</span>')
     elif supports_background_texture:
         meta_items.append(f'<span class="meta-pill">最多 {BATCH_MULTI_IMAGE_MAX_FILES} 张 · 逐图设置</span>')
         meta_items.append(f'<span class="meta-pill">{len(BACKGROUND_TEXTURE_PRESETS)} 种质感 · 支持多选和自定义</span>')
@@ -367,7 +363,7 @@ def render_openrouter_feature(
     if supports_batch_multi_upload:
         meta_items.append(f'<span class="meta-pill">支持批量上传，最多 {BATCH_MULTI_IMAGE_MAX_FILES} 张</span>')
     if feature.get("key") == JIMENG_HD_FEATURE_KEY:
-        meta_items.append('<span class="meta-pill">保持原图比例、构图与内容</span>')
+        meta_items.append('<span class="meta-pill">保留原图比例、构图和色彩</span>')
     elif feature.get("key") == "hd_batch":
         meta_items.append('<span class="meta-pill">Nano Banana 3 · 仅使用原图 · 每张返回一张结果</span>')
     if supports_outpaint:
@@ -671,7 +667,7 @@ def render_openrouter_feature(
                 label_visibility="collapsed",
             )
         elif supports_a_plus_first_screen_selling_points:
-            st.caption("将底稿和卖点素材一起交给 AI，在无元素区域自然融合卖点，并要求保留已有内容、延续底稿风格。")
+            st.caption("请上传同款商品的主图，每张图中的文案和细节应清晰对应。AI 会合并重复卖点，跳过缺少依据的内容。")
             hero_upload_key = f"a_plus_first_screen_hero_uploader_{feature['key']}"
             selling_points_upload_key = f"a_plus_first_screen_selling_only_uploader_{feature['key']}"
             legacy_upload_key = f"a_plus_first_screen_selling_points_uploader_{feature['key']}"
@@ -694,9 +690,20 @@ def render_openrouter_feature(
                     "生成数量", min_value=FEATURE_OUTPUT_COUNT_MIN, max_value=FEATURE_OUTPUT_COUNT_MAX,
                     value=default_output_count, step=1, disabled=bool(fixed_output_count),
                     key=f"output_count_{feature['key']}", width=190))
+                order_input = st.selectbox(
+                    "卖点展示顺序（从上到下，可自定义）", DISPLAY_ORDERS, key=f"selling_point_order_{feature['key']}",
+                    accept_new_options=True, help="可直接输入自定义顺序并按回车确认，如“尺寸 → 材质 → 佩戴效果”。重复项只保留第一次。",
+                )
+                try:
+                    selling_point_order = normalize_display_order(order_input)
+                    if selling_point_order != order_input:
+                        st.caption(f"实际展示顺序为 {selling_point_order}")
+                except ValueError as exc:
+                    selling_point_order = None
+                    st.error(str(exc))
                 a_plus_first_screen_selling_points_prompt = st.text_area(
                     "补充要求（可选）", key=f"a_plus_first_screen_selling_points_prompt_{feature['key']}",
-                    placeholder="例如：把卖点融入底稿中间的米色空白区域，保留上方模特和四周边框，配色与底稿协调。", height=220,
+                    placeholder="例如，将尺寸标注放在对应的产品细节旁，沿用底稿的暖棕色。", height=120,
                 )
         elif supports_a_plus_reference_lab:
             main_image_a_plus_mode = MAIN_IMAGE_A_PLUS_MODE_FREE
@@ -1601,7 +1608,9 @@ def render_openrouter_feature(
                 ]
             for source_file in fallback_sources[: len(result_images)]:
                 try:
-                    source_images.append(uploaded_input_to_data_url(source_file))
+                    source_images.append(uploaded_input_to_data_url(
+                        source_file, hd_preview=feature["key"] in {"hd_batch", JIMENG_HD_FEATURE_KEY},
+                    ))
                 except Exception:
                     source_images.append("")
         result_captions = list(result.get("captions") or [])
@@ -1641,7 +1650,9 @@ def render_openrouter_feature(
                     ),
                 )
         with result_view_container:
-            if render_result_loading(feature["key"]):
+            loading = render_result_loading(feature["key"])
+            preview_index = None
+            if loading:
                 pass
             elif supports_image_smart_analysis:
                 render_image_smart_analysis_report(
@@ -1805,7 +1816,7 @@ def render_openrouter_feature(
                 if not result_images:
                     st.markdown(
                         '<div class="fusion-result-empty"><div>✦</div><strong>准备生成你的 A+ 长图</strong>'
-                        '<p>上传素材并填写要求后，点击下方生成</p></div>', unsafe_allow_html=True,
+                        '<p>上传底稿和素材，确认展示顺序后点击生成</p></div>', unsafe_allow_html=True,
                     )
                 else:
                     preview_index = st.selectbox(
@@ -1826,6 +1837,15 @@ def render_openrouter_feature(
                     show_title=False,
                     download_images=result_download_images,
                 )
+            if not loading:
+                originals = result_download_images
+                if preview_index is not None:
+                    originals = [result_download_images[preview_index]]
+                if supports_image_smart_analysis:
+                    board = (result.get("visual_analysis") or {}).get("board_image")
+                    originals = [board] if board else []
+                if originals:
+                    runtime.render_mobile_adaptation(originals, f"result_{preview_index}", feature_key=feature["key"])
             if supports_main_image_a_plus:
                 if supports_a_plus_reference_lab and result_images:
                     result_style_key = str(
@@ -1908,30 +1928,10 @@ def render_openrouter_feature(
                         str(result_download_images[0]),
                         key_prefix=f"current_main_image_a_plus_text_edit_{crop_result_id}",
                     )
-                result_target_size = tuple(int(value) for value in (result.get("target_size") or ()))
-                is_mobile_result = (
-                    str(result.get("main_image_a_plus_mode") or "").strip()
-                    == MAIN_IMAGE_A_PLUS_MODE_MOBILE_ADAPT
-                    or is_main_image_a_plus_mobile_size(result_target_size)
-                )
-                mobile_adaptation_active = str(job_info.get("status") or "").strip().lower() in {
-                    "queued",
-                    "running",
-                }
-                if not is_mobile_result and feature["key"] == MAIN_IMAGE_A_PLUS_FEATURE_KEY:
-                    if st.button(
-                        "生成手机端适配版",
-                        key=f"adapt_main_image_a_plus_mobile_{crop_result_id}",
-                        type="primary",
-                        use_container_width=True,
-                        disabled=mobile_adaptation_active,
-                    ):
-                        submit_main_image_a_plus_mobile_adaptation(str(result_download_images[0]))
-                        st.rerun()
 
     if supports_a_plus_first_screen_selling_points:
         with shared_action_dock:
-            ready = bool(hero_source_files and selling_point_files)
+            ready = bool(hero_source_files and selling_point_files and selling_point_order)
             submitted = st.button(
                 process_button_label, key=f"process_{feature['key']}", type="primary",
                 use_container_width=True, disabled=not ready,
@@ -2162,7 +2162,7 @@ def render_openrouter_feature(
             st.session_state.feature_results.pop(feature["key"], None)
             if feature["key"] == JIMENG_HD_FEATURE_KEY:
                 extra_notes = (
-                    "使用即梦智能超清专用接口把每张原图增强为 8K，细节生成程度固定为 50。"
+                    "使用即梦智能超清专用接口的 8K 档，细节生成强度设为最低。"
                     "不调用生图模型，不需要提示词或高清参考图；每张原图只返回一张对应的超清结果。"
                 )
             elif feature["key"] == "hd_batch":
@@ -2170,9 +2170,7 @@ def render_openrouter_feature(
                     PORTRAIT_HD_SKIN_LOCK_RULES
                     + PORTRAIT_HD_COLOR_LOCK_RULES
                     + "第1张图必须作为唯一主体，不允许改变人物身份、五官比例、脸型、表情、发型和构图。"
-                    "保持当前第1张原图的完整构图与宽高比，使用原生 4K 高清输出，不要缩回上传图尺寸；禁止裁剪、扩图、补边、旋转、拉伸或重新取景，原图四边内容必须全部保留。"
-                    "如果存在第2张图，第2张图仍作为高清参考图，但只用于参考清晰度、分辨率和细节解析水平。"
-                    "严禁从第2张图借用或迁移肤色、肤质、毛孔状态、皮肤光泽、颗粒感、斑点、妆容、脸型、五官、眼睛、表情、发型、服饰、背景、色温、色调、白平衡、曝光、对比度、光线颜色、色彩风格或人物身份。"
+                    "保持当前原图的完整构图与宽高比，禁止裁剪、扩图、旋转、拉伸或重新取景，原图四边内容必须全部保留。"
                     "批量时上传几张主图，就只返回几张高清结果图；每张主图只允许对应1张结果图。"
                 )
             elif supports_outpaint:
@@ -2318,6 +2316,8 @@ def render_openrouter_feature(
                     part for part in (extra_notes.strip(), active_layout_skill_prompt) if part
                 )
             feature_for_request = dict(feature)
+            if supports_a_plus_first_screen_selling_points:
+                feature_for_request["selling_point_order"] = order_input
             if supports_remove_eyelashes:
                 feature_for_request["default_prompt"] = (
                     REMOVE_EYELASHES_PRESERVE_BASIC_PROMPT

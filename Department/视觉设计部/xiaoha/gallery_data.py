@@ -44,7 +44,9 @@ def build_main_image_a_plus_crop_archive(
                 if source_height % segment_height == 0
                 else 0
             )
-            if (
+            if preset_key == "mobile" and source_width == 600 and 1 <= exact_segment_count <= 7:
+                segment_count = exact_segment_count
+            elif (
                 MAIN_IMAGE_A_PLUS_MIN_MOBILE_SCREENS
                 <= exact_segment_count
                 <= MAIN_IMAGE_A_PLUS_MAX_MOBILE_SCREENS

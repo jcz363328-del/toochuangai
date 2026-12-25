@@ -11,12 +11,23 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 .view-tools {margin-left:auto}
 .toolbar .subtle {background:transparent;border-color:transparent;color:#aab9d2}
 .toolbar select {padding:6px 8px;min-width:74px}
-.workspace {display:grid;grid-template-columns:minmax(0,1fr) 246px}
-.stage-shell {position:relative;min-width:0}
+.workspace {position:relative;min-width:0;overflow:hidden}
+.floating {position:absolute;background:var(--panel,#101b2e);border:1px solid var(--border,#374764);border-radius:12px;box-shadow:0 5px 22px #0003;z-index:1}
+.floating[hidden],.properties[hidden] {display:none}
+#layer-list {left:8px;top:8px;display:flex;flex-direction:column;width:min(268px,100% - 16px);max-height:calc(100% - 16px);z-index:2}
+#layer-list[hidden] {display:none}
+#actions {width:max-content;max-width:calc(100% - 20px);padding:5px;max-height:calc(100% - 18px);overflow:auto}
+#actions.dragging {visibility:hidden;pointer-events:none}
+#actions.beside {width:196px}
+#actions.beside .actions-row,#actions.beside .property-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#actions.beside .properties {padding:8px 2px 2px}
+.actions-row {display:flex;flex-wrap:wrap;gap:2px;align-items:center;justify-content:center}
+.actions-row button {white-space:nowrap;background:transparent;border-color:transparent;padding:7px 8px}
+button[aria-expanded=true],.actions-row #export-one {background:var(--selected,#30274f);border-color:var(--border,#62499f)}
+.actions-row #export-one {font-weight:600}
 .layer-loading {position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#080f1de8;z-index:2}
 .layer-loading[hidden] {display:none}
 #stage {height:520px;overflow:auto;outline:none;touch-action:none;background:radial-gradient(#26324766 .7px,transparent .7px) 0 0/18px 18px,#080f1d}
-aside {border-left:1px solid #2c3952;display:flex;flex-direction:column;min-width:0;min-height:0;height:520px;background:#101b2e}
 .panel-title {padding:14px 14px 10px;font-size:13px;font-weight:600}
 .panel-title>div {display:flex;align-items:center;gap:8px}
 .count {display:inline-block;padding:1px 7px;border-radius:10px;background:#263047;color:#aab8d0;font-size:10px;font-weight:500}
@@ -30,11 +41,9 @@ aside {border-left:1px solid #2c3952;display:flex;flex-direction:column;min-widt
 .layer-select img {width:32px;height:32px;flex:none;object-fit:contain;background:repeating-conic-gradient(#d6d8e0 0% 25%,#fff 0% 50%) 0/10px 10px;border-radius:5px}
 .layer-select span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
 .icon {padding:3px;border:0;background:transparent;color:#a0afc8;font-size:11px;min-width:23px;min-height:28px}
-.order {display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:9px 12px;border-top:1px solid #26334a}
-.order button {font-size:11px;padding:6px 3px;background:#142037}
-.properties {padding:12px;border-top:1px solid #26334a}
+.properties {padding:10px;border-top:1px solid #26334a;margin-top:5px;width:100%;contain:inline-size}
 .properties strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:500;color:#bcc9de;margin-bottom:10px}
-.property-grid {display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.property-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .properties label {display:flex;gap:6px;align-items:center;min-width:0;color:#8b9dbb;font-size:11px}
 .properties input {width:100%;min-width:0;padding:6px 7px;background:#0b1527;color:#dfe7f5;font-variant-numeric:tabular-nums}
 .properties>span {display:block;color:#6e809d;font-size:10px;margin-top:8px}
@@ -45,30 +54,33 @@ aside {border-left:1px solid #2c3952;display:flex;flex-direction:column;min-widt
 body.canvas-host {color:var(--text);height:100vh;background:var(--panel)}
 .canvas-host .editor {height:100%;display:flex;flex-direction:column;border-color:var(--border);background:var(--panel)}
 .canvas-host .workspace {flex:1;min-height:0}
-.canvas-host #stage,.canvas-host aside {height:100%}
+.canvas-host #stage {height:100%}
 .canvas-host #stage {background:var(--background)}
-.canvas-host aside,.canvas-host .statusbar {background:var(--panel)}
+.canvas-host .statusbar {background:var(--panel)}
 .canvas-host button,.canvas-host input,.canvas-host select {background:var(--panel);border-color:var(--border);color:var(--text)}
 .canvas-host button:hover:not(:disabled),.canvas-host .layer-row:hover {background:var(--hover)}
 .canvas-host .layer-row.selected {background:var(--selected);border-color:var(--accent)}
-.canvas-host .toolbar,.canvas-host aside,.canvas-host .order,.canvas-host .properties,.canvas-host .statusbar {border-color:var(--border)}
+.canvas-host .toolbar,.canvas-host .properties,.canvas-host .statusbar {border-color:var(--border)}
 .canvas-host .toolbar .subtle,.canvas-host .panel-title small,.canvas-host .properties label,.canvas-host .properties>span,.canvas-host .statusbar,.canvas-host .statusbar>span {color:var(--muted)}
 .canvas-host .properties strong {color:var(--text)}
 .canvas-host .count {background:var(--hover);color:var(--muted)}
 .canvas-host .layer-loading {background:var(--panel)}
 .canvas-host .layer-select,.canvas-host .icon {background:transparent}
-@media(min-width:1300px) {#stage,aside {height:580px}}
+/* The parent canvas supplies controls and the image frame. Leave the handles unclipped. */
+body.node-view, .node-view .editor, .node-view #stage {background:transparent;border:0;border-radius:0}
+.node-view .toolbar, .node-view .statusbar, .node-view #layer-list, .node-view #actions {display:none}
+.node-view .workspace, .node-view .editor, .node-view #stage {height:100%}
+@media(min-width:1300px) {#stage {height:580px}}
 @media(max-width:760px) {
- .workspace {grid-template-columns:minmax(0,1fr) 195px}
- #stage,aside {height:460px}
+ #stage {height:460px}
  .toolbar {padding:7px;gap:3px}.toolbar button {padding:6px 7px;font-size:11px}
  .layer-select img {width:26px;height:26px}.layer-select {gap:6px}
- .properties,.order {padding:9px}.panel-title {padding:12px 10px 9px}
+ .properties {padding:9px}.panel-title {padding:12px 10px 9px}
  .statusbar>span {display:none}
 }
 @media(max-width:480px) {
- .workspace {grid-template-columns:minmax(0,1fr)}
- #stage {height:360px}aside {height:340px;border-left:0;border-top:1px solid #2c3952}
+ #stage {height:360px}
  .toolbar {flex-wrap:wrap}.view-tools {margin-left:auto}
- .properties .property-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+ .properties .property-grid {grid-template-columns:1fr 1fr}
+ .actions-row button {padding:6px}
 }

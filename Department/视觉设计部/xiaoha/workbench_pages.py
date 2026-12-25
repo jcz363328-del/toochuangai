@@ -18,6 +18,7 @@ def render_background_cutout_feature(
     prepare_uploaded_input,
     re,
     render_image_workbench_header,
+    render_mobile_adaptation,
     render_result_loading,
     render_result_preview,
     render_running_job_status,
@@ -112,6 +113,7 @@ def render_background_cutout_feature(
                 compress_preview=False,
                 include_full_src=True,
             )
+            render_mobile_adaptation(result["images"], "cutout", feature_key=feature_key)
         else:
             render_result_preview([], show_title=False)
         if str(job_info.get("status") or "").strip().lower() in {"queued", "running"}:
@@ -137,6 +139,7 @@ def render_a_plus_hero_style_reverse_feature(
     hero_style_reverse_nearest_aspect_ratio,
     optimize_hero_style_reverse_prompt,
     render_image_workbench_header,
+    render_mobile_adaptation,
     render_result_loading,
     render_result_preview,
     render_running_job_status,
@@ -377,6 +380,7 @@ def render_a_plus_hero_style_reverse_feature(
                     include_full_src=True,
                     compress_preview=False,
                 )
+                render_mobile_adaptation(batch_images, f"batch_{batch_index}", feature_key=feature_key)
             else:
                 render_result_preview([], show_title=False)
 
@@ -502,6 +506,7 @@ def render_infinite_canvas_feature(
     html,
     prepare_uploaded_input,
     render_history_records,
+    render_mobile_adaptation,
     render_multi_image_uploader,
     render_outpaint_extension_preview_card,
     render_result_loading,
@@ -775,7 +780,8 @@ def render_infinite_canvas_feature(
             result_images,
             list(result.get("history_records") or []),
         )
-        if render_result_loading(feature["key"]):
+        loading = render_result_loading(feature["key"])
+        if loading:
             pass
         elif result_images and result_captions:
             render_result_preview_with_captions(
@@ -818,6 +824,8 @@ def render_infinite_canvas_feature(
             st.caption("处理完成后，这里会自动切换成最终结果图。")
         else:
             render_result_preview(result_images, show_title=False)
+        if not loading and result_download_images:
+            render_mobile_adaptation(result_download_images, "canvas_result", feature_key=feature["key"])
 
     if str(job_info.get("status") or "").strip().lower() in {"queued", "running"}:
         render_running_job_status(feature["key"])

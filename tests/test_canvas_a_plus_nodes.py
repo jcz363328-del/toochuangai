@@ -22,13 +22,17 @@ class CanvasAPlusNodeTests(unittest.TestCase):
     def test_every_a_plus_node_reuses_its_job_and_preserves_input_order(self):
         for key in node_api.FEATURE_KEYS:
             feature = site.get_feature_by_key(key)
-            files = [{'name': str(i), 'data': b'test'} for i in range(2 if key == 'seedream_coordinate_edit' else max(1, feature['min_images']))]
+            files = [{'name': str(i), 'data': b'test', 'type': 'image/png'} for i in range(2 if key == 'seedream_coordinate_edit' else max(1, feature['min_images']))]
             with self.subTest(key=key), patch.object(site, 'run_feature_job', return_value={'images': ['one', 'two']}) as run, \
                  patch.object(site, 'get_uploaded_input_dimensions', return_value=(1464, 2400)), \
                  patch.object(site, 'analyze_hero_style_reverse_reference', return_value={'prompt': 'analyzed'}):
-                result = node_api.run_node(site, feature, files, 'design notes', 'tester', font_boxes=[[10, 20, 100, 200]] if key == 'seedream_coordinate_edit' else None)
+                result = node_api.run_node(site, feature, files, 'design notes', 'tester', font_boxes=[[10, 20, 100, 200]] if key == 'seedream_coordinate_edit' else None, mobile_screen_count=3)
                 context = run.call_args.args[0]
-                self.assertEqual(context['uploaded_files'], files)
+                if key == 'mobile_adaptation':
+                    self.assertEqual(site.decode_data_url(context['main_image_a_plus_desktop_source'])[0], files[0]['data'])
+                    self.assertEqual(context['target_size'], (600, 1350))
+                else:
+                    self.assertEqual(context['uploaded_files'], files)
                 self.assertEqual(context['account_name'], 'tester')
                 self.assertEqual(result['images'], ['one', 'two'])
                 self.assertEqual(context['max_output_images'], 1)
@@ -37,8 +41,20 @@ class CanvasAPlusNodeTests(unittest.TestCase):
                 if key == 'a_plus_hero_style_reverse':
                     self.assertEqual(context['prompt'], 'analyzed')
 
+    def test_retired_tools_rejected_before_canvas_generation(self):
+        query = 'auth_user=tester&auth_token=' + site.build_auth_token('tester')
+        for key in ('hero_free_fusion', 'main_image_a_plus', 'amazon_a_plus'):
+            with self.subTest(key=key), patch.object(site, 'run_feature_job') as run:
+                raw = json.dumps({'feature': key, 'images': ['data:image/png;base64,eA==']}).encode()
+                handler = SimpleNamespace(headers={'Content-Length': str(len(raw))}, rfile=io.BytesIO(raw), send_json=Mock())
+                site.JimengStaticRequestHandler.serve_infinite_canvas_image_feature(handler, query)
+                self.assertFalse(handler.send_json.call_args.args[0]['success'])
+                with self.assertRaisesRegex(ValueError, '不支持'):
+                    node_api.run_node(site, site.get_feature_by_key(key), [{}, {}], '', 'tester')
+                run.assert_not_called()
+
     def test_invalid_reference_counts_do_not_submit_billable_work(self):
-        for key, count in [('amazon_to_walmart_a_plus', 2), ('main_image_a_plus', 0),
+        for key, count in [('amazon_to_walmart_a_plus', 2), ('a_plus_reference_lab', 0),
                            ('poster_fusion', 1), ('poster_fusion', 5),
                            ('a_plus_style_model_replace', 1), ('a_plus_first_screen_selling_points', 1)]:
             with self.subTest(key=key), patch.object(site, 'run_feature_job') as run:
@@ -74,6 +90,14 @@ class CanvasAPlusNodeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '参考程度'):
                     node_api.run_node(site, site.get_feature_by_key('poster_fusion'), [{}, {}], '', 'tester', primary_reference_percent=percent)
                 run.assert_not_called()
+
+    def test_invalid_selling_point_order_is_rejected_before_generation(self):
+        feature = site.get_feature_by_key(site.A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY)
+        with patch.object(site, 'run_feature_job') as run:
+            with self.assertRaisesRegex(ValueError, '展示顺序'):
+                node_api.run_node(site, feature, [{}, {}], '', 'tester', selling_point_order=['参数'])
+            run.assert_not_called()
+        self.assertNotIn('selling_point_order', feature)
 
     def test_authenticated_handler_returns_every_output_image(self):
         payload = {'feature': 'amazon_to_walmart_a_plus', 'images': ['data:image/png;base64,eA==']}

@@ -64,7 +64,7 @@ free.render(api, site.get_feature_by_key(free.FEATURE_KEY))
 
     def test_batch(self):
         feature = site.get_feature_by_key(hero_free_fusion.FEATURE_KEY)
-        self.assertIn(feature["key"], dict(site.SIDE_MENU_FEATURE_GROUPS)["A+"])
+        self.assertNotIn(feature, site.get_visible_features())
         files = [upload((64, 64), c) for c in ("pink", "blue", "green")]
         with patch.object(site, "call_openrouter_images_api", side_effect=echo) as call:
             result = site.run_feature_job(dict(feature=feature, model=site.NANO_BANANA_MODEL,

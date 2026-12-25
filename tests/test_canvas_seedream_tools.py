@@ -104,6 +104,35 @@ class CanvasSeedreamToolsTests(unittest.TestCase):
         sent = provider.call_args.args[1]
         self.assertEqual(len(sent), 10)
         self.assertEqual([item['data'] for item in sent[2:]], [item['data'] for item in files[1:]])
+        self.assertIn('参考图1对应图3', provider.call_args.args[0])
+        self.assertIn('参考图8对应图10', provider.call_args.args[0])
+
+    def test_reference_labels_stay_stable_with_and_without_drawn_marks(self):
+        images = [site.image_bytes_to_data_url(png(color=color), 'image/png') for color in ('white', 'green', 'blue')]
+        for with_marks in (False, True):
+            with self.subTest(with_marks=with_marks), \
+                 patch.object(site, 'call_ark_seedream_images_api', return_value={'images': ['output']}) as provider, \
+                 patch.object(seedream_tools, 'persist_result', side_effect=lambda api, context, result: result), \
+                 patch.object(site, 'finalize_feature_job_result', side_effect=lambda c, r, j: r), \
+                 patch.object(site, 'load_image_bytes_from_url', return_value=(png(), 'image/png')):
+                settings = {'marks': [{'type': 'point', 'points': [[120, 150]]}],
+                            'regionNotes': {'0': '使用参考图2的花纹'}} if with_marks else {}
+                response = handle({'feature': 'seedream_mark_edit', 'images': images, 'prompt': '保留参考图1的颜色', 'seedream': settings})
+                self.assertTrue(response['success'])
+                prompt, files = provider.call_args.args
+                self.assertIn('参考图1对应图3、参考图2对应图4' if with_marks else '参考图1对应图2、参考图2对应图3', prompt)
+                self.assertIn('保留参考图1的颜色', prompt)
+                if with_marks:
+                    self.assertIn('使用参考图2的花纹', prompt)
+                self.assertEqual([image['data'] for image in files[-2:]], [png(color='green'), png(color='blue')])
+
+    def test_missing_numbered_reference_does_not_call_provider(self):
+        with patch.object(site, 'call_ark_seedream_images_api') as provider:
+            response = handle({'feature': 'seedream_mark_edit', 'images': [site.image_bytes_to_data_url(png(), 'image/png')],
+                               'prompt': '使用参考图1的花纹'})
+            self.assertFalse(response['success'])
+            self.assertIn('未接入参考图1', response['message'])
+            provider.assert_not_called()
 
     def test_default_layer_settings_and_fixed_model(self):
         with patch.object(site, 'run_feature_job', return_value={'images': ['result']}) as run:

@@ -278,7 +278,7 @@ OMNIAKEY_INPUT_MIN_BUDGET_BYTES = 48_000
 OMNIAKEY_MAX_INPUT_IMAGE_EDGE = 4096
 REMOVE_EYELASHES_IMAGE_RESOLUTION = "2K"
 REMOVE_EYELASHES_MAX_API_CONCURRENCY = 5
-# 批量高清与即梦超清共用专用接口，按服务商单并发串行处理。
+# 高清任务限制并发，避免多张大图同时解码。
 HD_BATCH_MAX_API_CONCURRENCY = 5
 HD_BATCH_TRANSIENT_MAX_ATTEMPTS = 3
 HD_BATCH_TRANSIENT_RETRY_DELAYS = (8, 20)
@@ -312,7 +312,8 @@ ARK_MAX_INPUT_IMAGE_BYTES = 29 * 1024 * 1024
 ARK_MAX_INPUT_IMAGE_EDGE = 6000
 ARK_MAX_INPUT_IMAGE_PIXELS = 36_000_000
 JIMENG_HD_API_RESOLUTION = "8k"
-JIMENG_HD_API_SCALE = 50
+# This controls synthesis of new details, independently of the 8K output setting.
+JIMENG_HD_API_SCALE = 0
 DB_IMAGE_DIR = Path(relocate_storage_path(r"D:\tuchuangai\视觉图片"))
 CUTOUT_OUTPUT_DIR = Path(relocate_storage_path(r"D:\tuchuangai\视觉图片"))
 DB_HISTORY_LIMIT = MAX_HISTORY_RECORDS
@@ -349,6 +350,7 @@ INFINITE_CANVAS_MODEL_HD_METHODS = {
 }
 INFINITE_CANVAS_IMAGE_FEATURE_MAX_REQUEST_BYTES = 80 * 1024 * 1024
 from Department.视觉设计部.xiaoha.canvas_a_plus import FEATURE_KEYS as CANVAS_A_PLUS_FEATURE_KEYS
+from Department.视觉设计部.xiaoha.features import mobile_adaptation
 
 INFINITE_CANVAS_IMAGE_FEATURE_KEYS = {
     *CANVAS_A_PLUS_FEATURE_KEYS,
@@ -821,6 +823,7 @@ def start_jimeng_static_server() -> dict[str, Any]:
 from Department.视觉设计部.xiaoha.features.seedream_tools import feature_definitions as seedream_feature_definitions
 
 FEATURES = [
+    mobile_adaptation.FEATURE,
     {
         "key": "prepress_check",
         "name": "印前检查",
@@ -915,31 +918,31 @@ FEATURES = [
     {
         "key": "hd_batch",
         "name": "模特图批量高清",
-        "summary": "Nano Banana 3 高清增强，保留生成原始分辨率",
+        "summary": "Nano Banana 3 高清增强，保留原图比例和色彩",
         "mode": "portrait_hd",
         "model": NANO_BANANA_MODEL,
         "output_mode": "image",
         "min_images": 1,
         "max_output_images": 1,
         "fixed_output_count": 1,
-        "description": "使用 Nano Banana 3 增强原图清晰度，保留人物、商品和背景内容；每张原图输出一张结果，保留模型生成结果的原始像素宽高。",
+        "description": "每张原图分别增强。以原图构图、肤色和商品颜色为准，按原图比例输出高清图。",
         "default_prompt": (
             "仅使用每张原图进行高清增强，保留原图内容、比例与边界。"
-            "使用 Nano Banana 3，不使用其他人物参考图；每张输出一张结果，保留模型生成结果的原始像素宽高。"
+            "只参考当前原图，不改变人物五官、肤色和商品颜色，每张输出一张结果。"
         )
     },
     {
         "key": JIMENG_HD_FEATURE_KEY,
         "name": "即梦超清",
-        "summary": "火山引擎即梦智能超清，直接输出 8K 高清结果",
+        "summary": "即梦 8K 超清，按原图比例和色彩增强细节",
         "mode": "jimeng_upscale",
         "model": JIMENG_HD_MODEL_NAME,
         "output_mode": "image",
         "min_images": 1,
         "max_output_images": 1,
-        "description": "调用即梦智能超清专用接口，将原图增强到 8K；保持原图内容、构图、比例与色彩，不重新生成或改写人物和商品。",
+        "description": "使用即梦智能超清的 8K 档，尽量减少新增细节。保留原图比例、四边内容、色彩和透明背景。",
         "default_prompt": (
-            "使用火山引擎即梦智能超清专用接口处理输入原图，固定 resolution=8k、scale=50。"
+            f"使用火山引擎即梦智能超清专用接口处理输入原图，resolution={JIMENG_HD_API_RESOLUTION}、scale={JIMENG_HD_API_SCALE}。"
             "这是超分辨率增强，不是图片生成或重绘任务；不得改变、替换、增删或改写原图中的人物、商品、文字、Logo、背景和任何内容。"
             "保持原图宽高比、构图、取景、颜色、光影及边界内容，只提升分辨率、清晰度和原有细节的可见度。"
         )
@@ -1216,7 +1219,7 @@ FEATURES = [
     {
         "key": A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY,
         "name": "A+首屏卖点融合",
-        "summary": "AI 识别底稿留白，自然融合卖点并延续整体风格",
+        "summary": "保留首屏底稿，在留白中按指定顺序展示产品参数和卖点",
         "mode": "openrouter",
         "output_mode": "image",
         "min_images": 2,
@@ -1224,7 +1227,7 @@ FEATURES = [
         "max_output_images": 1,
         "target_size": (1464, 2400),
         "target_size_text": "",
-        "description": "将完整底稿和卖点素材交给 AI，识别无元素区域并自然融合卖点，要求保留已有内容、延续底稿风格；素材可取舍，不强行填满。",
+        "description": "上传首屏底稿和商品主图，设置从上到下的展示顺序。AI 会核对各图的产品细节、参数和文案，合并重复卖点，延续底稿风格排版。",
         "default_prompt": _first_screen_selling_points.DEFAULT_PROMPT,
     },
     {
@@ -1282,6 +1285,7 @@ FEATURES = [
     {
         "key": "hero_free_fusion",
         "name": "首屏自由融合",
+        "hidden": True,
         "summary": "自由组合多张参考图，按指定尺寸批量生成首屏",
         "mode": "openrouter", "output_mode": "image",
         "min_images": 2, "max_input_images": 6, "max_output_images": FEATURE_OUTPUT_COUNT_MAX,
@@ -1304,6 +1308,7 @@ FEATURES = [
     {
         "key": MAIN_IMAGE_A_PLUS_FEATURE_KEY,
         "name": "主图生A+",
+        "hidden": True,
         "summary": "支持自由创作、首屏设计感、成品套版替换、整图测试与指定元素替换",
         "mode": "openrouter",
         "output_mode": "image",
@@ -1334,8 +1339,9 @@ FEATURES = [
         ),
     },
     {
-        "key": "amazon_a_plus",
+        "key": AMAZON_A_PLUS_FEATURE_KEY,
         "name": "自由创作 PSD",
+        "hidden": True,
         "summary": "自由生成商业 A+，导出 Photoshop 可编辑分层文件",
         "mode": "openrouter",
         "output_mode": "image",
@@ -1419,9 +1425,10 @@ def infer_main_image_a_plus_screen_count(canvas_size: tuple[int, int]) -> int:
     )
 
 
-def get_main_image_a_plus_mobile_layout_for_source(source_size: tuple[int, int]) -> dict[str, Any]:
+def get_main_image_a_plus_mobile_layout_for_source(source_size: tuple[int, int], screen_count: int | None = None) -> dict[str, Any]:
     return _a_plus_layout_rules.get_main_image_a_plus_mobile_layout_for_source(
         source_size,
+        screen_count=screen_count,
         MAIN_IMAGE_A_PLUS_LAYOUTS=MAIN_IMAGE_A_PLUS_LAYOUTS,
         MAIN_IMAGE_A_PLUS_MOBILE_SCREEN_HEIGHT=MAIN_IMAGE_A_PLUS_MOBILE_SCREEN_HEIGHT,
         get_main_image_a_plus_layout=get_main_image_a_plus_layout,
@@ -2585,7 +2592,7 @@ def convert_history_path_to_public_url(image_path_text: str) -> str:
     )
 
 
-def save_uploaded_inputs_for_jimeng(uploaded_files: list[Any]) -> list[str]:
+def save_uploaded_inputs_for_jimeng(uploaded_files: list[Any], *, hd_prepared: bool = False) -> list[str]:
     return _jimeng_uploads.save_uploaded_inputs_for_jimeng(
         uploaded_files,
         Path=Path,
@@ -2595,7 +2602,7 @@ def save_uploaded_inputs_for_jimeng(uploaded_files: list[Any]) -> list[str]:
         get_image_extension_from_mime=get_image_extension_from_mime,
         get_jimeng_public_upload_base_url=get_jimeng_public_upload_base_url,
         normalize_image_bytes_for_jimeng=normalize_image_bytes_for_jimeng,
-        prepare_jimeng_i2i_uploaded_input=prepare_jimeng_i2i_uploaded_input,
+        prepare_jimeng_i2i_uploaded_input=normalize_uploaded_input if hd_prepared else prepare_jimeng_i2i_uploaded_input,
         sanitize_file_name=sanitize_file_name,
         urllib=urllib,
         uuid4=uuid4,
@@ -3243,22 +3250,6 @@ def normalize_image_bytes_for_jimeng(image_bytes: bytes, extension: str) -> tupl
     )
 
 
-def prepare_jimeng_hd_input_base64(uploaded_file: Any) -> str:
-    return _jimeng_client.prepare_jimeng_hd_input_base64(
-        uploaded_file,
-        Image=Image,
-        JIMENG_HD_API_MAX_BYTES=JIMENG_HD_API_MAX_BYTES,
-        JIMENG_HD_API_MAX_EDGE=JIMENG_HD_API_MAX_EDGE,
-        Path=Path,
-        base64=base64,
-        get_image_extension_from_mime=get_image_extension_from_mime,
-        io=io,
-        normalize_image_bytes_for_jimeng=normalize_image_bytes_for_jimeng,
-        normalize_uploaded_input=normalize_uploaded_input,
-        sanitize_file_name=sanitize_file_name,
-    )
-
-
 def prepare_jimeng_i2i_uploaded_input(uploaded_file: Any, error_prefix: str='Agent 参考图失败') -> dict[str, Any]:
     return _jimeng_client.prepare_jimeng_i2i_uploaded_input(
         uploaded_file,
@@ -3378,9 +3369,11 @@ def build_main_image_a_plus_continuity_reference(image_url: str, target_width: i
     )
 
 
-def build_portrait_hd_prompt(prompt: str) -> str:
+def build_portrait_hd_prompt(prompt: str, *, output_size: str = "", padded: bool = False) -> str:
     return _output_processing.build_portrait_hd_prompt(
         prompt,
+        output_size=output_size,
+        padded=padded,
         PORTRAIT_HD_COLOR_LOCK_RULES=PORTRAIT_HD_COLOR_LOCK_RULES,
         PORTRAIT_HD_SKIN_LOCK_RULES=PORTRAIT_HD_SKIN_LOCK_RULES,
     )
@@ -3391,30 +3384,24 @@ def build_portrait_hd_size_instruction(source_input: Any) -> str:
 
 
 def restore_portrait_hd_source_size(image_url: str, source_input: Any) -> str:
-    return _portrait_results.restore_portrait_hd_source_size(
-        image_url,
-        source_input,
-        Image=Image,
-        ImageOps=ImageOps,
-        cover_image_to_canvas_without_distortion=cover_image_to_canvas_without_distortion,
-        get_uploaded_input_dimensions=get_uploaded_input_dimensions,
-        image_bytes_to_data_url=image_bytes_to_data_url,
-        io=io,
-        load_image_bytes_from_url=load_image_bytes_from_url,
-    )
+    return finalize_portrait_hd_result({"images": [image_url]}, source_input)["images"][0]
 
 
-def finalize_portrait_hd_result(result: dict[str, Any], source_input: Any) -> dict[str, Any]:
+def finalize_portrait_hd_result(result: dict[str, Any], source_input: Any, *,
+                                preserve_native_resolution: bool = False, frame=None) -> dict[str, Any]:
     return _output_processing.finalize_portrait_hd_result(
         result,
         source_input,
-        get_uploaded_input_dimensions=get_uploaded_input_dimensions,
-        restore_portrait_hd_source_size=restore_portrait_hd_source_size,
+        get_uploaded_file_bytes=get_uploaded_file_bytes,
+        load_image_bytes_from_url=load_image_bytes_from_url,
+        image_bytes_to_data_url=image_bytes_to_data_url,
+        preserve_native_resolution=preserve_native_resolution,
+        frame=frame,
     )
 
 
 def get_portrait_hd_inputs(uploaded_files: list[Any] | None=None) -> list[Any]:
-    return _output_processing.get_portrait_hd_inputs(uploaded_files, get_model_reference_files=get_model_reference_files)
+    return _output_processing.get_portrait_hd_inputs(uploaded_files)
 
 
 def build_history_thumbnail_path(image_path: Path) -> Path:
@@ -3971,6 +3958,7 @@ def run_main_image_a_plus_mobile_adaptation_job(job_context: dict[str, Any]) -> 
         get_main_image_a_plus_mobile_layout_for_source=get_main_image_a_plus_mobile_layout_for_source,
         get_main_image_a_plus_mobile_reference_inputs=get_main_image_a_plus_mobile_reference_inputs,
         get_uploaded_input_dimensions=get_uploaded_input_dimensions,
+        image_bytes_to_data_url=image_bytes_to_data_url,
         load_image_bytes_from_url=load_image_bytes_from_url,
         prepare_main_image_a_plus_reference_input=prepare_main_image_a_plus_reference_input,
         rank_main_image_a_plus_quality_review=rank_main_image_a_plus_quality_review,
@@ -4686,6 +4674,8 @@ def poll_jimeng_task_result(req_key: str, task_id: str, timeout: int=120) -> dic
 def call_jimeng_hd_upscale(uploaded_files: list[Any] | None=None) -> dict[str, Any]:
     return _jimeng_client.call_jimeng_hd_upscale(
         uploaded_files,
+        JIMENG_HD_API_MAX_BYTES=JIMENG_HD_API_MAX_BYTES,
+        JIMENG_HD_API_MAX_EDGE=JIMENG_HD_API_MAX_EDGE,
         JIMENG_HD_API_RESOLUTION=JIMENG_HD_API_RESOLUTION,
         JIMENG_HD_API_SCALE=JIMENG_HD_API_SCALE,
         JIMENG_HD_UPSCALE_REQ_KEY=JIMENG_HD_UPSCALE_REQ_KEY,
@@ -4694,7 +4684,8 @@ def call_jimeng_hd_upscale(uploaded_files: list[Any] | None=None) -> dict[str, A
         get_jimeng_public_upload_base_url=get_jimeng_public_upload_base_url,
         jimeng_signed_post=jimeng_signed_post,
         poll_jimeng_task_result=poll_jimeng_task_result,
-        prepare_jimeng_hd_input_base64=prepare_jimeng_hd_input_base64,
+        get_uploaded_file_bytes=get_uploaded_file_bytes,
+        finalize_portrait_hd_result=finalize_portrait_hd_result,
         save_uploaded_inputs_for_jimeng=save_uploaded_inputs_for_jimeng,
     )
 
@@ -4744,6 +4735,7 @@ def call_openrouter_portrait_hd(model: str, prompt: str, aspect_ratio: str, uplo
         uploaded_files,
         source_only,
         preserve_native_resolution,
+        OMNIAKEY_MAX_INPUT_IMAGE_EDGE=OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
         PORTRAIT_HD_DEFAULT_IMAGE_SIZE=current_resolution(),
         build_portrait_hd_prompt=build_portrait_hd_prompt,
         build_portrait_hd_size_instruction=build_portrait_hd_size_instruction,
@@ -4751,6 +4743,7 @@ def call_openrouter_portrait_hd(model: str, prompt: str, aspect_ratio: str, uplo
         finalize_portrait_hd_result=finalize_portrait_hd_result,
         get_portrait_hd_inputs=get_portrait_hd_inputs,
         get_uploaded_input_closest_aspect_ratio=get_uploaded_input_closest_aspect_ratio,
+        get_uploaded_file_bytes=get_uploaded_file_bytes,
         is_omnia_image_outcome_unknown=is_omnia_image_outcome_unknown,
     )
 
@@ -5346,7 +5339,9 @@ def build_amazon_a_plus_layered_result(result: dict[str, Any], target_size: tupl
     )
 
 
-def uploaded_input_to_data_url(uploaded_input: Any) -> str:
+def uploaded_input_to_data_url(uploaded_input: Any, *, hd_preview: bool = False) -> str:
+    if hd_preview:
+        return build_hd_preview_data_url(get_uploaded_file_bytes(uploaded_input), "")[0]
     return _upload_actions.uploaded_input_to_data_url(
         uploaded_input,
         Path=Path,
@@ -5454,6 +5449,18 @@ def image_source_to_data_url(image_source: str) -> str | None:
     )
 
 
+@st.cache_data(show_spinner=False, max_entries=64)
+def build_hd_preview_data_url(image_bytes: bytes, mime_type: str) -> tuple[str, int, int]:
+    from Department.视觉设计部.xiaoha.hd_fidelity import read_srgb
+
+    preview = read_srgb(image_bytes)
+    width, height = preview.size
+    preview.thumbnail((GALLERY_PREVIEW_MAX_EDGE, GALLERY_PREVIEW_MAX_EDGE), Image.Resampling.LANCZOS)
+    output = io.BytesIO()
+    preview.save(output, "PNG")
+    return image_bytes_to_data_url(output.getvalue(), "image/png"), width, height
+
+
 @st.cache_data(show_spinner=False, max_entries=256)
 def build_gallery_preview_data_url(image_bytes: bytes, mime_type: str) -> tuple[str, int, int] | None:
     return _download_views.build_gallery_preview_data_url(
@@ -5467,7 +5474,7 @@ def build_gallery_preview_data_url(image_bytes: bytes, mime_type: str) -> tuple[
     )
 
 
-def build_gallery_item(image_source: str, compress_preview: bool=True, include_full_src: bool=True, full_image_source: str='', direct_src: bool=False, embed_full_src: bool=False) -> dict[str, Any] | None:
+def build_gallery_item(image_source: str, compress_preview: bool=True, include_full_src: bool=True, full_image_source: str='', direct_src: bool=False, embed_full_src: bool=False, *, hd_preview: bool=False) -> dict[str, Any] | None:
     return _gallery_data.build_gallery_item(
         image_source,
         compress_preview,
@@ -5477,7 +5484,7 @@ def build_gallery_item(image_source: str, compress_preview: bool=True, include_f
         embed_full_src,
         Any=Any,
         Image=Image,
-        build_gallery_preview_data_url=build_gallery_preview_data_url,
+        build_gallery_preview_data_url=build_hd_preview_data_url if hd_preview else build_gallery_preview_data_url,
         decode_data_url=decode_data_url,
         get_history_public_base_url=get_history_public_base_url,
         get_jimeng_public_upload_base_url=get_jimeng_public_upload_base_url,
@@ -5615,8 +5622,12 @@ def build_result_download_sources(images: list[str], history_records: list[dict[
     )
 
 
+def render_mobile_adaptation(images, key_prefix: str, *, feature_key: str = "") -> None:
+    mobile_adaptation.render(SimpleNamespace(**globals()), images, key_prefix, feature_key)
+
+
 def render_result_preview(images: list[str], show_title: bool=True, download_images: list[str] | None=None, max_width_percent: int=25, feature_key: str='') -> None:
-    return _result_views.render_result_preview(
+    _result_views.render_result_preview(
         images,
         show_title,
         download_images,
@@ -5627,6 +5638,8 @@ def render_result_preview(images: list[str], show_title: bool=True, download_ima
         render_zoomable_image_gallery=render_zoomable_image_gallery,
         st=st,
     )
+    if feature_key and images and (st.session_state.get("background_jobs", {}).get(feature_key) or {}).get("status") not in {"queued", "running"}:
+        render_mobile_adaptation(download_images or images, "preview", feature_key=feature_key)
 
 
 def render_result_preview_with_captions(images: list[str], captions: list[str], feature_key: str, download_images: list[str] | None=None) -> None:
@@ -5777,20 +5790,18 @@ def render_history_gallery(
         columns_per_row,
         thumb_height,
         enable_a_plus_crop_downloads,
-        MAIN_IMAGE_A_PLUS_FEATURE_KEY=MAIN_IMAGE_A_PLUS_FEATURE_KEY,
         build_history_download_archive_bytes=build_history_download_archive_bytes,
         build_history_download_public_url=build_history_download_public_url,
         datetime=datetime,
         get_history_columns_per_row=get_history_columns_per_row,
         get_history_item_selection_key=get_history_item_selection_key,
         html=html,
-        is_main_image_a_plus_mobile_canvas=is_main_image_a_plus_mobile_canvas,
+        render_mobile_adaptation=render_mobile_adaptation,
         partial=partial,
         render_main_image_a_plus_crop_downloads=render_main_image_a_plus_crop_downloads,
         render_main_image_a_plus_text_editor=render_main_image_a_plus_text_editor,
         render_zoomable_image_gallery=render_zoomable_image_gallery,
         st=st,
-        submit_main_image_a_plus_mobile_adaptation=submit_main_image_a_plus_mobile_adaptation,
     )
 
 
@@ -6116,6 +6127,7 @@ def render_background_cutout_feature(feature: dict[str, Any]) -> None:
         prepare_uploaded_input=prepare_uploaded_input,
         re=re,
         render_image_workbench_header=render_image_workbench_header,
+        render_mobile_adaptation=render_mobile_adaptation,
         render_result_loading=render_result_loading,
         render_result_preview=render_result_preview,
         render_running_job_status=render_running_job_status,
@@ -6295,6 +6307,7 @@ def render_a_plus_hero_style_reverse_feature(feature: dict[str, Any]) -> None:
         hero_style_reverse_nearest_aspect_ratio=hero_style_reverse_nearest_aspect_ratio,
         optimize_hero_style_reverse_prompt=optimize_hero_style_reverse_prompt,
         render_image_workbench_header=render_image_workbench_header,
+        render_mobile_adaptation=render_mobile_adaptation,
         render_result_loading=render_result_loading,
         render_result_preview=render_result_preview,
         render_running_job_status=render_running_job_status,
@@ -6341,6 +6354,7 @@ def render_infinite_canvas_feature(feature: dict[str, Any], model: str, aspect_r
         html=html,
         prepare_uploaded_input=prepare_uploaded_input,
         render_history_records=render_history_records,
+        render_mobile_adaptation=render_mobile_adaptation,
         render_multi_image_uploader=render_multi_image_uploader,
         render_outpaint_extension_preview_card=render_outpaint_extension_preview_card,
         render_result_loading=render_result_loading,
@@ -6583,14 +6597,11 @@ SIDE_MENU_FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "a_plus_canvas",
             "poster_fusion",
-            "hero_free_fusion",
             A_PLUS_HERO_STYLE_REVERSE_FEATURE_KEY,
             AMAZON_TO_WALMART_A_PLUS_FEATURE_KEY,
             A_PLUS_STYLE_MODEL_REPLACE_FEATURE_KEY,
             A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY,
             A_PLUS_REFERENCE_LAB_FEATURE_KEY,
-            MAIN_IMAGE_A_PLUS_FEATURE_KEY,
-            AMAZON_A_PLUS_FEATURE_KEY,
         ),
     ),
     (

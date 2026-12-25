@@ -86,6 +86,9 @@ site.render_openrouter_feature(feature, site.DEFAULT_MODEL, site.DEFAULT_ASPECT_
         })
         with patch.object(site, "submit_feature_job") as submit:
             app = self.app()
+            order = app.selectbox(key=f"selling_point_order_{self.feature_key}")
+            self.assertEqual(order.value, "产品参数 → 主要卖点")
+            order.select("主要卖点 → 产品参数").run()
             app.selectbox(key=f"generation_model_{self.feature_key}").select(site.ARK_SEEDREAM_MODEL).run()
             app.number_input(key=f"output_count_{self.feature_key}").set_value(2).run()
             app.text_area[0].input("保留品牌色").run()
@@ -97,6 +100,9 @@ site.render_openrouter_feature(feature, site.DEFAULT_MODEL, site.DEFAULT_ASPECT_
             self.assertEqual(context["max_output_images"], 2)
             self.assertEqual(context["a_plus_first_screen_requirements"], "保留品牌色")
             self.assertEqual(context["prompt"].count("保留品牌色"), 1)
+            self.assertEqual(context["prompt"].count("主要卖点 → 产品参数"), 1)
+            self.assertNotIn("产品参数 → 主要卖点", context["prompt"])
+            self.assertNotIn("selling_point_order", site.get_feature_by_key(self.feature_key))
             self.assertEqual(app.session_state["generation_choices"][self.feature_key]["model"], site.ARK_SEEDREAM_MODEL)
             self.assertNotIn("a_plus_first_screen_keep_height", context)
 

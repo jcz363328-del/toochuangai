@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from typing import Any
 
 
@@ -137,62 +138,6 @@ def build_jimeng_auth_headers(
         "X-Content-Sha256": payload_hash,
         "Authorization": authorization,
     }
-
-
-def prepare_jimeng_hd_input_base64(
-    uploaded_file,
-    *,
-    Image,
-    JIMENG_HD_API_MAX_BYTES,
-    JIMENG_HD_API_MAX_EDGE,
-    Path,
-    base64,
-    get_image_extension_from_mime,
-    io,
-    normalize_image_bytes_for_jimeng,
-    normalize_uploaded_input,
-    sanitize_file_name,
-) -> str:
-    normalized = normalize_uploaded_input(uploaded_file)
-    image_bytes = bytes(normalized.get("data") or b"")
-    if not image_bytes:
-        raise RuntimeError("Agent 高清失败：没有可用的原图数据。")
-    original_name = sanitize_file_name(str(normalized.get("name") or "hd_input.jpg"))
-    extension = Path(original_name).suffix.lower()
-    if extension not in {".png", ".jpg", ".jpeg"}:
-        extension = get_image_extension_from_mime(str(normalized.get("type") or "image/jpeg"))
-    image_bytes, _extension = normalize_image_bytes_for_jimeng(image_bytes, extension)
-    try:
-        with Image.open(io.BytesIO(image_bytes)) as image:
-            working = image.convert("RGBA") if "A" in image.getbands() else image.convert("RGB")
-            if max(working.size) > JIMENG_HD_API_MAX_EDGE:
-                ratio = JIMENG_HD_API_MAX_EDGE / float(max(working.size))
-                resized_size = (
-                    max(1, int(round(working.size[0] * ratio))),
-                    max(1, int(round(working.size[1] * ratio))),
-                )
-                working = working.resize(resized_size, Image.Resampling.LANCZOS)
-            if "A" in working.getbands():
-                background = Image.new("RGB", working.size, (255, 255, 255))
-                background.paste(working, mask=working.getchannel("A"))
-                working = background
-            else:
-                working = working.convert("RGB")
-            quality_candidates = (95, 90, 86, 82, 78, 74, 70, 66)
-            output_bytes = b""
-            for quality in quality_candidates:
-                output = io.BytesIO()
-                working.save(output, format="JPEG", quality=quality, optimize=True)
-                output_bytes = output.getvalue()
-                if len(output_bytes) <= JIMENG_HD_API_MAX_BYTES:
-                    break
-            if len(output_bytes) > JIMENG_HD_API_MAX_BYTES:
-                raise RuntimeError("Agent 高清失败：原图压缩后仍超过火山智能超清接口 4.7MB 限制。")
-            return base64.b64encode(output_bytes).decode("utf-8")
-    except RuntimeError:
-        raise
-    except Exception as exc:
-        raise RuntimeError(f"Agent 高清失败：原图预处理失败。{exc}") from exc
 
 
 def prepare_jimeng_i2i_uploaded_input(
@@ -499,6 +444,8 @@ def poll_jimeng_task_result(
 def call_jimeng_hd_upscale(
     uploaded_files,
     *,
+    JIMENG_HD_API_MAX_BYTES,
+    JIMENG_HD_API_MAX_EDGE,
     JIMENG_HD_API_RESOLUTION,
     JIMENG_HD_API_SCALE,
     JIMENG_HD_UPSCALE_REQ_KEY,
@@ -507,26 +454,32 @@ def call_jimeng_hd_upscale(
     get_jimeng_public_upload_base_url,
     jimeng_signed_post,
     poll_jimeng_task_result,
-    prepare_jimeng_hd_input_base64,
+    get_uploaded_file_bytes,
+    finalize_portrait_hd_result,
     save_uploaded_inputs_for_jimeng,
 ) -> dict[str, Any]:
     normalized_files = list(uploaded_files or [])
     if not normalized_files:
         raise RuntimeError("即梦超清失败：请先上传 1 张原图。")
+    from .hd_fidelity import prepare_input
+
+    source = normalized_files[0]
+    prepared, frame = prepare_input(
+        get_uploaded_file_bytes(source), max_edge=JIMENG_HD_API_MAX_EDGE, max_bytes=JIMENG_HD_API_MAX_BYTES,
+        max_ratio=3,
+    )
     submit_body = {
         "req_key": JIMENG_HD_UPSCALE_REQ_KEY,
         "resolution": JIMENG_HD_API_RESOLUTION,
         "scale": JIMENG_HD_API_SCALE,
     }
     if get_jimeng_public_upload_base_url():
-        image_urls = save_uploaded_inputs_for_jimeng(normalized_files[:1])
+        image_urls = save_uploaded_inputs_for_jimeng([prepared], hd_prepared=True)
         if not image_urls:
             raise RuntimeError("即梦超清失败：没有生成可访问的原图地址。")
         submit_body["image_urls"] = image_urls[:1]
     else:
-        submit_body["binary_data_base64"] = [
-            prepare_jimeng_hd_input_base64(normalized_files[0])
-        ]
+        submit_body["binary_data_base64"] = [base64.b64encode(prepared["data"]).decode("ascii")]
     with _JIMENG_TASK_LOCK:
         submit_data = jimeng_signed_post(JIMENG_SUBMIT_ACTION, submit_body, timeout=120)
         if int(submit_data.get("code") or 0) != 10000:
@@ -535,6 +488,7 @@ def call_jimeng_hd_upscale(
         if not task_id:
             raise RuntimeError("即梦超清提交失败：返回结果里没有 task_id。")
         result = poll_jimeng_task_result(JIMENG_HD_UPSCALE_REQ_KEY, task_id, timeout=120)
+        result = finalize_portrait_hd_result(result, source, preserve_native_resolution=True, frame=frame)
     result["channel"] = "即梦智能超清 · 原生 8K"
     result["resolution"] = JIMENG_HD_API_RESOLUTION
     result["req_key"] = JIMENG_HD_UPSCALE_REQ_KEY
@@ -597,6 +551,7 @@ def call_openrouter_portrait_hd(
     source_only,
     preserve_native_resolution,
     *,
+    OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
     PORTRAIT_HD_DEFAULT_IMAGE_SIZE,
     build_portrait_hd_prompt,
     build_portrait_hd_size_instruction,
@@ -604,18 +559,25 @@ def call_openrouter_portrait_hd(
     finalize_portrait_hd_result,
     get_portrait_hd_inputs,
     get_uploaded_input_closest_aspect_ratio,
+    get_uploaded_file_bytes,
     is_omnia_image_outcome_unknown,
 ) -> dict[str, Any]:
-    portrait_inputs = list(uploaded_files or [])[:1] if source_only else get_portrait_hd_inputs(uploaded_files)
+    from .hd_fidelity import prepare_input
+
+    portrait_inputs = get_portrait_hd_inputs(uploaded_files)
+    if source_only:
+        portrait_inputs = portrait_inputs[:1]
     source_input = portrait_inputs[0]
     source_aspect_ratio = get_uploaded_input_closest_aspect_ratio(source_input, fallback=aspect_ratio)
-    hd_prompt = build_portrait_hd_prompt(prompt)
-    if preserve_native_resolution:
-        hd_prompt = hd_prompt.replace(
-            "最终画布的像素宽度和像素高度必须分别与第1张原图完全一致，只提升清晰度。",
-            f"保持原图宽高比、完整构图和内容，以原生 {PORTRAIT_HD_DEFAULT_IMAGE_SIZE} 分辨率输出高清结果，不要缩回上传图尺寸。",
-        )
-    else:
+    prepared, frame = prepare_input(
+        get_uploaded_file_bytes(source_input), aspect_ratio=source_aspect_ratio, max_edge=OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
+    )
+    portrait_inputs[0] = prepared
+    hd_prompt = build_portrait_hd_prompt(
+        prompt, output_size=PORTRAIT_HD_DEFAULT_IMAGE_SIZE if preserve_native_resolution or frame else "",
+        padded=bool(frame),
+    )
+    if not preserve_native_resolution and not frame:
         hd_prompt += "\n\n" + build_portrait_hd_size_instruction(source_input)
     try:
         result = call_openrouter_images_api(
@@ -625,13 +587,6 @@ def call_openrouter_portrait_hd(
             uploaded_files=portrait_inputs,
             resolution=PORTRAIT_HD_DEFAULT_IMAGE_SIZE,
         )
-        if preserve_native_resolution:
-            # Keep provider originals byte-for-byte; history and downloads save these sources.
-            result["channel"] = f"{result.get('model') or model} · 原生 {PORTRAIT_HD_DEFAULT_IMAGE_SIZE} 原图"
-        else:
-            result = finalize_portrait_hd_result(result, source_input)
-            result["channel"] = "Images API 高清增强 · 原图尺寸输出"
-        return result
     except Exception as exc:
         if is_omnia_image_outcome_unknown(exc):
             raise
@@ -639,3 +594,11 @@ def call_openrouter_portrait_hd(
             f"OmniaKey 原生 {PORTRAIT_HD_DEFAULT_IMAGE_SIZE} 调用失败。为避免画质降级，本次未使用聊天兼容通道或本地放大。"
             f"原因：{exc}"
         ) from exc
+    result = finalize_portrait_hd_result(
+        result, source_input, preserve_native_resolution=preserve_native_resolution, frame=frame,
+    )
+    if preserve_native_resolution:
+        result["channel"] = f"{result.get('model') or model} · {PORTRAIT_HD_DEFAULT_IMAGE_SIZE} 原图保真增强"
+    else:
+        result["channel"] = "Images API 高清增强 · 原图尺寸输出"
+    return result

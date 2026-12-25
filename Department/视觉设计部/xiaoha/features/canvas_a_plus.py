@@ -1,11 +1,12 @@
 """A+ canvas nodes reuse the existing A+ job implementations and history storage."""
 FEATURE_KEYS = {
     'poster_fusion',
+    'mobile_adaptation',
     "seedream_coordinate_edit",
     'seedream_layers', 'seedream_mark_edit',
-    'main_image_a_plus', 'a_plus_reference_lab', 'a_plus_style_model_replace',
+    'a_plus_reference_lab', 'a_plus_style_model_replace',
     'a_plus_first_screen_selling_points', 'amazon_to_walmart_a_plus',
-    'a_plus_hero_style_reverse', 'amazon_a_plus',
+    'a_plus_hero_style_reverse',
 }
 
 
@@ -43,9 +44,18 @@ def build_context(site, feature, files, prompt, username):
     return context
 
 
-def run_node(site, feature, files, prompt, username, method=None, font_boxes=None, primary_reference_percent=80, seedream_settings=None, poster_selections=None):
+def run_node(site, feature, files, prompt, username, method=None, font_boxes=None, primary_reference_percent=80,
+             seedream_settings=None, poster_selections=None, selling_point_order=None, mobile_screen_count=None):
     if feature['key'] not in FEATURE_KEYS:
         raise ValueError('不支持的A+画布功能')
+    if feature['key'] == 'mobile_adaptation':
+        from .mobile_adaptation import build_context as mobile_context
+        if len(files) != 1:
+            raise ValueError("手机版适配需要且仅支持一张原图")
+        source = site.image_bytes_to_data_url(files[0]['data'], files[0]['type'])
+        return site.run_feature_job(mobile_context(site, feature, source, mobile_screen_count, username))
+    if feature['key'] == 'a_plus_first_screen_selling_points':
+        feature = dict(feature, selling_point_order=selling_point_order)
     context = build_context(site, feature, files, prompt, username)
     if feature['key'] in {'seedream_layers', 'seedream_mark_edit'}:
         context.update(build_seedream_settings(site, feature['key'], prompt, seedream_settings))

@@ -162,11 +162,9 @@ class MainImageAPlusTests(unittest.TestCase):
         self.assertIn("st.download_button", crop_source)
         self.assertIn("enable_a_plus_crop_downloads", history_source)
         self.assertIn("render_main_image_a_plus_crop_downloads", page_source)
-        self.assertIn("生成手机端适配版", page_source)
-        self.assertIn("submit_main_image_a_plus_mobile_adaptation", page_source)
-        self.assertIn("生成手机端适配版", history_source)
-        self.assertIn("is_main_image_a_plus_mobile_canvas", history_source)
-        self.assertIn("submit_main_image_a_plus_mobile_adaptation", history_source)
+        self.assertIn("render_mobile_adaptation", page_source)
+        self.assertIn("render_mobile_adaptation", history_source)
+        self.assertNotIn("is_main_image_a_plus_mobile_canvas", history_source)
         self.assertIn("保留问题最少的可编辑预览", page_source)
         self.assertIn("人物或商品严重截断的结果仍会阻断", page_source)
 
@@ -223,13 +221,15 @@ class MainImageAPlusTests(unittest.TestCase):
         self.assertEqual(hero_layout["section_heights"], (800, 533, 533, 534))
         self.assertEqual(sum(hero_layout["section_heights"]), hero_layout["target_size"][1])
 
-    def test_commercial_a_plus_and_free_psd_entries_are_visible(self) -> None:
+    def test_retired_tools_are_removed_from_the_workbench_and_page_routes(self) -> None:
         visible_keys = {feature["key"] for feature in site.get_visible_features()}
-
-        self.assertIn(site.MAIN_IMAGE_A_PLUS_FEATURE_KEY, visible_keys)
-        self.assertIn(site.AMAZON_A_PLUS_FEATURE_KEY, visible_keys)
-        self.assertIn("套版替换", site.get_feature_by_key(site.MAIN_IMAGE_A_PLUS_FEATURE_KEY)["summary"])
-        self.assertEqual(site.get_feature_by_key(site.AMAZON_A_PLUS_FEATURE_KEY)["name"], "自由创作 PSD")
+        menu = dict(site.SIDE_MENU_FEATURE_GROUPS)["A+"]
+        for key in ("hero_free_fusion", site.MAIN_IMAGE_A_PLUS_FEATURE_KEY, site.AMAZON_A_PLUS_FEATURE_KEY):
+            self.assertNotIn(key, visible_keys)
+            self.assertNotIn(key, menu)
+        for key in ("poster_fusion", site.A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY, site.A_PLUS_REFERENCE_LAB_FEATURE_KEY):
+            self.assertIn(key, visible_keys)
+            self.assertIn(key, menu)
 
     def test_prompt_uses_selected_mobile_layout(self) -> None:
         feature = site.get_feature_by_key(site.MAIN_IMAGE_A_PLUS_FEATURE_KEY)

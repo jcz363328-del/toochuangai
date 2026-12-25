@@ -1,3 +1,4 @@
+import base64
 import copy
 import io
 import json
@@ -52,6 +53,17 @@ class SeedreamLayerCanvasTests(unittest.TestCase):
         restored['layers'][-1]['visible'] = False
         self.assertEqual(canvas.compose_document(self.layers, restored).getpixel((30, 30)), (127, 127, 255, 255))
         self.assertEqual(canvas.load_document(self.folder, self.initial)['layers'][-1]['visible'], True)
+
+    def test_export_element_uses_edited_size_original_alpha_and_no_surrounding_pixels(self):
+        document = copy.deepcopy(self.initial)
+        document["layers"][2].update(width=40, height=40, x=-20, visible=False)
+        result = canvas.element_png(self.layers, document, "layer-2")
+        self.assertEqual(result["name"], "图层 2")
+        with Image.open(io.BytesIO(base64.b64decode(result["url"].split(",")[1]))) as image:
+            self.assertEqual(image.size, (40, 40))
+            self.assertEqual(image.getpixel((0, 0)), (0, 0, 255, 128))
+        with self.assertRaises(ValueError):
+            canvas.element_png(self.layers, document, "unrelated")
 
     def test_export_matches_saved_layout_without_overwriting_originals(self):
         originals = [Path(layer['source']).read_bytes() for layer in self.layers]

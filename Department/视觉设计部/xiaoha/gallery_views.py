@@ -1444,8 +1444,9 @@ def render_before_after_compare_gallery(
         source_image = source_images[index] if index < len(source_images) else ""
         if not source_image or not result_image:
             continue
-        source_item = build_gallery_item(source_image, compress_preview=True, include_full_src=True)
-        result_item = build_gallery_item(str(result_image), compress_preview=True, include_full_src=True)
+        is_hd = feature_key in {"hd_batch", "jimeng_hd_upscale"}
+        source_item = build_gallery_item(source_image, compress_preview=not is_hd, include_full_src=True)
+        result_item = build_gallery_item(str(result_image), compress_preview=True, include_full_src=True, hd_preview=is_hd)
         if not source_item or not result_item:
             continue
         result_full_source = (

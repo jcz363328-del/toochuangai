@@ -20,17 +20,13 @@ class FreeAPlusPsdTests(unittest.TestCase):
         image.save(output, format="PNG")
         return site.image_bytes_to_data_url(output.getvalue(), "image/png")
 
-    def test_free_psd_entry_is_visible_directly_after_main_a_plus(self) -> None:
-        visible = site.get_visible_features()
-        visible_keys = [str(feature["key"]) for feature in visible]
-
-        main_index = visible_keys.index(site.MAIN_IMAGE_A_PLUS_FEATURE_KEY)
-        self.assertEqual(visible_keys[main_index + 1], site.AMAZON_A_PLUS_FEATURE_KEY)
+    def test_free_psd_metadata_remains_available_for_history_only(self) -> None:
         feature = site.get_feature_by_key(site.AMAZON_A_PLUS_FEATURE_KEY)
         assert feature is not None
         self.assertEqual(feature["name"], "自由创作 PSD")
         self.assertEqual(feature["max_input_images"], site.MAIN_IMAGE_A_PLUS_MAX_FILES)
-        self.assertFalse(feature.get("hidden", False))
+        self.assertTrue(feature.get("hidden"))
+        self.assertNotIn(feature, site.get_visible_features())
         self.assertIn("独立商业背景层", str(feature["default_prompt"]))
 
     def test_layered_result_contains_background_and_downloadable_psd(self) -> None:

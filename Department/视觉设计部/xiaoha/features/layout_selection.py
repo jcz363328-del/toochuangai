@@ -30,6 +30,8 @@ def is_main_image_a_plus_mobile_size(
         width, height = (int(value) for value in canvas_size)
     except Exception:
         return False
+    if width == 600 and height in range(450, 3151, 450):
+        return True
     if width <= 0 or height <= width:
         return False
     screen_count = infer_main_image_a_plus_screen_count((width, height))

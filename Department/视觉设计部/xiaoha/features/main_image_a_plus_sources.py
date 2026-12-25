@@ -20,12 +20,13 @@ def analyze_main_image_a_plus_mobile_element_inventory(
     response = call_openrouter(
         model=MAIN_IMAGE_A_PLUS_ELEMENT_ANALYSIS_MODEL,
         prompt=(
-            "你是电商 A+ 手机端重排前的完整元素清点器。请从上到下盘点这张电脑端 A+ 成品中的独立语义元素，"
+            "请为手机端重排清点原图中的全部独立元素。原图可能是照片、透明素材、单张海报或长图，"
+            "按原有阅读顺序逐一识别，记录文字与对应图片的绑定关系，原图没有的元素不要补充。"
             "包括每一个模特及其首饰配件、商品、包装盒、瓶子、刷子、Logo、品牌名、标题、正文、卖点、参数、图标、徽章、"
             "图片窗口、局部特写、花束与其他装饰、带文字或商品语义的背景内容。相同元素重复出现时必须记录真实出现次数；"
             "不同文案块、不同产品、不同图片窗口必须分开列出。不得忽略画布四角、边缘、底部或背景中的小元素。"
-            "每个元素还要返回 retention_priority：人物、商品、包装、Logo、文字、参数、步骤图、效果图、眼部特写和有品牌意义的装饰为 critical；"
-            "仅用于铺满画面的纯背景、环境延伸、无文字纹理或不承载信息的小装饰为 flexible_background。"
+            "每个元素还要返回 retention_priority：人物、商品、包装、Logo、文字、参数、步骤图、效果图、眼部特写和可独立辨认的装饰为 critical。"
+            "仅用于铺满画面的纯背景、环境延伸或无文字纹理为 flexible_background。"
             "同时返回 crop_policy：文字、Logo、商品和图形使用 full_element；摄影窗口允许在保留完整脸部、眼睛、商品和动作语义的前提下使用 photo_recrop_allowed；"
             "纯背景使用 background_crop_allowed。不得把人物、商品或文字误判成可裁背景。"
             "对每个标题、正文、卖点、参数、Logo、品牌名和包装上的可读文字，必须在 verbatim_text 中逐字转录原文，保留原始大小写、标点、数字、单位和行顺序，不得概括或改写。"

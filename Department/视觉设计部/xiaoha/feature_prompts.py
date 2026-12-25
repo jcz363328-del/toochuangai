@@ -22,7 +22,10 @@ def build_prompt(
 ) -> str:
     if feature.get("key") == A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY:
         from .features.first_screen_selling_points import build_fusion_prompt
-        return build_fusion_prompt(build_a_plus_first_screen_user_override(custom_prompt), extra_notes)
+        return build_fusion_prompt(
+            build_a_plus_first_screen_user_override(custom_prompt), extra_notes,
+            display_order=feature.get("selling_point_order"),
+        )
 
     sections = [
         f"当前执行功能：{feature['name']}",
@@ -66,11 +69,11 @@ def build_prompt(
         )
     elif feature.get("key") == "hd_batch":
         sections.append(
-            "最终输出的像素宽度和像素高度必须分别与对应原图完全一致；只提升清晰度，不裁剪、不扩图、不补边、不改变宽高比，也不改变原图色温、色调、白平衡或任何颜色关系。"
+            "只提升清晰度，保持原图构图与宽高比，不裁剪、不扩图、不拉伸，也不改变原图色温、色调、白平衡或任何颜色关系。"
         )
     elif feature.get("key") == JIMENG_HD_FEATURE_KEY:
         sections.append(
-            "使用即梦智能超清专用接口输出 8K 结果，细节生成程度固定为 50；只提升解析度和细节，不重新生成画面，不改变原图内容、构图、比例或颜色关系。"
+            "使用即梦智能超清专用接口的 8K 档，只增强已有细节，不改变原图内容、构图、比例或颜色关系。"
         )
     elif feature.get("output_mode") == "image":
         sections.append(

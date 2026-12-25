@@ -309,7 +309,6 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
             NANO_BANANA_MODEL = runtime['NANO_BANANA_MODEL']
             build_auth_token = runtime['build_auth_token']
             build_portrait_hd_prompt = runtime['build_portrait_hd_prompt']
-            build_portrait_hd_size_instruction = runtime['build_portrait_hd_size_instruction']
             build_prompt = runtime['build_prompt']
             call_ark_seedream_images_api = runtime['call_ark_seedream_images_api']
             call_openrouter_portrait_hd = runtime['call_openrouter_portrait_hd']
@@ -368,15 +367,16 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                     "本次请求来自无限画布的模特高清模块，只处理第1张连接的原图。",
                 )
                 if method == INFINITE_CANVAS_MODEL_HD_METHOD_SEEDREAM:
+                    from .hd_fidelity import prepare_input, seedream_request_size
+
+                    prepared, frame = prepare_input(image_bytes, max_edge=runtime["ARK_MAX_INPUT_IMAGE_EDGE"], max_ratio=16)
+                    size = seedream_request_size(*get_uploaded_input_dimensions(prepared))
                     result = call_ark_seedream_images_api(
-                        prompt=(
-                            build_portrait_hd_prompt(final_prompt)
-                            + "\n\n"
-                            + build_portrait_hd_size_instruction(source_input)
-                        ),
-                        uploaded_files=[source_input],
+                        prompt=build_portrait_hd_prompt(final_prompt, output_size=size, padded=bool(frame)),
+                        uploaded_files=[prepared],
+                        size=size,
                     )
-                    result = finalize_portrait_hd_result(result, source_input)
+                    result = finalize_portrait_hd_result(result, source_input, frame=frame)
                     result["channel"] = "Seedream 5.5 模特高清 · 原图尺寸输出"
                 else:
                     result = call_openrouter_portrait_hd(
@@ -384,6 +384,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                         prompt=final_prompt,
                         aspect_ratio=DEFAULT_ASPECT_RATIO,
                         uploaded_files=[source_input],
+                        source_only=True,
                     )
                 result_image = next(iter(list(result.get("images") or [])[:1]), "")
                 if not result_image:
@@ -417,6 +418,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                         "width": width,
                         "height": height,
                         "channel": str(result.get("channel") or "Nano Banana 3 模特高清"),
+                        "hdNotice": result.get("hd_notice"),
                     }
                 )
             except Exception as exc:
@@ -660,7 +662,9 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                                       str(payload.get("prompt") or "").strip()[:10000], username, payload.get("method"), payload.get("fontBoxes"),
                                       primary_reference_percent=payload.get("posterFusionPrimaryReferencePercent", 80),
                                       seedream_settings=payload.get("seedream"),
-                                      poster_selections=payload.get("posterFusionSelections"))
+                                      poster_selections=payload.get("posterFusionSelections"),
+                                      selling_point_order=payload.get("sellingPointOrder"),
+                                      mobile_screen_count=payload.get("mobileScreenCount"))
                     layer_document = None
                     if feature_key == "seedream_layers":
                         from Department.视觉设计部.xiaoha.features.seedream_layer_canvas import initial_document
@@ -741,6 +745,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                     result = {
                         "images": list(group_result.get("images") or []),
                         "text": str(group_result.get("text") or "").strip(),
+                        "hd_notice": group_result.get("hd_notice"),
                     }
 
                 result_image = next(iter(list(result.get("images") or [])[:1]), "")
@@ -783,6 +788,7 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
                         "height": height,
                         "feature": feature_key,
                         "featureName": str(feature.get("name") or feature_key),
+                        "hdNotice": result.get("hd_notice"),
                         "channel": (
                             "即梦智能超清 · 原生 8K"
                             if feature_key == JIMENG_HD_FEATURE_KEY

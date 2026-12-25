@@ -230,6 +230,9 @@ def _run_feature_job_once(
     if job_id:
         set_task_progress(job_id, 5, "准备上传图片")
     feature_key = str((job_context.get("feature") or {}).get("key") or "")
+    if job_context.get("main_image_a_plus_adapt_mobile"):
+        result = run_main_image_a_plus_mobile_adaptation_job(job_context)
+        return finalize_feature_job_result(job_context, result, job_id)
     if str((job_context.get("feature") or {}).get("mode") or "") == "seedream_tools":
         from Department.视觉设计部.xiaoha.features.seedream_tools import run_job
         return finalize_feature_job_result(job_context, run_job(capture_runtime(), job_context), job_id)
@@ -278,9 +281,6 @@ def _run_feature_job_once(
     if feature_key in MAIN_IMAGE_A_PLUS_FEATURE_KEYS:
         if bool(job_context.get("main_image_a_plus_text_edit")):
             result = run_main_image_a_plus_text_edit_job(job_context)
-            return finalize_feature_job_result(job_context, result, job_id)
-        if bool(job_context.get("main_image_a_plus_adapt_mobile")):
-            result = run_main_image_a_plus_mobile_adaptation_job(job_context)
             return finalize_feature_job_result(job_context, result, job_id)
         uploaded_files = list(job_context.get("uploaded_files") or [])
         feature = dict(job_context.get("feature") or {})
@@ -424,7 +424,10 @@ def _run_feature_job_once(
                 source_image = ""
                 if uploaded_group:
                     try:
-                        source_image = uploaded_input_to_data_url(uploaded_group[0])
+                        if feature_key in {"hd_batch", JIMENG_HD_FEATURE_KEY}:
+                            source_image = uploaded_input_to_data_url(uploaded_group[0], hd_preview=True)
+                        else:
+                            source_image = uploaded_input_to_data_url(uploaded_group[0])
                     except Exception:
                         source_image = ""
                 merged_source_images.extend([source_image] * len(batch_images))
@@ -435,6 +438,8 @@ def _run_feature_job_once(
                     merged_captions.extend([f"{base_caption} - 结果 {index + 1}" for index in range(len(batch_images))])
             batch_text = str(group_result.get("text") or "").strip()
             if batch_text:
+                if group_result.get("hd_notice"):
+                    batch_text = f"第 {group_index} 张，{batch_text}"
                 merged_texts.append(batch_text)
         if not merged_images and job_context["output_mode"] == "image":
             backend_name = "Agent" if is_jimeng_model(str(job_context.get("model") or "")) else "OpenRouter"
@@ -536,7 +541,7 @@ def _run_feature_job_once(
         if job_context["output_mode"] == "image":
             target_size = job_context.get("target_size")
             min_output_edge = get_feature_min_output_edge(feature_key)
-            if target_size and feature_key != AMAZON_A_PLUS_FEATURE_KEY:
+            if target_size and feature_key not in {AMAZON_A_PLUS_FEATURE_KEY, "hd_batch", JIMENG_HD_FEATURE_KEY}:
                 result["images"] = [
                     resize_image_to_exact_size(image_url, int(target_size[0]), int(target_size[1]))
                     for image_url in (result.get("images") or [])

@@ -11,13 +11,12 @@ class InfiniteCanvasImageFeatureTests(unittest.TestCase):
     def test_canvas_image_features_reuse_existing_xiaoha_features(self) -> None:
         expected = {
             "poster_fusion",
+            "mobile_adaptation",
             "seedream_coordinate_edit",
             "seedream_layers",
             "seedream_mark_edit",
             site.A_PLUS_REFERENCE_LAB_FEATURE_KEY,
             site.A_PLUS_FIRST_SCREEN_SELLING_POINTS_FEATURE_KEY,
-            site.AMAZON_A_PLUS_FEATURE_KEY,
-            site.MAIN_IMAGE_A_PLUS_FEATURE_KEY,
             site.A_PLUS_HERO_STYLE_REVERSE_FEATURE_KEY,
             site.AMAZON_TO_WALMART_A_PLUS_FEATURE_KEY,
             site.A_PLUS_STYLE_MODEL_REPLACE_FEATURE_KEY,
