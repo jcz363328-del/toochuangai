@@ -105,6 +105,27 @@ test("compositing applies layer order, position, size and visibility at original
     assert.equal(canvases.at(-1).height, 600);
 });
 
+test("single PNG uses the edited layer's full bounds even when locked, hidden or outside the frame", async () => {
+    const { tools, draws, canvases } = setup();
+    const output = await tools.storeSeedreamLayerNode(layerResult(), template);
+    const project = output.metadata.seedreamLayerProject;
+    project.assets[1].name = "商品/细节:" + "很长的说明".repeat(50);
+    const draft = structuredClone(project.document);
+    const item = draft.layers.pop();
+    Object.assign(item, { x: -50, y: 600, width: 83.6, height: 70.3, visible: false, locked: true });
+    draft.layers.unshift(item);
+    const before = structuredClone(draft);
+    draws.length = 0;
+    const { blob, filename } = await tools.exportSeedreamLayer(project, draft, item.id);
+    assert.equal(blob.type, "image/png");
+    assert.match(filename, /^图层1-商品_细节_.*\.png$/);
+    assert.ok(Buffer.byteLength(filename) < 255);
+    assert.deepEqual([canvases.at(-1).width, canvases.at(-1).height], [84, 70]);
+    assert.deepEqual(draws, [[1, 0, 0, 84, 70]]);
+    assert.deepEqual(draft, before);
+    await assert.rejects(tools.exportSeedreamLayer(project, draft, "missing"), /找不到/);
+});
+
 test("saved composite is the downstream image while original layer assets remain independently editable", async () => {
     const { tools, storage } = setup();
     const node = await tools.storeSeedreamLayerNode(layerResult(), template);
@@ -138,6 +159,201 @@ test("canceled or incomplete layer results do not become successful nodes", asyn
     }
 });
 
+test("mark edit numbers both directions in connection order and excludes derived images", () => {
+    const resources = load("../src/lib/canvas/canvas-resource-references.ts", {
+        "@/types/canvas": load("../src/types/canvas.ts"),
+        "@/lib/image-reference-prompt": load("../src/lib/image-reference-prompt.ts"), "@/lib/seedance-video": {},
+    });
+    const nodes = ["edit", "a", "b", "result", "crop"].map(id => ({ id, type: "image", metadata: { content: id } }));
+    nodes[0].metadata.imageFunction = "seedream_mark_edit";
+    nodes[3].metadata.generationType = "edit";
+    const links = [
+        { fromNodeId: "edit", toNodeId: "b" },
+        { fromNodeId: "a", toNodeId: "edit" },
+        { fromNodeId: "b", toNodeId: "edit" },
+        { fromNodeId: "edit", toNodeId: "result" },
+        { fromNodeId: "edit", toNodeId: "crop", isOutput: true },
+    ];
+    const labels = () => Array.from(resources.buildNodeMentionReferences(nodes[0], nodes, links), item => [item.id, item.label]);
+    const inputs = () => Array.from(resources.getGenerationResourceNodes("edit", nodes, links), item => item.id);
+    assert.deepEqual(labels(), [["edit", "原图"], ["b", "参考图1"], ["a", "参考图2"]]);
+    assert.deepEqual(inputs(), ["b", "a"]);
+    links[3].isOutput = false;
+    assert.deepEqual(inputs(), ["b", "a", "result"]);
+    links[3].isOutput = true;
+    delete nodes[0].metadata.content;
+    assert.deepEqual(labels(), [["b", "原图"], ["a", "参考图1"]]);
+    links.splice(0, 1);
+    assert.deepEqual(labels(), [["a", "原图"], ["b", "参考图1"]]);
+    nodes[0].metadata.imageFunction = "a_plus_reference_lab";
+    links.splice(1, 1);
+    assert.deepEqual(inputs(), ["a"]);
+    assert.deepEqual(labels(), [["a", "图片1"]]);
+});
+
+test("retired tools cannot be selected in either workspace or silently run another feature", () => {
+    for (const isAPlusWorkspace of [true, false]) {
+        const api = load("../src/services/api/xiaoha.ts", {
+            "@/lib/canvas/workspace": { isAPlusWorkspace }, "@/services/image-storage": {},
+        });
+        const options = api.workspaceImageFeatureOptions.map(item => item.value);
+        assert.equal(api.DEFAULT_XIAOHA_IMAGE_FEATURE, isAPlusWorkspace ? "a_plus_reference_lab" : "modelHd");
+        assert.ok(options.includes(api.DEFAULT_XIAOHA_IMAGE_FEATURE));
+        assert.ok(options.includes("a_plus_first_screen_selling_points"));
+        for (const key of ["hero_free_fusion", "main_image_a_plus", "amazon_a_plus"]) {
+            assert.equal(options.includes(key), false);
+            assert.equal(api.isAPlusFeature(key), false);
+            assert.equal(api.getXiaohaImageFeatureOption(key).unavailable, true);
+        }
+    }
+});
+
+test("coordinate editing accepts points and opposite corners in the model's 0–999 coordinate space", () => {
+    const {coordinateMark} = load("../src/lib/canvas/seedream-tools.ts");
+    assert.equal(JSON.stringify(coordinateMark("0，999")), '{"type":"point","points":[[0,999]]}');
+    assert.equal(JSON.stringify(coordinateMark("480 301 65 90")), '{"type":"rect","points":[[65,90],[480,301]]}');
+    for (const bad of ["", "-1,0", "998,1000", "1.5,2", "3,4,5", "10,20,10,40", "1,,2"]) assert.equal(coordinateMark(bad), undefined);
+});
+
+test("A+ cards reserve room for each other's controls, saved positions and generated images", () => {
+    const layout = load("../src/lib/canvas/workspace.ts", {}, { window: { location: { search: "?workspace=a_plus" } } });
+    const legacy = [0, 1, 2, 3].map(i => ({ id: String(i), width: 340, height: 240, position: { x: 50 - 32 * i, y: 90 + i * 360 } }));
+    const moved = layout.separateStackedStarters(legacy, []);
+    assert.equal(moved.size, 3);
+    const tools = legacy.map(item => moved.get(item.id) ?? item);
+    assert.equal(layout.separateStackedStarters(tools, []).size, 0);
+    for (const [i, tool] of tools.entries()) {
+        for (const before of tools.slice(0, i)) {
+            assert.ok(Math.abs(tool.position.x - before.position.x) > layout.STARTER_PANEL_WIDTH ||
+                tool.position.y > before.position.y + before.height + layout.STARTER_PANEL_HEIGHT);
+        }
+    }
+    const generated = { width: 340, height: 240, position: { x: 486, y: 90 } };
+    const free = layout.freeRowPosition(generated, tools, tools);
+    assert.ok(free.x > tools[1].position.x + tools[1].width);
+    const manual = legacy.map((item, i) => ({ ...item, position: { x: i * 510, y: i * 50 } }));
+    assert.equal(layout.separateStackedStarters(manual, []).size, 0);
+});
+
+test("overview keeps distant nodes and A+ tool forms inside the visible area", () => {
+    const layout = load("../src/lib/canvas/workspace.ts", {}, { window: { location: { search: "?workspace=a_plus" } } });
+    const tool = { position: { x: -1180, y: 1050 }, width: 300, height: 200 };
+    const image = { position: { x: 3200, y: -1800 }, width: 480, height: 180 };
+    const view = layout.overviewViewport([tool, image], [tool], 1024, 768);
+    assert.ok(view.k > 0.05 && view.k < 1);
+    assert.ok(view.x + (tool.position.x - 52) * view.k >= 87);
+    assert.ok(view.y + (tool.position.y + tool.height + layout.STARTER_PANEL_HEIGHT) * view.k <= 673);
+    assert.ok(view.x + (image.position.x + image.width) * view.k <= 1001);
+    assert.ok(view.y + image.position.y * view.k >= 107);
+    const empty = layout.overviewViewport([], [], 1024, 768);
+    assert.equal(empty.k, 1);
+    assert.equal(empty.x, 512);
+    assert.equal(empty.y, 384);
+});
+
+test("selling forms fit the node once, and their output images keep their original bounds", () => {
+    const layout = load("../src/lib/canvas/workspace.ts", {}, { window: { location: { search: "?workspace=a_plus" } } });
+    const node = { id: "copy", type: "image", width: 340, height: 140, position: { x: 100, y: 20 },
+        metadata: { imageFunction: "a_plus_first_screen_selling_points", prompt: "蓝色", sellingPointOrder: "按素材顺序" } };
+    const copy = layout.fitSellingFrame(node);
+    assert.equal(copy.position.x + copy.width / 2, node.position.x + node.width / 2);
+    assert.equal(copy.position.y, node.position.y);
+    assert.equal(copy.metadata, node.metadata);
+    assert.ok(copy.height > node.height && copy.width > node.width);
+    assert.equal(layout.fitSellingFrame(copy), copy);
+    assert.equal(layout.getStarterSlots(copy).references, "卖点素材");
+    const tool = layout.fitSellingFrame({ ...node, id: layout.WORKFLOW_START_ID });
+    assert.equal(layout.getStarterSlots(tool).base, "首屏底稿");
+    const below = { ...node, position: { x: 100, y: tool.position.y + tool.height + 64 } };
+    assert.equal(layout.freeRowPosition(below, [tool], [tool]).x, below.position.x);
+    for (const data of [{ generationType: "edit", status: "loading" }, { generationType: "edit", status: "error" },
+        { content: "blob:result" }, { storageKey: "stored" }, { imageFunction: "poster_fusion" }]) {
+        const other = { ...node, metadata: { ...node.metadata, ...data } };
+        assert.equal(layout.fitSellingFrame(other), other);
+    }
+});
+
+test("folding reference images is local to each selling frame and leaves generation inputs intact", () => {
+    const layout = load("../src/lib/canvas/workspace.ts", {}, { window: { location: { search: "?workspace=a_plus" } } });
+    const resources = load("../src/lib/canvas/canvas-resource-references.ts", {
+        "@/types/canvas": load("../src/types/canvas.ts"),
+        "@/lib/image-reference-prompt": load("../src/lib/image-reference-prompt.ts"), "@/lib/seedance-video": {},
+    });
+    const tool = { id: layout.WORKFLOW_START_ID, type: "image", metadata: { imageFunction: "a_plus_first_screen_selling_points" } };
+    const copy = { ...tool, id: "copy", metadata: { ...tool.metadata } };
+    const nodes = [tool, copy, ...["base", "material", "shared", "result"].map(id => ({ id, type: "image", metadata: { content: id } }))];
+    const edges = [["base",copy.id], ["material",copy.id], ["shared",copy.id], ["shared",tool.id], [copy.id,"result"]]
+        .map(([fromNodeId,toNodeId],i) => ({ id: String(i), fromNodeId, toNodeId, isOutput: i === 4 }));
+    const visibility = () => layout.canvasInputVisibility(nodes, edges, new Set([tool.id]));
+    const inputs = () => Array.from(resources.getGenerationResourceNodes(copy.id, nodes, edges), node => node.id);
+    const before = JSON.stringify(edges);
+    let view = visibility();
+    assert.deepEqual([...view.hiddenInputs], ["base","material","shared"]);
+    assert.equal(view.internalInputs.has("material"), false);
+    assert.equal(view.hiddenLinks.has(edges[4]), false);
+    assert.deepEqual(inputs(), ["base", "material", "shared"]);
+    tool.metadata.sellingInputsExpanded = true;
+    view = visibility();
+    assert.deepEqual([...view.hiddenInputs], ["base","material"]);
+    assert.equal(view.hiddenLinks.has(edges[2]), true);
+    assert.equal(view.hiddenLinks.has(edges[3]), false);
+    copy.metadata.sellingInputsExpanded = true;
+    view = visibility();
+    assert.equal(view.hiddenInputs.size + view.hiddenLinks.size, 0);
+    assert.deepEqual(inputs(), ["base", "material", "shared"]);
+    assert.equal(JSON.stringify(edges), before);
+});
+
+test("folding keeps other workflows, upstream results, grouped sources and text visible", () => {
+    const layout = load("../src/lib/canvas/workspace.ts", {}, { window: { location: { search: "?workspace=a_plus" } } });
+    const nodes = ["origin","result","shared","grouped","posterInput","other","poster"].map(id => ({
+        id, type: "image", metadata: { content: id, groupId: id === "grouped" ? "g" : undefined }
+    }));
+    nodes.push({ id: "copy", type: "image", metadata: { imageFunction: "a_plus_first_screen_selling_points" } }, { id: "text", type: "text" });
+    const edges = [["origin","result"], ["result","copy"], ["shared","other"], ["shared","copy"],
+        ["grouped","copy"], ["posterInput","poster"], ["text","copy"]].map(([fromNodeId,toNodeId]) => ({fromNodeId,toNodeId}));
+    const view = layout.canvasInputVisibility(nodes, edges, new Set(["poster"]));
+    assert.deepEqual([...view.hiddenInputs], ["posterInput"]);
+    assert.deepEqual([...view.hiddenLinks], [edges[1],edges[3],edges[4]]);
+});
+
+test("selling drag sorts only the materials and keeps previews, labels and request images in sync", async () => {
+    const feature = "a_plus_first_screen_selling_points";
+    const mocks = { "@/types/canvas": load("../src/types/canvas.ts"), "@/lib/image-reference-prompt": load("../src/lib/image-reference-prompt.ts"),
+        "@/lib/seedance-video": {}, "@/services/api/xiaoha": {} };
+    const resources = load("../src/lib/canvas/canvas-resource-references.ts", mocks);
+    mocks["@/lib/canvas/canvas-resource-references"] = resources;
+    const { buildNodeGenerationInputs } = load("../src/components/canvas/canvas-node-generation.ts", mocks);
+    const tool = { id: "copy", type: "image", metadata: { imageFunction: feature, sellingBaseId: "base" } };
+    const nodes = [tool, ...["a", "b", "c", "base", "result"].map(id => ({ id, type: "image", metadata: { content: id } }))];
+    const links = [["a","copy"], ["copy","result"], ["base","copy"], ["b","copy"], ["b","other"], ["c","copy"]]
+        .map(([fromNodeId, toNodeId], id) => ({ id, fromNodeId, toNodeId }));
+    const moved = resources.moveSellingMaterial(links, "copy", ["a","b","c"], 2, 0);
+    assert.deepEqual(moved.map(edge => edge.id), [5,1,2,0,4,3]);
+    assert.deepEqual(links.map(edge => edge.id), [0,1,2,3,4,5]);
+    const restored = JSON.parse(JSON.stringify(moved));
+    assert.deepEqual(Array.from(resources.buildNodeMentionReferences(tool, nodes, restored), ref => [ref.nodeId, ref.label]),
+        [["base","首屏底稿"], ["c","卖点素材1"], ["a","卖点素材2"], ["b","卖点素材3"]]);
+    assert.deepEqual(resources.moveSellingMaterial(restored, "copy", ["c","a","b"], 0, 2), links);
+    assert.equal(resources.moveSellingMaterial(restored, "copy", ["c","a","b"], 0, -1), restored);
+    const inputs = buildNodeGenerationInputs("copy", nodes, restored).map(input => input.image);
+    let request;
+    const api = load("../src/services/api/xiaoha.ts", {
+        "@/lib/canvas/workspace": { isAPlusWorkspace: true }, "@/services/image-storage": { imageToDataUrl: async image => image.dataUrl },
+    }, { window: { location: { search: "" } }, fetch: async (_, options) => {
+        request = JSON.parse(options.body);
+        return { ok: true, json: async () => ({ success: true, images: ["output"] }) };
+    } });
+    await api.requestXiaohaAPlusFeature(inputs, feature, "保留卖点素材1和卖点素材3", undefined, undefined, undefined, undefined, undefined, undefined, "按素材顺序");
+    assert.deepEqual(request.images, ["base","c","a","b"]);
+    assert.equal(request.sellingPointOrder, "按素材顺序");
+    assert.equal(request.prompt, "保留卖点素材1（第2张图）和卖点素材3（第4张图）");
+    delete tool.metadata.sellingBaseId;
+    assert.equal(resources.buildNodeMentionReferences(tool, nodes, links)[0].label, "首屏底稿");
+    tool.metadata.sellingBaseId = null;
+    assert.equal(resources.buildNodeMentionReferences(tool, nodes, links)[0].label, "卖点素材1");
+});
+
 test("A+ poster starter keeps its own slots without changing ordinary poster or result nodes", () => {
     const workspace = load("../src/lib/canvas/workspace.ts", {}, { window: { location: { search: "?workspace=a_plus" } } });
     const api = load("../src/services/api/xiaoha.ts", { "@/lib/canvas/workspace": workspace, "@/services/image-storage": {} });
@@ -150,6 +366,45 @@ test("A+ poster starter keeps its own slots without changing ordinary poster or 
     assert.equal(api.getXiaohaImageFeatureOption("poster_fusion").label, "首屏定向参考");
     assert.equal(workspace.getStarterSlots({ ...node, id: "normal" }), undefined);
     assert.equal(workspace.getStarterSlots({ id: "result", metadata: { ...node.metadata, generationType: "edit" } }), undefined);
+});
+
+test("HD uses only the original and forwards the alignment warning with the corrected image", async () => {
+    const calls = [];
+    const api = load("../src/services/api/xiaoha.ts", {
+        "@/lib/canvas/workspace": { isAPlusWorkspace: false },
+        "@/services/image-storage": { imageToDataUrl: async image => image.dataUrl },
+    }, {
+        window: { location: { search: "?auth_user=tester&auth_token=test-token" } },
+        fetch: async (_, options) => {
+            calls.push(JSON.parse(options.body));
+            return { ok: true, json: async () => ({ success: true, image: "corrected", hdNotice: "画面错位" }) };
+        },
+    });
+    const references = [{ dataUrl: "original" }, { dataUrl: "other" }];
+    for (const feature of ["modelHd", "jimeng_hd_upscale"]) {
+        const result = await api.requestXiaohaImageFeature(references, feature);
+        assert.equal(result.image, "corrected");
+        assert.equal(result.hdNotice, "画面错位");
+    }
+    assert.equal(calls[0].image, "original");
+    assert.deepEqual(calls[1].images, ["original"]);
+});
+
+test("mobile reflow uses one original and only permits seven fixed sizes", async () => {
+    const calls = [];
+    const api = load("../src/services/api/xiaoha.ts", {
+        "@/lib/canvas/workspace": { isAPlusWorkspace: false },
+        "@/services/image-storage": { imageToDataUrl: async image => image.dataUrl },
+    }, {
+        window: { location: { search: "?auth_user=tester&auth_token=test-token" } },
+        fetch: async (url, options) => { calls.push(JSON.parse(options.body)); return { ok: true, json: async () => ({ success: true, image: "mobile" }) }; },
+    });
+    for (const bad of [0, 8, true, 2.5, "3", undefined]) await assert.rejects(api.requestMobileImage("original", bad), /1–7/);
+    assert.equal(calls.length, 0);
+    for (let count = 1; count <= 7; count++) {
+        assert.equal(await api.requestMobileImage("original", count), "mobile");
+        assert.deepEqual(calls[count-1], { feature: "mobile_adaptation", mobileScreenCount: count, images: ["original"] });
+    }
 });
 
 test("A+ requests include mark and layer settings and reject invalid image counts before fetch", async () => {

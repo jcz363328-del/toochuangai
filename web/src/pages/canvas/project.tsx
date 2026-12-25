@@ -1,4 +1,4 @@
-import { canvasWorkspaceTitle, getStarterSlots, isAPlusWorkspace, POSTER_FUSION_ID, WORKFLOW_START_ID } from "@/lib/canvas/workspace";
+import { canvasInputVisibility, canvasWorkspaceTitle, fitSellingFrame, freeRowPosition, getStarterSlots, isAPlusWorkspace, overviewViewport, POSTER_FUSION_ID, sellingFrameSize, separateStackedStarters, STARTER_PANEL_HEIGHT, starterPosition, starterViewport, WORKFLOW_START_ID } from "@/lib/canvas/workspace";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent as ReactChangeEvent, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -9,6 +9,7 @@ import { requestEdit, requestGeneration, requestImageQuestion } from "@/services
 import {
     DEFAULT_MODEL_HD_METHOD,
     DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT,
+    SELLING_POINT_ORDERS,
     isAPlusFeature,
     getAPlusImageInputRule,
     requestXiaohaAPlusFeature,
@@ -45,11 +46,11 @@ import { CanvasConfigNodePanel } from "@/components/canvas/canvas-config-node-pa
 import { CanvasNodeContextMenu } from "@/components/canvas/canvas-context-menu";
 import { CanvasNodeAngleDialog, type CanvasImageAngleParams } from "@/components/canvas/canvas-node-angle-dialog";
 import { CanvasNodeCropDialog, type CanvasImageCropRect } from "@/components/canvas/canvas-node-crop-dialog";
-import { CanvasNodeMaskEditDialog, type CanvasImageMaskEditPayload } from "@/components/canvas/canvas-node-mask-edit-dialog";
 import { CanvasNodeSplitDialog, type CanvasImageSplitParams } from "@/components/canvas/canvas-node-split-dialog";
 import { CanvasNodeUpscaleDialog, type CanvasImageUpscaleParams } from "@/components/canvas/canvas-node-upscale-dialog";
 import { buildNodeGenerationContext, buildNodeGenerationInputs, buildNodeResponseMessages, detectPublicFigures, hydrateNodeGenerationContext, type NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
 import { CanvasNodeHoverToolbar, CanvasNodeInfoModal } from "@/components/canvas/canvas-node-hover-toolbar";
+import { MobileImageDialog } from "@/components/mobile-image-dialog";
 import { InfiniteCanvas } from "@/components/canvas/infinite-canvas";
 import { Minimap } from "@/components/canvas/canvas-mini-map";
 import { CanvasNode } from "@/components/canvas/canvas-node";
@@ -57,16 +58,18 @@ import { CanvasNodePromptPanel, type CanvasNodeGenerationMode } from "@/componen
 import { CanvasToolbar } from "@/components/canvas/canvas-toolbar";
 import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
+import { CanvasFullscreenButton } from "@/components/canvas/canvas-fullscreen-button";
 import { useAgentStore } from "@/stores/use-agent-store";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { applyCanvasAgentOps, type CanvasAgentOp, type CanvasAgentSnapshot } from "@/lib/canvas/canvas-agent-ops";
-import { buildCanvasResourceReferences, buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-references";
+import { buildCanvasResourceReferences, buildNodeMentionReferences, moveSellingMaterial } from "@/lib/canvas/canvas-resource-references";
 import {
     CanvasNodeType,
     type CanvasAssistantImage,
     type CanvasAssistantSession,
     type CanvasConnection,
     type CanvasImageGenerationType,
+    type CanvasImageEditor,
     type CanvasNodeData,
     type CanvasNodeMetadata,
     type ConnectionHandle,
@@ -156,8 +159,14 @@ const starterTools = [
 
 const starterIds = new Set<string>(starterTools.map(tool => tool.id));
 
-function replacementModule(nodes: CanvasNodeData[]) {
-    return nodes.find(node => node.id !== WORKFLOW_START_ID && node.metadata?.imageFunction === "a_plus_style_model_replace" && !node.metadata?.generationType && !node.metadata?.content);
+function getStarters(nodes: CanvasNodeData[]) {
+    if (!isAPlusWorkspace) return [];
+    const tools = nodes.filter(node => starterIds.has(node.id));
+    if (!tools.some(node => node.id === "fixed-model-replace")) {
+        const model = nodes.find(node => node.id !== WORKFLOW_START_ID && node.metadata?.imageFunction === "a_plus_style_model_replace" && !node.metadata?.generationType && !node.metadata?.content);
+        if (model) tools.push(model);
+    }
+    return tools;
 }
 
 export default function CanvasPage() {
@@ -277,6 +286,30 @@ function NodeCreateMenu({ position, onCreate, onClose }: { position: Position; o
     );
 }
 
+function imageEditLayout({ width, height }: { width: number; height: number }, layerMode: boolean) {
+    const stacked = width < 780;
+    const panelWidth = Math.min(stacked ? width - 104 : width * 0.42, 440);
+    const bottom = height - 86;
+    const panelTop = stacked ? Math.max(200, Math.round(bottom * 0.55)) : 126;
+    const panelLeft = stacked ? (width + 64 - panelWidth) / 2 : width - panelWidth - 20;
+    const right = stacked ? width - 24 : panelLeft - 32;
+    // Shift the frame up without shrinking it so both bottom grips clear the canvas dock.
+    const gripSpace = layerMode ? 24 : 0;
+    const imageBottom = (stacked ? panelTop - 16 : bottom) - gripSpace;
+    const left = 88, top = 142 - gripSpace;
+    const center = { x: (right + left) / 2, y: (imageBottom + top) / 2 };
+    return {
+        panelLeft, panelTop, panelWidth, panelHeight: Math.max(120, bottom - panelTop), center,
+        fit(node: CanvasNodeData, result?: CanvasNodeData) {
+            const contentWidth = result ? result.position.x + result.width - node.position.x : node.width;
+            const contentHeight = Math.max(node.height, result?.height || 0);
+            const k = Math.max(0.05, Math.min(5, (right - left) / contentWidth, (imageBottom - top) / contentHeight));
+            return { k, x: center.x - (node.position.x + contentWidth / 2) * k,
+                y: center.y - (node.position.y + contentHeight / 2) * k };
+        },
+    };
+}
+
 function InfiniteCanvasPage() {
     const { message, modal } = App.useApp();
     const params = useParams<{ id: string }>();
@@ -292,6 +325,7 @@ function InfiniteCanvasPage() {
     const openAgentPanel = useAgentStore((state) => state.openPanel);
     const setAgentCanvasContext = useAgentStore((state) => state.setCanvasContext);
     const containerRef = useRef<HTMLDivElement>(null);
+    const fitRestoredTools = useRef<CanvasNodeData[]>([]);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const uploadTargetRef = useRef<{ nodeId?: string; position?: Position } | null>(null);
     const importingAPlusImagesRef = useRef(false);
@@ -303,7 +337,6 @@ function InfiniteCanvasPage() {
     const viewportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const applyingHistoryRef = useRef(false);
     const historyPausedRef = useRef(false);
-    const didInitialCenterRef = useRef(false);
     const rafRef = useRef<number | null>(null);
     const nodeDraggingRef = useRef(false);
     const dragRef = useRef<{
@@ -340,7 +373,6 @@ function InfiniteCanvasPage() {
     const [activeChatId, setActiveChatId] = useState<string | null>(null);
     const [viewport, setViewport] = useState<ViewportTransform>({ x: 0, y: 0, k: 1 });
     const [size, setSize] = useState({ width: 1200, height: 720 });
-    const [activeStarter, setActiveStarter] = useState<string | null>(null);
     const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
     const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
     const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
@@ -365,10 +397,28 @@ function InfiniteCanvasPage() {
     const [editRequestNonce, setEditRequestNonce] = useState(0);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
     const [cropNodeId, setCropNodeId] = useState<string | null>(null);
-    const [maskEditNodeId, setMaskEditNodeId] = useState<string | null>(null);
+    const [mobileSource, setMobileSource] = useState<CanvasNodeData | null>(null);
+    const [imageEditor, setImageEditor] = useState<{ id: string; feature: CanvasImageEditor; previousViewport: ViewportTransform } | null>(null);
+    // Present the toolbar tool without overwriting the original node's generation and retry data.
+    const editorNodes = useMemo(() => {
+        if (!imageEditor || dialogNodeId !== imageEditor.id) return nodes;
+        const { id, feature } = imageEditor;
+        return nodes.map(node => {
+            if (node.id !== id) return node;
+            const meta = node.metadata;
+            const draft = meta?.imageEdits?.[feature];
+            const settings = draft?.settings ?? (!meta?.generationType && meta?.imageFunction === feature ? meta.seedream : undefined);
+            return { ...node, metadata: { ...meta, imageFunction: feature, seedream: settings } };
+        });
+    }, [nodes, imageEditor, dialogNodeId]);
+    const editorNodesRef = useRef(editorNodes);
+    useLayoutEffect(() => { editorNodesRef.current = editorNodes; }, [editorNodes]);
     const [splitNodeId, setSplitNodeId] = useState<string | null>(null);
-    const [layerEditorNodeId, setLayerEditorNodeId] = useState<string | null>(null);
-    const layerEditorNode = nodes.find((node) => node.id === layerEditorNodeId);
+    // A new split is edited over the source, but always saved to its own result.
+    const [layerSession, setLayerSession] = useState<{ id: string; sourceId?: string } | null>(null);
+    const layerEditorNodeId = layerSession?.id;
+    const layerEditorNode = nodes.find((node) => node.id === layerEditorNodeId && node.metadata?.seedreamLayerProject);
+    const layerHost = layerEditorNode && (nodes.find(node => node.id === layerSession?.sourceId && node.metadata?.content) || layerEditorNode);
     const [upscaleNodeId, setUpscaleNodeId] = useState<string | null>(null);
     const [superResolveNodeId, setSuperResolveNodeId] = useState<string | null>(null);
     const [angleNodeId, setAngleNodeId] = useState<string | null>(null);
@@ -484,15 +534,19 @@ function InfiniteCanvasPage() {
         }
 
         const restore = async () => {
-            const restoredNodes = await hydrateCanvasImages(resetInterruptedGeneration(project.nodes));
+            const loaded = await hydrateCanvasImages(resetInterruptedGeneration(project.nodes));
+            const tools = getStarters(loaded);
+            const moved = separateStackedStarters(tools, loaded.filter(node => !tools.includes(node)));
+            const restoredNodes = loaded.map(node => fitSellingFrame(moved.get(node.id) ?? node));
+            fitRestoredTools.current = moved.size ? getStarters(restoredNodes) : [];
             for (const node of restoredNodes) {
                 if (node.id === WORKFLOW_START_ID && node.title === "第一步 · 选择起始工具") node.title = starterTools[0].title;
                 if (String(node.metadata?.modelHdMethod) === "nano-banana-2" && node.metadata) {
                     node.metadata.modelHdMethod = "nano-banana-3";
                 }
             }
-            setActiveStarter(null);
             setDialogNodeId(null);
+            setLayerSession(null);
             setSelectedNodeIds(new Set());
             const restoredSessions = await hydrateAssistantImages(project.chatSessions || []);
             setNodes(restoredNodes);
@@ -559,6 +613,7 @@ function InfiniteCanvasPage() {
 
     useEffect(() => {
         if (!dialogNodeId) setNodeImageSettingsOpen(false);
+        setImageEditor(current => current?.id === dialogNodeId ? current : null);
     }, [dialogNodeId]);
 
     useEffect(() => {
@@ -589,14 +644,16 @@ function InfiniteCanvasPage() {
 
     useEffect(() => {
         const el = containerRef.current;
-        if (!el) return;
+        if (!projectLoaded || !el) return;
 
+        // The canvas mounts after project hydration. Keep its restored viewport.
         const updateSize = () => {
             const rect = el.getBoundingClientRect();
             setSize({ width: rect.width, height: rect.height });
-            if (!didInitialCenterRef.current) {
-                didInitialCenterRef.current = true;
-                setViewport({ x: rect.width / 2, y: rect.height / 2, k: 1 });
+            const tools = fitRestoredTools.current;
+            if (tools.length && rect.width && rect.height) {
+                setViewport(starterViewport(tools, tools[0], rect.width, rect.height));
+                fitRestoredTools.current = [];
             }
         };
 
@@ -604,7 +661,15 @@ function InfiniteCanvasPage() {
         const resizeObserver = new ResizeObserver(updateSize);
         resizeObserver.observe(el);
         return () => resizeObserver.disconnect();
-    }, []);
+    }, [projectLoaded]);
+
+    useLayoutEffect(() => {
+        if (layerEditorNodeId && !layerEditorNode) setLayerSession(null);
+        if (!layerHost) return;
+        setToolbarNodeId(null);
+        setDialogNodeId(null);
+        setSelectedNodeIds(new Set([layerHost.id]));
+    }, [layerEditorNodeId, layerHost?.id]);
 
     const screenToCanvas = useCallback((clientX: number, clientY: number) => {
         const rect = containerRef.current?.getBoundingClientRect();
@@ -618,25 +683,11 @@ function InfiniteCanvasPage() {
         };
     }, []);
 
-    const internalInputs = useMemo(() => {
-        const slotTargets = new Set([...starterIds, ...nodes.filter(node => node.metadata?.imageFunction === "a_plus_style_model_replace" && !node.metadata?.generationType).map(node => node.id)]);
-        const ids = new Set(connections.filter(edge => slotTargets.has(edge.toNodeId)).map(edge => edge.fromNodeId));
-        for (const edge of connections) {
-            ids.delete(edge.toNodeId);
-            if (!slotTargets.has(edge.toNodeId)) ids.delete(edge.fromNodeId);
-        }
-        for (const node of nodes) {
-            if (node.type !== CanvasNodeType.Image || node.metadata?.groupId || node.metadata?.batchRootId) ids.delete(node.id);
-        }
-        if (isAPlusWorkspace) {
-            for (const id of [...starterIds, replacementModule(nodes)?.id]) {
-                if (id && id !== activeStarter) ids.add(id);
-            }
-        }
-        return ids;
-    }, [connections, nodes, activeStarter]);
-    const hiddenIds = useRef(internalInputs);
-    useLayoutEffect(() => { hiddenIds.current = internalInputs; }, [internalInputs]);
+    const starters = useMemo(() => getStarters(nodes), [nodes]);
+    const { internalInputs, hiddenInputs, hiddenLinks } = useMemo(
+        () => canvasInputVisibility(nodes, connections, starterIds), [nodes, connections]);
+    const hiddenIds = useRef(hiddenInputs);
+    useLayoutEffect(() => { hiddenIds.current = hiddenInputs; }, [hiddenInputs]);
 
     const getCanvasCenter = useCallback(() => {
         const rect = containerRef.current?.getBoundingClientRect();
@@ -671,7 +722,7 @@ function InfiniteCanvasPage() {
             const { fromNodeId, toNodeId } = connection;
             const exists = connectionsRef.current.some((conn) => conn.fromNodeId === fromNodeId && conn.toNodeId === toNodeId);
             if (!exists) {
-                setConnections((prev) => [...prev, { id: `conn-${Date.now()}`, fromNodeId, toNodeId }]);
+                setConnections((prev) => [...prev, { id: `conn-${Date.now()}`, fromNodeId, toNodeId, isOutput: false }]);
             }
             setContextMenu(null);
         },
@@ -740,36 +791,57 @@ function InfiniteCanvasPage() {
         [screenToCanvas],
     );
 
-    const openStarter = (tool: typeof starterTools[number]) => {
-        const existing = tool.feature === "a_plus_style_model_replace" ? replacementModule(nodes) : nodes.find(n => n.id === tool.id);
-        const closing = existing?.id === activeStarter;
-        const id = closing ? null : existing?.id ?? tool.id;
-        setActiveStarter(id);
-        setToolbarNodeId(null);
-        setDialogNodeId(id);
+    const findStarter = (tool: typeof starterTools[number]) => starters.find(node =>
+        node.id === tool.id || (tool.id === "fixed-model-replace" && node.metadata?.imageFunction === tool.feature));
+
+    const selectStarter = (node: CanvasNodeData, zoom = false) => {
+        setToolbarNodeId(starters.includes(node) ? null : node.id);
+        setDialogNodeId(node.id);
         setSelectedConnectionId(null);
-        setSelectedNodeIds(new Set(id ? [id] : []));
-        if (!id) return;
+        setSelectedNodeIds(new Set([node.id]));
+        if (zoom) setViewport(starterViewport([node], node, size.width, size.height));
+    };
+
+    const openStarter = (tool: typeof starterTools[number]) => {
+        const existing = findStarter(tool);
         const node = existing ?? createCanvasNode(CanvasNodeType.Image, getCanvasCenter(), {
             imageFunction: tool.feature, status: NODE_STATUS_IDLE, prompt: "",
         });
+        const visible = existing ? starters : [...starters, node];
+        const { width, height } = containerRef.current?.getBoundingClientRect() ?? size;
         if (!existing) {
-            node.id = id;
+            node.id = tool.id;
             node.title = tool.title;
-            const occupied = nodes.filter(n => !internalInputs.has(n.id) || n.id === activeStarter);
-            if (occupied.length) node.position.y = Math.max(...occupied.map(n => n.position.y + n.height)) + 120;
+            Object.assign(node, sellingFrameSize(node) ?? { height: 140 });
+            const occupied = nodes.filter(n => !hiddenInputs.has(n.id));
+            node.position = starterPosition(node, occupied, visible, width <= 1.4 * height);
             setNodes(prev => [...prev, node]);
         }
-        const poster = id === POSTER_FUSION_ID;
-        const { width, height } = containerRef.current?.getBoundingClientRect() ?? size;
-        const top = poster ? 68 : Math.max(68, height * 0.12);
-        const k = poster
-            ? Math.max(0.4, Math.min(1, (width - 90) / 500, (height - top - 86) / (node.height + 476)))
-            : Math.min(1, (width - 90) / node.width, height * 0.46 / node.height);
-        setViewport({ x: (width + 64) / 2 - (node.position.x + node.width / 2) * k,
-                      y: top - node.position.y * k, k });
+        selectStarter(node);
+        setViewport(starterViewport(visible, node, width, height));
     };
 
+    const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+    const editingNode = imageEditor && dialogNodeId === imageEditor.id ? editorNodes.find(item => item.id === dialogNodeId) : undefined;
+    const editorHost = layerHost || (editingNode?.metadata?.content ? editingNode : undefined);
+    const marking = imageEditor?.feature === "seedream_mark_edit" ? editingNode : undefined;
+    const layerMode = !!layerHost || imageEditor?.feature === "seedream_layers";
+    const editLayout = useMemo(() => imageEditLayout(size, layerMode), [size.width, size.height, layerMode]);
+    const outputLink = marking && selectedNodeIds.size === 1 && !selectedNodeIds.has(marking.id)
+        ? connections.find(edge => edge.isOutput && edge.fromNodeId === marking.id && selectedNodeIds.has(edge.toNodeId)) : undefined;
+    const output = outputLink && nodeById.get(outputLink.toNodeId);
+    const markResult = output?.metadata?.imageFunction === "seedream_mark_edit" && output.metadata.content ? output : undefined;
+    useLayoutEffect(() => {
+        if (editorHost) setViewport(editLayout.fit(editorHost, markResult));
+    }, [editorHost?.id, markResult?.id, editLayout]);
+
+    // Keep the controls in screen coordinates while the original image pans and zooms.
+    const imagePanelStyle = editorHost && {
+        width: editLayout.panelWidth,
+        left: (editLayout.panelLeft - viewport.x) / viewport.k - editorHost.position.x,
+        top: (editLayout.panelTop - viewport.y) / viewport.k - editorHost.position.y,
+        transform: `scale(${1 / viewport.k})`,
+    };
     const visibleNodes = useMemo(() => {
         const padding = 280;
         const rect = containerRef.current?.getBoundingClientRect();
@@ -780,14 +852,14 @@ function InfiniteCanvasPage() {
         const viewRight = viewLeft + width / viewport.k + padding * 2;
         const viewBottom = viewTop + height / viewport.k + padding * 2;
 
-        return nodes.filter((node) => !internalInputs.has(node.id) && !isHiddenBatchChild(node, nodes, collapsingBatchIds) && node.position.x + node.width > viewLeft && node.position.x < viewRight && node.position.y + node.height > viewTop && node.position.y < viewBottom);
-    }, [internalInputs, collapsingBatchIds, nodes, size.height, size.width, viewport.k, viewport.x, viewport.y]);
+        return nodes.filter(node => node.id === editorHost?.id || (node.id !== layerEditorNodeId &&
+            (starters.includes(node) || (!hiddenInputs.has(node.id) && !isHiddenBatchChild(node, nodes, collapsingBatchIds) &&
+                node.position.x + node.width > viewLeft && node.position.x < viewRight && node.position.y + node.height > viewTop && node.position.y < viewBottom))));
+    }, [editorHost?.id, layerEditorNodeId, hiddenInputs, starters, collapsingBatchIds, nodes, size.height, size.width, viewport.k, viewport.x, viewport.y]);
 
-    const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-    const toolbarNode = toolbarNodeId ? nodeById.get(toolbarNodeId) || null : null;
+    const toolbarNode = toolbarNodeId ? (editingNode?.id === toolbarNodeId ? editingNode : nodeById.get(toolbarNodeId)) || null : null;
     const infoNode = infoNodeId ? nodeById.get(infoNodeId) || null : null;
     const cropNode = cropNodeId ? nodeById.get(cropNodeId) || null : null;
-    const maskEditNode = maskEditNodeId ? nodeById.get(maskEditNodeId) || null : null;
     const splitNode = splitNodeId ? nodeById.get(splitNodeId) || null : null;
     const upscaleNode = upscaleNodeId ? nodeById.get(upscaleNodeId) || null : null;
     const superResolveNode = superResolveNodeId ? nodeById.get(superResolveNodeId) || null : null;
@@ -847,6 +919,7 @@ function InfiniteCanvasPage() {
 
         nodeIds.add(activeNodeId);
         connections.forEach((connection) => {
+            if (hiddenLinks.has(connection)) return;
             if (connection.fromNodeId !== activeNodeId && connection.toNodeId !== activeNodeId) return;
             connectionIds.add(connection.id);
             nodeIds.add(connection.fromNodeId);
@@ -854,7 +927,7 @@ function InfiniteCanvasPage() {
         });
 
         return { nodeIds, connectionIds };
-    }, [activeNodeId, connections]);
+    }, [activeNodeId, connections, hiddenLinks]);
 
     const configInputsById = useMemo(() => {
         const map = new Map<string, NodeGenerationInput[]>();
@@ -865,13 +938,13 @@ function InfiniteCanvasPage() {
         return map;
     }, [connections, nodes]);
     const resourceContextNodeId = dialogNodeId || activeNodeId;
-    const canvasResourceReferences = useMemo(() => buildCanvasResourceReferences(nodes, connections, resourceContextNodeId), [connections, nodes, resourceContextNodeId]);
+    const canvasResourceReferences = useMemo(() => buildCanvasResourceReferences(editorNodes, connections, resourceContextNodeId), [connections, editorNodes, resourceContextNodeId]);
     const resourceReferenceByNodeId = useMemo(() => new Map(canvasResourceReferences.map((reference) => [reference.nodeId, reference])), [canvasResourceReferences]);
     const mentionReferencesByNodeId = useMemo(() => {
         const map = new Map<string, ReturnType<typeof buildNodeMentionReferences>>();
-        nodes.forEach((node) => map.set(node.id, buildNodeMentionReferences(node, nodes, connections)));
+        editorNodes.forEach((node) => map.set(node.id, buildNodeMentionReferences(node, editorNodes, connections)));
         return map;
-    }, [connections, nodes]);
+    }, [connections, editorNodes]);
     const agentSnapshot = useMemo<CanvasAgentSnapshot>(
         () => ({ projectId, title: currentProject?.title || "未命名画布", nodes, connections, selectedNodeIds: Array.from(selectedNodeIds), viewport }),
         [connections, currentProject?.title, nodes, projectId, selectedNodeIds, viewport],
@@ -985,7 +1058,7 @@ function InfiniteCanvasPage() {
         const modules = groups.map((inputs, index) => {
             const node = createCanvasNode(CanvasNodeType.Image, { x: center.x, y: center.y + index * 350 }, { imageFunction: feature, model: "gemini-nano-banana-3", status: NODE_STATUS_IDLE, prompt: "" });
             node.title = getXiaohaImageFeatureOption(feature).label;
-            return { node, inputs };
+            return { node: fitSellingFrame(node), inputs };
         });
         setNodes((prev) => [...prev, ...modules.map(({ node }) => node)]);
         setConnections((prev) => [...prev, ...modules.flatMap(({ node, inputs }) => inputs.map((source) => ({ id: nanoid(), fromNodeId: source.id, toNodeId: node.id })))]);
@@ -1001,9 +1074,11 @@ function InfiniteCanvasPage() {
             nodesRef.current.forEach((node) => {
                 if (ids.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => allIds.add(childId));
             });
-            for (const id of starterIds) allIds.delete(id);
-            const fixed = isAPlusWorkspace && replacementModule(nodesRef.current);
-            if (fixed) allIds.delete(fixed.id);
+            const connections = connectionsRef.current;
+            for (const input of nodesRef.current) {
+                if (input.metadata?.starterUpload && internalInputs.has(input.id) &&
+                    connections.every(edge => edge.fromNodeId !== input.id || ids.has(edge.toNodeId))) allIds.add(input.id);
+            }
             setNodes((prev) => {
                 const next = prev.filter((node) => !allIds.has(node.id));
                 return next.map((node) => {
@@ -1035,14 +1110,13 @@ function InfiniteCanvasPage() {
             setEditingNodeId((current) => (current && allIds.has(current) ? null : current));
             setInfoNodeId((current) => (current && allIds.has(current) ? null : current));
             setCropNodeId((current) => (current && allIds.has(current) ? null : current));
-            setMaskEditNodeId((current) => (current && allIds.has(current) ? null : current));
             setAngleNodeId((current) => (current && allIds.has(current) ? null : current));
             setPreviewNodeId((current) => (current && allIds.has(current) ? null : current));
             setRunningNodeId((current) => (current && allIds.has(current) ? null : current));
             setContextMenu((current) => (current?.type === "node" && allIds.has(current.nodeId) ? null : current));
             cleanupCanvasFiles({ projectId, nodes: nodesRef.current.filter((node) => !allIds.has(node.id)), chatSessions });
         },
-        [chatSessions, cleanupCanvasFiles, projectId],
+        [chatSessions, cleanupCanvasFiles, internalInputs, projectId],
     );
 
     const deleteConnection = useCallback((connectionId: string) => {
@@ -1064,14 +1138,10 @@ function InfiniteCanvasPage() {
     }, [cancelPendingConnectionCreate]);
 
     const clearCanvas = useCallback(() => {
-        setActiveStarter(null);
-        setNodes(prev => isAPlusWorkspace
-            ? prev.filter(node => starterIds.has(node.id) || node === replacementModule(prev))
-            : []);
+        setNodes([]);
         setConnections([]);
         setInfoNodeId(null);
         setCropNodeId(null);
-        setMaskEditNodeId(null);
         setAngleNodeId(null);
         setPreviewNodeId(null);
         setRunningNodeId(null);
@@ -1089,10 +1159,11 @@ function InfiniteCanvasPage() {
             ...source,
             id,
             title: `${source.title} Copy`,
+            metadata: sellingFrameSize(source) ? { ...source.metadata, sellingBaseId: undefined } : source.metadata,
             position: { x: source.position.x + 36, y: source.position.y + 36 },
         };
 
-        setNodes((prev) => [...prev, next]);
+        setNodes((prev) => [...prev, fitSellingFrame(next)]);
         setSelectedNodeIds(new Set([id]));
         setSelectedConnectionId(null);
         if (next.type !== CanvasNodeType.Group) setDialogNodeId(id);
@@ -1151,6 +1222,9 @@ function InfiniteCanvasPage() {
         });
 
         const pastedNodes = nextNodes.map((node) => {
+            if (sellingFrameSize(node) && node.metadata?.sellingBaseId) {
+                node.metadata.sellingBaseId = idMap.get(node.metadata.sellingBaseId);
+            }
             const groupId = node.metadata?.groupId;
             if (!groupId) return node;
             return { ...node, metadata: { ...node.metadata, groupId: idMap.get(groupId) } };
@@ -1170,7 +1244,7 @@ function InfiniteCanvasPage() {
             ];
         });
 
-        setNodes((prev) => [...prev, ...pastedNodes]);
+        setNodes((prev) => [...prev, ...pastedNodes.map(fitSellingFrame)]);
         setConnections((prev) => [...prev, ...nextConnections]);
         setSelectedNodeIds(new Set(pastedNodes.map((node) => node.id)));
         setSelectedConnectionId(null);
@@ -1184,17 +1258,27 @@ function InfiniteCanvasPage() {
         setContextMenu(null);
     }, [size.height, size.width]);
 
+    const showOverview = () => {
+        const items = nodes.filter(node => !hiddenInputs.has(node.id) && !isHiddenBatchChild(node, nodes) &&
+            (node.id !== layerEditorNodeId || node.id === layerHost?.id));
+        const width = editorHost && size.width >= 780 ? editLayout.panelLeft : size.width;
+        const height = editorHost && size.width < 780 ? editLayout.panelTop + 80 : size.height;
+        setViewport(overviewViewport(items, starters, width, height));
+        setContextMenu(null);
+    };
+
     const setZoomScale = useCallback(
         (scale: number) => {
             const nextScale = Math.min(Math.max(scale, 0.05), 5);
+            const center = layerHost ? editLayout.center : { x: size.width / 2, y: size.height / 2 };
             setViewport((prev) => ({
-                x: size.width / 2 - ((size.width / 2 - prev.x) / prev.k) * nextScale,
-                y: size.height / 2 - ((size.height / 2 - prev.y) / prev.k) * nextScale,
+                x: center.x - ((center.x - prev.x) / prev.k) * nextScale,
+                y: center.y - ((center.y - prev.y) / prev.k) * nextScale,
                 k: nextScale,
             }));
             setContextMenu(null);
         },
-        [size.height, size.width],
+        [size.height, size.width, layerHost, editLayout],
     );
 
     const applyHistory = useCallback((entry: CanvasHistoryEntry) => {
@@ -1370,6 +1454,12 @@ function InfiniteCanvasPage() {
             const clickedNode = nodesRef.current.find((node) => node.id === clickedNodeId);
             if (clickedNode?.type === CanvasNodeType.Text) {
                 setDialogNodeId((current) => clickedNode.metadata?.referenceAnalysis ? clickedNodeId : current === clickedNodeId ? current : null);
+            } else if (clickedNode?.metadata?.seedreamLayerProject) {
+                setLayerSession(current => current ?? { id: clickedNodeId });
+            } else if (isAPlusWorkspace && clickedNode?.type === CanvasNodeType.Image && clickedNode.metadata?.content &&
+                (clickedNode.metadata.generationType ||
+                    !["seedream_mark_edit", "seedream_layers"].includes(clickedNode.metadata.imageFunction || ""))) {
+                setDialogNodeId(current => current === clickedNodeId ? current : null);
             } else if (clickedNode?.type !== CanvasNodeType.Group) {
                 setDialogNodeId(clickedNodeId);
             }
@@ -1514,16 +1604,17 @@ function InfiniteCanvasPage() {
         setNodes((prev) => [...prev, newNode]);
         setSelectedNodeIds(new Set([id]));
         setSelectedConnectionId(null);
-        setDialogNodeId(id);
+        setDialogNodeId(isAPlusWorkspace ? null : id);
+        if (isAPlusWorkspace) setToolbarNodeId(id);
     }, []);
 
     const importAPlusImages = useCallback(async (files: File[], position: Position, targetNodeId?: string, role?: "base" | "selling") => {
         if (importingAPlusImagesRef.current) { message.info("图片正在导入，请稍候再添加"); return; }
-        const target = nodesRef.current.find((node) => node.id === targetNodeId && node.type === CanvasNodeType.Image);
+        const target = editorNodesRef.current.find((node) => node.id === targetNodeId && node.type === CanvasNodeType.Image);
         const feature = target?.metadata?.imageFunction && target.metadata.imageFunction !== "generate" ? target.metadata.imageFunction : DEFAULT_XIAOHA_IMAGE_FEATURE;
-        const existingCount = target ? buildNodeGenerationInputs(target.id, nodesRef.current, connectionsRef.current).filter((input) => input.image).length + Number(Boolean(target.metadata?.content)) : 0;
         const rule = target ? getAPlusImageInputRule(feature) : undefined;
-        const inputs = target ? buildNodeGenerationInputs(target.id, nodesRef.current, connectionsRef.current).flatMap(input => input.image ? [input.image.id] : []) : [];
+        const inputs = target ? buildNodeGenerationInputs(target.id, editorNodesRef.current, connectionsRef.current).flatMap(input => input.image ? [input.image.id] : []) : [];
+        const existingCount = inputs.length + Number(Boolean(target?.metadata?.content));
         const previousBase = target?.metadata?.sellingBaseId === undefined ? inputs[0] : target.metadata.sellingBaseId;
         const hasConnectedBase = !!previousBase && inputs.includes(previousBase);
         if (role && files.some(file => !file.type.startsWith("image/"))) throw new Error("请选择图片文件");
@@ -1552,7 +1643,7 @@ function InfiniteCanvasPage() {
                         position: target
                             ? { x: target.position.x - 650 + (order % 2) * 300, y: target.position.y + Math.floor(order / 2) * 280 }
                             : { x: position.x - spec.width / 2 + (index % 3) * 300, y: position.y - spec.height / 2 + Math.floor(index / 3) * 280 },
-                        width: spec.width, height: spec.height, metadata: imageMetadata(image),
+                        width: spec.width, height: spec.height, metadata: { ...imageMetadata(image), starterUpload: !!role && !!slots },
                     });
                 } catch { failures.push(file.name); }
             }
@@ -1565,10 +1656,11 @@ function InfiniteCanvasPage() {
                 if (role === "base") { delete metadata.fontBoxes; delete metadata.content; delete metadata.storageKey; }
                 return { ...node, metadata };
             }), ...imported]);
-            if (connectTarget) setConnections((prev) => [...prev.filter(edge => !(edge.toNodeId === connectTarget.id && (edge.fromNodeId === oldModel || role === "base" && !target?.metadata?.content && edge.fromNodeId === previousBase))), ...imported.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: connectTarget.id }))]);
+            if (connectTarget) setConnections((prev) => [...prev.filter(edge => !(edge.toNodeId === connectTarget.id && (edge.fromNodeId === oldModel || role === "base" && !target?.metadata?.content && edge.fromNodeId === previousBase))), ...imported.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: connectTarget.id, isOutput: false }))]);
             setSelectedNodeIds(new Set(connectTarget ? [connectTarget.id] : imported.map((node) => node.id)));
             setSelectedConnectionId(null);
-            setDialogNodeId(connectTarget?.id || (imported.length === 1 ? imported[0].id : null));
+            setDialogNodeId(connectTarget?.id ?? null);
+            if (!connectTarget) setToolbarNodeId(imported.length === 1 ? imported[0].id : null);
             if (failures.length) message.warning(`已导入 ${imported.length} 张，失败 ${failures.length} 张：${failures.join("、")}`);
             else message.success(connectTarget ? `已按顺序接入 ${imported.length} 张素材，已有图片保留` : `已导入 ${imported.length} 张图片，可多选后添加 A+ 功能节点`);
         } finally { importingAPlusImagesRef.current = false; }
@@ -1599,7 +1691,8 @@ function InfiniteCanvasPage() {
         } : node));
         setSelectedNodeIds(new Set([target.id]));
         setSelectedConnectionId(null);
-        setDialogNodeId(target.id);
+        setDialogNodeId(isAPlusWorkspace && !target.metadata?.imageFunction ? null : target.id);
+        if (isAPlusWorkspace) setToolbarNodeId(target.id);
     }, [createImageFileNode]);
 
     const createVideoFileNode = useCallback(async (file: File, position: Position) => {
@@ -1756,7 +1849,6 @@ function InfiniteCanvasPage() {
                 setEditingNodeId(null);
                 setInfoNodeId(null);
                 setCropNodeId(null);
-                setMaskEditNodeId(null);
                 setPendingConnectionCreate(null);
             }
         };
@@ -1875,6 +1967,19 @@ function InfiniteCanvasPage() {
     const handleConfigNodeChange = useCallback((nodeId: string, patch: Partial<CanvasNodeData["metadata"]>) => {
         setNodes((prev) => prev.map((node) => (node.id === nodeId ? applyNodeConfigPatch(node, patch) : node)));
     }, []);
+
+    const openImageEditor = (node: CanvasNodeData, feature: CanvasImageEditor) => {
+        if (!node.metadata?.content) return;
+        if (feature === "seedream_layers" && node.metadata.seedreamLayerProject) {
+            setLayerSession({ id: node.id });
+            return;
+        }
+        setImageEditor({ id: node.id, feature, previousViewport: imageEditor?.id === node.id ? imageEditor.previousViewport : viewport });
+        setDialogNodeId(node.id);
+        setSelectedNodeIds(new Set([node.id]));
+        setSelectedConnectionId(null);
+        if (editorHost?.id === node.id) setViewport(editLayout.fit(node));
+    };
 
     const downloadNodeImage = useCallback((node: CanvasNodeData) => {
         if ((node.type !== CanvasNodeType.Image && node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.Audio) || !node.metadata?.content) return;
@@ -2014,6 +2119,24 @@ function InfiniteCanvasPage() {
         [effectiveConfig.model, effectiveConfig.textModel, message],
     );
 
+    const addMobileImage = async (dataUrl: string, screens: number) => {
+        if (!mobileSource) return;
+        const image = await uploadImage(dataUrl);
+        const size = fitNodeSize(image.width, image.height, 360, 640);
+        const position = { x: mobileSource.position.x + mobileSource.width + 96, y: mobileSource.position.y };
+        const obstacles = nodesRef.current.filter(n => n.position.y < position.y + size.height && n.position.y + n.height > position.y);
+        for (const n of obstacles.sort((a, b) => a.position.x - b.position.x)) {
+            if (n.position.x < position.x + size.width && n.position.x + n.width > position.x) position.x = n.position.x + n.width + 64;
+        }
+        const child: CanvasNodeData = {
+            id: nanoid(), type: CanvasNodeType.Image, position, ...size, metadata: imageMetadata(image),
+            title: `手机版 · ${screens} 屏 · 600×${image.height}`,
+        };
+        setNodes(prev => [...prev, child]);
+        setConnections(prev => [...prev, { id: nanoid(), fromNodeId: mobileSource.id, toNodeId: child.id, isOutput: true }]);
+        setSelectedNodeIds(new Set([child.id]));
+    };
+
     const cropImageNode = useCallback(async (node: CanvasNodeData, crop: CanvasImageCropRect) => {
         if (!node.metadata?.content) return;
         const cropped = await cropDataUrl(node.metadata.content, crop);
@@ -2033,7 +2156,7 @@ function InfiniteCanvasPage() {
             },
         };
         setNodes((prev) => [...prev, child]);
-        setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: node.id, toNodeId: childId }]);
+        setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: node.id, toNodeId: childId, isOutput: true }]);
         setSelectedNodeIds(new Set([childId]));
         setDialogNodeId(childId);
         setCropNodeId(null);
@@ -2068,63 +2191,13 @@ function InfiniteCanvasPage() {
                 }),
             );
             setNodes((prev) => [...prev, ...childNodes]);
-            setConnections((prev) => [...prev, ...childNodes.map((child) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }))]);
+            setConnections((prev) => [...prev, ...childNodes.map((child) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id, isOutput: true }))]);
             setSelectedNodeIds(new Set(childNodes.map((child) => child.id)));
             setSelectedConnectionId(null);
             setDialogNodeId(null);
             message.success(`已切分为 ${childNodes.length} 个子节点`);
         },
         [message],
-    );
-
-    const maskEditImageNode = useCallback(
-        async (node: CanvasNodeData, payload: CanvasImageMaskEditPayload) => {
-            if (!node.metadata?.content) return;
-            const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image"), count: "1", size: node.metadata?.size || "auto" };
-            if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                openConfigDialog(true);
-                return;
-            }
-            const userPrompt = payload.prompt.trim();
-            const prompt = `只修改蒙版透明区域，其他区域保持不变。${userPrompt}`;
-            const childId = nanoid();
-            const source = { id: node.id, name: `${node.title || node.id}.png`, type: node.metadata.mimeType || "image/png", dataUrl: node.metadata.content, storageKey: node.metadata.storageKey };
-            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, [source]);
-            setMaskEditNodeId(null);
-            setRunningNodeId(childId);
-            setNodes((prev) => [
-                ...prev,
-                {
-                    id: childId,
-                    type: CanvasNodeType.Image,
-                    title: userPrompt.slice(0, 32) || "局部编辑结果",
-                    position: { x: node.position.x + node.width + 96, y: node.position.y },
-                    width: node.width,
-                    height: node.height,
-                    metadata: { prompt, status: NODE_STATUS_LOADING, ...generationMetadata },
-                },
-            ]);
-            setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: node.id, toNodeId: childId }]);
-            setSelectedNodeIds(new Set([childId]));
-            setSelectedConnectionId(null);
-            setDialogNodeId(childId);
-            const controller = startGenerationRequest(childId, node.id, childId);
-            try {
-                const image = await requestEdit(generationConfig, prompt, [source], { id: `${node.id}-mask`, name: "mask.png", type: "image/png", dataUrl: payload.maskDataUrl }, { signal: controller.signal }).then((items) => items[0]);
-                const uploaded = await uploadImage(image.dataUrl);
-                const size = fitNodeSize(uploaded.width, uploaded.height, node.width, node.height);
-                setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, width: size.width, height: size.height, metadata: { ...item.metadata, ...imageMetadata(uploaded), prompt, ...generationMetadata } } : item)));
-            } catch (error) {
-                if (isGenerationCanceled(error)) return;
-                const errorDetails = error instanceof Error ? error.message : "局部修改失败";
-                message.error(errorDetails);
-                setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
-            } finally {
-                finishGenerationRequest(childId, controller);
-                setRunningNodeId(null);
-            }
-        },
-        [effectiveConfig, finishGenerationRequest, isAiConfigReady, message, openConfigDialog, startGenerationRequest],
     );
 
     const upscaleImageNode = useCallback(async (node: CanvasNodeData, params: CanvasImageUpscaleParams) => {
@@ -2147,7 +2220,7 @@ function InfiniteCanvasPage() {
             },
         };
         setNodes((prev) => [...prev, child]);
-        setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: node.id, toNodeId: childId }]);
+        setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: node.id, toNodeId: childId, isOutput: true }]);
         setSelectedNodeIds(new Set([childId]));
         setDialogNodeId(childId);
     }, []);
@@ -2211,7 +2284,9 @@ function InfiniteCanvasPage() {
     const handleUploadRequest = useCallback((nodeId?: string, position?: Position) => {
         uploadTargetRef.current = { nodeId, position };
         if (imageInputRef.current) {
-            imageInputRef.current.multiple = isAPlusWorkspace && (!nodeId || nodesRef.current.find((node) => node.id === nodeId)?.type === CanvasNodeType.Image);
+            const target = editorNodesRef.current.find(node => node.id === nodeId);
+            imageInputRef.current.multiple = (isAPlusWorkspace && (!nodeId || target?.type === CanvasNodeType.Image)) ||
+                target?.metadata?.imageFunction === "seedream_mark_edit";
             imageInputRef.current.click();
         }
     }, []);
@@ -2221,8 +2296,8 @@ function InfiniteCanvasPage() {
             const files = Array.from(event.target.files || []);
             const file = files[0];
             const target = uploadTargetRef.current;
-            if (isAPlusWorkspace && files.length) {
-                const targetNode = nodesRef.current.find((node) => node.id === target?.nodeId);
+            const targetNode = editorNodesRef.current.find((node) => node.id === target?.nodeId);
+            if (files.length && (isAPlusWorkspace || targetNode?.metadata?.imageFunction === "seedream_mark_edit")) {
                 const isImageTarget = targetNode?.type === CanvasNodeType.Image;
                 const images = files.filter((item) => item.type.startsWith("image/"));
                 if (files.length > 1 && (images.length !== files.length || (target?.nodeId && !isImageTarget))) {
@@ -2349,7 +2424,8 @@ function InfiniteCanvasPage() {
 
     const handleGenerateNode = useCallback(
         async (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => {
-            const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
+            const requestNodes = editorNodesRef.current;
+            const sourceNode = requestNodes.find((node) => node.id === nodeId);
             const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
             const isModelHdModule = sourceNode?.metadata?.businessModule === "modelHd";
             const isXiaohaImage = sourceNode?.type === CanvasNodeType.Image;
@@ -2361,6 +2437,10 @@ function InfiniteCanvasPage() {
                   : DEFAULT_XIAOHA_IMAGE_FEATURE;
             const isReferenceNode = imageFeature === "reference_reverse" || imageFeature === "reference_compose";
             const imageFeatureOption = getXiaohaImageFeatureOption(imageFeature, nodeId);
+            if (isXiaohaImageRequest && imageFeatureOption.unavailable) {
+                message.warning(imageFeatureOption.label);
+                return;
+            }
             const isSeedreamTool = imageFeature === "seedream_layers" || imageFeature === "seedream_mark_edit";
             const modelHdMethod = isSeedreamTool ? "seedream-5-5" : imageFeature === "poster_fusion" ? DEFAULT_MODEL_HD_METHOD : sourceNode?.metadata?.modelHdMethod || DEFAULT_MODEL_HD_METHOD;
             const posterFusionPrimaryReferencePercent = sourceNode?.metadata?.posterFusionPrimaryReferencePercent ?? DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT;
@@ -2373,7 +2453,7 @@ function InfiniteCanvasPage() {
                       storageKey: sourceNode.metadata.storageKey,
                   }
                 : undefined;
-            const connectedSourceImages = buildNodeGenerationInputs(nodeId, nodesRef.current, connectionsRef.current)
+            const connectedSourceImages = buildNodeGenerationInputs(nodeId, requestNodes, connectionsRef.current)
                 .map((input) => input.image)
                 .filter((image): image is ReferenceImage => Boolean(image));
             const xiaohaSourceImages: ReferenceImage[] = isModelHdModule
@@ -2390,6 +2470,8 @@ function InfiniteCanvasPage() {
             }
             const posterFusionSelections = imageFeature === "poster_fusion"
                 ? xiaohaSourceImages.map(image => sourceNode?.metadata?.posterChoices?.[image.id] || []) : undefined;
+            const sellingPointOrder = imageFeature === "a_plus_first_screen_selling_points"
+                ? sourceNode?.metadata?.sellingPointOrder?.trim() || SELLING_POINT_ORDERS[0] : undefined;
             if (!isXiaohaImageRequest && !isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true);
                 return;
@@ -2401,7 +2483,7 @@ function InfiniteCanvasPage() {
             const editingTextNode = mode === "text" && Boolean(sourceTextContent);
             const rawGenerationContext = buildNodeGenerationContext(
                 nodeId,
-                nodesRef.current,
+                requestNodes,
                 connectionsRef.current,
                 editingTextNode ? `请根据要求修改以下文本。\n\n原文：\n${sourceTextContent}\n\n修改要求：\n${prompt}` : prompt,
             );
@@ -2439,6 +2521,16 @@ function InfiniteCanvasPage() {
                 setRunningNodeId(null);
                 return;
             }
+            const placeStarterResult = (output: CanvasNodeData) => {
+                const tools = getStarters(nodesRef.current);
+                const fromStarter = tools.some(item => item.id === nodeId);
+                if (!fromStarter && !isSeedreamTool) return;
+                const occupied = nodesRef.current.filter(item => !hiddenIds.current.has(item.id));
+                output.position = freeRowPosition(output, occupied, tools);
+                if (!fromStarter) return;
+                const rect = containerRef.current?.getBoundingClientRect();
+                if (rect) setViewport(starterViewport(tools, output, rect.width, rect.height));
+            };
             let pendingChildIds: string[] = [];
             if (markSourceStatus) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: statusPrompt, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)));
 
@@ -2456,6 +2548,7 @@ function InfiniteCanvasPage() {
                     }, { status: NODE_STATUS_LOADING, referenceSourceNodeId: nodeId, prompt: effectivePrompt });
                     output.position = { x: (sourceNode?.position.x || 0) + (sourceNode?.width || 300) + 96, y: sourceNode?.position.y || 0 };
                     output.id = id;
+                    placeStarterResult(output);
                     output.title = analyze ? `${sourceNode?.title || "参考图"} · 逆向文案` : "文案组合结果";
                     pendingChildIds = [id];
                     setNodes((prev) => [...prev.map((node) => node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node), output]);
@@ -2505,12 +2598,13 @@ function InfiniteCanvasPage() {
                         width: imageConfig.width,
                         height: imageConfig.height,
                         metadata: {
-                            prompt: isSeedreamTool || imageFeature === "poster_fusion" ? featurePrompt : featurePrompt || imageFeatureOption.label,
+                            prompt: isSeedreamTool || imageFeature === "poster_fusion" || sellingPointOrder ? featurePrompt : featurePrompt || imageFeatureOption.label,
                             status: NODE_STATUS_LOADING,
                             generationType: "edit",
                             imageFunction: imageFeature,
                             seedream: seedreamSettings,
                             posterFusionSelections,
+                            sellingPointOrder,
                             posterFusionPrimaryReferencePercent: imageFeature === "poster_fusion" ? posterFusionPrimaryReferencePercent : undefined,
                             sourceTitle,
                             modelHdMethod,
@@ -2531,28 +2625,33 @@ function InfiniteCanvasPage() {
                             outpaintRight: imageFeature === "outpaint" ? outpaintSettings.right : undefined,
                         },
                     };
+                    placeStarterResult(outputNode);
                     setNodes((prev) => [...prev, outputNode]);
-                    setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: outputId }]);
+                    setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: outputId, isOutput: true }]);
                     setSelectedNodeIds(new Set([outputId]));
                     setSelectedConnectionId(null);
                     const controller = startGenerationRequest(outputId, nodeId, nodeId, runController);
                     try {
-                        const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(xiaohaSourceImages, imageFeature, featurePrompt, controller.signal, modelHdMethod, sourceNode?.metadata?.fontBoxes, posterFusionPrimaryReferencePercent, seedreamSettings, posterFusionSelections) : null;
+                        const aPlusResult = isAPlusFeature(imageFeature) ? await requestXiaohaAPlusFeature(
+                            xiaohaSourceImages, imageFeature, featurePrompt, controller.signal, modelHdMethod, sourceNode?.metadata?.fontBoxes,
+                            posterFusionPrimaryReferencePercent, seedreamSettings, posterFusionSelections, sellingPointOrder,
+                        ) : null;
                         if (imageFeature === "seedream_layers" && aPlusResult) {
                             const layerNode = await storeSeedreamLayerNode(aPlusResult, outputNode, controller.signal);
                             setNodes((prev) => prev.map((node) => node.id === outputId ? layerNode : node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node));
-                            setLayerEditorNodeId(outputId);
-                            message.success("图层分离完成，可在图层画布中调整并保存");
+                            setLayerSession(current => current ?? { id: outputId, sourceId: sourceImage?.id });
+                            message.success("图层分离完成，点击图层可编辑或单独导出");
                             return;
                         }
-                        const outputImages = aPlusResult?.images || [await requestXiaohaImageFeature(
+                        const singleResult = aPlusResult ? undefined : await requestXiaohaImageFeature(
                             xiaohaSourceImages,
                             imageFeature,
                             featurePrompt,
                             controller.signal,
                             modelHdMethod,
                             outpaintSettings,
-                        )];
+                        );
+                        const outputImages = aPlusResult?.images ?? [singleResult!.image];
                         const uploaded = await uploadImage(outputImages[0]);
                         const psdFile = aPlusResult?.psdUrl ? await uploadMediaFile(aPlusResult.psdUrl, "psd") : undefined;
                         const imageSize = fitNodeSize(uploaded.width, uploaded.height, imageConfig.width, imageConfig.height);
@@ -2571,11 +2670,12 @@ function InfiniteCanvasPage() {
                             const extraId = nanoid();
                             setNodes((prev) => [...prev, { id: extraId, type: CanvasNodeType.Image,
                                 title: `${actionLabel} · 第${index + 2}张`,
-                                position: { x: parentPosition.x + (sourceNode?.width || imageConfig.width) + 96, y: parentPosition.y + (index + 1) * (imageConfig.height + 80) },
+                                position: { x: outputNode.position.x, y: outputNode.position.y + (index + 1) * (imageConfig.height + 80) },
                                 width: size.width, height: size.height, metadata: { ...imageMetadata(extra), imageFunction: imageFeature, model: "gemini-nano-banana-3", sourceTitle } }]);
-                            setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: extraId }]);
+                            setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: extraId, isOutput: true }]);
                         }
-                        message.success(`${actionLabel}处理完成`);
+                        if (singleResult?.hdNotice) message.warning(singleResult.hdNotice);
+                        else message.success(`${actionLabel}处理完成`);
                     } finally {
                         finishGenerationRequest(outputId, controller);
                     }
@@ -2895,6 +2995,11 @@ function InfiniteCanvasPage() {
             }
             const batchRoot = node.metadata?.batchRootId ? nodesRef.current.find((item) => item.id === node.metadata?.batchRootId) : null;
             const savedImageMetadata = node.type === CanvasNodeType.Image ? { ...batchRoot?.metadata, ...node.metadata } : undefined;
+            const savedFeature = savedImageMetadata?.imageFunction;
+            if (savedFeature && savedFeature !== "generate" && getXiaohaImageFeatureOption(savedFeature).unavailable) {
+                message.warning("原功能已下线，请选择其他功能后生成");
+                return;
+            }
             const hasSavedImageMetadata = Boolean(savedImageMetadata?.generationType);
             const generationConfig =
                 hasSavedImageMetadata && savedImageMetadata
@@ -2950,22 +3055,27 @@ function InfiniteCanvasPage() {
 
             try {
                 if (retryAPlusFeature || retryXiaohaFeature) {
-                    const aPlusResult = retryAPlusFeature ? await requestXiaohaAPlusFeature(retryImages, retryAPlusFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, undefined, savedImageMetadata?.posterFusionPrimaryReferencePercent, savedImageMetadata?.seedream, savedImageMetadata?.posterFusionSelections) : null;
+                    const aPlusResult = retryAPlusFeature ? await requestXiaohaAPlusFeature(
+                        retryImages, retryAPlusFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, undefined,
+                        savedImageMetadata?.posterFusionPrimaryReferencePercent, savedImageMetadata?.seedream,
+                        savedImageMetadata?.posterFusionSelections, savedImageMetadata?.sellingPointOrder,
+                    ) : null;
                     if (retryAPlusFeature === "seedream_layers" && aPlusResult) {
                         const layerNode = await storeSeedreamLayerNode(aPlusResult, { ...node, metadata: savedImageMetadata }, controller.signal);
                         setNodes((prev) => prev.map((item) => item.id === node.id ? layerNode : item));
-                        setLayerEditorNodeId(node.id);
+                        setLayerSession(current => current ?? { id: node.id });
                         return;
                     }
-                    const resultImage = retryXiaohaFeature
+                    const retryResult = retryXiaohaFeature
                         ? await requestXiaohaImageFeature(retryImages, retryXiaohaFeature, prompt, controller.signal, savedImageMetadata?.modelHdMethod, {
                               top: savedImageMetadata?.outpaintTop ?? 0,
                               bottom: savedImageMetadata?.outpaintBottom ?? 0,
                               left: savedImageMetadata?.outpaintLeft ?? 0,
                               right: savedImageMetadata?.outpaintRight ?? 0,
                           })
-                        : aPlusResult!.images[0];
-                    const uploaded = await uploadImage(resultImage);
+                        : { image: aPlusResult!.images[0], hdNotice: undefined };
+                    const uploaded = await uploadImage(retryResult.image);
+                    if (retryResult.hdNotice) message.warning(retryResult.hdNotice);
                     const dimensions = fitNodeSize(uploaded.width, uploaded.height, node.width, node.height);
                     setNodes(prev => prev.map(item => item.id === node.id
                         ? { ...item, ...dimensions, metadata: { ...item.metadata, ...imageMetadata(uploaded), errorDetails: undefined } }
@@ -3138,6 +3248,27 @@ function InfiniteCanvasPage() {
 
     if (!projectLoaded) return <CanvasRefreshShell />;
 
+    const renderLayerEditor = (target?: HTMLDivElement | null) => layerHost && layerEditorNode?.metadata?.seedreamLayerProject && <CanvasSeedreamLayerEditor
+        key={layerEditorNode.id} nodeId={layerEditorNode.id} project={layerEditorNode.metadata.seedreamLayerProject}
+        target={target} scale={viewport.k} panelHeight={editLayout.panelHeight} stretch={layerHost.metadata?.freeResize}
+        onFit={() => setViewport(editLayout.fit(layerHost))}
+        onZoom={setZoomScale}
+        onNavigate={({ x, y, delta, dx, dy }) => setViewport(prev => {
+            const bounds = containerRef.current?.getBoundingClientRect();
+            const px = x - (bounds?.left || 0), py = y - (bounds?.top || 0);
+            const k = Math.min(5, Math.max(0.05, prev.k * Math.pow(1.1, -delta / 100)));
+            return { k, x: px + dx - (px - prev.x) * k / prev.k, y: py + dy - (py - prev.y) * k / prev.k };
+        })}
+        onClose={() => {
+            setLayerSession(null);
+            setSelectedNodeIds(new Set([layerEditorNode.id]));
+            setToolbarNodeId(layerEditorNode.id);
+            if (layerHost.id !== layerEditorNode.id) setViewport(editLayout.fit(layerHost, layerEditorNode));
+        }}
+        onSave={(image, project) => setNodes((prev) => prev.map((node) => node.id === layerEditorNode.id
+            ? { ...node, metadata: { ...node.metadata, ...imageMetadata(image), seedreamLayerProject: project } } : node))}
+    />;
+
     return (
         <main className="flex h-full min-h-0 overflow-hidden" style={{ background: theme.canvas.background, color: theme.node.text }}>
             <section className="relative min-w-0 flex-1 overflow-hidden">
@@ -3183,9 +3314,11 @@ function InfiniteCanvasPage() {
                     <svg className="absolute left-0 top-0 h-[10000px] w-[10000px] overflow-visible" style={{ pointerEvents: "none", transform: "translateZ(0)", zIndex: 0 }}>
                         {connections
                             .filter((connection) => {
+                                if (hiddenLinks.has(connection)) return false;
+                                if (layerHost && layerHost !== layerEditorNode && connection.toNodeId === layerEditorNodeId) return false;
                                 const from = nodeById.get(connection.fromNodeId);
                                 const to = nodeById.get(connection.toNodeId);
-                                return Boolean(from && to && !internalInputs.has(from.id) && !internalInputs.has(to.id) && !isHiddenBatchConnectionEndpoint(from, nodes) && !isHiddenBatchConnectionEndpoint(to, nodes));
+                                return Boolean(from && to && !hiddenInputs.has(from.id) && !hiddenInputs.has(to.id) && !isHiddenBatchConnectionEndpoint(from, nodes) && !isHiddenBatchConnectionEndpoint(to, nodes));
                             })
                             .map((connection) => {
                                 const from = nodeById.get(connection.fromNodeId);
@@ -3226,7 +3359,11 @@ function InfiniteCanvasPage() {
                             isConnectionTarget={connectionTargetNodeId === node.id}
                             isConnecting={Boolean(connectingParams)}
                             editRequestNonce={editingNodeId === node.id ? editRequestNonce : 0}
-                            showPanel={dialogNodeId === node.id && !selectionBox}
+                            showPanel={starters.includes(node) || (dialogNodeId === node.id && !selectionBox)}
+                            imagePanelStyle={editorHost?.id === node.id ? imagePanelStyle : undefined}
+                            layerMode={layerHost?.id === node.id ? "edit" : editingNode?.id === node.id && imageEditor?.feature === "seedream_layers" ? "setup" : undefined}
+                            onDeleteStarter={starters.includes(node) ? () => deleteNodes(new Set([node.id])) : undefined}
+                            onSelectStarter={starters.includes(node) || sellingFrameSize(node) ? zoom => selectStarter(node, zoom) : undefined}
                             batchCount={batchChildCountById.get(node.id) || 0}
                             groupChildCount={groupChildCountById.get(node.id) || 0}
                             isGroupDropTarget={dropTargetGroupId === node.id}
@@ -3238,7 +3375,8 @@ function InfiniteCanvasPage() {
                             showImageInfo={showImageInfo}
                             resourceLabel={resourceReferenceByNodeId.get(node.id)}
                             mentionReferences={mentionReferencesByNodeId.get(node.id) || []}
-                            renderPanel={(panelNode) =>
+                            renderPanel={(panelNode, imageTarget) =>
+                                layerHost?.id === panelNode.id ? renderLayerEditor(imageTarget) :
                                 panelNode.type === CanvasNodeType.Config ? (
                                     <CanvasConfigComposer
                                         value={panelNode.metadata?.composerContent ?? panelNode.metadata?.prompt ?? ""}
@@ -3251,14 +3389,24 @@ function InfiniteCanvasPage() {
                                     />
                                 ) : (
                                     <CanvasNodePromptPanel
-                                        node={panelNode}
+                                        key={editingNode?.id === panelNode.id ? imageEditor?.feature : "default"}
+                                        node={editingNode?.id === panelNode.id ? editingNode : panelNode}
+                                        editor={editingNode?.id === panelNode.id ? imageEditor?.feature : undefined}
+                                        inlineEditor={editorHost?.id === panelNode.id && imageEditor ? {
+                                            target: imageTarget ?? null, scale: viewport.k,
+                                            onFit: () => setViewport(editLayout.fit(editorHost)),
+                                            onClose: () => { setDialogNodeId(null); setViewport(imageEditor.previousViewport); },
+                                        } : undefined}
+                                        starterMaxHeight={starters.includes(panelNode) ? STARTER_PANEL_HEIGHT - 16 : undefined}
+                                        availableHeight={editorHost?.id === panelNode.id ? editLayout.panelHeight : (size.height - viewport.y - 86) / viewport.k - panelNode.position.y - panelNode.height - 16}
                                         isRunning={runningNodeId === panelNode.id}
                                         mentionReferences={mentionReferencesByNodeId.get(panelNode.id) || []}
                                         onPromptChange={handleNodePromptChange}
                                         onConfigChange={handleConfigNodeChange}
                                         onGenerate={handleGenerateNode}
                                         onStop={confirmStopGeneration}
-                                        onEditLayers={setLayerEditorNodeId}
+                                        onEditLayers={id => setLayerSession({ id })}
+                                        onMoveMaterial={(ids, from, to) => setConnections(prev => moveSellingMaterial(prev, panelNode.id, ids, from, to))}
                                         onRemoveSlotImage={(imageId, isBase) => {
                                             setConnections(prev => prev.filter(edge => !(edge.fromNodeId === imageId && edge.toNodeId === panelNode.id)));
                                             setNodes(prev => prev.filter(item => item.id !== imageId || !internalInputs.has(imageId) || connectionsRef.current.some(edge => edge.fromNodeId === imageId && edge.toNodeId !== panelNode.id)).map(item => {
@@ -3345,7 +3493,9 @@ function InfiniteCanvasPage() {
                 </InfiniteCanvas>
 
                 <CanvasNodeHoverToolbar
-                    node={isNodeDragging || nodeImageSettingsOpen ? null : toolbarNode}
+                    node={layerHost || isNodeDragging || nodeImageSettingsOpen ? null : toolbarNode}
+                    pinned={!!editorHost && editorHost.id === toolbarNode?.id}
+                    canvasSize={size}
                     viewport={viewport}
                     onKeep={keepNodeToolbar}
                     onLeave={hideNodeToolbar}
@@ -3353,13 +3503,17 @@ function InfiniteCanvasPage() {
                     onEditText={openTextEditor}
                     onDecreaseFont={(node) => handleFontSizeChange(node.id, Math.max(10, (node.metadata?.fontSize || 14) - 2))}
                     onIncreaseFont={(node) => handleFontSizeChange(node.id, Math.min(32, (node.metadata?.fontSize || 14) + 2))}
-                    onToggleDialog={(node) => setDialogNodeId((current) => (current === node.id ? null : node.id))}
+                    onToggleDialog={(node) => {
+                        setImageEditor(null);
+                        setDialogNodeId(current => current === node.id && !editingNode ? null : node.id);
+                    }}
                     onGenerateImage={generateImageFromTextNode}
                     onUpload={(node) => handleUploadRequest(node.id)}
                     onDownload={downloadNodeImage}
                     onSaveAsset={(node) => void saveNodeAsset(node)}
-                    onMaskEdit={(node) => setMaskEditNodeId(node.id)}
+                    onImageEditor={openImageEditor}
                     onCrop={(node) => setCropNodeId(node.id)}
+                    onMobile={setMobileSource}
                     onSplit={(node) => setSplitNodeId(node.id)}
                     onUpscale={(node) => setUpscaleNodeId(node.id)}
                     onSuperResolve={(node) => setSuperResolveNodeId(node.id)}
@@ -3377,11 +3531,13 @@ function InfiniteCanvasPage() {
                     style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}>
                     {starterTools.map(tool => {
                         const Icon = tool.icon;
-                        const id = tool.feature === "a_plus_style_model_replace" ? replacementModule(nodes)?.id : tool.id;
+                        const added = findStarter(tool);
+                        const selected = added && selectedNodeIds.has(added.id);
                         return <button type="button" key={tool.id} aria-label={tool.title} title={tool.title}
-                            aria-pressed={activeStarter === id} onClick={() => openStarter(tool)}
-                            className="flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-xs hover:opacity-75"
-                            style={activeStarter === id ? { background: theme.node.text, color: theme.node.panel } : undefined}>
+                            aria-pressed={Boolean(added)} onClick={() => openStarter(tool)}
+                            className="relative flex w-12 flex-col items-center gap-1 rounded-lg py-2 text-xs hover:opacity-75"
+                            style={selected ? { background: theme.node.text, color: theme.node.panel } : added ? { background: theme.toolbar.activeBg } : undefined}>
+                            {added && <span aria-hidden className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-current" />}
                             <Icon size={19} />{tool.label}
                         </button>;
                     })}
@@ -3414,9 +3570,10 @@ function InfiniteCanvasPage() {
                     }}
                 />
 
-                {isMiniMapOpen ? <Minimap nodes={nodes.filter(node => !internalInputs.has(node.id))} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
+                {isMiniMapOpen ? <Minimap nodes={nodes.filter(node => !hiddenInputs.has(node.id))} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
 
-                <CanvasZoomControls scale={viewport.k} onScaleChange={setZoomScale} onReset={resetViewport} isMiniMapOpen={isMiniMapOpen} onToggleMiniMap={() => setIsMiniMapOpen((value) => !value)} />
+                <CanvasZoomControls scale={viewport.k} onScaleChange={setZoomScale} onReset={resetViewport} onOverview={showOverview}
+                    isMiniMapOpen={isMiniMapOpen} onToggleMiniMap={() => setIsMiniMapOpen((value) => !value)} />
 
                 {contextMenu ? (
                     <CanvasNodeContextMenu
@@ -3442,9 +3599,9 @@ function InfiniteCanvasPage() {
 
                 <CanvasNodeInfoModal node={infoNode} open={Boolean(infoNode)} onClose={() => setInfoNodeId(null)} />
 
+                {mobileSource?.metadata?.content && <MobileImageDialog source={mobileSource.metadata.content} onCreated={addMobileImage} onClose={() => setMobileSource(null)} />}
                 {cropNode?.metadata?.content ? <CanvasNodeCropDialog dataUrl={cropNode.metadata.content} open={Boolean(cropNode)} onClose={() => setCropNodeId(null)} onConfirm={(crop) => void cropImageNode(cropNode!, crop)} /> : null}
 
-                {maskEditNode?.metadata?.content ? <CanvasNodeMaskEditDialog dataUrl={maskEditNode.metadata.content} open={Boolean(maskEditNode)} onClose={() => setMaskEditNodeId(null)} onConfirm={(payload) => void maskEditImageNode(maskEditNode!, payload)} /> : null}
 
                 {splitNode?.metadata?.content ? <CanvasNodeSplitDialog dataUrl={splitNode.metadata.content} open={Boolean(splitNode)} onClose={() => setSplitNodeId(null)} onConfirm={(params) => void splitImageNode(splitNode!, params)} /> : null}
 
@@ -3459,9 +3616,10 @@ function InfiniteCanvasPage() {
                 <Modal
                     title="图片详情"
                     open={Boolean(previewNode?.metadata?.content)}
+                    focusable={{ focusTriggerAfterClose: !mobileSource }}
                     centered
                     onCancel={() => setPreviewNodeId(null)}
-                    footer={null}
+                    footer={previewNode && <Button onClick={() => { setMobileSource(previewNode); setPreviewNodeId(null); }}>生成手机版</Button>}
                     width="auto"
                     styles={{ body: { padding: 0, display: "flex", justifyContent: "center", alignItems: "center", maxHeight: "80vh" } }}
                 >
@@ -3502,12 +3660,6 @@ function InfiniteCanvasPage() {
                     <p className="text-sm opacity-60">这会删除当前画布上的所有节点和连线。</p>
                 </Modal>
 
-                {layerEditorNode?.metadata?.seedreamLayerProject ? <CanvasSeedreamLayerEditor
-                    key={layerEditorNode.id} nodeId={layerEditorNode.id} project={layerEditorNode.metadata.seedreamLayerProject}
-                    onClose={() => setLayerEditorNodeId(null)}
-                    onSave={(image, project) => setNodes((prev) => prev.map((node) => node.id === layerEditorNode.id
-                        ? { ...node, metadata: { ...node.metadata, ...imageMetadata(image), seedreamLayerProject: project } } : node))}
-                /> : null}
                 <AssetPickerModal open={assetPickerOpen} onInsert={handleAssetInsert} onClose={() => setAssetPickerOpen(false)} />
             </section>
         </main>
@@ -3571,8 +3723,8 @@ function CanvasTopBar({
 
     return (
         <>
-            <div className="pointer-events-none absolute left-0 right-0 top-0 z-50 flex h-16 items-center justify-between px-4">
-                <div className="pointer-events-auto flex min-w-0 items-center gap-3">
+            <div className="@container pointer-events-none absolute left-0 right-0 top-0 z-50 flex h-16 items-center justify-between px-4">
+                <div className="pointer-events-auto flex min-w-0 items-center gap-3 overflow-hidden">
                     <Dropdown
                         trigger={["click"]}
                         menu={{
@@ -3591,7 +3743,7 @@ function CanvasTopBar({
                             ],
                         }}
                     >
-                        <button type="button" className="grid size-9 place-items-center rounded-full transition hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.text }} aria-label="打开画布菜单">
+                        <button type="button" className="grid size-9 shrink-0 place-items-center rounded-full transition hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.text }} aria-label="打开画布菜单">
                             <Menu className="size-5" />
                         </button>
                     </Dropdown>
@@ -3607,7 +3759,7 @@ function CanvasTopBar({
                                     if (event.key === "Enter") onFinishTitleEditing();
                                     if (event.key === "Escape") onCancelTitleEditing();
                                 }}
-                                className="max-w-[280px] bg-transparent p-0 text-left text-lg font-semibold tracking-normal outline-none"
+                                className="min-w-0 max-w-[280px] bg-transparent p-0 text-left text-lg font-semibold tracking-normal outline-none"
                                 style={{ color: theme.node.text }}
                             />
                         ) : (
@@ -3625,15 +3777,16 @@ function CanvasTopBar({
                 </div>
 
                 <div className="pointer-events-auto flex items-center gap-1.5">
-                    <UserStatusActions
+                    <div className="hidden @min-[450px]:flex"><UserStatusActions
                         showDocs={!isAPlusWorkspace}
                         variant="canvas"
                         onOpenShortcuts={() => setShortcutsOpen(true)}
-                    />
-                    <span className="h-6 w-px" style={{ background: theme.toolbar.border }} />
+                    /></div>
+                    <CanvasFullscreenButton />
+                    <span className="hidden h-6 w-px @min-[230px]:block" style={{ background: theme.toolbar.border }} />
                     <Button
                         type="text"
-                        className="!h-10 !rounded-xl !px-3 !font-medium"
+                        className="!h-10 !rounded-xl !px-3 !font-medium @max-[230px]:!hidden"
                         style={{ background: agentOpen ? theme.toolbar.activeBg : theme.toolbar.panel, color: theme.node.text, boxShadow: "0 10px 30px rgba(28,25,23,.10)" }}
                         icon={<Bot className="size-4" />}
                         onClick={onToggleAgent}
@@ -3647,6 +3800,7 @@ function CanvasTopBar({
                     <Shortcut keys={["拖动画布"]} value="平移视图" />
                     <Shortcut keys={["滚轮"]} value="缩放画布" />
                     <Shortcut keys={["缩放滑杆"]} value="精确调整缩放" />
+                    <Shortcut keys={["F"]} value="切换全屏" />
                     <Shortcut keys={["Ctrl / Cmd", "拖动"]} value="框选多个节点" />
                     <Shortcut keys={["Shift / Ctrl / Cmd", "点击"]} value="追加选择节点" />
                     <Shortcut keys={["Ctrl / Cmd", "A"]} value="全选节点" />
@@ -3655,7 +3809,7 @@ function CanvasTopBar({
                     <Shortcut keys={["Ctrl / Cmd", "Shift", "Z"]} value="重做" />
                     <Shortcut keys={["Ctrl / Cmd", "Y"]} value="重做" />
                     <Shortcut keys={["Delete / Backspace"]} value="删除选中" />
-                    <Shortcut keys={["Esc"]} value="取消选择并关闭浮层" />
+                    <Shortcut keys={["Esc"]} value="退出全屏，或在普通视图取消选择并关闭浮层" />
                     <Shortcut keys={["拖入图片/视频/音频"]} value="上传到画布" />
                 </div>
             </Modal>
@@ -3680,7 +3834,7 @@ function CompactAgentStatus({ status, onClick }: { status: { connected: boolean;
     return (
         <button
             type="button"
-            className="flex h-8 items-center gap-1.5 text-xs transition hover:opacity-75"
+            className="hidden h-8 items-center gap-1.5 text-xs transition hover:opacity-75 @min-[700px]:flex"
             style={{ color: status.connected ? "#16a34a" : status.enabled ? "#d97706" : theme.node.muted }}
             onClick={onClick}
             title="打开本地 Codex 面板"
@@ -3713,9 +3867,10 @@ function Shortcut({ keys, value }: { keys: string[]; value: string }) {
 }
 
 function nodeDownloadName(node: CanvasNodeData, extension: string) {
-    const feature = node.metadata?.imageFunction && node.metadata.imageFunction !== "generate"
-        ? getXiaohaImageFeatureOption(node.metadata.imageFunction).label.split(" · ")[0]
-        : "";
+    const option = node.metadata?.imageFunction && node.metadata.imageFunction !== "generate"
+        ? getXiaohaImageFeatureOption(node.metadata.imageFunction)
+        : undefined;
+    const feature = option && !option.unavailable ? option.label.split(" · ")[0] : "";
     const title = String(node.metadata?.sourceTitle || node.title || "").replace(/\.[a-z0-9]{1,5}$/i, "").trim();
     const base = title ? (feature ? `${title}_${feature}` : title) : feature || `canvas-${node.type}-${node.id}`;
     return `${base.replace(/[\\/:*?"<>|\r\n\t]+/g, "_").trim()}.${extension}`;
@@ -3833,6 +3988,14 @@ function getGenerationCount(count: string) {
 function applyNodeConfigPatch(node: CanvasNodeData, patch: Partial<CanvasNodeData["metadata"]>) {
     const safePatch = patch || {};
     const next = { ...node, metadata: { ...node.metadata, ...safePatch } };
+    if (safePatch.imageFunction && safePatch.imageFunction !== node.metadata?.imageFunction) {
+        if (sellingFrameSize(next)) return fitSellingFrame(next);
+        if (sellingFrameSize(node)) {
+            const { width, height } = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
+            return { ...next, width, height: node.id === WORKFLOW_START_ID ? 140 : height,
+                position: { x: node.position.x + (node.width - width) / 2, y: node.position.y } };
+        }
+    }
     const spec = node.type === CanvasNodeType.Video ? NODE_DEFAULT_SIZE[CanvasNodeType.Video] : NODE_DEFAULT_SIZE[CanvasNodeType.Image];
     const size = typeof safePatch.size === "string" && !node.metadata?.content ? nodeSizeFromRatio(safePatch.size, spec.width, spec.height) : null;
     return size && (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video) ? { ...next, ...size, position: { x: node.position.x + node.width / 2 - size.width / 2, y: node.position.y + node.height / 2 - size.height / 2 } } : next;

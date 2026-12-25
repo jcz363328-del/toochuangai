@@ -38,7 +38,6 @@ export type CanvasXiaohaImageFeature =
     | "eye_shape_change"
     | "three_view"
     | "ai_qa_image"
-    | "main_image_a_plus"
     | "a_plus_reference_lab"
     | "seedream_coordinate_edit"
     | "seedream_layers"
@@ -48,10 +47,10 @@ export type CanvasXiaohaImageFeature =
     | "poster_fusion"
     | "amazon_to_walmart_a_plus"
     | "a_plus_hero_style_reverse"
-    | "amazon_a_plus"
     | "reference_reverse"
     | "reference_compose";
 export type CanvasImageFunction = "generate" | CanvasXiaohaImageFeature;
+export type CanvasImageEditor = "seedream_mark_edit" | "seedream_layers";
 export type CanvasModelHdMethod = "nano-banana-3" | "seedream-5-5";
 
 export type SeedreamMark = {
@@ -78,6 +77,7 @@ export type SeedreamLayer = {
 
 export type CanvasNodeMetadata = {
     seedream?: CanvasSeedreamSettings;
+    imageEdits?: Partial<Record<CanvasImageEditor, { settings?: CanvasSeedreamSettings; prompt?: string }>>;
     seedreamLayerProject?: SeedreamLayerProject;
     posterFusionPrimaryReferencePercent?: number;
     posterChoices?: Record<string, string[]>;
@@ -97,6 +97,9 @@ export type CanvasNodeMetadata = {
     generationType?: CanvasImageGenerationType;
     businessModule?: CanvasBusinessModule;
     sellingBaseId?: string | null;
+    sellingInputsExpanded?: boolean;
+    starterUpload?: boolean;
+    sellingPointOrder?: string;
     imageFunction?: CanvasImageFunction;
     sourceTitle?: string;
     modelHdMethod?: CanvasModelHdMethod;
@@ -161,6 +164,7 @@ export type CanvasConnection = {
     id: string;
     fromNodeId: string;
     toNodeId: string;
+    isOutput?: boolean;
 };
 
 export type CanvasAssistantReference = {

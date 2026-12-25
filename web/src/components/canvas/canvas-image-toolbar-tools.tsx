@@ -1,18 +1,19 @@
 import type { ReactNode } from "react";
-import { Brush, Camera, Copy, FileText, Grid2x2, Lock, LockOpen, Maximize2, ScanFace, Scissors, Sparkles, Upload, ZoomIn } from "lucide-react";
+import { Camera, Copy, Crosshair, FileText, Grid2x2, Layers, Lock, LockOpen, Maximize2, ScanFace, Scissors, Smartphone, Sparkles, Upload, ZoomIn } from "lucide-react";
 
-import type { CanvasNodeData } from "@/types/canvas";
+import type { CanvasImageEditor, CanvasNodeData } from "@/types/canvas";
 import { isAPlusWorkspace } from "@/lib/canvas/workspace";
 import { isAPlusFeature } from "@/services/api/xiaoha";
 
-export type ImageNodeActionToolId = "copyPrompt" | "reversePrompt" | "publicFigure" | "replace" | "resize" | "maskEdit" | "crop" | "split" | "upscale" | "superResolve" | "angle" | "view";
+export type ImageNodeActionToolId = "copyPrompt" | "reversePrompt" | "publicFigure" | "replace" | "resize" | "coordinateEdit" | "layers" | "mobile" | "crop" | "split" | "upscale" | "superResolve" | "angle" | "view";
 export type ImageQuickToolId = "info" | "delete" | "saveAsset" | "download" | "edit" | ImageNodeActionToolId;
 
 export type ImageToolHandlers = {
     onUpload: (node: CanvasNodeData) => void;
     onToggleFreeResize: (node: CanvasNodeData) => void;
-    onMaskEdit: (node: CanvasNodeData) => void;
+    onImageEditor: (node: CanvasNodeData, feature: CanvasImageEditor) => void;
     onCrop: (node: CanvasNodeData) => void;
+    onMobile: (node: CanvasNodeData) => void;
     onSplit: (node: CanvasNodeData) => void;
     onUpscale: (node: CanvasNodeData) => void;
     onSuperResolve: (node: CanvasNodeData) => void;
@@ -39,11 +40,38 @@ export type ImageQuickToolsConfig = {
     showLabels: boolean;
 };
 
-export const IMAGE_QUICK_TOOLS_STORAGE_KEY = "canvas-image-quick-tools-v6";
+export const IMAGE_QUICK_TOOLS_STORAGE_KEY = "canvas-image-quick-tools-v7";
 
 const defaultBaseToolIds: ImageQuickToolId[] = ["info", "delete", "saveAsset", "download", "edit"];
 
 export const imageToolDefinitions: ImageToolDefinition[] = [
+    {
+        id: "coordinateEdit",
+        defaultVisible: true,
+        panelLabel: "任意坐标编辑",
+        label: "任意坐标编辑",
+        title: "任意坐标编辑",
+        icon: () => <Crosshair className="size-4" />,
+        run: (node, handlers) => handlers.onImageEditor(node, "seedream_mark_edit"),
+    },
+    {
+        id: "layers",
+        defaultVisible: true,
+        panelLabel: "图层分离",
+        label: "图层分离",
+        title: "图层分离",
+        icon: () => <Layers className="size-4" />,
+        run: (node, handlers) => handlers.onImageEditor(node, "seedream_layers"),
+    },
+    {
+        id: "mobile",
+        defaultVisible: true,
+        panelLabel: "生成手机版",
+        label: "手机版",
+        title: "生成手机版",
+        icon: () => <Smartphone className="size-4" />,
+        run: (node, handlers) => handlers.onMobile(node),
+    },
     {
         id: "copyPrompt",
         defaultVisible: true,
@@ -75,8 +103,10 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
         id: "replace",
         defaultVisible: true,
         panelLabel: isAPlusWorkspace ? "图片素材" : "替换图片",
-        label: (node) => isAPlusWorkspace ? isAPlusFeature(node.metadata?.imageFunction || "") ? "添加素材" : "替换 / 加参考" : "替换图片",
-        title: (node) => isAPlusWorkspace ? isAPlusFeature(node.metadata?.imageFunction || "") ? "批量上传并按顺序连入当前功能，保留已有图片" : "单图替换当前图片，多图作为参考素材连入" : "替换图片",
+        label: (node) => node.metadata?.imageFunction === "seedream_mark_edit" ? "添加参考图" :
+            isAPlusWorkspace ? isAPlusFeature(node.metadata?.imageFunction || "") ? "添加素材" : "替换 / 加参考" : "替换图片",
+        title: (node) => node.metadata?.imageFunction === "seedream_mark_edit" ? "添加参考图" :
+            isAPlusWorkspace ? isAPlusFeature(node.metadata?.imageFunction || "") ? "批量上传并按顺序连入当前功能，保留已有图片" : "单图替换当前图片，多图作为参考素材连入" : "替换图片",
         icon: () => <Upload className="size-4" />,
         run: (node, handlers) => handlers.onUpload(node),
     },
@@ -89,15 +119,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
         icon: (node) => (node.metadata?.freeResize ? <LockOpen className="size-4" /> : <Lock className="size-4" />),
         active: (node) => Boolean(node.metadata?.freeResize),
         run: (node, handlers) => handlers.onToggleFreeResize(node),
-    },
-    {
-        id: "maskEdit",
-        defaultVisible: true,
-        panelLabel: "局部编辑",
-        label: "局部编辑",
-        title: "添加蒙版遮罩后局部修改",
-        icon: () => <Brush className="size-4" />,
-        run: (node, handlers) => handlers.onMaskEdit(node),
     },
     {
         id: "crop",
@@ -170,8 +191,7 @@ export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageTool
 
 export function normalizeImageQuickToolIds(value: unknown[]) {
     const allIds: ImageQuickToolId[] = [...defaultBaseToolIds, ...imageToolDefinitions.map((tool) => tool.id)];
-    const ids = new Set(allIds);
-    return allIds.filter((id) => value.includes(id) && ids.has(id));
+    return allIds.filter((id) => value.includes(id));
 }
 
 export function readImageQuickToolsConfig(value: unknown): ImageQuickToolsConfig {

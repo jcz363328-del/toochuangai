@@ -24,10 +24,30 @@ async function layerBlob(storageKey: string) {
 
 export async function composeSeedreamLayers(project: SeedreamLayerProject, layout = project.document, signal?: AbortSignal) {
     validateLayerDocument(layout, project.original);
+    return renderLayerPng(project, layout, signal);
+}
+
+export async function exportSeedreamLayer(project: SeedreamLayerProject, layout: SeedreamLayerDocument, id: string) {
+    validateLayerDocument(layout, project.original);
+    const item = layout.layers.find(layer => layer.id === id);
+    const asset = project.assets.find(layer => layer.id === id);
+    if (!item || !asset) throw new Error("找不到要导出的图层");
+    // A single layer owns its full bounds, including pixels outside the composite.
+    const width = Math.round(item.width), height = Math.round(item.height);
+    const blob = await renderLayerPng(project, {
+        ...layout, width, height,
+        layers: [{ ...item, x: 0, y: 0, width, height, visible: true }],
+    });
+    const name = Array.from(asset.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim()).slice(0, 48).join("");
+    return { blob, filename: `图层${asset.layer.z_index}${name ? "-" + name : ""}.png` };
+}
+
+async function renderLayerPng(project: SeedreamLayerProject, layout: SeedreamLayerDocument, signal?: AbortSignal) {
     const canvas = document.createElement("canvas");
     canvas.width = layout.width; canvas.height = layout.height;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("当前浏览器无法合成图层");
+    context.imageSmoothingQuality = "high";
     const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
     for (const item of layout.layers) {
         signal?.throwIfAborted();

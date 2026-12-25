@@ -5,6 +5,7 @@ import type { ReferenceImage } from "@/types/image";
 
 export const DEFAULT_MODEL_HD_METHOD: CanvasModelHdMethod = "nano-banana-3";
 export const DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT = 80;
+export const SELLING_POINT_ORDERS = ["产品参数 → 主要卖点", "主要卖点 → 产品参数", "按素材顺序"];
 export const MODEL_HD_METHOD_OPTIONS: Array<{ value: CanvasModelHdMethod; label: string }> = [
     { value: "nano-banana-3", label: "Nano Banana 3 · 模特高清" },
     { value: "seedream-5-5", label: "Seedream 5.5 · 模特高清" },
@@ -20,22 +21,21 @@ export type XiaohaImageFeatureOption = {
     requiresReference?: boolean;
     promptRequired?: boolean;
     fixedEngine?: boolean;
+    unavailable?: boolean;
 };
 
 export const A_PLUS_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
     { value: "seedream_coordinate_edit", label: "精准字体替换", fixedEngine: true, requiresReference: true },
     { value: "seedream_layers", label: "图层分离", fixedEngine: true },
-    { value: "seedream_mark_edit", label: "任意标记编辑", fixedEngine: true },
+    { value: "seedream_mark_edit", label: "任意坐标编辑", fixedEngine: true },
     { value: "reference_reverse", label: "参考图反推", fixedEngine: true },
     { value: "reference_compose", label: "文案组合生图", fixedEngine: true },
-    { value: "main_image_a_plus", label: "主图生A+", fixedEngine: true },
     { value: "poster_fusion", label: "首屏定向参考", fixedEngine: true, requiresReference: true },
     { value: "a_plus_reference_lab", label: "A+版式参考实验室", fixedEngine: true },
     { value: "a_plus_style_model_replace", label: "A+首屏风格复刻—替换模特", fixedEngine: true, requiresReference: true },
     { value: "a_plus_first_screen_selling_points", label: "首屏+卖点融合", fixedEngine: false, requiresReference: true },
     { value: "amazon_to_walmart_a_plus", label: "亚马逊A+改沃尔玛A+", fixedEngine: true },
     { value: "a_plus_hero_style_reverse", label: "A+首屏风格反推", fixedEngine: true },
-    { value: "amazon_a_plus", label: "自由创作PSD", fixedEngine: true },
 ];
 export const isAPlusFeature = (value: string) => A_PLUS_IMAGE_FEATURE_OPTIONS.some((item) => item.value === value);
 
@@ -51,7 +51,7 @@ export function getAPlusImageInputRule(feature: CanvasXiaohaImageFeature) {
     if (feature === "seedream_coordinate_edit") return { min: 2, max: 2, hint: "上传待编辑原图和字体参考图，并框选文字。" };
     if (feature === "a_plus_style_model_replace") return { min: 2, max: 2, hint: "第 1 张为首屏风格参考，第 2 张为目标模特。" };
     if (feature === "a_plus_first_screen_selling_points") return { min: 2, max: 10, hint: "第 1 张为首屏底稿，第 2–10 张为卖点素材。" };
-    return { min: 1, max: feature === "a_plus_reference_lab" ? 8 : 10, hint: "第 1 张为核心商品，其余图片补充角度、细节或风格参考。" };
+    return { min: 1, max: 8, hint: "第 1 张为核心商品，其余图片补充角度、细节或风格参考。" };
 }
 
 export function getAPlusImageInputError(feature: CanvasXiaohaImageFeature, count: number) {
@@ -61,7 +61,7 @@ export function getAPlusImageInputError(feature: CanvasXiaohaImageFeature, count
     return `${getXiaohaImageFeatureOption(feature).label}需要 ${quantity} 张图片，当前 ${count} 张。${rule.hint}`;
 }
 
-export const DEFAULT_XIAOHA_IMAGE_FEATURE: CanvasXiaohaImageFeature = isAPlusWorkspace ? "main_image_a_plus" : "modelHd";
+export const DEFAULT_XIAOHA_IMAGE_FEATURE: CanvasXiaohaImageFeature = isAPlusWorkspace ? "a_plus_reference_lab" : "modelHd";
 export const XIAOHA_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
     ...A_PLUS_IMAGE_FEATURE_OPTIONS,
     { value: "product_retouch", label: "产品图精修 · Nano Banana 3", fixedEngine: true, requiresReference: true },
@@ -83,13 +83,15 @@ export const XIAOHA_IMAGE_FEATURE_OPTIONS: XiaohaImageFeatureOption[] = [
 
 export const workspaceImageFeatureOptions = isAPlusWorkspace ? A_PLUS_IMAGE_FEATURE_OPTIONS : XIAOHA_IMAGE_FEATURE_OPTIONS;
 
-export function getXiaohaImageFeatureOption(value: CanvasXiaohaImageFeature, nodeId?: string) {
-    const option = XIAOHA_IMAGE_FEATURE_OPTIONS.find((option) => option.value === value) || XIAOHA_IMAGE_FEATURE_OPTIONS[0];
+export function getXiaohaImageFeatureOption(value: CanvasXiaohaImageFeature, nodeId?: string): XiaohaImageFeatureOption {
+    const option = XIAOHA_IMAGE_FEATURE_OPTIONS.find((option) => option.value === value);
+    if (!option) return { value, label: "该功能已下线，请重新选择", fixedEngine: true, unavailable: true };
     return nodeId && nodeId === POSTER_FUSION_ID ? { ...option, label: "海报融合" } : option;
 }
 
 type ModelHdResponse = {
     success?: boolean;
+    hdNotice?: string;
     image?: string;
     images?: string[];
     layers?: SeedreamLayer[];
@@ -101,6 +103,25 @@ type ModelHdResponse = {
 };
 
 export type XiaohaOutpaintSettings = { top: number; bottom: number; left: number; right: number };
+
+export const mobileSizeOptions = Array.from({ length: 7 }, (_, i) => ({
+    value: i + 1,
+    label: `${i + 1} 屏 · 600 × ${450 * (i + 1)} px`,
+}));
+
+export async function requestMobileImage(source: string, count: number, signal?: AbortSignal) {
+    if (!mobileSizeOptions.some(option => option.value === count)) throw new Error("手机版尺寸请选择 1–7 屏");
+    const image = await imageToDataUrl({ dataUrl: source });
+    if (!image) throw new Error("未能读取原图");
+    const response = await fetch(xiaohaApiUrl("image-feature"), {
+        method: "POST", credentials: "include", signal,
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ feature: "mobile_adaptation", mobileScreenCount: count, images: [image] }),
+    });
+    const payload = (await response.json().catch(() => ({}))) as ModelHdResponse;
+    if (!response.ok || !payload.success || !payload.image) throw new Error(payload.message || "手机版生成失败，请重试");
+    return payload.image;
+}
 
 export async function requestPublicFigureDetection(images: string[], signal?: AbortSignal) {
     if (!images.length) return { detected: false, names: [] as string[] };
@@ -133,7 +154,7 @@ export async function requestXiaohaModelHd(reference: ReferenceImage, prompt = "
     if (!response.ok || !payload.success || !payload.image) {
         throw new Error(payload.message || `模特高清请求失败（HTTP ${response.status}）`);
     }
-    return payload.image;
+    return { image: payload.image, hdNotice: payload.hdNotice };
 }
 
 export async function requestXiaohaImageFeature(
@@ -149,7 +170,7 @@ export async function requestXiaohaImageFeature(
     if (feature === "modelHd") return requestXiaohaModelHd(source, prompt, signal, method);
 
     const images = await Promise.all(
-        references.map(async (reference) => {
+        (feature === "jimeng_hd_upscale" ? [source] : references).map(async (reference) => {
             const image = await imageToDataUrl({ dataUrl: reference.dataUrl, storageKey: reference.storageKey });
             if (!image) throw new Error(`无法读取图片：${reference.name || reference.id}`);
             return image;
@@ -166,17 +187,24 @@ export async function requestXiaohaImageFeature(
     if (!response.ok || !payload.success || !payload.image) {
         throw new Error(payload.message || `图片功能请求失败（HTTP ${response.status}）`);
     }
-    return payload.image;
+    return { image: payload.image, hdNotice: payload.hdNotice };
 }
 
-export async function requestXiaohaAPlusFeature(references: ReferenceImage[], feature: CanvasXiaohaImageFeature, prompt: string, signal?: AbortSignal, method?: CanvasModelHdMethod, fontBoxes?: number[][], posterFusionPrimaryReferencePercent = DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT, seedream?: CanvasSeedreamSettings, posterFusionSelections?: string[][]) {
+export async function requestXiaohaAPlusFeature(references: ReferenceImage[], feature: CanvasXiaohaImageFeature, prompt: string, signal?: AbortSignal,
+    method?: CanvasModelHdMethod, fontBoxes?: number[][], posterFusionPrimaryReferencePercent = DEFAULT_POSTER_FUSION_PRIMARY_REFERENCE_PERCENT,
+    seedream?: CanvasSeedreamSettings, posterFusionSelections?: string[][], sellingPointOrder?: string) {
     const inputError = getAPlusImageInputError(feature, references.length);
     if (inputError) throw new Error(inputError);
     const images = await Promise.all(references.map((reference) => imageToDataUrl({ dataUrl: reference.dataUrl, storageKey: reference.storageKey })));
     if (!images.length || images.some((image) => !image)) throw new Error("请连接可读取的A+素材图片");
+    // The first image in the request is the base and has no material number.
+    const requestPrompt = feature === "a_plus_first_screen_selling_points"
+        ? prompt.replace(/卖点素材\s*([1-9])(?!\d)/g, (label, n) => Number(n) < images.length ? `${label}（第${Number(n) + 1}张图）` : label)
+        : prompt;
     const response = await fetch(xiaohaApiUrl("image-feature"), {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ feature, images, prompt: prompt.trim(), method, fontBoxes,
+        body: JSON.stringify({ feature, images, prompt: requestPrompt.trim(), method, fontBoxes,
+            ...(feature === "a_plus_first_screen_selling_points" ? { sellingPointOrder: sellingPointOrder?.trim() || SELLING_POINT_ORDERS[0] } : {}),
             ...(feature === "poster_fusion" ? { posterFusionPrimaryReferencePercent, posterFusionSelections } : {}),
             ...(feature === "seedream_layers" || feature === "seedream_mark_edit" ? { seedream } : {}),
         }), signal,
