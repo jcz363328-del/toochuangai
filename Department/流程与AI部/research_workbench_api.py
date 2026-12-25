@@ -167,11 +167,16 @@ def execute(action, writing):
             result = recommend(result, text(data.get("question"), 5000, True))
         response = jsonify(result) if isinstance(result, dict) else result
     except Problem as exc:
+        if exc.status == 503 and exc.data.get("code"):
+            current_app.logger.error("Workbench %s unavailable (%s)", action, exc.data["code"])
         response = jsonify(message=str(exc), **exc.data)
         response.status_code = exc.status
     except Exception as exc:
         current_app.logger.error("Workbench %s unavailable (%s)", action, type(exc).__name__)
-        response = jsonify(message="操作未完成，请检查文件格式、数据库连接和用研密钥后重试")
+        if action == "people":
+            response = jsonify(message="用户列表查询失败，请管理员查看服务器日志中的 Workbench people unavailable。")
+        else:
+            response = jsonify(message="操作未完成，请检查文件格式、数据库连接和用研密钥后重试")
         response.status_code = 503
     response.headers["Cache-Control"] = "private, no-store"
     return response

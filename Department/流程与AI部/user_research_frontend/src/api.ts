@@ -6,7 +6,7 @@ export interface Source {
   stage: string; origin: string; status: string; detail: string; updated_at: string;
   project_group?: string;
   submissions?: { count: number | null; tables: { name: string; records: number }[];
-    as_of: string | null; stale: boolean; note: string } | null;
+    as_of: string | null; stale: boolean; live?: boolean; note: string } | null;
 }
 export interface Evidence {
   evidence_id: string; source_id: string; title: string; url: string; local_url?: string;
@@ -31,7 +31,14 @@ export interface Turn {
 export interface Conversation { id: string; title: string; updated_at: string; turn_count: number; running: boolean }
 export interface Detail { conversation: Conversation; turns: Turn[]; has_more: boolean }
 export interface HistoryPage { conversations: Conversation[]; has_more: boolean }
-export interface Library { sources: Source[]; access?: AccessProfile; can_admin_access?: boolean; job?: { state: string; message: string; progress: number; total: number } }
+export interface Library {
+  sources: Source[]; access?: AccessProfile; can_admin_access?: boolean;
+  job?: {
+    state: string; message: string; progress: number; total: number;
+    stats?: { phase: 'counts' | 'content' | 'done'; closed: number; refreshed: number;
+      content_done: number; content_total: number; images?: { done: number; total: number } } | null;
+  } | null;
+}
 export class ApiError extends Error { constructor(message: string, public status: number, public matches?: string[]) { super(message); } }
 function responseError(response: Response, path: string) {
   const status = response.status;

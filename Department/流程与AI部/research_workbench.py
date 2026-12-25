@@ -14,7 +14,7 @@ from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, urlsplit
 
 import pytds
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from flask import current_app, session
 
 from department_permissions import is_local_superadmin, permission_manager
@@ -191,6 +191,7 @@ def public(value):
 class DB:
     def __init__(self, cursor, key):
         self.cursor, self.key = cursor, key.encode() if isinstance(key, str) else key
+        self._cipher = None
 
     def run(self, sql, *args):
         self.cursor.execute(sql, args or None)
@@ -216,19 +217,35 @@ class DB:
         if row["result"] < 0:
             raise Problem("其他人正在更新，请稍后重试", 409)
 
-    def token(self, value):
+    def cipher(self):
+        if self._cipher is not None:
+            return self._cipher
         if not self.key:
-            raise Problem("未配置用研专用密钥，保密数据暂不可用", 503)
+            raise Problem("服务器未配置用研数据密钥，请联系管理员恢复原密钥。", 503, code="RESEARCH_KEY_MISSING")
+        try:
+            # Compose raw env files preserve quotes. HMAC uses the exact key bytes.
+            if self.key[:1] in (b"'", b'"') or self.key[-1:] in (b"'", b'"'):
+                raise ValueError
+            self._cipher = Fernet(self.key)
+        except ValueError:
+            raise Problem("用研数据密钥格式异常，请管理员检查配置中的引号或缺失字符。", 503,
+                          code="RESEARCH_KEY_INVALID") from None
+        return self._cipher
+
+    def token(self, value):
+        self.cipher()
         return hmac.new(self.key, value.encode(), hashlib.sha256).hexdigest()
 
     def seal(self, value):
-        if not self.key:
-            raise Problem("未配置用研专用密钥", 503)
         data = value if isinstance(value, bytes) else pack(value).encode()
-        return pytds.Binary(Fernet(self.key).encrypt(data))
+        return pytds.Binary(self.cipher().encrypt(data))
 
     def open(self, value, raw=False):
-        data = Fernet(self.key).decrypt(bytes(value))
+        try:
+            data = self.cipher().decrypt(bytes(value))
+        except InvalidToken:
+            raise Problem("用研数据解密失败，请管理员核对导入时的原密钥及数据完整性。", 503,
+                          code="RESEARCH_DECRYPT_FAILED") from None
         return data if raw else json.loads(data)
 
 

@@ -32,6 +32,7 @@ export function useWorkspace() {
   const [notice, setNotice] = useState('');
   const activeRef = useRef<string | null>(null);
   const actionLock = useRef(false);
+  const librarySequence = useRef(0);
   const historySequence = useRef(0);
   const viewSequence = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -44,9 +45,12 @@ export function useWorkspace() {
     history.replaceState(null, '', url);
   }, []);
   const loadLibrary = useCallback(async () => {
-    try { const result = await api<Library>('/library'); setLibrary(result); return result; }
-    catch (error) { setNotice(errorText(error)); }
-    finally { setLibraryLoading(false); }
+    const version = ++librarySequence.current;
+    try {
+      const result = await api<Library>('/library?compact=1');
+      if (version === librarySequence.current) { setLibrary(result); return result; }
+    } catch (error) { if (version === librarySequence.current) setNotice(errorText(error)); }
+    finally { if (version === librarySequence.current) setLibraryLoading(false); }
   }, []);
   const loadHistory = useCallback(async (more = false) => {
     const version = ++historySequence.current;
@@ -105,8 +109,13 @@ export function useWorkspace() {
   }, [loadLibrary]);
   useEffect(() => {
     if (library.job?.state !== 'running') return;
-    const timer = setTimeout(() => void loadLibrary(), 2500);
-    return () => clearTimeout(timer);
+    let stopped = false;
+    async function poll() {
+      const result = await loadLibrary();
+      if (!stopped && !result) timer = setTimeout(poll, 3500);
+    }
+    let timer = setTimeout(poll, library.job.stats?.phase === 'content' ? 2500 : 700);
+    return () => { stopped = true; clearTimeout(timer); };
   }, [library.job, loadLibrary]);
   useEffect(() => {
     if (!running || busy || opening || !activeId) return;

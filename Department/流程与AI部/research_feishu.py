@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlsplit, parse_qs
 
 import requests
 
-from .research_knowledge import DEFAULT_CATALOG, redact, safe_url
+from .research_knowledge import DEFAULT_CATALOG, finished, redact, result_table, safe_url
 from .research_statistics import distribution, statistic_text
 from .research_access import ResearchAccess, catalog_group
 from .research_media import MAX_IMAGE_BYTES, Presentation
@@ -54,22 +57,44 @@ class FeishuResearchReader:
     def __init__(self, token_getter, http=None):
         self.token_getter = token_getter
         self._token, self._token_at = "", 0.0
-        self.http = http or requests.Session()
-        if http is None:
-            self.http.trust_env = False
+        self._token_lock = threading.Lock()
+        self._http = http
+        self._local = threading.local()
+        self.image_progress = None
+
+    @property
+    def http(self):
+        # Fast-count workers share the directory token, never a requests.Session.
+        if self._http is not None:
+            return self._http
+        if not hasattr(self._local, "session"):
+            self._local.session = requests.Session()
+            self._local.session.trust_env = False
+        return self._local.session
+
+    def _access_token(self):
+        with self._token_lock:
+            if not self._token or time.monotonic() - self._token_at > 60:
+                self._token = self.token_getter()
+                self._token_at = time.monotonic()
+            return self._token
 
     def get(self, path, params=None):
-        if not self._token or time.monotonic() - self._token_at > 60:
-            self._token = self.token_getter()
-            self._token_at = time.monotonic()
-        token = self._token
+        token = self._access_token()
         if not token:
             raise SourceError("飞书应用凭证不可用，请联系 AI 部检查配置")
+        counting = getattr(self._local, "counting", False)
         for attempt in range(3):
             try:
                 response = self.http.get(API + path, params=params,
-                                         headers={"Authorization": "Bearer " + token}, timeout=(8, 25))
+                                         headers={"Authorization": "Bearer " + token},
+                                         timeout=(3, 6) if counting else (8, 25))
                 data = response.json()
+            except (requests.Timeout, requests.ConnectionError):
+                # Retry only the failed request. Other totals are already visible.
+                if counting and attempt == 0:
+                    continue
+                raise SourceError("飞书读取超时或响应异常，请稍后重新同步") from None
             except (requests.RequestException, ValueError):
                 raise SourceError("飞书读取超时或响应异常，请稍后重新同步") from None
             code = data.get("code", -1)
@@ -101,14 +126,13 @@ class FeishuResearchReader:
     def download_image(self, token, *, extra=None):
         if not re.fullmatch(r"[A-Za-z0-9_-]{5,200}", token):
             raise SourceError("图片标识无效")
-        if not self._token or time.monotonic() - self._token_at > 60:
-            self._token, self._token_at = self.token_getter(), time.monotonic()
-        if not self._token:
+        access_token = self._access_token()
+        if not access_token:
             raise SourceError("飞书应用凭证不可用，图片未保存")
         for attempt in range(3):
             try:
                 response = self.http.get(API + f"/drive/v1/medias/{token}/download",
-                    headers={"Authorization": "Bearer " + self._token},
+                    headers={"Authorization": "Bearer " + access_token},
                     params={"extra": json.dumps(extra, ensure_ascii=False)} if extra else None,
                     timeout=(8, 30), stream=True, allow_redirects=False)
                 try:
@@ -195,7 +219,7 @@ class FeishuResearchReader:
             return self.read_base(token, url)
         raise SourceError(f"当前资料类型 {kind} 暂不支持自动读取，请上传文字文件或粘贴正文")
 
-    def read_base(self, token, url):
+    def _tables(self, token, url):
         base = f"/bitable/v1/apps/{token}"
         tables = self.pages(base + "/tables", limit=100)
         table_filter = parse_qs(urlsplit(url).query).get("table", [""])[0]
@@ -203,6 +227,32 @@ class FeishuResearchReader:
             tables = [t for t in tables if t["table_id"] == table_filter]
         if not tables:
             raise SourceError("没有找到可读取的数据表")
+        return base, tables
+
+    def submission_counts(self, url):
+        """Read one small page per result table. Never fetch fields, full pages or media."""
+        self._local.counting = True
+        try:
+            kind, token, _ = self.resolve(url)
+            if kind not in ("base", "bitable"):
+                return []
+            base, tables = self._tables(token, url)
+            counts = []
+            for table in tables:
+                name = table.get("name", "")
+                if not result_table(name):
+                    continue
+                data = self.get(base + f"/tables/{table['table_id']}/records", {"page_size": 1})
+                total = data.get("total")
+                if type(total) is not int or total < 0 or (total == 0 and (data.get("items") or data.get("has_more"))):
+                    raise SourceError("未能确认问卷提交数量")
+                counts.append({"name": name, "records": total})
+            return counts
+        finally:
+            self._local.counting = False
+
+    def read_base(self, token, url):
+        base, tables = self._tables(token, url)
         presentation, view_tables = Presentation(self), []
         sections, metadata = [], {"format": "bitable", "tables": [], "skipped_tables": [], "statistics_version": 1,
                                   "statistics": [], "note": "已保留结果表行列及图片附件；联系方式与人员字段已排除，图片仅展示、不做识别。"}
@@ -246,37 +296,113 @@ class FeishuResearchReader:
         return redact("\n\n".join(sections)), metadata
 
 
+def _catalog_plan(store, entries, origin):
+    """Always refresh directory membership and permissions, including archived rows."""
+    ResearchAccess(store).sync_groups(entries)
+    normalized, unavailable = [], {}
+    for item in entries:
+        entry = {k: item[k] for k in ("source_id", "title", "kind", "url", "topic", "stage") if k in item}
+        key = entry["source_id"]
+        try:
+            entry["url"] = safe_url(entry["url"])
+        except ValueError:
+            entry["url"] = DEFAULT_CATALOG
+            unavailable[key] = "原文链接无效，请检查目录"
+        if not item.get("linked"):
+            unavailable[key] = "尚未填写原文链接，补充后可重新同步"
+        normalized.append(entry)
+    previous = store.prepare_catalog(normalized, origin)
+    store.retire_missing(origin, [e["source_id"] for e in normalized])
+    counts, content, archives = [], [], []
+    for entry in normalized:
+        key, url = entry["source_id"], entry["url"]
+        old = previous.get(key, {})
+        closed = finished(entry.get("stage"))
+        if (closed and finished(old.get("stage")) and old.get("status") == "ready"
+                and old.get("sync_status") in (None, "ready") and old.get("url") == url
+                and old.get("kind") == entry.get("kind")):
+            continue
+        if key not in unavailable:
+            try:
+                location = feishu_location(url)[0]
+                if location not in ("base", "wiki", "docx"):
+                    unavailable[key] = "当前资料类型暂不支持自动读取，请上传文字文件或粘贴正文"
+            except SourceError as exc:
+                unavailable[key] = str(exc)
+        if key in unavailable:
+            store.save(**entry, origin=origin, status="unavailable", detail=unavailable[key])
+            continue
+        # Capture new archives and the final version after a transition to closed
+        # once, only after all open surveys have published their counts.
+        (archives if closed else content).append(entry)
+        if not closed and entry.get("kind") == "调研" and location in ("base", "wiki"):
+            counts.append(entry)
+    return counts, content + archives
+
+
 def sync_catalog(store, reader, job_id):
     origin = "catalog:" + DEFAULT_CATALOG
-    total = 0
+    total = progress = 0
+    stats = {"phase": "counts", "closed": 0, "refreshed": 0, "content_done": 0, "content_total": 0}
+
+    def report(message, state="running"):
+        store.update_job(job_id, state=state, progress=progress, total=total, stats=stats, message=message)
+
     try:
         entries = reader.catalog()
-        ResearchAccess(store).sync_groups(entries)
-        total = len(entries)
+        counts, content = _catalog_plan(store, entries, origin)
+        total = len(counts)
+        stats.update(closed=sum(finished(e.get("stage")) for e in entries), content_total=len(content))
+        report("正在更新问卷提交数量")
+        # Only the coordinator writes SQLite. Publish each completed request
+        # immediately, without waiting on a slow table or any content downloads.
+        with ThreadPoolExecutor(max_workers=8, thread_name_prefix="research-count") as pool:
+            pending = {pool.submit(reader.submission_counts, e["url"]): e for e in counts}
+            for future in as_completed(pending):
+                entry = pending[future]
+                try:
+                    tables = future.result()
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Survey count unavailable (%s)", type(exc).__name__)
+                    tables = []
+                if store.record_submission_counts(entry["source_id"], entry["url"], tables):
+                    stats["refreshed"] += 1
+                progress += 1
+                report("正在更新问卷提交数量")
+
+        stats["phase"] = "content"
         ready = 0
-        for index, entry in enumerate(entries):
-            store.update_job(job_id, progress=index, total=total, message="正在读取：" + entry["title"])
-            linked = entry.pop("linked")
-            entry.pop("project_group", None)
+        last_image_update = 0.0
+
+        def image_progress(done, size):
+            nonlocal last_image_update
+            stamp = time.monotonic()
+            if done in (0, size) or stamp - last_image_update >= 2:
+                stats["images"] = {"done": done, "total": size}
+                report("后台同步正文和图片 · " + entry["title"])
+                last_image_update = stamp
+
+        if isinstance(reader, FeishuResearchReader):
+            reader.image_progress = image_progress
+        for entry in content:
+            report("后台同步正文和图片 · " + entry["title"])
             try:
-                if not linked:
-                    raise SourceError("尚未填写原文链接，补充后可重新同步")
-                content, metadata = reader.read(entry["url"])
-                store.save(**entry, content=content, metadata=metadata, origin=origin)
-                if content.strip():
+                text, metadata = reader.read(entry["url"])
+                store.save(**entry, content=text, metadata=metadata, origin=origin)
+                if text.strip():
                     ready += 1
             except (SourceError, ValueError) as exc:
-                # Keep an already authorized local snapshot when the remote resource cannot be read.
-                try:
-                    store.save(**entry, status="unavailable", detail=str(exc), origin=origin)
-                except ValueError:
-                    entry["url"] = DEFAULT_CATALOG
-                    store.save(**entry, status="unavailable", detail="原文链接无效，请检查目录", origin=origin)
-        store.retire_missing(origin, [e["source_id"] for e in entries])
+                store.save(**entry, status="unavailable", detail=str(exc), origin=origin)
+            stats.pop("images", None)
+            stats["content_done"] += 1
         catalog_ids = {e["source_id"] for e in entries}
         available = sum(s["id"] in catalog_ids and s["status"] == "ready" for s in store.sources())
-        store.update_job(job_id, state="done", progress=total, total=total,
-                         message=f"已检查 {total} 份资料，本次读取成功 {ready} 份；本地 {available} 份可用于分析，{total - available} 份待补齐")
+        stats["phase"] = "done"
+        report(f"已检查 {len(entries)} 份资料，本次读取成功 {ready} 份；本地 {available} 份可用于分析，"
+               f"{len(entries) - available} 份待补齐", "done")
     except Exception as exc:
-        store.update_job(job_id, state="failed", total=total,
-                         message=str(exc) if isinstance(exc, SourceError) else "同步中断，请重新同步；未完成的资料不计入本次成功数")
+        logging.getLogger(__name__).warning("Research sync interrupted (%s)", type(exc).__name__)
+        report(str(exc) if isinstance(exc, SourceError) else "同步中断，请重新同步；未完成的资料不计入本次成功数", "failed")
+    finally:
+        if isinstance(reader, FeishuResearchReader):
+            reader.image_progress = None

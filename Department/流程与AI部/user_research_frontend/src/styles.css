@@ -171,6 +171,10 @@ button, input, textarea { font: inherit; }
 .pending-label, .source-detail { color: #ba9658; }
 .source-detail { font-size: 11px; line-height: 1.7; margin: 7px 0; }
 .submission-sync-note { display: block; margin-top: 4px; }
+.sync-summary { margin-top: 7px; padding: 9px 11px; border-radius: 8px; background: #f4f7fd; color: #566881; }
+.sync-row { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 8px; flex-wrap: wrap; }
+.sync-row strong { color: #245bdb; font-weight: 600; font-size: 12px; }
+.sync-summary progress { display: block; width: 100%; height: 6px; margin: 4px 0 7px; accent-color: #3569ed; }
 .source-submissions { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #f4f7fd; }
 .submission-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: #546984; }
 .submission-heading strong { color: #3569cc; font-size: 21px; line-height: 1.4; font-variant-numeric: tabular-nums; }

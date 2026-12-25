@@ -1,6 +1,7 @@
 from io import BytesIO
 import hashlib
 import json
+from threading import Barrier
 from unittest.mock import Mock, patch
 
 import pytest
@@ -216,6 +217,37 @@ def test_questionnaire_images_stay_in_original_row_column_and_out_of_ai_text():
     assert '自然' in content and '柔软' in content
     reader.download_image.assert_called_once_with('originaltoken', extra={
         'bitablePerm': {'tableId': 'tbl1', 'attachments': {'pic': {'rec1': ['originaltoken']}}}})
+
+
+def test_table_images_download_in_bounded_batches_with_stable_positions():
+    barrier = Barrier(4, timeout=5)
+    colors = ['red', 'green', 'blue', 'yellow', 'black']
+    blobs = [png(color) for color in colors]
+    reader = FeishuResearchReader(lambda: 'test')
+    progress = []
+    reader.image_progress = lambda done, total: progress.append((done, total))
+
+    def download(token, *, extra):
+        index = int(token[-1])
+        if index < 4:
+            barrier.wait()
+        else:
+            assert progress[-1] == (4, 5)
+        if index == 2:
+            raise SourceError('附件不可读')
+        return blobs[index]
+
+    reader.download_image = download
+    view = Presentation(reader)
+    table = view.table({'table_id': 't'}, [{'field_id': 'p', 'field_name': '照片', 'type': 17}],
+                       [{'record_id': str(i), 'fields': {'照片': [{'file_token': f'token{i}', 'name': '原图.png'}]}}
+                        for i in range(5)], str)
+    assert progress == [(0, 5), (4, 5), (5, 5)]
+    pictures = [row['children'][1]['children'][0] for row in table['children'][1:]]
+    assert pictures[2]['kind'] == 'missing-image'
+    assert [pic.get('image_id') for pic in pictures] == [
+        None if i == 2 else hashlib.sha256(blob).hexdigest() for i, blob in enumerate(blobs)]
+    assert len(view.images) == 4 and len(view.failures) == 1
 
 
 def test_download_uses_fixed_feishu_url_and_keeps_bytes():

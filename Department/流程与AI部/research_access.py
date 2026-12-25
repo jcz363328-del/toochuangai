@@ -156,8 +156,10 @@ class ResearchAccess:
             self._audit(db, actor, "override_source_group", source_id, dict(old) if old else None, {"override_group": group})
 
     def source_groups(self):
-        sources = {source["id"]: source for source in self.knowledge.sources()}
         with self.knowledge.connect() as db:
+            # Permissions do not need the full archive, submission counts or question statistics.
+            sources = {row["id"]: dict(row) for row in db.execute("""
+                SELECT id,url,origin,json_extract(metadata,'$.related_source_id') related FROM sources""")}
             stored = {row["source_id"]: dict(row) for row in db.execute("SELECT * FROM research_source_groups")}
         by_url = {}
         for source in sources.values():
@@ -174,7 +176,7 @@ class ResearchAccess:
             own = saved.get("override_group") or saved.get("catalog_group", "UNCLASSIFIED")
             parents = []
             if source and not source.get("origin", "").startswith("catalog:"):
-                related = (source.get("metadata") or {}).get("related_source_id")
+                related = source.get("related")
                 parents = ([related] if related else []) + by_url.get(canonical_url(source.get("url")), [])
                 parents = sorted({parent for parent in parents if parent != key})
             inherited = [resolve(parent, trail | {key})["group"] for parent in parents]

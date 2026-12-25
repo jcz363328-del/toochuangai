@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytds
 import pytest
@@ -34,6 +34,54 @@ def test_schema_documented():
         assert {k for k, v in descriptions if len(v) >= 8} == set(fields) | {""}
         total += len(fields)
     assert total == 73
+
+
+@pytest.mark.parametrize("mode,code", [
+    ("empty", "RESEARCH_KEY_MISSING"), ("format", "RESEARCH_KEY_INVALID"),
+    ("quoted", "RESEARCH_KEY_INVALID"), ("mismatch", "RESEARCH_DECRYPT_FAILED"),
+])
+def test_people_reports_deployment_error_without_data(web_client, monkeypatch, caplog, mode, code):
+    key = Fernet.generate_key()
+    active = {"empty": b"", "format": b"malformed", "quoted": b'"' + key + b'"',
+              "mismatch": Fernet.generate_key()}[mode]
+    payload = Fernet(key).encrypt(b'{"value":"private-example"}')
+    db = wb.DB(None, active)
+    db.all = lambda *args: [{"profile_cipher": payload}]
+    db.one = lambda *args: {"stamp": b"1"}
+    monkeypatch.setattr(people, "dictionary", lambda _: {})
+    monkeypatch.setattr(people.research_images, "installed", lambda _: False)
+
+    @contextmanager
+    def factory():
+        yield db
+
+    web_client.application.extensions["research_workbench_db"] = factory
+    with patch.object(routes.permission_manager, "check_user_permission", return_value=(True, "test")):
+        response = web_client.post("/api/ai/user-research/workbench/people", json={},
+                                   headers={"X-Research-CSRF": web_client.csrf_token})
+    assert response.status_code == 503 and response.json["code"] == code
+    assert f"Workbench people unavailable ({code})" in caplog.text
+    output = response.get_data(as_text=True) + caplog.text
+    assert not any(s in output for s in [key.decode(), payload.decode(), "private-example", "文件格式"])
+    assert not active or active.decode() not in output
+
+
+def test_read_only_deployment_check(capsys):
+    from docker.check_research_users import check
+
+    key = Fernet.generate_key()
+    row = {"profile_cipher": Fernet(key).encrypt(b'{"value":"private-example"}')}
+    other = {"profile_cipher": Fernet(Fernet.generate_key()).encrypt(b'{}')}
+    for rows, status in (([row], 0), ([], 3), ([other], 4), ([row, other], 5)):
+        cursor = Mock()
+        cursor.fetchmany.side_effect = [rows, []]
+        assert check(wb.DB(cursor, key)) == status
+        assert cursor.execute.call_count == 1
+        assert cursor.execute.call_args.args[0].startswith("SELECT profile_cipher")
+    for invalid in (b"", b"bad", b'"' + key + b'"'):
+        assert check(wb.DB(None, invalid)) == 2
+    output = capsys.readouterr().out
+    assert not any(s in output for s in [key.decode(), row["profile_cipher"].decode(), "private-example"])
 
 
 def test_source_and_field_scope():

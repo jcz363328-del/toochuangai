@@ -1,10 +1,14 @@
-from unittest.mock import patch
+from threading import Barrier
+from unittest.mock import Mock, call, patch
 
 import pytest
+import requests
 
 from test_research_agent import knowledge, web_client
 from Department.流程与AI部 import research_agent as routes
-from Department.流程与AI部.research_knowledge import questionnaire_submissions
+from Department.流程与AI部.research_access import ResearchAccess
+from Department.流程与AI部.research_feishu import FeishuResearchReader, SourceError, sync_catalog
+from Department.流程与AI部.research_knowledge import DEFAULT_CATALOG, finished, questionnaire_submissions
 
 
 def metadata(*tables):
@@ -78,5 +82,154 @@ def test_library_exposes_local_counts_without_calling_feishu(web_client):
     with patch.object(routes.permission_manager, "check_user_permission", return_value=(True, "ok")), \
          patch.object(routes, "reader", side_effect=AssertionError("Library reads must stay local")):
         response = web_client.get("/api/ai/user-research/library")
+        compact = web_client.get("/api/ai/user-research/library?compact=1").json
     assert response.status_code == 200
     assert response.json["sources"][0]["submissions"]["count"] == 128
+    assert compact["sources"][0]["submissions"]["count"] == 128
+    assert "metadata" not in compact["sources"][0] and "metadata" in response.json["sources"][0]
+
+
+def test_counts_only_read_one_row_of_result_tables_and_honor_table_filter():
+    reader = FeishuResearchReader(lambda: "test")
+    reader.pages = Mock(return_value=[{"table_id": "one", "name": "问卷"},
+                                      {"table_id": "two", "name": "问卷中奖"},
+                                      {"table_id": "three", "name": "Survey Responses"}])
+    reader.get = Mock(return_value={"total": 2505, "items": [{}], "has_more": True})
+    url = "https://a.feishu.cn/base/abc"
+    assert reader.submission_counts(url) == [{"name": "问卷", "records": 2505},
+                                             {"name": "Survey Responses", "records": 2505}]
+    reader.pages.assert_called_once_with("/bitable/v1/apps/abc/tables", limit=100)
+    assert reader.get.call_args_list == [call(f"/bitable/v1/apps/abc/tables/{t}/records", {"page_size": 1})
+                                         for t in ("one", "three")]
+    reader.get.return_value = {"total": 0, "items": [], "has_more": False}
+    assert reader.submission_counts(url + "?table=one") == [{"name": "问卷", "records": 0}]
+    for bad in ({}, {"total": -1}, {"total": True}, {"total": 0, "items": [{}]}, {"total": 0, "has_more": True}):
+        reader.get.return_value = bad
+        with pytest.raises(SourceError):
+            reader.submission_counts(url)
+
+
+def test_count_retries_only_the_timed_out_request_and_resets_timeout():
+    def response(**data):
+        result = Mock(status_code=200)
+        result.json.return_value = {"code": 0, "data": data}
+        return result
+
+    http = Mock()
+    reader = FeishuResearchReader(lambda: "test", http=http)
+    http.get.side_effect = [response(items=[{"table_id": "one", "name": "问卷"}]),
+                            requests.Timeout(), response(total=73), requests.Timeout()]
+    assert reader.submission_counts("https://a.feishu.cn/base/abc") == [{"name": "问卷", "records": 73}]
+    assert http.get.call_count == 3 and http.get.call_args_list[1] == http.get.call_args_list[2]
+    with pytest.raises(SourceError):
+        reader.get("/other")
+    assert http.get.call_count == 4
+    assert http.get.call_args.kwargs["timeout"] == (8, 25)
+
+
+def entry(key, stage, kind="调研", linked=True):
+    return dict(source_id=key, title=key, kind=kind, stage=stage, linked=linked, project_group="COMMON",
+                url=f"https://a.feishu.cn/base/{key}")
+
+
+def seed(knowledge, key, stage):
+    item = entry(key, stage)
+    knowledge.save(source_id=key, title=key, url=item["url"], stage=stage, kind="调研",
+                   origin="catalog:" + DEFAULT_CATALOG, content="旧内容", metadata=metadata(("问卷", 3)))
+
+
+def test_counts_publish_before_content_and_skip_finished_but_update_permissions(knowledge):
+    assert all(finished(s) for s in ("已结束", "已完成", " 结项 ", "已归档", "已关闭（终止）", "Completed"))
+    assert not any(finished(s) for s in ("未完成", "已暂停", "进行中", "待结束", ""))
+    seed(knowledge, "old", "已完成")
+    seed(knowledge, "active", "进行中")
+    seed(knowledge, "closing", "进行中")
+    previous = knowledge.snapshot("active")
+    reader = Mock()
+    reader.catalog.return_value = [entry("old", "已完成"), entry("closing", "已结束"),
+                                   entry("active", "进行中"), entry("paused", "已暂停"),
+                                   entry("empty", "排队中", linked=False), entry("other", "进行中", "深访")]
+    barrier = Barrier(2, timeout=5)
+
+    def count(url):
+        barrier.wait()
+        return metadata(("问卷", 10))["tables"]
+
+    reader.submission_counts.side_effect = count
+    def read(url):
+        if url.endswith("/active"):
+            rows = {s["id"]: s for s in knowledge.sources()}
+            job = knowledge.latest_job()
+            assert job["state"] == "running" and job["progress"] == job["total"] == 2
+            assert job["stats"] == dict(phase="content", closed=2, refreshed=2, content_done=0, content_total=4)
+            assert rows["active"]["submissions"]["count"] == rows["paused"]["submissions"]["count"] == 10
+            assert rows["active"]["submissions"]["live"] and rows["paused"]["status"] == "pending"
+            assert rows["old"]["submissions"]["count"] == 3 and rows["old"]["sync_status"] == "ready"
+            assert knowledge.snapshot("active") == previous
+        return "新内容", metadata(("问卷", 11))
+
+    reader.read.side_effect = read
+    sync_catalog(knowledge, reader, knowledge.start_job()[0])
+    assert knowledge.latest_job()["state"] == "done"
+    assert knowledge.latest_job()["stats"]["content_done"] == 4
+    assert sorted(c.args[0].split("/")[-1] for c in reader.submission_counts.call_args_list) == ["active", "paused"]
+    assert [c.args[0].split("/")[-1] for c in reader.read.call_args_list] == ["active", "paused", "other", "closing"]
+    assert ResearchAccess(knowledge).source_groups()["old"]["group"] == "COMMON"
+    assert knowledge.snapshot("old")["content"] == "旧内容"
+    assert knowledge.snapshot("closing")["content"] == "新内容"
+    updated = next(s for s in knowledge.sources() if s["id"] == "active")["submissions"]
+    assert updated["count"] == 11 and not updated.get("live")
+    reader.catalog.return_value = reader.catalog.return_value[:2]
+    reader.reset_mock()
+    sync_catalog(knowledge, reader, knowledge.start_job()[0])
+    assert knowledge.latest_job()["state"] == "done" and knowledge.latest_job()["total"] == 0
+    reader.submission_counts.assert_not_called()
+    reader.read.assert_not_called()
+
+
+def test_failed_content_keeps_fast_count_and_failed_count_never_becomes_zero(knowledge):
+    seed(knowledge, "old", "进行中")
+    reader = Mock()
+    reader.catalog.return_value = [entry("old", "进行中"), entry("new", "进行中")]
+    reader.submission_counts.side_effect = lambda url: [] if url.endswith("/old") else metadata(("问卷", 21))["tables"]
+    reader.read.side_effect = SourceError("超时")
+    sync_catalog(knowledge, reader, knowledge.start_job()[0])
+    rows = {s["id"]: s for s in knowledge.sources()}
+    assert knowledge.latest_job()["stats"]["refreshed"] == 1
+    assert rows["old"]["submissions"]["count"] == 3 and rows["old"]["submissions"]["stale"]
+    assert knowledge.snapshot("old")["content"] == "旧内容"
+    assert rows["new"]["status"] == "unavailable"
+    first = rows["new"]["submissions"]
+    assert first["count"] == 21 and not first["stale"] and first["live"]
+    reader.submission_counts.side_effect = SourceError("读取失败")
+    sync_catalog(knowledge, reader, knowledge.start_job()[0])
+    assert knowledge.latest_job()["state"] == "done"
+    assert next(s for s in knowledge.sources() if s["id"] == "new")["submissions"] == dict(first, stale=True)
+
+
+def test_interrupted_final_download_is_retried_without_counting_closed(knowledge):
+    seed(knowledge, "closing", "进行中")
+    item = entry("closing", "已完成")
+    knowledge.prepare_catalog([item], "catalog:" + DEFAULT_CATALOG)
+    reader = Mock()
+    reader.catalog.return_value = [item]
+    reader.read.return_value = "最终内容", metadata(("问卷", 5))
+    sync_catalog(knowledge, reader, knowledge.start_job()[0])
+    reader.submission_counts.assert_not_called()
+    reader.read.assert_called_once()
+    assert knowledge.snapshot("closing")["content"] == "最终内容"
+
+
+def test_newly_linked_questionnaire_gets_fast_count_before_first_archive(knowledge):
+    reader = Mock()
+    item = entry("new", "进行中")
+    reader.catalog.return_value = [dict(item, linked=False, url=DEFAULT_CATALOG)]
+    sync_catalog(knowledge, reader, knowledge.start_job()[0])
+    assert knowledge.latest_job()["total"] == 0
+    reader.catalog.return_value = [item]
+    reader.submission_counts.return_value = metadata(("问卷", 12))["tables"]
+    reader.read.side_effect = SourceError("暂无原文")
+    sync_catalog(knowledge, reader, knowledge.start_job()[0])
+    row = knowledge.sources()[0]
+    assert knowledge.latest_job()["stats"]["refreshed"] == 1
+    assert row["url"] == item["url"] and row["submissions"]["count"] == 12

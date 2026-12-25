@@ -52,6 +52,30 @@ export function ImportModal({ open, onClose, onSaved }: { open: boolean; onClose
   </Modal>;
 }
 
+function SyncStatus({ job }: { job: Library['job'] }) {
+  const stats = job?.stats;
+  if (job?.state === 'failed') return <div className="pending-label">{job.message}</div>;
+  if (!job || !stats) return <span className="submission-sync-note">{job?.state === 'running'
+    ? job.message : '先刷新未结束问卷的回收量，正文和图片在后台同步。'}</span>;
+  const counting = stats.phase === 'counts';
+  const running = job.state === 'running';
+  const current = counting ? job.progress : stats.content_done;
+  const total = counting ? job.total : stats.content_total;
+  return <div className="sync-summary">
+    <div className="sync-row">
+      <strong>{running ? '问卷回收量' : '上次同步'} · {job.total ? `${stats.refreshed}/${job.total} 份已更新` : '无待更新问卷'}</strong>
+      <span>已结束 {stats.closed} 份，不计入回收量同步</span>
+    </div>
+    {running && <>
+      <div className="sync-row"><span>{counting ? '正在核对问卷数量' : '后台同步正文和图片'}
+        {stats.images && ` · 本表图片 ${stats.images.done}/${stats.images.total}`}</span><span>{current}/{total}</span></div>
+      {total > 0 && <progress value={current} max={total} aria-label={counting ? '数量同步进度' : '图文同步进度'} />}
+      <span>关闭面板不影响同步，分析仍可使用已存档的正文。</span>
+    </>}
+    {!counting && stats.refreshed < job.total && <div className="pending-label">{job.total - stats.refreshed} 份未能快速读取，请以资料卡片的数量和时间为准。</div>}
+  </div>;
+}
+
 export function KnowledgePanel({ open, onClose, library, loading, scope, setScope, locked, reload, onImport, onNotice }: {
   open: boolean; onClose: () => void; library: Library; loading: boolean; scope: Scope; setScope: (scope: Scope) => void;
   locked: boolean; reload: () => Promise<unknown>; onImport: () => void; onNotice: (text: string) => void;
@@ -78,8 +102,11 @@ export function KnowledgePanel({ open, onClose, library, loading, scope, setScop
   return <Drawer title={<Space><FileTextOutlined />研究资料<Tag color="blue">{ready} 份可分析</Tag></Space>} open={open} onClose={onClose} size={440} className="knowledge-drawer">
     <p className="drawer-intro">选用过往的研究，回答今天的问题。勾选资料可限定本次分析范围。</p>
     {library.access && <p className="access-scope">当前：{library.access.label} · {library.access.group === 'LKK' ? '可查看全部资料' : library.access.group === 'TK' ? '可查看 TK 与普通组资料' : '仅可查看项目组为空的资料'}</p>}
-    {config.canManage && <div className="library-actions"><Button icon={<CloudSyncOutlined />} loading={syncStarting || library.job?.state === 'running'} onClick={() => void sync()}>同步飞书</Button><Button type="primary" icon={<PlusOutlined />} onClick={onImport}>添加资料</Button></div>}
-    <div className="library-status" role="status">{library.job?.state === 'running' ? `${library.job.progress}/${library.job.total || '…'} · ${library.job.message}` : `${library.sources.length} 份资料 · ${ready} 份已保存正文`}{library.job?.state === 'failed' && <span> · {library.job.message}</span>}<span className="submission-sync-note">同步飞书时更新问卷提交数量；以各资料标注的同步时间为准。</span></div>
+    {config.canManage && <div className="library-actions"><Button icon={<CloudSyncOutlined />} loading={syncStarting || library.job?.state === 'running'} onClick={() => void sync()}>{library.job?.state === 'running' && library.job.stats?.phase === 'content' ? '图文同步中' : '同步飞书'}</Button><Button type="primary" icon={<PlusOutlined />} onClick={onImport}>添加资料</Button></div>}
+    <div className="library-status" role="status">
+      {library.sources.length} 份资料 · {ready} 份已保存正文
+      {config.canManage && <SyncStatus job={library.job} />}
+    </div>
     <Input allowClear value={search} onChange={event => setSearch(event.target.value)} prefix={<SearchOutlined />} placeholder="搜索主题或资料名称" aria-label="搜索资料" />
     <Segmented block className="kind-filter" value={scope.kind} disabled={locked} onChange={value => setScope({ kind: String(value), source_ids: [] })}
       options={[{ label: '全部', value: '' }, { label: '问卷', value: '调研' }, { label: '深访', value: '深访' }, { label: '其他', value: '搜集' }]} />
@@ -91,13 +118,14 @@ export function KnowledgePanel({ open, onClose, library, loading, scope, setScop
           onChange={event => setScope({ ...scope, source_ids: event.target.checked ? [...scope.source_ids, source.id] : scope.source_ids.filter(id => id !== source.id) })} />
         <div className="source-content">
           <a href={safeHref(source.local_url || source.url)} target="_blank" rel="noopener noreferrer" className="source-title">{source.title}</a>
-          <div className="source-meta"><Tag bordered={false}>{source.kind === '调研' ? '问卷' : source.kind}</Tag><span className={source.status === 'ready' ? 'saved-label' : 'pending-label'}>{source.status === 'ready' ? '已存档' : '待补充 / 授权'}</span>{source.stage && <span>{source.stage}</span>}</div>
+          <div className="source-meta"><Tag bordered={false}>{source.kind === '调研' ? '问卷' : source.kind}</Tag><span className={source.status === 'ready' ? 'saved-label' : 'pending-label'}>{source.status === 'ready' ? '已存档' : source.status === 'pending' ? '正文待同步' : '待补充 / 授权'}</span>{source.stage && <span>{source.stage}</span>}</div>
           {source.project_group && <Tag className="source-project-group" color={source.project_group === 'LKK' ? 'purple' : source.project_group === 'TK' ? 'blue' : 'default'}>{({ COMMON: '普通组', LKK: 'LKK', TK: 'TK', UNCLASSIFIED: '待分组 · 仅 LKK' } as Record<string, string>)[source.project_group]}</Tag>}
           {source.submissions && <div className="source-submissions">
             <div className="submission-heading">{source.submissions.count !== null ? <><span>已提交问卷</span><strong>{source.submissions.count.toLocaleString('zh-CN')}<small> 条</small></strong></> : <span>{source.submissions.tables.length ? '问卷结果表记录' : '已提交数量待补充'}</span>}</div>
             {source.submissions.tables.map(table => <div className="submission-table" key={table.name}>{table.name}{source.submissions!.tables.length > 1 && `：${table.records.toLocaleString('zh-CN')} 条`}</div>)}
             <p className="submission-method">{source.submissions.note}</p>
             {source.submissions.as_of && <div className="submission-time">数量同步于 {timeLabel(source.submissions.as_of)}{source.submissions.stale && <span> · 本次未更新，保留上次数量</span>}</div>}
+            {source.submissions.live && source.status === 'ready' && <div className="submission-time">正文同步于 {timeLabel(source.updated_at)}</div>}
           </div>}
           {source.detail && <p className="source-detail">{source.detail}</p>}
           <div className="source-actions"><a href={safeHref(source.url)} target="_blank" rel="noopener noreferrer">来源页面 ↗</a>

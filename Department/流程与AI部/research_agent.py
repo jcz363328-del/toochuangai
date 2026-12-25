@@ -119,8 +119,14 @@ def page():
 def library():
     knowledge = store()
     scoped = scoped_store(knowledge)
-    return private_json(sources=scoped.sources(), job=knowledge.latest_job() if can_admin_access(scoped) else None,
-                        can_manage=can_admin_access(scoped), can_admin_access=can_admin_access(scoped), access=scoped.principal)
+    admin = can_admin_access(scoped)
+    # Read progress first so the final poll always includes the last saved source.
+    job = knowledge.latest_job() if admin else None
+    sources = scoped.sources()
+    if request.args.get("compact") == "1":
+        for source in sources:
+            source.pop("metadata", None)
+    return private_json(sources=sources, job=job, can_manage=admin, can_admin_access=admin, access=scoped.principal)
 
 
 @research_agent_bp.get("/ai/user-research/sources/<source_id>")

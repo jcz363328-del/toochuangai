@@ -20,6 +20,19 @@ DEFAULT_CATALOG = "https://b27g3ey2lx.feishu.cn/wiki/SqkwwGJS5i7SqokFFiGcg6onnzF
 KINDS = {"调研", "深访", "搜集"}
 
 
+def finished(stage):
+    # A pause is reversible. Only explicitly terminal directory states are frozen.
+    return bool(re.match(r"^(?:已?(?:完成|结束|结项|关闭|终止|归档)|done|closed|completed|finished)(?:$|[（(\s])",
+                         str(stage or "").strip(), re.I))
+
+
+def result_table(name):
+    """Use the same inclusion rules for fast counts and fully archived surveys."""
+    return bool(re.search(r"问卷|作答|survey|questionnaire|responses?", name, re.I)
+                and not re.search(r"中奖|抽奖|寄送|发奖|联系信息|评论|模板|统计|汇总|shipping|winner|review|template|summary",
+                                  name, re.I))
+
+
 def questionnaire_submissions(source):
     """Expose result-table row counts, never infer submissions from text or sum unrelated tables."""
     if source.get("kind") != "调研":
@@ -32,10 +45,7 @@ def questionnaire_submissions(source):
     tables = metadata.get("tables")
     if not isinstance(tables, list):
         return result
-    candidates = [table for table in tables if isinstance(table, dict)
-                  and re.search(r"问卷|作答|survey|questionnaire|responses?", str(table.get("name", "")), re.I)
-                  and not re.search(r"中奖|抽奖|寄送|发奖|联系信息|评论|模板|统计|汇总|shipping|winner|review|template|summary",
-                                    str(table.get("name", "")), re.I)]
+    candidates = [table for table in tables if isinstance(table, dict) and result_table(str(table.get("name", "")))]
     if not candidates or any(type(table.get("records")) is not int or table["records"] < 0 for table in candidates):
         result["note"] = "尚未确认完整的问卷结果表数量"
         return result
@@ -162,6 +172,12 @@ class KnowledgeStore:
                     SELECT id,digest,title,url,kind,topic,stage,content,metadata,updated_at
                     FROM sources WHERE content<>''""")
                 db.execute("PRAGMA user_version=1")
+            if db.execute("PRAGMA user_version").fetchone()[0] < 2:
+                # Live counts have their own timestamp. Never rewrite a cited snapshot
+                # or the statistical distribution of the last complete download.
+                db.execute("ALTER TABLE source_sync_state ADD COLUMN live_counts TEXT")
+                db.execute("ALTER TABLE jobs ADD COLUMN stats TEXT")
+                db.execute("PRAGMA user_version=2")
 
     @contextmanager
     def connect(self):
@@ -201,20 +217,24 @@ class KnowledgeStore:
                                      sort_keys=True, separators=(",", ":"))).encode()).hexdigest()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("""INSERT INTO source_sync_state VALUES (?,?,?,?) ON CONFLICT(source_id)
+            db.execute("""INSERT INTO source_sync_state(source_id,status,detail,checked_at) VALUES (?,?,?,?) ON CONFLICT(source_id)
                 DO UPDATE SET status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at""",
                 (source_id, status, detail, now()))
-            previous = db.execute("SELECT length(content) chars,metadata FROM sources WHERE id=?", (source_id,)).fetchone()
+            previous = db.execute("SELECT length(content) chars,metadata,url,kind FROM sources WHERE id=?", (source_id,)).fetchone()
             old_view = json.loads(previous["metadata"]).get("presentation") if previous else None
             incomplete = metadata.get("presentation_error") or (presentation or {}).get("missing_images")
             if previous and ((status != "ready" and (previous["chars"] or old_view)) or (old_view and incomplete)):
                 # The user explicitly keeps authorized local copies independent of later Feishu access.
                 db.execute("UPDATE sources SET detail=? WHERE id=?",
-                           ("本次同步未更新，继续使用已保存原文。" + (detail or metadata.get("note", "")), source_id))
+                           ("本次正文未更新，继续使用已保存原文。" + (detail or metadata.get("note", "")), source_id))
                 if incomplete:
                     db.execute("UPDATE source_sync_state SET status='unavailable',detail=? WHERE source_id=?",
                                (metadata.get("note", "图文同步不完整，保留已有版本"), source_id))
                 return source_id
+            # An inaccessible first download must not discard a verified lightweight count.
+            totals = questionnaire_submissions({"kind": kind, "metadata": metadata})
+            if (totals and totals["tables"]) or not previous or previous["url"] != url or previous["kind"] != kind:
+                db.execute("UPDATE source_sync_state SET live_counts=NULL WHERE source_id=?", (source_id,))
             for original in verified:
                 db.execute("INSERT OR IGNORE INTO research_images VALUES (?,?,?,?,?,?,?)",
                            (original["id"], original["mime"], original["width"], original["height"],
@@ -240,11 +260,62 @@ class KnowledgeStore:
                                [(source_id, digest, image_id) for image_id in image_ids])
         return source_id
 
+    def prepare_catalog(self, entries, origin):
+        """Make new rows visible before their first download, without changing saved content."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = {r["id"]: dict(r) for r in db.execute("""SELECT s.id,s.url,s.kind,s.stage,s.status,t.status sync_status
+                FROM sources s LEFT JOIN source_sync_state t ON s.id=t.source_id WHERE s.origin=?""", (origin,))}
+            for entry in entries:
+                key = entry["source_id"]
+                kind = entry["kind"] if entry.get("kind") in KINDS else "搜集"
+                prior = old.get(key)
+                if (prior and prior["status"] != "ready"
+                        and (prior["url"] != entry["url"] or prior["kind"] != kind)):
+                    # A newly filled-in link replaces a placeholder, never a saved document.
+                    db.execute("""UPDATE sources SET url=?,kind=?,status='pending',detail='',metadata='{}'
+                                  WHERE id=? AND origin=?""", (entry["url"], kind, key, origin))
+                    db.execute("""UPDATE source_sync_state SET live_counts=NULL,status='pending',detail=''
+                                  WHERE source_id=?""", (key,))
+                if key in old and finished(entry.get("stage")) and not finished(old[key]["stage"]):
+                    # Retry final downloads if a worker stops after updating the directory.
+                    db.execute("""INSERT INTO source_sync_state(source_id,status,detail,checked_at)
+                                  VALUES (?,'pending','',?) ON CONFLICT(source_id) DO UPDATE SET status='pending'""",
+                               (key, now()))
+                db.execute("""INSERT OR IGNORE INTO sources(id,title,url,kind,topic,stage,origin,status,updated_at)
+                              VALUES (?,?,?,?,?,?,?,'pending',?)""",
+                           (key, entry["title"][:250], entry["url"], kind, entry.get("topic", ""),
+                            entry.get("stage", ""), origin, now()))
+                # Updating the stage does not change the version of the evidence.
+                db.execute("""UPDATE sources SET stage=?,title=?,topic=? WHERE id=? AND url=? AND origin=?""",
+                           (entry.get("stage", ""), entry["title"][:250], entry.get("topic", ""), key, entry["url"], origin))
+        return old
+
+    def record_submission_counts(self, source_id, url, tables):
+        """Publish one fully verified set of table totals, independent of the content download."""
+        stamp = now()
+        counts = questionnaire_submissions({"kind": "调研", "updated_at": stamp,
+            "metadata": {"format": "bitable", "tables": tables}})
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""SELECT s.url,s.kind,t.live_counts FROM sources s
+                LEFT JOIN source_sync_state t ON s.id=t.source_id WHERE s.id=?""", (source_id,)).fetchone()
+            if not row or row["url"] != url or row["kind"] != "调研":
+                return False
+            success = bool(counts["tables"])
+            if not success:
+                counts = json.loads(row["live_counts"] or "{}")
+                counts["stale"] = True
+            db.execute("""INSERT INTO source_sync_state(source_id,status,detail,checked_at,live_counts)
+                          VALUES (?,'pending','',?,?) ON CONFLICT(source_id) DO UPDATE SET live_counts=excluded.live_counts""",
+                       (source_id, stamp, json.dumps(counts, ensure_ascii=False)))
+        return success
+
     def sources(self):
         with self.connect() as db:
             rows = db.execute("""SELECT s.id,s.title,s.url,s.kind,s.topic,s.stage,s.origin,s.status,s.detail,
                 s.updated_at,json_remove(s.metadata,'$.presentation.nodes') metadata,s.digest,length(s.content) chars,a.saved_at,
-                t.status sync_status,t.detail sync_detail,t.checked_at
+                t.status sync_status,t.detail sync_detail,t.checked_at,t.live_counts
                 FROM sources s LEFT JOIN source_snapshots a ON a.source_id=s.id AND a.digest=s.digest
                 LEFT JOIN source_sync_state t ON t.source_id=s.id ORDER BY s.title,s.id""").fetchall()
         result = [dict(row) for row in rows]
@@ -254,6 +325,12 @@ class KnowledgeStore:
                 row["metadata"]["presentation"] = {k: v for k, v in row["metadata"]["presentation"].items() if k != "nodes"}
             row["local_url"] = snapshot_url(row["id"], row["digest"]) if row["saved_at"] else ""
             row["submissions"] = questionnaire_submissions(row)
+            live = json.loads(row.pop("live_counts") or "{}")
+            if live and row["submissions"] is not None:
+                if live.get("tables"):
+                    row["submissions"] = dict(live, live=True)
+                if live.get("stale") or row["sync_status"] == "removed":
+                    row["submissions"]["stale"] = True
         return result
 
     def snapshot(self, source_id, digest=None):
@@ -319,7 +396,7 @@ class KnowledgeStore:
                 db.execute("""UPDATE sources SET status=CASE WHEN content<>'' OR EXISTS
                     (SELECT 1 FROM source_snapshots WHERE source_id=sources.id) THEN 'ready' ELSE 'removed' END,
                     detail=? WHERE id=?""", (detail, source_id))
-                db.execute("""INSERT INTO source_sync_state VALUES (?,'removed',?,?) ON CONFLICT(source_id)
+                db.execute("""INSERT INTO source_sync_state(source_id,status,detail,checked_at) VALUES (?,'removed',?,?) ON CONFLICT(source_id)
                     DO UPDATE SET status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at""",
                     (source_id, detail, now()))
 
@@ -332,20 +409,21 @@ class KnowledgeStore:
             if active:
                 return active[0], False
             job_id = uuid.uuid4().hex
-            db.execute("INSERT INTO jobs VALUES (?,'running',0,0,'正在读取资料目录',?,?)", (job_id, now(), now()))
+            db.execute("""INSERT INTO jobs(id,state,progress,total,message,started_at,updated_at)
+                          VALUES (?,'running',0,0,'正在读取资料目录',?,?)""", (job_id, now(), now()))
         return job_id, True
 
-    def update_job(self, job_id, *, state="running", progress=0, total=0, message=""):
+    def update_job(self, job_id, *, state="running", progress=0, total=0, message="", stats=None):
         with self.connect() as db:
-            db.execute("UPDATE jobs SET state=?,progress=?,total=?,message=?,updated_at=? WHERE id=?",
-                       (state, progress, total, message, now(), job_id))
+            db.execute("UPDATE jobs SET state=?,progress=?,total=?,message=?,updated_at=?,stats=? WHERE id=? AND state='running'",
+                       (state, progress, total, message, now(), json.dumps(stats, ensure_ascii=False), job_id))
 
     def latest_job(self):
         with self.connect() as db:
             db.execute("""UPDATE jobs SET state='failed',message='上次同步中断，请重新同步'
                 WHERE state='running' AND datetime(updated_at)<datetime('now','-30 minutes')""")
             row = db.execute("SELECT * FROM jobs ORDER BY started_at DESC,rowid DESC LIMIT 1").fetchone()
-        return dict(row) if row else None
+        return dict(row, stats=json.loads(row["stats"] or "null")) if row else None
 
     @staticmethod
     def query_terms(question):

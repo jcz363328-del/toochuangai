@@ -6,6 +6,7 @@ tokens are fetched; source-provided URLs are not used as download destinations.
 from __future__ import annotations
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
 import re
@@ -88,7 +89,7 @@ class Presentation:
                            "href": safe_link((style.get("link") or {}).get("url"))})
         return result
 
-    def image(self, token, *, name="原图", extra=None, width=0, align=1, caption=None):
+    def image(self, token, *, name="原图", extra=None, width=0, align=1, caption=None, download=None):
         name = self.redact(name)[:250]
         cache_key = (str(token), json.dumps(extra, sort_keys=True))
         try:
@@ -97,7 +98,7 @@ class Presentation:
             if cache_key not in self.cache:
                 if len(self.images) >= MAX_DOCUMENT_IMAGES or self.total_bytes >= MAX_DOCUMENT_BYTES:
                     raise ValueError("本次资料图片超过保存上限，请拆分后同步")
-                blob = self.reader.download_image(token, extra=extra)
+                blob = download.result() if download is not None else self.reader.download_image(token, extra=extra)
                 info = image_info(blob)
                 if self.total_bytes + len(blob) > MAX_DOCUMENT_BYTES:
                     raise ValueError("本次资料图片合计超过 300 MB，请拆分后同步")
@@ -198,7 +199,7 @@ class Presentation:
         nodes = [node for root in roots for node in visit(root)]
         return self.finish(nodes, "docx")
 
-    def attachment(self, item, table_id, field_id, record_id):
+    def attachment(self, item, table_id, field_id, record_id, *, pending=None):
         mime = str(item.get("type") or "").lower()
         name = str(item.get("name") or "原图")
         if not mime.startswith("image/") and not re.search(r"\.(png|jpe?g|gif|webp|bmp|avif)$", name, re.I):
@@ -217,12 +218,42 @@ class Presentation:
                         break
             except (ValueError, TypeError, AttributeError):
                 pass
-        return self.image(token, name=name, extra=extra, width=240)
+        if pending is None or not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{5,200}", token):
+            return self.image(token, name=name, extra=extra, width=240)
+        node = {}
+        pending.append((node, token, name, extra))
+        return node
+
+    def _table_images(self, pending):
+        if not pending:
+            return
+        # Only downloads run in parallel. Preserve row order, checks, per-document
+        # limits and deduplication on the original thread, with at most four blobs in flight.
+        progress = getattr(self.reader, "image_progress", None)
+        if progress:
+            progress(0, len(pending))
+        batch_size = 4
+        with ThreadPoolExecutor(max_workers=batch_size, thread_name_prefix="research-image") as pool:
+            for start in range(0, len(pending), batch_size):
+                batch = pending[start:start + batch_size]
+                downloads = {}
+                for _, token, _, extra in batch:
+                    key = (token, json.dumps(extra, sort_keys=True))
+                    if (key not in self.cache and key not in downloads
+                            and len(self.images) + len(downloads) < MAX_DOCUMENT_IMAGES
+                            and self.total_bytes < MAX_DOCUMENT_BYTES):
+                        downloads[key] = pool.submit(self.reader.download_image, token, extra=extra)
+                for node, token, name, extra in batch:
+                    future = downloads.get((token, json.dumps(extra, sort_keys=True)))
+                    node.update(self.image(token, name=name, extra=extra, width=240, download=future))
+                if progress:
+                    progress(start + len(batch), len(pending))
 
     def table(self, table, fields, records, field_text):
         header = {"kind": "row", "children": [{"kind": "cell", "header": True, "text": "记录"}] +
                   [{"kind": "cell", "header": True, "text": self.redact(field["field_name"])} for field in fields]}
         rows = [header]
+        pending = []
         for index, record in enumerate(records, 1):
             cells = [{"kind": "cell", "text": str(index)}]
             values = record.get("fields") or {}
@@ -231,7 +262,7 @@ class Presentation:
                 cell = {"kind": "cell"}
                 if field.get("type") == 17:
                     cell["children"] = [self.attachment(item, table["table_id"], field.get("field_id", ""),
-                                                       record.get("record_id") or record.get("id", ""))
+                                                       record.get("record_id") or record.get("id", ""), pending=pending)
                                         for item in (value or []) if isinstance(item, dict)]
                 elif field.get("type") == 15:
                     link = safe_link(field_text(value))
@@ -240,6 +271,7 @@ class Presentation:
                     cell["text"] = self.redact(field_text(value))
                 cells.append(cell)
             rows.append({"kind": "row", "children": cells})
+        self._table_images(pending)
         return {"kind": "table", "title": self.redact(table.get("name", "数据表")),
                 "widths": [], "children": rows}
 
