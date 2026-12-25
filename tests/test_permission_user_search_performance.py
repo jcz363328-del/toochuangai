@@ -17,7 +17,11 @@ class PermissionUserSearchPerformanceTests(unittest.TestCase):
         manager.get_user_departments = Mock(return_value=[])
         result = manager.search_user_by_id_or_email("ou_fixture")
         self.assertEqual(result["user_id"], "ou_fixture")
-        self.assertEqual(cursor.execute.call_args.args[1], (1, "ou_fixture", 1, "ou_fixture"))
+        self.assertEqual(
+            cursor.execute.call_args.args[1],
+            (1, "ou_fixture", 1, "ou_fixture", 1, "ou_fixture", 1, "ou_fixture"),
+        )
+        self.assertIn("dbo.feishu_id_tc", cursor.execute.call_args.args[0])
 
     @patch("department_permissions.pytds.connect")
     def test_chinese_name_uses_local_mapping_before_feishu(self, connect):
@@ -40,6 +44,7 @@ class PermissionUserSearchPerformanceTests(unittest.TestCase):
         self.assertEqual(result["user_id"], "ou_test_user")
         self.assertEqual(result["name"], "蔡晶")
         self.assertEqual(result["departments"], ["AI部"])
+        self.assertIn("dbo.feishu_id_tc", cursor.execute.call_args.args[0])
         manager.get_user_info_by_user_id.assert_not_called()
         manager.get_user_departments.assert_called_once_with("ou_test_user")
         connection.close.assert_called_once()

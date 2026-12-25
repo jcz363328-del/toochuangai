@@ -2351,20 +2351,36 @@ class FeishuPermissionManager:
                             'departments': [dept.get('name', '') for dept in departments]
                         }
 
-            # 最近调整和保存后刷新使用用户编号。飞书接口不可用时仍可按同一编号定位。
+            # 权限必须绑定当前图创 AI 飞书应用下的 open_id。feishu_id 是历史应用
+            # 目录，同一个人可能在其中留下跨应用 open_id；登录态则使用 feishu_id_tc。
+            # 姓名搜索若继续读取旧表，会出现后台显示“单独授权”，实际登录身份却
+            # 永远无法命中的情况。仅当当前应用目录尚未部署时才回退旧表。
             connection = pytds.connect(**sql_server_config())
             try:
                 cursor = connection.cursor()
                 cursor.execute(
                     """
-                    SELECT TOP 1 FeiShu_ID, YONGHU
-                    FROM dbo.feishu_id
-                    WHERE ((%s=1 AND LTRIM(RTRIM(FeiShu_ID))=%s)
-                        OR (%s=0 AND LTRIM(RTRIM(YONGHU))=%s))
-                      AND (LEFT(FeiShu_ID, 3)=N'ou_' OR LEFT(FeiShu_ID, 3)=N'ou-')
-                    ORDER BY FeiShu_ID
+                    IF OBJECT_ID(N'dbo.feishu_id_tc', N'U') IS NOT NULL
+                        SELECT TOP 1 FeiShu_ID, YONGHU
+                        FROM dbo.feishu_id_tc
+                        WHERE ((%s=1 AND LTRIM(RTRIM(FeiShu_ID))=%s)
+                            OR (%s=0 AND LTRIM(RTRIM(YONGHU))=%s))
+                          AND (LEFT(FeiShu_ID, 3)=N'ou_' OR LEFT(FeiShu_ID, 3)=N'ou-')
+                        ORDER BY FeiShu_ID
+                    ELSE
+                        SELECT TOP 1 FeiShu_ID, YONGHU
+                        FROM dbo.feishu_id
+                        WHERE ((%s=1 AND LTRIM(RTRIM(FeiShu_ID))=%s)
+                            OR (%s=0 AND LTRIM(RTRIM(YONGHU))=%s))
+                          AND (LEFT(FeiShu_ID, 3)=N'ou_' OR LEFT(FeiShu_ID, 3)=N'ou-')
+                        ORDER BY FeiShu_ID
                     """,
-                    (int(looks_like_user_id), search_value, int(looks_like_user_id), search_value),
+                    (
+                        int(looks_like_user_id), search_value,
+                        int(looks_like_user_id), search_value,
+                        int(looks_like_user_id), search_value,
+                        int(looks_like_user_id), search_value,
+                    ),
                 )
                 matched = cursor.fetchone()
             finally:
