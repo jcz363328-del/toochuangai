@@ -15,7 +15,7 @@
     const operations = new Set(['operation_dept_1', 'operation_dept_2', 'operation_dept_3', 'operation_dept_6', 'operation_dept_7']);
     operations.add('newcomer_group');
     const groups = new Map([['overview', {name: '总览', sources: []}], ['favorites', {name: '我的收藏', sources: []}], ['business', {name: '业务管理', sources: []}], ['operations', {name: '运营部功能', sources: []}]]);
-    const departmentNames = {'内容生产工厂': 'tk_project_group', '仓储部组功能': 'warehouse_group', '采购部功能': 'procurement_dept', '总经办功能': 'general_office', '研发部功能': 'rd_dept', '财务部功能': 'finance_dept', '人力行政部功能': 'hr_admin_dept', '新人组功能': 'newcomer_group', '深圳功能模块': 'shenzhen_dept'};
+    const departmentNames = {'内容生产工厂': 'tk_project_group', '仓储部组功能': 'warehouse_group', '采购部功能': 'procurement_dept', '总经办功能': 'general_office', '研发部功能': 'rd_dept', '财务部功能': 'finance_dept', '人力资源与行政部功能': 'hr_admin_dept', '新人组功能': 'newcomer_group', '深圳功能模块': 'shenzhen_dept'};
     sources.forEach(item => {
         const key = departmentNames[item.dataset.menu] || item.dataset.department;
         if (operations.has(key)) groups.get('operations').sources.push(item);

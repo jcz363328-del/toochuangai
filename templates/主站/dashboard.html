@@ -608,7 +608,7 @@ window.dashboardControllerReady = (async function () {
             'FBA追踪码/IEN查询': 'operation_fba_shipping', '亚马逊站内信回复智能体': 'amazon_reply_agent',
             '技术部功能': 'tech_dept', '视觉设计部功能': 'visual_design_dept', '摄影部功能': 'photography_dept', 'AI部功能': 'ai_dept',
             '仓储部组功能': 'support', '采购部功能': 'support', '总经办功能': 'support', '研发部功能': 'support', '财务部功能': 'support',
-            '人力行政部功能': 'support', '新人组功能': 'support', '深圳功能模块': 'support'
+            '人力资源与行政部功能': 'support', '新人组功能': 'support', '深圳功能模块': 'support'
         };
         document.querySelectorAll('.nav-item[data-menu]').forEach(function(item) {
             const key = item.dataset.department || '';
@@ -1058,6 +1058,6 @@ window.dashboardControllerReady = (async function () {
         {% endwith %}
     </div>
 </dialog>
-<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261222-owl"></script>
+<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261225-hr"></script>
 </body>
 </html>

@@ -7,6 +7,7 @@ import requests
 from flask import current_app, jsonify, request, session
 
 from department_permissions import permission_manager
+from innovation.config import department_display_names
 from innovation.participant_avatars import _avatar, _directory
 from innovation.contact_cache import cache_store
 
@@ -22,6 +23,8 @@ class ContactUnavailable(Exception):
 
 
 def _response(status=200, **fields):
+    if 'department' in fields:
+        fields['department'] = department_display_names(fields['department'], ' / ')
     result = jsonify(success=status == 200, **fields)
     result.headers['Cache-Control'] = 'private, no-store'
     return result, status

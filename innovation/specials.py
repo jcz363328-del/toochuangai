@@ -22,11 +22,12 @@ from innovation.special_support import (
     user_can_view_special_drafts,
     get_special_user_department,
 )
-from innovation.config import DEPARTMENTS
+from innovation.config import DEPARTMENTS, department_display_names
 from department_permissions import permission_manager
 from innovation.web_app import (
     _get_current_feishu_user_name,
     _innovation_has_permission,
+    _normalize_innovation_department,
     get_message_service,
     APP_CONFIG,
 )
@@ -88,7 +89,9 @@ def _current_user() -> dict[str, str]:
     return {
         'user_id': str(state.get('user_open_id') or session.get('feishu_user_id') or '').strip(),
         'user_name': state.get('user_name') or _get_current_feishu_user_name(),
-        'department': department or get_special_user_department(str(session.get('feishu_user_id') or '')),
+        'department': department_display_names(
+            department or get_special_user_department(str(session.get('feishu_user_id') or '')), ', '
+        ),
         'avatar': '' if state else str(session.get('feishu_avatar') or '').strip(),
     }
 
@@ -122,8 +125,10 @@ def _special_from_row(row):
         'nanti_miaoshu': str(row[3] or ''),
         'fabu_user_id': str(row[4] or ''),
         'fabu_user_name': str(row[5] or ''),
-        'fabu_bumen': str(row[6] or '').strip() or get_special_user_department(str(row[4] or '')),
-        'chengjie_bumen': str(row[7] or ''),
+        'fabu_bumen': department_display_names(
+            str(row[6] or '').strip() or get_special_user_department(str(row[4] or '')), ', '
+        ),
+        'chengjie_bumen': _normalize_innovation_department(row[7]),
         'zhuangtai': str(row[8] or ''),
         'zhuangtai_label': SPECIAL_STATUS_LABELS.get(str(row[8] or ''), str(row[8] or '')),
         'jiangli_jifen': int(row[9] or 0),
@@ -326,7 +331,7 @@ def create_special():
     data = request.get_json(silent=True) or request.form.to_dict()
     title = str(data.get('biaoti') or '').strip()
     problem = str(data.get('nanti_miaoshu') or '').strip()
-    receiver_department = str(data.get('chengjie_bumen') or '').strip()
+    receiver_department = _normalize_innovation_department(data.get('chengjie_bumen'))
     if not title or not problem or not receiver_department:
         return jsonify({'success': False, 'message': '专项标题、难题描述和承接部门不能为空'}), 400
     points = sql_int(data.get('jiangli_jifen'), 0)
@@ -385,7 +390,7 @@ def update_special(special_id: int):
     fields = {
         'biaoti': str(data.get('biaoti') or '').strip(),
         'nanti_miaoshu': str(data.get('nanti_miaoshu') or '').strip(),
-        'chengjie_bumen': str(data.get('chengjie_bumen') or special.get('chengjie_bumen') or '').strip(),
+        'chengjie_bumen': _normalize_innovation_department(data.get('chengjie_bumen') or special.get('chengjie_bumen')),
         'jiangli_jifen': sql_int(data.get('jiangli_jifen'), special['jiangli_jifen']),
         'jiangli_mingxi': str(data.get('jiangli_mingxi', special.get('jiangli_mingxi')) or '').strip(),
     }

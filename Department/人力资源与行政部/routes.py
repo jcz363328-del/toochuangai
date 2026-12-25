@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta, timezone
 from flask import jsonify, render_template, request, send_file
 from bjc import sf_db
+from innovation.config import HR_DEPARTMENT, PREVIOUS_HR_DEPARTMENT
 from .achievement import load_achievement
 
 
@@ -270,7 +271,8 @@ def register_hr_routes(app, require_permission):
                     len(str(cell.value or '').replace('\n', ' '))
                     for cell in column_cells
                 )
-                worksheet.column_dimensions[column_cells[0].column_letter].width = min(max(max_length + 3, 12), 42)
+                min_width = 22 if column_cells[0].value == '部门' else 12
+                worksheet.column_dimensions[column_cells[0].column_letter].width = min(max(max_length + 3, min_width), 42)
 
         overview['A1'].fill = PatternFill('solid', fgColor='0F172A')
         overview['B1'].fill = PatternFill('solid', fgColor='0F172A')
@@ -292,6 +294,8 @@ def register_hr_routes(app, require_permission):
             selected_months = request.args.getlist('month')
             months = [] if month_mode == 'empty' else (selected_months or None)
             department = str(request.args.get('department') or '').strip()
+            if department == PREVIOUS_HR_DEPARTMENT:
+                department = HR_DEPARTMENT
             keyword = str(request.args.get('keyword') or '').strip()
             data = _filter_hr_innovation_data(
                 _load_hr_innovation_data(),

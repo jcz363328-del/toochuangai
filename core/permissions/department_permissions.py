@@ -271,9 +271,9 @@ PERMISSION_CONFIG = {
         'description': '财务部专属功能模块'
     },
     'hr_admin_dept': {
-        'name': '人力行政部功能',
+        'name': '人力资源与行政部功能',
         'allowed_departments': ['招聘配置', '人才发展与培训', '薪酬绩效', '员工关系', '企业文化', '行政', 'HRBP', '流程与AI部', '总经办'],
-        'description': '人力行政部专属功能模块'
+        'description': '人力资源与行政部专属功能模块'
     },
     'newcomer_group': {
         'name': '新人组功能',

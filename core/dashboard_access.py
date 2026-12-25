@@ -151,7 +151,7 @@ def _normalize_dashboard_functions(accessible_functions):
         ('general_office', '总经办功能', '总经办专属功能模块'),
         ('rd_dept', '研发部功能', '研发部专属功能模块'),
         ('finance_dept', '财务部功能', '财务部专属功能模块'),
-        ('hr_admin_dept', '人力行政部功能', '人力行政部专属功能模块'),
+        ('hr_admin_dept', '人力资源与行政部功能', '人力资源与行政部专属功能模块'),
         ('newcomer_group', '新人组功能', '新人组专属功能模块'),
         ('shenzhen_dept', '深圳团队功能', '深圳团队专属功能模块'),
     ]

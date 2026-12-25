@@ -34,17 +34,26 @@ APP_CONFIG = {
 }
 
 # 旧名称仍用于匹配历史提案、飞书会话和联系人数据。
+PREVIOUS_HR_DEPARTMENT = '人力行政部'
+HR_DEPARTMENT = '人力资源与行政部'
 RENAMED_DEPARTMENTS = {
     'AI部': '流程与AI部',
-    '人力行政部': '人力资源与行政部',
+    PREVIOUS_HR_DEPARTMENT: HR_DEPARTMENT,
 }
+
+
+def department_display_names(value, separator):
+    """按完整部门名处理飞书名片和专项的多部门字段。"""
+    names = (part.strip() for part in str(value or '').split(separator.strip()))
+    return separator.join(dict.fromkeys(RENAMED_DEPARTMENTS.get(name, name) for name in names if name))
+
 
 # 承接部门使用飞书组织架构中的现行名称。
 DEPARTMENTS = [
     '董事会',
     '总经办',
     '财经管理部',
-    '人力资源与行政部',
+    HR_DEPARTMENT,
     '流程与AI部',
     '品牌中心',
     '供应链中心',
@@ -77,7 +86,6 @@ SCORE_LEVELS = {
 }
 
 # 部门负责人映射（用于发送通知给部门负责人）
-# 部门负责人映射（用于发送通知给部门负责人）
 DEPARTMENT_FEISHU_MAPPING = {
     '内容生产工厂': ['4a84e7cb','eg81a2ba'],
     'TK项目': ['4a84e7cb','eg81a2ba'],  # 兼容历史提案数据
@@ -95,16 +103,16 @@ DEPARTMENT_FEISHU_MAPPING = {
     '美工': 'e9f8bc94',  # 兼容别名
     '摄影部': 'd3ea2e18',
     '摄影': 'd3ea2e18',  # 兼容别名
-    'AI部': ['c27449bd', 'c7ff44d1'],  # 支持多个接收者
+    '流程与AI部': ['c27449bd', 'c7ff44d1'],  # 支持多个接收者
     '数据': ['c27449bd', 'c7ff44d1'],
     '财务部': 'd76cdg26',
-    '人力行政部': ['bc8d3629','b67ca328','c7ff44d1'],
+    HR_DEPARTMENT: ['bc8d3629','b67ca328','c7ff44d1'],
     '人力': 'bc8d3629',  # 兼容别名
     '仓储部': '49985db4',
 }
 
 # 默认通知接收者（当部门没有负责人时使用）
-DEFAULT_NOTIFICATION_RECEIVER = 'ou_4aa5b621905240b4a8dfee6628be8422'  # 人力行政部负责人
+DEFAULT_NOTIFICATION_RECEIVER = 'ou_4aa5b621905240b4a8dfee6628be8422'  # 人力资源与行政部负责人
 
 for previous_name, current_name in RENAMED_DEPARTMENTS.items():
-    DEPARTMENT_FEISHU_MAPPING[current_name] = DEPARTMENT_FEISHU_MAPPING[previous_name]
+    DEPARTMENT_FEISHU_MAPPING[previous_name] = DEPARTMENT_FEISHU_MAPPING[current_name]

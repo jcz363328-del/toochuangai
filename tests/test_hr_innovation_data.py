@@ -37,7 +37,7 @@ class HrInnovationDataTests(unittest.TestCase):
             "monthly_department_total": [
                 {"月份": "2026-05", "部门": "AI部", "数量": 4},
                 {"月份": "2026-06", "部门": "AI部", "数量": 5},
-                {"月份": "2026-06", "部门": "人力行政部", "数量": 7},
+                {"月份": "2026-06", "部门": "人力资源与行政部", "数量": 7},
                 {"月份": "2026-07", "部门": "AI部", "数量": 6},
             ],
         }
@@ -128,6 +128,7 @@ class HrInnovationDataTests(unittest.TestCase):
         self.assertEqual(workbook.sheetnames, expected_sheets)
         self.assertEqual(workbook["数据概览"]["B3"].value, "2026-07")
         self.assertEqual(workbook["数据概览"]["B6"].value, 3)
+        self.assertGreaterEqual(workbook["部门提案数量"].column_dimensions['B'].width, 20)
         self.assertEqual(workbook["创新类别"]["C2"].value, "'=测试")
 
 

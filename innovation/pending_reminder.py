@@ -13,7 +13,7 @@ import requests
 
 from bjc import sf_db
 
-from .config import DEPARTMENT_FEISHU_MAPPING, INNOVATION_MANAGE_URL
+from .config import DEPARTMENT_FEISHU_MAPPING, HR_DEPARTMENT, INNOVATION_MANAGE_URL, PREVIOUS_HR_DEPARTMENT
 from .grouped_todos import active_flow_predicate
 from .scoring import has_score_note, parse_recorded_score
 
@@ -25,7 +25,8 @@ DEPARTMENT_ALIASES = {
     "Tk_离职": "内容生产工厂",
     "TK": "内容生产工厂",
     "数据": "AI部",
-    "人力": "人力行政部",
+    "人力": HR_DEPARTMENT,
+    PREVIOUS_HR_DEPARTMENT: HR_DEPARTMENT,
     "美工": "视觉设计部",
     "摄影": "摄影部",
 }
@@ -481,6 +482,7 @@ def claim_daily_assignee_reminder(day_key, assignee, execute_fn=None, query_fn=s
 
 
 def build_pending_reminder_message(assignee, projects, now_dt=None):
+    assignee = normalize_department_name(assignee)
     now = now_dt if isinstance(now_dt, datetime) else datetime.now()
     items = list(projects or [])
     lines = [

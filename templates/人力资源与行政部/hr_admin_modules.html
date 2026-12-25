@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>人力行政部功能 - 图创AI系统</title>
+    <title>人力资源与行政部功能 - 图创AI系统</title>
     <link href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/dashboard_secondary_favorites.css') }}" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/hr_innovation_export.css') }}?v=20261215-dialog" rel="stylesheet">
@@ -36,29 +36,29 @@
 <body>
     <header class="header">
         <div class="header-content">
-            <div class="brand"><i class="fas fa-users"></i><span>人力行政部功能</span></div>
+            <div class="brand"><i class="fas fa-users"></i><span>人力资源与行政部功能</span></div>
             <div class="nav-links"><a href="{{ url_for('dashboard') }}">返回主页</a></div>
         </div>
     </header>
     <main class="container"><section class="directory-panel">
         <div class="directory-head"><h2><i class="fas fa-layer-group"></i>功能模块</h2><p>按需选择功能，快速进入对应工作台</p></div>
         <div class="modules-grid">
-            <div class="module-card" data-href="{{ url_for('hr_admin_innovation_data') }}" data-menu="人力行政部-创新数据">
+            <div class="module-card" data-href="{{ url_for('hr_admin_innovation_data') }}" data-menu="人力资源与行政部-创新数据">
                 <div class="module-icon"><i class="fas fa-chart-column"></i></div>
                 <h3>创新数据</h3>
                 <p>按月份、部门、有效提案、人员、分数和创新类别查看创新提案统计数据。</p>
             </div>
-            <div class="module-card" data-href="{{ url_for('hr_admin_achievement') }}" data-menu="人力行政部-目标达成" data-permission="hr_admin_dept">
+            <div class="module-card" data-href="{{ url_for('hr_admin_achievement') }}" data-menu="人力资源与行政部-目标达成" data-permission="hr_admin_dept">
                 <div class="module-icon"><i class="fas fa-chart-bar"></i></div>
                 <h3>目标达成</h3>
                 <p>查看五个部门的月度和年度销售达成率，导出透明 PNG。</p>
             </div>
-            <div class="module-card" data-href="{{ url_for('feishu_video_card_test_page') }}" data-menu="人力行政部-视频推送">
+            <div class="module-card" data-href="{{ url_for('feishu_video_card_test_page') }}" data-menu="人力资源与行政部-视频推送">
                 <div class="module-icon"><i class="fas fa-photo-film"></i></div>
                 <h3>视频推送</h3>
                 <p>上传 MP4 视频并推送到飞书，接收方可直接查看和播放。</p>
             </div>
-            <div class="module-card" id="innovation-quick-export" data-href="{{ url_for('hr_admin_modules') }}#innovation-quick-export" data-menu="人力行政部-创新快捷导出" data-permission="hr_admin_dept" role="button" tabindex="0" aria-haspopup="dialog">
+            <div class="module-card" id="innovation-quick-export" data-href="{{ url_for('hr_admin_modules') }}#innovation-quick-export" data-menu="人力资源与行政部-创新快捷导出" data-permission="hr_admin_dept" role="button" tabindex="0" aria-haspopup="dialog">
                 <div class="module-icon"><i class="fas fa-file-export"></i></div>
                 <h3>创新快捷导出</h3>
                 <p>按日期范围导出创新提报明细或统计报告。</p>

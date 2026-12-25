@@ -14,7 +14,10 @@ from core.database.bjc import dui_db as write_reward
 from datetime import datetime  # 处理日期和时间
 import pandas as pd  # 处理数据库中导出的相关数据
 from innovation.message_service import MessageService  # 导入统一消息发送服务
-from innovation.config import APP_CONFIG, DEPARTMENTS, INNOVATION_MANAGE_URL, RENAMED_DEPARTMENTS
+from innovation.config import (
+    APP_CONFIG, DEPARTMENTS, HR_DEPARTMENT, INNOVATION_MANAGE_URL, RENAMED_DEPARTMENTS,
+    department_display_names,
+)
 from innovation.contact_cache import cache_store
 from innovation.grouped_todos import ARCHIVED_FLOW, GROUP_HANDLED, GROUP_PENDING, active_flow_predicate
 from innovation.scoring import SCORE_GRADES, has_score_note
@@ -63,12 +66,12 @@ CONTENT_FACTORY_DEPARTMENT_ALIASES = {'TK项目', 'TK_离职', 'Tk_离职', 'TK'
 _INNOVATION_PROJECT_COLUMNS_CACHE = None
 _INNOVATION_PROJECT_COLUMNS_LOCK = threading.Lock()
 INNOVATION_MEETING_DEPARTMENTS = (
-    'AI', '内容生产工厂', '财务部', '采购部', '技术部', '人力行政部', '摄影部',
+    'AI', '内容生产工厂', '财务部', '采购部', '技术部', '人力资源与行政部', '摄影部',
     '视觉设计部', '研发', '运营一部', '运营二部', '运营三部', '运营六部', '运营七部',
 )
 INNOVATION_MEETING_TYPES = {'review': '创新评审会', 'group': '创新小组会'}
 INNOVATION_MEETING_INITIAL_SELECTIONS = {
-    'review': ('财务部', '人力行政部', '采购部', '运营二部', '运营六部'),
+    'review': ('财务部', '人力资源与行政部', '采购部', '运营二部', '运营六部'),
     'group': ('运营一部', '运营二部', '内容生产工厂', 'AI', '摄影部', '采购部'),
 }
 _INNOVATION_MEETING_DRAW_LOCK = threading.Lock()
@@ -117,6 +120,12 @@ def _innovation_meeting_current_round(meeting_type):
     return max(1, int(value or 1))
 
 
+def _meeting_department_names(rows):
+    # 历史记录和候选名单使用同一名称，防止改名后在同一轮再次抽中。
+    return [_normalize_innovation_department(row[0] if isinstance(row, (list, tuple)) else row)
+            for row in rows]
+
+
 def _innovation_meeting_selected(meeting_type, round_number):
     rows = sf_db(f"""
         SELECT department
@@ -125,7 +134,7 @@ def _innovation_meeting_selected(meeting_type, round_number):
           AND department <> N'__ROUND_MARKER__'
         ORDER BY id
     """) or []
-    return [str(row[0] if isinstance(row, (list, tuple)) else row).strip() for row in rows]
+    return _meeting_department_names(rows)
 
 
 def _innovation_meeting_selected_details(meeting_type, round_number):
@@ -142,7 +151,7 @@ def _innovation_meeting_selected_details(meeting_type, round_number):
         selected_at = values[1] if len(values) > 1 else None
         selected_by = str(values[2] if len(values) > 2 and values[2] is not None else '').strip()
         details.append({
-            'department': str(values[0] if values and values[0] is not None else '').strip(),
+            'department': _normalize_innovation_department(values[0] if values else ''),
             'selected_at': (
                 '历史导入' if selected_by == '历史导入'
                 else selected_at.strftime('%Y-%m-%d %H:%M:%S') if isinstance(selected_at, datetime)
@@ -163,7 +172,7 @@ def _innovation_meeting_latest_group_departments():
           )
         ORDER BY id
     """) or []
-    return [str(row[0] if isinstance(row, (list, tuple)) else row).strip() for row in rows]
+    return _meeting_department_names(rows)
 
 
 def _innovation_meeting_latest_cancelable_batch(meeting_type, round_number):
@@ -191,7 +200,7 @@ def _innovation_meeting_batch_departments(meeting_type, round_number, batch):
           AND round_number = {int(round_number)} AND draw_batch = {_sql_nvarchar(batch)}
         ORDER BY id
     """) or []
-    return [str(row[0] if isinstance(row, (list, tuple)) else row).strip() for row in rows]
+    return _meeting_department_names(rows)
 
 
 def _normalize_innovation_department(department_name):
@@ -854,7 +863,7 @@ def excellent_cases():
         item = {
             '编号': '' if len(row) < 1 or row[0] is None else str(row[0]),
             '发起人': '' if len(row) < 2 or row[1] is None else str(row[1]),
-            '部门': '' if len(row) < 3 or row[2] is None else str(row[2]),
+            '部门': _normalize_innovation_department(row[2]) if len(row) >= 3 else '',
             '内容': '' if len(row) < 4 or row[3] is None else str(row[3]),
             '解决方案': '' if len(row) < 5 or row[4] is None else str(row[4]),
             '发起时间': '' if len(row) < 6 or row[5] is None else str(row[5]),
@@ -2048,7 +2057,7 @@ def _attach_initiator_departments(proposals):
         except Exception:
             app.logger.warning('读取发起人直属部门失败', exc_info=True)
     for item in proposals:
-        item['initiator_department'] = departments.get(item['initiator'].strip(), '')
+        item['initiator_department'] = department_display_names(departments.get(item['initiator'].strip()), ' / ')
 
 
 @app.route('/api/get_innovations', methods=['GET'])
@@ -4384,7 +4393,6 @@ def export_innovations():
             '技术': '技术部',
             '采购': '采购部',
             '美工': '视觉设计部',
-            '人力': '人力行政部',
             '摄影': '摄影部',
             '财务': '财务部',
             '未知部门': '仓库'
@@ -4475,6 +4483,9 @@ ORDER BY 序号;
             if not dept_name or dept_name == '未知部门':
                 return '仓储部'
             normalized_name = _normalize_innovation_department(dept_name)
+            # “人力”是旧系统的独立简称，不能用子串覆盖现行部门名。
+            if normalized_name in ('人力', HR_DEPARTMENT):
+                return HR_DEPARTMENT
             if normalized_name != str(dept_name).strip():
                 return normalized_name
             for key, value in department_mapping.items():
@@ -4533,7 +4544,7 @@ ORDER BY 序号;
         column_widths = {
             'A': 8,  # 序号
             'B': 12,  # 提案人
-            'C': 15,  # 所在部门
+            'C': 22,  # 所在部门
             'D': 15,  # 创新类别
             'E': 25,  # 提案项目
             'F': 40,  # 提案内容
@@ -4677,13 +4688,17 @@ def get_statistics():
         avg_score_result = sf_db("SELECT AVG(CAST(得分 AS FLOAT)) FROM chuangxin_tibao1 WHERE 得分 > 0", single=True)
         avg_score = round(avg_score_result, 1) if avg_score_result else 0
 
-        # 获取部门统计（从流转表获取）
-        department_stats_data = sf_db("""
-                                      SELECT f.承接人, COUNT(DISTINCT f.项目编号) as count
-                                      FROM chuangxin_liuzhuan1 f
-                                      GROUP BY f.承接人
-                                      ORDER BY count DESC
-                                      """)
+        # 先统一历史名称再按项目去重，避免跨更名日期重复计数。
+        department_stats_data = sf_db(f"""
+            SELECT department, COUNT(DISTINCT 项目编号) AS count
+            FROM (
+                SELECT 项目编号, CASE WHEN 承接人 IN ({_innovation_department_sql_values(HR_DEPARTMENT)})
+                    THEN {_sql_nvarchar(HR_DEPARTMENT)} ELSE 承接人 END AS department
+                FROM chuangxin_liuzhuan1
+            ) AS flows
+            GROUP BY department
+            ORDER BY count DESC
+        """)
         department_stats = [{'department': row[0], 'count': row[1]} for row in department_stats_data]
 
         # 获取评分分布
@@ -5723,7 +5738,7 @@ order by 最高分 desc
 
         # 调整列宽
         ws.column_dimensions['A'].width = 20
-        ws.column_dimensions['B'].width = 15
+        ws.column_dimensions['B'].width = 22  # 部门全称
         ws.column_dimensions['C'].width = 15
         ws.column_dimensions['D'].width = 30
         ws.column_dimensions['E'].width = 15

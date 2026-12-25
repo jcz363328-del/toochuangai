@@ -17,9 +17,9 @@ OUT.mkdir(parents=True, exist_ok=True)
 ASSETS = ROOT / 'outputs/innovation-points-categories/assets'
 fixture = InnovationSidebarTests()
 fixture.setUp()
-departments = ['AI', '内容生产工厂', '财务部', '采购部', '技术部', '人力行政部', '摄影部', '视觉设计部', '研发', '运营一部', '运营二部', '运营三部', '运营六部', '运营七部']
+departments = ['AI', '内容生产工厂', '财务部', '采购部', '技术部', '人力资源与行政部', '摄影部', '视觉设计部', '研发', '运营一部', '运营二部', '运营三部', '运营六部', '运营七部']
 initial = {
-    'review': {'label': '创新评审会', 'round': 1, 'selected': ['财务部', '人力行政部', '采购部', '运营二部', '运营六部', '运营七部', 'AI'], 'latest_result': ['运营七部', 'AI']},
+    'review': {'label': '创新评审会', 'round': 1, 'selected': ['财务部', '人力资源与行政部', '采购部', '运营二部', '运营六部', '运营七部', 'AI'], 'latest_result': ['运营七部', 'AI']},
     'group': {'label': '创新小组会', 'round': 1, 'selected': ['运营一部', '运营三部', '内容生产工厂', 'AI', '摄影部', '采购部', '运营六部', '视觉设计部'], 'latest_result': ['运营六部', '视觉设计部']},
 }
 state = copy.deepcopy(initial)
@@ -86,8 +86,10 @@ with sync_playwright() as runtime:
             if flags['fail_after_action']:
                 flags['fail_state'] = True
             route.fulfill(json=response)
+        elif path in ('/innovation/api/participant-avatars', '/innovation/api/participant-emblems'):
+            route.fulfill(json={'success': True, 'avatars': {}, 'emblems': {}})
         elif path.startswith('/innovation/api/') or path == '/api/menu_click':
-            assert request.method == 'GET' or path == '/api/menu_click'
+            assert request.method == 'GET' or path == '/api/menu_click', path
             route.fulfill(json={'success': True, 'data': {}})
         else:
             with fixture.app.test_request_context('/innovation/manage?section=meeting-draw'):
@@ -99,6 +101,9 @@ with sync_playwright() as runtime:
     expect(page.locator('.meeting-draw-card')).to_have_count(2)
     expect(page.locator('#meetingResult-review .meeting-department-badge')).to_have_text(initial['review']['latest_result'])
     expect(page.locator('.meeting-review .meeting-history-name').first).to_have_text('AI')
+    expect(page.locator('.meeting-review .meeting-history')).to_contain_text('人力资源与行政部')
+    expect(page.locator('#meetingCandidates-group')).to_contain_text('人力资源与行政部')
+    expect(page.locator('#meetingCandidates-review')).not_to_contain_text('人力资源与行政部')
     cards = page.locator('.meeting-draw-card').all()
     assert abs(cards[0].bounding_box()['y'] - cards[1].bounding_box()['y']) < 1
     assert abs(cards[0].bounding_box()['height'] - cards[1].bounding_box()['height']) < 1
