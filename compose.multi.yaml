@@ -73,6 +73,8 @@ services:
         condition: service_started
     volumes: &xiaoha-volumes
       - "${DOCKER_STORAGE_PATH:-./docker-data/storage}:/data"
+      - "${DOCKER_XIAOHA_STORAGE_PATH:-${DOCKER_STORAGE_PATH:-./docker-data/storage}}/视觉图片:/data/视觉图片"
+      - "${DOCKER_XIAOHA_STORAGE_PATH:-${DOCKER_STORAGE_PATH:-./docker-data/storage}}/画布备份:/data/画布备份"
       - xiaoha-history:/app/Department/视觉设计部/xiaoha/history
       - xiaoha-outputs:/app/Department/视觉设计部/xiaoha/outputs
       - runtime-logs:/app/Department/视觉设计部/xiaoha/logs

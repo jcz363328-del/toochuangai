@@ -52,6 +52,9 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
 
             request_url = urllib.parse.urlsplit(self.path)
             request_path = urllib.parse.unquote(request_url.path or "/").rstrip("/")
+            if request_path == f"{INFINITE_CANVAS_STATIC_ROUTE_PREFIX}/api/canvas-store":
+                from Department.视觉设计部.xiaoha.canvas_backup import serve_canvas_backup
+                return serve_canvas_backup(self, SimpleNamespace(**runtime), request_url.query)
             editor_prefix = f"{INFINITE_CANVAS_STATIC_ROUTE_PREFIX}/api/layer-editor/"
             if request_path.startswith(editor_prefix):
                 # Only the shared editor's public assets are exposed, never task files.
@@ -97,6 +100,9 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
 
             request_url = urllib.parse.urlsplit(self.path)
             request_path = urllib.parse.unquote(request_url.path or "/").rstrip("/")
+            if request_path == f"{INFINITE_CANVAS_STATIC_ROUTE_PREFIX}/api/canvas-store":
+                from Department.视觉设计部.xiaoha.canvas_backup import serve_canvas_backup
+                return serve_canvas_backup(self, SimpleNamespace(**runtime), request_url.query)
             if request_path.startswith("/_toonflow/v1/"):
                 from Department.流程与AI部.toonflow_models import serve
                 serve(self, SimpleNamespace(**runtime), request_path.removeprefix("/_toonflow/v1/"))
@@ -849,6 +855,8 @@ def create_static_request_handler(get_runtime: Callable[[], Mapping[str, Any]]) 
             relative_path = Path(relative_path_text)
             safe_parts = [part for part in relative_path.parts if part not in ("", ".", "..")]
             target_path = Path(target_directory).joinpath(*safe_parts)
+            if not target_path.resolve().is_relative_to(Path(target_directory).resolve()):
+                return str(Path(self.directory or ".") / "__not_found__")
             if target_directory == self.canvas_directory and not target_path.exists():
                 return str(Path(self.canvas_directory) / "index.html")
             return str(target_path)

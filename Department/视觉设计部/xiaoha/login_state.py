@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hmac
+
 
 def load_login_accounts(
     *,
@@ -133,17 +135,19 @@ def authenticate_requested_user(
     st,
 ) -> None:
     requested_username = get_requested_auth_username()
-    if requested_username:
+    query_token = str(st.query_params.get(AUTH_QUERY_TOKEN_KEY, "")).strip()
+    if requested_username and query_token and hmac.compare_digest(
+        query_token.encode(), build_auth_token(requested_username).encode()
+    ):
         normalized_username = requested_username
-        query_token = str(st.query_params.get(AUTH_QUERY_TOKEN_KEY, "")).strip()
-        if query_token and query_token != build_auth_token(normalized_username):
-            clear_query_param(AUTH_QUERY_TOKEN_KEY)
         st.session_state.is_authenticated = True
         st.session_state.auth_username = normalized_username
         st.session_state.login_username = normalized_username
         st.session_state.login_error = ""
         persist_auth_session(normalized_username)
         return
+    if query_token:
+        clear_query_param(AUTH_QUERY_TOKEN_KEY)
     st.session_state.is_authenticated = True
     st.session_state.auth_username = "访客"
     st.session_state.login_username = "访客"

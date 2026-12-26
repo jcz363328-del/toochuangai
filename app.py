@@ -5217,6 +5217,19 @@ def visual_design_image_tool_status():
     )
 
 
+@app.route('/api/infinite-canvas/session')
+@require_permission('visual_design_dept')
+def api_infinite_canvas_session():
+    """Provide the signed canvas identity for direct, same-site canvas links."""
+    from Department.视觉设计部.xiaoha.canvas_api_proxy import build_canvas_token
+    user = _normalize_feishu_user_name(session.get('feishu_user_name', ''), fallback='')
+    if not user or user == '访客':
+        return jsonify({'success': False}), 403
+    response = jsonify({'user': user, 'token': build_canvas_token(user, _build_lashforge_auth_token(user))})
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
 @app.route('/api/infinite-canvas/bootstrap-config')
 @require_permission('visual_design_dept')
 def api_infinite_canvas_bootstrap_config():

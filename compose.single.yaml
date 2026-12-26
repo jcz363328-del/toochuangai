@@ -33,6 +33,8 @@ services:
       - "${DOCKER_BIND_ADDRESS:-127.0.0.1}:${DOCKER_WEB_PORT:-8000}:8000"
     volumes:
       - "${DOCKER_STORAGE_PATH:-./docker-data/storage}:/data"
+      - "${DOCKER_XIAOHA_STORAGE_PATH:-${DOCKER_STORAGE_PATH:-./docker-data/storage}}/视觉图片:/data/视觉图片"
+      - "${DOCKER_XIAOHA_STORAGE_PATH:-${DOCKER_STORAGE_PATH:-./docker-data/storage}}/画布备份:/data/画布备份"
       - "${DOCKER_LISTING_DATA_PATH:-listing-data}:/app/listing_agent/data"
       - "${DOCKER_SALES_DATA_PATH:-sales-data}:/app/business_analysis/data"
       - "${DOCKER_EXPORTS_PATH:-exports}:/app/static/exports"

@@ -5,4 +5,4 @@
 [submodule "infinite-canvas"]
 	path = Department/视觉设计部/xiaoha/infinite-canvas
 	url = https://github.com/jcz363328-del/toochuangai.git
-	branch = codex/vendor-infinite-canvas
+	branch = codex/infinite-canvas-updates
