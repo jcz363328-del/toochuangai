@@ -5,6 +5,7 @@ from __future__ import annotations
 from .waiting_animation import waiting_status
 
 from .action_dock import create_action_dock
+from .jimeng_client import JIMENG_HD_DETAIL_PRESETS
 from .features.background_texture import BACKGROUND_TEXTURE_STYLES, BACKGROUND_TEXTURE_UPLOAD_KEY, apply_first_texture
 from .features.first_screen_selling_points import DISPLAY_ORDERS, normalize_display_order
 
@@ -68,8 +69,6 @@ def render_openrouter_feature(
     OUTPAINT_MAX_CANVAS_MULTIPLIER = runtime.OUTPAINT_MAX_CANVAS_MULTIPLIER
     OUTPAINT_MODEL_OPTIONS = runtime.OUTPAINT_MODEL_OPTIONS
     OUTPAINT_RESULTS_PER_SOURCE = runtime.OUTPAINT_RESULTS_PER_SOURCE
-    PORTRAIT_HD_COLOR_LOCK_RULES = runtime.PORTRAIT_HD_COLOR_LOCK_RULES
-    PORTRAIT_HD_SKIN_LOCK_RULES = runtime.PORTRAIT_HD_SKIN_LOCK_RULES
     REMOVE_EYELASHES_PRESERVE_BASIC_PROMPT = runtime.REMOVE_EYELASHES_PRESERVE_BASIC_PROMPT
     REMOVE_EYELASHES_REMOVE_ALL_PROMPT = runtime.REMOVE_EYELASHES_REMOVE_ALL_PROMPT
     analyze_main_image_a_plus_elements = runtime.analyze_main_image_a_plus_elements
@@ -345,7 +344,7 @@ def render_openrouter_feature(
         meta_items.append('<span class="meta-pill">整图一次生成 · 无矩形拼接</span>')
         meta_items.append('<span class="meta-pill">每张原图可选返回 1–4 张结果</span>')
     elif feature.get("key") == JIMENG_HD_FEATURE_KEY:
-        meta_items.append('<span class="meta-pill">即梦智能超清 · 8K · 最低细节生成强度</span>')
+        meta_items.append('<span class="meta-pill">即梦智能超清 · 8K · 可选细节强度</span>')
         meta_items.append(
             '<span class="meta-pill">全局串行队列 · 所有任务依次执行</span>'
         )
@@ -363,7 +362,7 @@ def render_openrouter_feature(
     if supports_batch_multi_upload:
         meta_items.append(f'<span class="meta-pill">支持批量上传，最多 {BATCH_MULTI_IMAGE_MAX_FILES} 张</span>')
     if feature.get("key") == JIMENG_HD_FEATURE_KEY:
-        meta_items.append('<span class="meta-pill">保留原图比例、构图和色彩</span>')
+        meta_items.append('<span class="meta-pill">强细节可能改变五官和饰品</span>')
     elif feature.get("key") == "hd_batch":
         meta_items.append('<span class="meta-pill">Nano Banana 3 · 仅使用原图 · 每张返回一张结果</span>')
     if supports_outpaint:
@@ -404,6 +403,13 @@ def render_openrouter_feature(
         active_batch_concurrency = min(active_batch_concurrency, HD_BATCH_MAX_API_CONCURRENCY)
 
     dock_parameters, shared_action_dock = create_action_dock(st)
+    jimeng_detail_scale = None
+    if feature.get("key") == JIMENG_HD_FEATURE_KEY:
+        jimeng_detail_scale = dock_parameters.selectbox(
+            "细节强度", list(JIMENG_HD_DETAIL_PRESETS), format_func=JIMENG_HD_DETAIL_PRESETS.get,
+            key="jimeng_hd_detail_scale", width=200,
+            help="保真适合人像和商品。均衡增加发丝与织物细节。强细节可能改变五官、配饰和图案。",
+        )
     column_ratio = [1.85, 1] if supports_a_plus_first_screen_selling_points else [1, 1]
     left_col, right_col = st.columns(column_ratio, gap="medium")
     with left_col:
@@ -2162,16 +2168,8 @@ def render_openrouter_feature(
             st.session_state.feature_results.pop(feature["key"], None)
             if feature["key"] == JIMENG_HD_FEATURE_KEY:
                 extra_notes = (
-                    "使用即梦智能超清专用接口的 8K 档，细节生成强度设为最低。"
+                    f"使用即梦智能超清专用接口的 8K 档，细节生成强度为 {jimeng_detail_scale}。"
                     "不调用生图模型，不需要提示词或高清参考图；每张原图只返回一张对应的超清结果。"
-                )
-            elif feature["key"] == "hd_batch":
-                extra_notes = (
-                    PORTRAIT_HD_SKIN_LOCK_RULES
-                    + PORTRAIT_HD_COLOR_LOCK_RULES
-                    + "第1张图必须作为唯一主体，不允许改变人物身份、五官比例、脸型、表情、发型和构图。"
-                    "保持当前原图的完整构图与宽高比，禁止裁剪、扩图、旋转、拉伸或重新取景，原图四边内容必须全部保留。"
-                    "批量时上传几张主图，就只返回几张高清结果图；每张主图只允许对应1张结果图。"
                 )
             elif supports_outpaint:
                 display_source_groups = [[item] for item in files]
@@ -2378,6 +2376,7 @@ def render_openrouter_feature(
                     "model": active_model,
                     "prompt": final_prompt,
                     "custom_prompt": custom_prompt,
+                    **({"jimeng_detail_scale": jimeng_detail_scale} if jimeng_detail_scale is not None else {}),
                     **({"background_textures": background_textures} if supports_background_texture else {}),
                     "uploaded_files": [prepare_uploaded_input(item) for item in files] if not supports_batch_multi_upload else [],
                     "batch_groups": (

@@ -464,6 +464,7 @@ def _run_feature_job_once(
         elif feature_key == JIMENG_HD_FEATURE_KEY or feature_mode == "jimeng_upscale":
             result = call_jimeng_hd_upscale(
                 uploaded_files=list(job_context.get("uploaded_files") or [])[:1],
+                detail_scale=job_context.get("jimeng_detail_scale"),
             )
         elif feature_mode == "jimeng" or is_jimeng_model(str(job_context.get("model") or "")):
             result = call_jimeng_v40(
@@ -657,10 +658,10 @@ def submit_feature_job(
     job_context["job_id"] = job_id
     feature_key = str(feature.get("key") or "").strip()
     if str(job_context.get("output_mode") or "") == "image" and feature_key not in {"image_resize", JIMENG_HD_FEATURE_KEY}:
-        from .generation_settings import DEFAULT_IMAGE_MODEL, resolution_options
+        from .generation_settings import DEFAULT_IMAGE_MODEL, default_resolution, resolution_options
         choice = dict(job_context.get("generation_settings") or (st.session_state.get("generation_choices") or {}).get(feature_key) or {})
         model = choice.get("model") or job_context.get("model") or DEFAULT_IMAGE_MODEL
-        resolution = choice.get("resolution") or job_context.get("resolution") or "2K"
+        resolution = choice.get("resolution") or job_context.get("resolution") or default_resolution(feature_key, model)
         if resolution not in resolution_options(model):
             raise ValueError("该模型不支持所选分辨率，请重新选择。")
         job_context["model"] = model

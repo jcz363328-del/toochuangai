@@ -76,13 +76,21 @@ def finalize_portrait_hd_result(
     image_bytes_to_data_url,
     preserve_native_resolution=False,
     frame=None,
+    prefer_native_file=False,
 ) -> dict[str, Any]:
-    from .hd_fidelity import protect_result
+    from .hd_fidelity import native_upscale_info, protect_result
 
     source_data = get_uploaded_file_bytes(source_input)
     processed = dict(result, images=[])
     for url in result.get("images") or []:
         data, _ = load_image_bytes_from_url(str(url))
+        if prefer_native_file and preserve_native_resolution and frame is None:
+            native = native_upscale_info(source_data, data)
+            if native:
+                size, mime = native
+                processed["images"].append(image_bytes_to_data_url(data, mime))
+                processed["target_size"] = size
+                continue
         png, size, fallback = protect_result(
             source_data, data, preserve_native_resolution=preserve_native_resolution, frame=frame,
         )

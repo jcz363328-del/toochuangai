@@ -1449,12 +1449,12 @@ def render_before_after_compare_gallery(
         if not source_item:
             continue
         result_full_source = normalized_download_images[index] if index < len(normalized_download_images) else ""
-        if feature_key == "hd_batch":
+        if is_hd:
             # Use the same original in the comparison, viewer and download.
             result_full_source = result_full_source or str(result_image)
             preview_src = ""
         else:
-            result_item = build_gallery_item(str(result_image), compress_preview=True, include_full_src=True, hd_preview=is_hd)
+            result_item = build_gallery_item(str(result_image), compress_preview=True, include_full_src=True)
             if not result_item:
                 continue
             result_full_source = result_full_source or str(result_item.get("full_src") or result_image)

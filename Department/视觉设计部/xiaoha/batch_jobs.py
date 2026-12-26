@@ -167,7 +167,9 @@ def process_batch_group(
         if feature_key == "hd_batch":
             return call_portrait_hd_upscale(list(active_uploaded_group[:1]), prompt=prompt_text)
         if feature_key == JIMENG_HD_FEATURE_KEY:
-            return call_jimeng_hd_upscale(uploaded_files=list(active_uploaded_group[:1]))
+            return call_jimeng_hd_upscale(
+                uploaded_files=list(active_uploaded_group[:1]), detail_scale=job_context.get("jimeng_detail_scale"),
+            )
         if is_ark_seedream_model(str(job_context.get("model") or "")):
             from .generation_settings import current_resolution
             return call_ark_seedream_images_api(

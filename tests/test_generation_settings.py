@@ -10,6 +10,47 @@ from tests.test_omnia_task_recovery import OmniaTaskRecoveryTests
 
 
 class GenerationSettingsTests(unittest.TestCase):
+    def test_batch_hd_defaults_to_4k_only_if_supported_and_preserves_selection(self):
+        from Department.视觉设计部.xiaoha.action_dock import render_generation_parameters
+        for key, model, saved, expected in (
+            ("hd_batch", settings.DEFAULT_IMAGE_MODEL, "", "4K"),
+            ("hd_batch", settings.DEFAULT_IMAGE_MODEL, "2K", "2K"),
+            ("hd_batch", settings.SEEDREAM_MODEL, "", "2K"),
+            ("product_retouch", settings.DEFAULT_IMAGE_MODEL, "", "2K"),
+        ):
+            with self.subTest(key=key, model=model, saved=saved):
+                state = {"selected_feature_key": key, "generation_choices": {key: {"model": model, "resolution": saved}}}
+                dock = Mock()
+                dock.selectbox.side_effect = lambda *args, **kwargs: state[kwargs["key"]]
+                render_generation_parameters(SimpleNamespace(session_state=state), dock)
+                self.assertEqual(state["generation_choices"][key]["resolution"], expected)
+
+    def test_batch_hd_queue_and_worker_share_defaults_without_overriding_explicit_choices(self):
+        runtime = Mock()
+        runtime.get_generation_queue_state.return_value = {"state": "queued", "queue_position": 1}
+        state = SimpleNamespace(background_jobs={}, background_job_queue=[], get=lambda key, default=None: default)
+        feature = {"key": "hd_batch"}
+        worker = settings.with_job_image_settings(lambda context: settings.current_resolution())
+        for options, expected in (
+            ({}, "4K"),
+            ({"generation_settings": {"model": settings.DEFAULT_IMAGE_MODEL}}, "4K"),
+            ({"model": settings.SEEDREAM_MODEL}, "2K"),
+            ({"resolution": "1K"}, "1K"),
+            ({"generation_settings": {"model": settings.DEFAULT_IMAGE_MODEL, "resolution": "2K"}}, "2K"),
+        ):
+            with self.subTest(options=options):
+                context = {"feature": feature, "output_mode": "image", **options}
+                feature_dispatch.submit_feature_job(
+                    feature, context, JIMENG_HD_FEATURE_KEY="jimeng_hd", JIMENG_HD_GLOBAL_QUEUE_KEY="hd",
+                    NANO_BANANA_MODEL=settings.DEFAULT_IMAGE_MODEL, clear_task_progress=Mock(),
+                    datetime=__import__("datetime").datetime, get_request_limiter=Mock(), get_task_runtime=lambda: runtime,
+                    run_queued_feature_job=Mock(), set_task_progress=Mock(), st=SimpleNamespace(session_state=state))
+                queued = runtime.submit_generation_job.call_args.args[3]
+                self.assertEqual(queued["generation_settings"]["resolution"], expected)
+                self.assertEqual(worker(queued), expected)
+                self.assertEqual(worker(context), expected)
+        self.assertEqual(settings.current_resolution(), "2K")
+
     def test_job_choices_override_hardcoded_defaults_and_reset_after_job(self):
         @settings.apply_image_settings
         def generate(model, resolution="", prompt=""):

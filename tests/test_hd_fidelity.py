@@ -169,6 +169,81 @@ class HdFidelityTests(unittest.TestCase):
         self.assertLessEqual(max(image.size), 510)
         self.assertLessEqual(image.width, 3 * image.height)
 
+    def test_jimeng_returns_native_file_for_grid_rounding_and_sends_local_input_inline(self):
+        source = photo((735, 919))
+        # Same aspect drift as the observed 6582 x 8192 output, at half resolution.
+        resized = source.resize((3291, 4096))
+        raw = encode(resized, compress_level=1)
+        response = {"images": ["https://example.test/asset.png"]}
+        with (
+            patch.object(site, "get_jimeng_public_upload_base_url", return_value="http://localhost:8000/jimeng_uploads"),
+            patch.object(site, "save_uploaded_inputs_for_jimeng", side_effect=AssertionError("unreachable URL")),
+            patch.object(site, "jimeng_signed_post", return_value={"code": 10000, "data": {"task_id": "hd"}}) as sent,
+            patch.object(site, "poll_jimeng_task_result", return_value=response),
+            patch.object(site, "load_image_bytes_from_url", return_value=(raw, "application/octet-stream")),
+            patch.object(hd, "protect_result", side_effect=AssertionError("unexpected local enhancement")),
+        ):
+            result = site.call_jimeng_hd_upscale([{"data": encode(source)}])
+        self.assertIn("binary_data_base64", sent.call_args.args[1])
+        self.assertNotIn("hd_notice", result)
+        self.assertEqual(result["target_size"], resized.size)
+        self.assertEqual(site.decode_data_url(result["images"][0]), (raw, "image/png"))
+
+    def test_jimeng_detail_selection_is_preserved_for_single_and_batch(self):
+        source = photo()
+        item = {"data": encode(source), "name": "test.png", "type": "image/png"}
+        with (
+            patch.object(site, "get_jimeng_public_upload_base_url", return_value=""),
+            patch.object(site, "jimeng_signed_post", return_value={"code": 10000, "data": {"task_id": "hd"}}) as sent,
+            patch.object(site, "poll_jimeng_task_result", return_value={"images": [url(source)]}),
+        ):
+            for scale in (0, 20, 50):
+                for batch in (False, True):
+                    with self.subTest(scale=scale, batch=batch):
+                        result = site.run_feature_job({
+                            "feature": site.get_feature_by_key(site.JIMENG_HD_FEATURE_KEY),
+                            "model": site.JIMENG_HD_MODEL_NAME, "output_mode": "image", "prompt": "",
+                            "uploaded_files": [item], "batch_groups": [[item]] if batch else [],
+                            "jimeng_detail_scale": scale, "_defer_feature_finalize": True,
+                        })
+                        self.assertEqual(sent.call_args.args[1]["scale"], scale)
+                        self.assertEqual(result["images"], [url(source)])
+            sent.reset_mock()
+            with self.assertRaises(ValueError):
+                site.call_jimeng_hd_upscale([item], detail_scale=101)
+            sent.assert_not_called()
+
+    def test_jimeng_still_handles_transparency_and_displaced_content(self):
+        source = photo()
+        displaced = ImageOps.flip(source).rotate(40)
+        self.assertIsNone(hd.native_upscale_info(encode(source), encode(displaced)))
+        alpha = Image.new("L", source.size, 255)
+        alpha.paste(0, (0, 0, 8, 8))
+        source.putalpha(alpha)
+        prepared, _ = hd.prepare_input(encode(source))
+        result = site.finalize_portrait_hd_result(
+            {"images": [url(decode(prepared["data"]))]}, {"data": encode(source)},
+            preserve_native_resolution=True, prefer_native_file=True,
+        )
+        restored = decode(result["images"][0])
+        self.assertEqual(restored.getchannel("A").tobytes(), alpha.tobytes())
+
+    def test_batch_hd_workbench_sends_one_detail_prompt_at_default_4k(self):
+        feature = site.get_feature_by_key("hd_batch")
+        prompt = site.build_prompt(feature, "保留原有编织纹理", site.DEFAULT_ASPECT_RATIO, "")
+        source = photo()
+        with patch.object(site, "call_openrouter_images_api", return_value={"images": [url(source)]}) as api:
+            site.run_feature_job({
+                "feature": feature, "model": site.NANO_BANANA_MODEL, "output_mode": "image",
+                "prompt": prompt, "batch_groups": [[{"data": encode(source)}]], "_defer_feature_finalize": True,
+            })
+        self.assertEqual(api.call_args.kwargs["resolution"], "4K")
+        text = api.call_args.kwargs["prompt"]
+        for detail in ("4K", "毛孔", "JPEG", "保留原有编织纹理", "GLOBAL GEOMETRY LOCK"):
+            self.assertEqual(text.count(detail), 1)
+        for unwanted in ("第二张", "第2张", "background extension"):
+            self.assertNotIn(unwanted, text)
+
     def test_batch_hd_never_adds_gray_borders_or_reencodes_model_jpeg(self):
         source = photo((210, 345))
         raw = encode(photo((1152, 2048)), "JPEG", quality=93, icc_profile=hd.SRGB.tobytes())
@@ -177,6 +252,7 @@ class HdFidelityTests(unittest.TestCase):
         def generate(**kwargs):
             submitted = decode(kwargs["uploaded_files"][0]["data"])
             self.assertEqual(kwargs["aspect_ratio"], "9:16")
+            self.assertEqual(kwargs["resolution"], "4K")
             self.assertEqual(submitted.size, source.size)
             self.assertEqual(submitted.tobytes(), source.tobytes())
             self.assertNotIn("灰边", kwargs["prompt"])
@@ -232,13 +308,14 @@ class HdFidelityTests(unittest.TestCase):
             sources = site.build_result_download_sources(result["images"], records)
             self.assertEqual(site.load_image_bytes_from_url(sources[0])[0], raw)
             with patch.object(site, "build_history_download_public_url", return_value="https://local.test/raw.jpg"):
-                site.render_before_after_compare_gallery(
-                    result["source_images"], result["images"], result["captions"], "hd_batch",
-                    download_images=sources,
-                )
-            html = render.call_args.args[0]
-            self.assertIn('"result": "https://local.test/raw.jpg"', html)
-            self.assertIn('"view": "https://local.test/raw.jpg"', html)
+                for feature_key in ("hd_batch", site.JIMENG_HD_FEATURE_KEY):
+                    site.render_before_after_compare_gallery(
+                        result["source_images"], result["images"], result["captions"], feature_key,
+                        download_images=sources,
+                    )
+                    html = render.call_args.args[0]
+                    self.assertIn('"result": "https://local.test/raw.jpg"', html)
+                    self.assertIn('"view": "https://local.test/raw.jpg"', html)
             archive = site.build_history_download_archive_bytes(site.flatten_history_items(records))
             with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
                 name, = zipped.namelist()

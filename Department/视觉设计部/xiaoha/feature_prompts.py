@@ -3,6 +3,28 @@
 from __future__ import annotations
 
 
+BATCH_HD_DETAILS = (
+    "先消除 JPEG 方块、色阶断层和边缘锯齿，沿原本的纹理方向恢复光学清晰度。让焦内的细发丝根根分明，在暗部也能分辨层次。"
+    "眉毛、睫毛应有自然的疏密和细尖，保持眼形、视线、妆容与眼神光。保留皮肤真实的细微起伏、毛孔和原有斑痣，禁止磨皮、美颜、加颗粒或画出新斑点。\n"
+    "衣料和商品要能看清材质纹理、接缝和边缘，严格保留原有图案、标识和文字。保留原片景深，不要把焦外背景锐化成杂乱噪点。"
+    "避免油画感、塑料皮肤、锐化光晕、双边和重复纹理。\n"
+    "以原图为唯一依据。人物身份、五官比例、表情、姿势、肤色、色温、白平衡、明暗与全部物体的位置保持不变。\n"
+    "GLOBAL GEOMETRY LOCK: Preserve the entire original frame, aspect ratio and proportions. "
+    "Uniform scaling only. No cropping, padding, stretching, reframing or outpainting."
+)
+
+
+def build_batch_hd_prompt(prompt: str, output_size: str) -> str:
+    """One source per request. Add the selected resolution only after the job is bound."""
+    instructions = str(prompt or "").strip()
+    if BATCH_HD_DETAILS not in instructions:
+        instructions = "\n".join(filter(None, (instructions, BATCH_HD_DETAILS)))
+    return (
+        f"请将这张照片做专业级超分辨率修复，交付一张 {output_size} 清晰原片。"
+        f"目标是放大到 100% 时，焦点内各处都能看到真实自然、细密连续的细节。\n{instructions}"
+    )
+
+
 def build_prompt(
     feature,
     custom_prompt,
@@ -26,6 +48,10 @@ def build_prompt(
             build_a_plus_first_screen_user_override(custom_prompt), extra_notes,
             display_order=feature.get("selling_point_order"),
         )
+
+    if feature.get("key") == "hd_batch":
+        # The general geometry prompt allows extending the background. HD must keep all four edges.
+        return "\n".join(filter(None, (feature.get("default_prompt"), custom_prompt.strip(), extra_notes.strip())))
 
     sections = [
         f"当前执行功能：{feature['name']}",
@@ -67,10 +93,6 @@ def build_prompt(
         sections.append(
             "最终输出必须采用扩展后的目标画幅，并由模型一次生成完整连续画面；禁止把原图作为矩形图层覆盖或拼接回结果。"
         )
-    elif feature.get("key") == "hd_batch":
-        sections.append(
-            "只提升清晰度，保持原图构图与宽高比，不裁剪、不扩图、不拉伸，也不改变原图色温、色调、白平衡或任何颜色关系。"
-        )
     elif feature.get("key") == JIMENG_HD_FEATURE_KEY:
         sections.append(
             "使用即梦智能超清专用接口的 8K 档，只增强已有细节，不改变原图内容、构图、比例或颜色关系。"
@@ -86,7 +108,6 @@ def build_prompt(
     if negative_prompt:
         sections.append(f"负面提示词：{negative_prompt}")
     if aspect_ratio != "自动" and feature.get("key") not in {
-        "hd_batch",
         JIMENG_HD_FEATURE_KEY,
         BACKGROUND_TEXTURE_FEATURE_KEY,
     }:

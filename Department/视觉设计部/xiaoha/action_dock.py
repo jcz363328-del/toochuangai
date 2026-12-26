@@ -56,7 +56,7 @@ def create_action_dock(st, *, include_generation=True):
 
 
 def render_generation_parameters(st, parameters):
-    from .generation_settings import IMAGE_MODELS, DEFAULT_IMAGE_MODEL, resolution_options
+    from .generation_settings import IMAGE_MODELS, DEFAULT_IMAGE_MODEL, default_resolution, resolution_options
     feature_key = str(st.session_state.get("selected_feature_key") or "")
     if feature_key in {"image_resize", "image_smart_analysis", "jimeng_hd_upscale", "prepress_check"}:
         return
@@ -70,7 +70,8 @@ def render_generation_parameters(st, parameters):
     options = resolution_options(model)
     size_key = "generation_resolution_" + feature_key
     if st.session_state.get(size_key) not in options:
-        st.session_state[size_key] = saved.get("resolution", "2K") if saved.get("resolution", "2K") in options else "2K"
+        previous_size = saved.get("resolution")
+        st.session_state[size_key] = previous_size if previous_size in options else default_resolution(feature_key, model)
     resolution = parameters.selectbox("分辨率", options, key=size_key, width=130,
         help="GPT 档位预设：1K 为 1024×1024，2K 为 2048×2048，4K 方图为 2880×2880；16:9 的 4K 为 3840×2160。" if model.startswith("gpt-image-") else None)
     choices[feature_key] = {"model": model, "resolution": resolution}

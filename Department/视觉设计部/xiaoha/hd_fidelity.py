@@ -144,6 +144,29 @@ def _aligned(source, candidate):
     return energy < 1 or 2 * float(np.mean(x * y)) >= 0.80 * energy
 
 
+def native_upscale_info(source_data: bytes, result_data: bytes):
+    """Accept a complete, aligned Jimeng frame without resampling or re-encoding it."""
+    with Image.open(io.BytesIO(source_data)) as original, Image.open(io.BytesIO(result_data)) as result:
+        mime = Image.MIME.get(result.format)
+        if mime not in {"image/png", "image/jpeg", "image/webp"} or getattr(result, "is_animated", False):
+            return None
+        if result.getexif().get(274, 1) != 1:
+            return None
+        source = ImageOps.exif_transpose(original)
+        if source.mode in ("RGBA", "LA", "PA") or "transparency" in source.info:
+            if source.convert("RGBA").getchannel("A").getextrema()[0] < 255:
+                return None  # The provider copy was flattened onto white. Restore alpha locally.
+        w, h = result.size
+        a, b = source.size
+        # The 8K provider grid returned 6582×8192 for a 735×919 input (0.46% drift).
+        # Allow up to 1% here only. Keep the stricter geometry checks for other tools.
+        if max(w, h) < max(a, b) or abs(w * b - h * a) > 0.01 * max(w * b, h * a):
+            return None
+        if Image.MAX_IMAGE_PIXELS and w * h > Image.MAX_IMAGE_PIXELS:
+            raise RuntimeError("高清结果的像素数量超过安全处理范围，请检查原图和返回图尺寸。")
+        return (result.size, mime) if _aligned(source, result) else None
+
+
 def _enhance(base, candidate):
     """Add only small, matching luminance details. Keep channel differences and alpha intact."""
     # Process overlapping strips so an 8K job doesn't need multiple full float RGB buffers.

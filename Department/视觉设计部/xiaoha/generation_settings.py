@@ -46,14 +46,24 @@ def resolution_options(model):
     return ("1K", "1.5K", "2K") if is_seedream_model(model) else ("1K", "2K", "4K")
 
 
+def default_resolution(feature_key, model):
+    if feature_key == "hd_batch" and "4K" in resolution_options(model):
+        return "4K"
+    return DEFAULT_RESOLUTION
+
+
 def with_job_image_settings(function):
     @wraps(function)
     def wrapped(context, *args, **kwargs):
-        choices = context.get("generation_settings")
-        if not choices and context.get("output_mode") == "image":
-            choices = {"model": context.get("model") or DEFAULT_IMAGE_MODEL,
-                       "resolution": context.get("resolution") or DEFAULT_RESOLUTION}
-        token = _current_settings.set(dict(choices) if choices else None)
+        choices = dict(context.get("generation_settings") or {})
+        if choices or context.get("output_mode") == "image":
+            model = choices.get("model") or context.get("model") or DEFAULT_IMAGE_MODEL
+            feature_key = (context.get("feature") or {}).get("key")
+            choices["model"] = model
+            choices["resolution"] = (
+                choices.get("resolution") or context.get("resolution") or default_resolution(feature_key, model)
+            )
+        token = _current_settings.set(choices or None)
         try:
             return function(context, *args, **kwargs)
         finally:
@@ -81,8 +91,8 @@ def apply_image_settings(function):
     return wrapped
 
 
-def current_resolution():
-    return (_current_settings.get() or {}).get("resolution", DEFAULT_RESOLUTION)
+def current_resolution(*, feature_key="", model=DEFAULT_IMAGE_MODEL):
+    return (_current_settings.get() or {}).get("resolution") or default_resolution(feature_key, model)
 
 
 def media_image_parameters(model, resolution="2K", aspect_ratio="1:1"):

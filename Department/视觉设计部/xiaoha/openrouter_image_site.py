@@ -926,23 +926,20 @@ FEATURES = [
         "max_output_images": 1,
         "fixed_output_count": 1,
         "description": "每张原图分别增强，直接保存模型输出。尺寸、比例和颜色以模型返回的图片为准。",
-        "default_prompt": (
-            "仅使用每张原图进行高清增强，保留原图内容、比例与边界。"
-            "只参考当前原图，不改变人物五官、肤色和商品颜色，每张输出一张结果。"
-        )
+        "default_prompt": _feature_prompts.BATCH_HD_DETAILS,
     },
     {
         "key": JIMENG_HD_FEATURE_KEY,
         "name": "即梦超清",
-        "summary": "即梦 8K 超清，按原图比例和色彩增强细节",
+        "summary": "即梦 8K 超清，可选保真、均衡或强细节",
         "mode": "jimeng_upscale",
         "model": JIMENG_HD_MODEL_NAME,
         "output_mode": "image",
         "min_images": 1,
         "max_output_images": 1,
-        "description": "使用即梦智能超清的 8K 档，尽量减少新增细节。保留原图比例、四边内容、色彩和透明背景。",
+        "description": "普通照片直接保存即梦 8K 原文件。强度越高，越可能改变五官、饰品或商品纹理。透明图和超长图会单独处理。",
         "default_prompt": (
-            f"使用火山引擎即梦智能超清专用接口处理输入原图，resolution={JIMENG_HD_API_RESOLUTION}、scale={JIMENG_HD_API_SCALE}。"
+            f"使用火山引擎即梦智能超清专用接口处理输入原图，resolution={JIMENG_HD_API_RESOLUTION}。"
             "这是超分辨率增强，不是图片生成或重绘任务；不得改变、替换、增删或改写原图中的人物、商品、文字、Logo、背景和任何内容。"
             "保持原图宽高比、构图、取景、颜色、光影及边界内容，只提升分辨率、清晰度和原有细节的可见度。"
         )
@@ -3388,7 +3385,8 @@ def restore_portrait_hd_source_size(image_url: str, source_input: Any) -> str:
 
 
 def finalize_portrait_hd_result(result: dict[str, Any], source_input: Any, *,
-                                preserve_native_resolution: bool = False, frame=None) -> dict[str, Any]:
+                                preserve_native_resolution: bool = False, frame=None,
+                                prefer_native_file: bool = False) -> dict[str, Any]:
     return _output_processing.finalize_portrait_hd_result(
         result,
         source_input,
@@ -3397,6 +3395,7 @@ def finalize_portrait_hd_result(result: dict[str, Any], source_input: Any, *,
         image_bytes_to_data_url=image_bytes_to_data_url,
         preserve_native_resolution=preserve_native_resolution,
         frame=frame,
+        prefer_native_file=prefer_native_file,
     )
 
 
@@ -4671,13 +4670,16 @@ def poll_jimeng_task_result(req_key: str, task_id: str, timeout: int=120) -> dic
 
 
 @limited_request("jimeng")
-def call_jimeng_hd_upscale(uploaded_files: list[Any] | None=None) -> dict[str, Any]:
+def call_jimeng_hd_upscale(uploaded_files: list[Any] | None=None, *, detail_scale: int | None=None) -> dict[str, Any]:
+    scale = JIMENG_HD_API_SCALE if detail_scale is None else detail_scale
+    if type(scale) is not int or scale not in _jimeng_client.JIMENG_HD_DETAIL_PRESETS:
+        raise ValueError("即梦超清细节强度无效，请重新选择。")
     return _jimeng_client.call_jimeng_hd_upscale(
         uploaded_files,
         JIMENG_HD_API_MAX_BYTES=JIMENG_HD_API_MAX_BYTES,
         JIMENG_HD_API_MAX_EDGE=JIMENG_HD_API_MAX_EDGE,
         JIMENG_HD_API_RESOLUTION=JIMENG_HD_API_RESOLUTION,
-        JIMENG_HD_API_SCALE=JIMENG_HD_API_SCALE,
+        JIMENG_HD_API_SCALE=scale,
         JIMENG_HD_UPSCALE_REQ_KEY=JIMENG_HD_UPSCALE_REQ_KEY,
         JIMENG_SUBMIT_ACTION=JIMENG_SUBMIT_ACTION,
         _JIMENG_TASK_LOCK=_JIMENG_TASK_LOCK,
@@ -4736,7 +4738,9 @@ def call_openrouter_portrait_hd(model: str, prompt: str, aspect_ratio: str, uplo
         source_only,
         preserve_native_resolution,
         OMNIAKEY_MAX_INPUT_IMAGE_EDGE=OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
-        PORTRAIT_HD_DEFAULT_IMAGE_SIZE=current_resolution(),
+        PORTRAIT_HD_DEFAULT_IMAGE_SIZE=current_resolution(
+            feature_key="hd_batch" if source_only and preserve_native_resolution else "", model=model,
+        ),
         build_portrait_hd_prompt=build_portrait_hd_prompt,
         build_portrait_hd_size_instruction=build_portrait_hd_size_instruction,
         call_openrouter_images_api=call_openrouter_images_api,

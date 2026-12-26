@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import base64
 from typing import Any
+from urllib.parse import urlsplit
+
+
+JIMENG_HD_DETAIL_PRESETS = {0: "保真 · 0", 20: "均衡 · 20", 50: "强细节 · 50"}
 
 
 def load_jimeng_credentials(
@@ -473,7 +477,9 @@ def call_jimeng_hd_upscale(
         "resolution": JIMENG_HD_API_RESOLUTION,
         "scale": JIMENG_HD_API_SCALE,
     }
-    if get_jimeng_public_upload_base_url():
+    # A hosted provider cannot fetch files from the desktop gateway's localhost URL.
+    upload_host = urlsplit(get_jimeng_public_upload_base_url() or "").hostname
+    if upload_host and upload_host not in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
         image_urls = save_uploaded_inputs_for_jimeng([prepared], hd_prepared=True)
         if not image_urls:
             raise RuntimeError("即梦超清失败：没有生成可访问的原图地址。")
@@ -488,7 +494,9 @@ def call_jimeng_hd_upscale(
         if not task_id:
             raise RuntimeError("即梦超清提交失败：返回结果里没有 task_id。")
         result = poll_jimeng_task_result(JIMENG_HD_UPSCALE_REQ_KEY, task_id, timeout=120)
-        result = finalize_portrait_hd_result(result, source, preserve_native_resolution=True, frame=frame)
+        result = finalize_portrait_hd_result(
+            result, source, preserve_native_resolution=True, frame=frame, prefer_native_file=True,
+        )
     result["channel"] = "即梦智能超清 · 原生 8K"
     result["resolution"] = JIMENG_HD_API_RESOLUTION
     result["req_key"] = JIMENG_HD_UPSCALE_REQ_KEY
@@ -576,17 +584,17 @@ def call_openrouter_portrait_hd(
         max_edge=OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
     )
     portrait_inputs[0] = prepared
-    hd_prompt = build_portrait_hd_prompt(
-        prompt, output_size=PORTRAIT_HD_DEFAULT_IMAGE_SIZE if preserve_native_resolution or frame else "",
-        padded=bool(frame),
-    )
-    if not preserve_native_resolution and not frame:
-        hd_prompt += "\n\n" + build_portrait_hd_size_instruction(source_input)
     if batch_hd:
-        hd_prompt += (
-            "\n在目标分辨率下还原原图可辨认的细节，尤其是睫毛、发丝、商品纹理和文字边缘。"
-            "保持线条位置和走向，避免虚焦、涂抹、锐化白边和虚构纹理。"
+        from .feature_prompts import build_batch_hd_prompt
+
+        hd_prompt = build_batch_hd_prompt(prompt, PORTRAIT_HD_DEFAULT_IMAGE_SIZE)
+    else:
+        hd_prompt = build_portrait_hd_prompt(
+            prompt, output_size=PORTRAIT_HD_DEFAULT_IMAGE_SIZE if preserve_native_resolution or frame else "",
+            padded=bool(frame),
         )
+        if not preserve_native_resolution and not frame:
+            hd_prompt += "\n\n" + build_portrait_hd_size_instruction(source_input)
     try:
         result = call_openrouter_images_api(
             model=model,

@@ -297,7 +297,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
                 1,
             )
 
-        upscale.assert_called_once_with(uploaded_files=[source])
+        upscale.assert_called_once_with(uploaded_files=[source], detail_scale=None)
         openrouter.assert_not_called()
         portrait_hd.assert_not_called()
         self.assertEqual(result["images"], ["https://example.com/8k.png"])
@@ -334,7 +334,10 @@ class PortraitHdSkinLockTests(unittest.TestCase):
             for call in generation.call_args_list:
                 self.assertEqual(call.kwargs["model"], site.NANO_BANANA_MODEL)
                 self.assertEqual(len(call.kwargs["uploaded_files"]), 1)
-                self.assertIn(site.PORTRAIT_HD_SKIN_LOCK_RULES, call.kwargs["prompt"])
+                prompt = call.kwargs["prompt"]
+                for rule in ("肤色、色温、白平衡", "禁止磨皮、美颜", "原有斑痣", "人物身份", "发丝", "睫毛"):
+                    self.assertIn(rule, prompt)
+                self.assertNotIn("第二张", prompt)
             self.assertEqual(result["images"], original_urls if batch else original_urls[:1])
             if batch:
                 self.assertTrue(all(url.startswith("data:image/png;base64,") for url in result["source_images"]))
