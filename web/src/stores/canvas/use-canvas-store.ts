@@ -1,4 +1,4 @@
-import { isAPlusWorkspace } from "@/lib/canvas/workspace";
+import { canvasKey, loadProjects, startBackup, storeProjects, useBackupStatus } from "./canvas-backup";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
@@ -34,29 +34,9 @@ type CanvasStore = {
 };
 
 const initialViewport: ViewportTransform = { x: 0, y: 0, k: 1 };
-const CANVAS_STORE_KEY = isAPlusWorkspace ? "infinite-canvas:a_plus_canvas_store" : "infinite-canvas:canvas_store";
-type PersistedCanvasState = Pick<CanvasStore, "projects">;
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let queuedPersistState: PersistedCanvasState | null = null;
-
 const canvasStorage: PersistStorage<CanvasStore> = {
-    getItem: async (name) => {
-        const value = await localForageStorage.getItem(name);
-        if (!value) return null;
-        const parsed = JSON.parse(value) as StorageValue<CanvasStore>;
-        queuedPersistState = parsed.state as PersistedCanvasState;
-        return parsed;
-    },
-    setItem: (name, value) => {
-        const nextState = value.state as PersistedCanvasState;
-        if (queuedPersistState && queuedPersistState.projects === nextState.projects) return;
-        queuedPersistState = nextState;
-        if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => {
-            saveTimer = null;
-            void localForageStorage.setItem(name, JSON.stringify(value));
-        }, 400);
-    },
+    getItem: async () => await loadProjects() as StorageValue<CanvasStore>,
+    setItem: (_, value) => storeProjects(value.state.projects),
     removeItem: (name) => localForageStorage.removeItem(name),
 };
 
@@ -121,13 +101,18 @@ export const useCanvasStore = create<CanvasStore>()(
                 })),
         }),
         {
-            name: CANVAS_STORE_KEY,
+            name: canvasKey,
             storage: canvasStorage,
             partialize: (state) =>
                 ({
                     projects: state.projects,
                 }) as StorageValue<CanvasStore>["state"],
-            onRehydrateStorage: () => () => {
+            onRehydrateStorage: () => (_, error) => {
+                if (error) {
+                    useBackupStatus.setState({ label: "读取本地画布失败，已暂停写入", error: true });
+                    return;
+                }
+                startBackup(items => useCanvasStore.getState().replaceProjects(items));
                 useCanvasStore.setState({ hydrated: true });
             },
         },

@@ -8,9 +8,13 @@ import { readZip } from "@/lib/zip";
 import { setMediaBlob } from "@/services/file-storage";
 import { setImageBlob } from "@/services/image-storage";
 import { CanvasDeleteProjectsDialog } from "@/components/canvas/canvas-delete-projects-dialog";
+import { CanvasFullscreenButton } from "@/components/canvas/canvas-fullscreen-button";
+import { CanvasBackupStatus } from "@/components/canvas/canvas-backup-status";
 import { CanvasProjectCard } from "@/components/canvas/canvas-project-card";
 import type { CanvasExportFile } from "@/types/canvas-export";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { useBackupStatus } from "@/stores/canvas/canvas-backup";
+import { accountLabel } from "@/services/api/canvas-backup";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { exportCanvasProjects } from "@/lib/canvas/canvas-export";
 
@@ -22,6 +26,8 @@ export default function CanvasPage() {
     const autoOpenRef = useRef(false);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const projects = useCanvasStore((state) => state.projects);
+    const legacy = useBackupStatus(state => state.legacy);
+    const restoring = useBackupStatus(state => state.restoring);
     const createProject = useCanvasStore((state) => state.createProject);
     const importProject = useCanvasStore((state) => state.importProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
@@ -61,9 +67,10 @@ export default function CanvasPage() {
 
     useEffect(() => {
         if (!hydrated || autoOpenRef.current || (mode !== "new" && mode !== "recent")) return;
+        if (mode === "recent" && !projects.length && restoring) return;
         autoOpenRef.current = true;
         enterProject(mode === "new" ? createProject(`${canvasWorkspaceTitle} ${projects.length + 1}`) : projects[0]?.id || createProject(`${canvasWorkspaceTitle} ${projects.length + 1}`));
-    }, [createProject, hydrated, mode, projects]);
+    }, [createProject, hydrated, mode, projects, restoring]);
 
     if (hydrated && (mode === "new" || mode === "recent")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
 
@@ -72,10 +79,13 @@ export default function CanvasPage() {
             <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
                 <header className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200 pb-6 dark:border-stone-800">
                     <div>
-                        <p className="text-xs text-stone-500">画布库</p>
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
+                            <span>画布库</span>
+                            <CanvasBackupStatus library />
+                        </div>
                         <h1 className="mt-3 text-3xl font-semibold">{canvasWorkspaceTitle}</h1>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         {selectedIds.length ? (
                             <>
                                 <Button disabled={!hydrated} icon={<Download className="size-4" />} onClick={() => void exportCanvasProjects(projects.filter((project) => selectedIds.includes(project.id)), `无限画布-${selectedIds.length}个项目`)}>
@@ -97,10 +107,11 @@ export default function CanvasPage() {
                         <Button disabled={!hydrated} type="primary" icon={<Plus className="size-4" />} onClick={createAndEnter}>
                             新建画布
                         </Button>
+                        <CanvasFullscreenButton />
                     </div>
                 </header>
 
-                {!hydrated ? (
+                {!hydrated || (restoring && !projects.length && !legacy) ? (
                     <section className="flex min-h-[360px] items-center justify-center border-y border-stone-200 text-sm text-stone-500 dark:border-stone-800">正在加载画布...</section>
                 ) : projects.length ? (
                     <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -110,8 +121,11 @@ export default function CanvasPage() {
                     </div>
                 ) : (
                     <section className="flex min-h-[360px] flex-col items-center justify-center border-y border-stone-200 text-center dark:border-stone-800">
-                        <h2 className="text-xl font-medium">还没有画布</h2>
-                        <p className="mt-3 text-sm text-stone-500">新建一个画布后，就可以独立保存节点、连线和画布外观。</p>
+                        <h2 className="text-xl font-medium">{legacy ? "本机有 " + legacy + " 个旧画布待导入" : "还没有画布"}</h2>
+                        <p className="mt-3 text-sm text-stone-500">
+                            {legacy ? "当前账号为「" + accountLabel + "」。核对后点击上方「导入本机旧画布」，即可继续编辑并自动备份。"
+                                : "新建一个画布后，就可以独立保存节点、连线和画布外观。"}
+                        </p>
                         <Button type="primary" className="mt-6" icon={<Plus className="size-4" />} onClick={createAndEnter}>
                             新建画布
                         </Button>

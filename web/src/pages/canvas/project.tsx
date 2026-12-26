@@ -59,8 +59,12 @@ import { CanvasToolbar } from "@/components/canvas/canvas-toolbar";
 import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { CanvasFullscreenButton } from "@/components/canvas/canvas-fullscreen-button";
+import { CanvasBackupStatus } from "@/components/canvas/canvas-backup-status";
 import { useAgentStore } from "@/stores/use-agent-store";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { sameContent, useBackupStatus } from "@/stores/canvas/canvas-backup";
+import { signedIn } from "@/services/api/canvas-backup";
+import { whenIdle } from "@/lib/canvas/idle";
 import { applyCanvasAgentOps, type CanvasAgentOp, type CanvasAgentSnapshot } from "@/lib/canvas/canvas-agent-ops";
 import { buildCanvasResourceReferences, buildNodeMentionReferences, moveSellingMaterial } from "@/lib/canvas/canvas-resource-references";
 import {
@@ -366,6 +370,9 @@ function InfiniteCanvasPage() {
     const renameProject = useCanvasStore((state) => state.renameProject);
     const deleteProjects = useCanvasStore((state) => state.deleteProjects);
     const currentProject = useCanvasStore((state) => state.projects.find((project) => project.id === projectId));
+    const waitingForProject = useBackupStatus(state => state.restoring) && !currentProject;
+    const restoredUrls = useRef(new Map<string, string>());
+    const fillingMedia = useRef(false);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const [nodes, setNodes] = useState<CanvasNodeData[]>([]);
     const [connections, setConnections] = useState<CanvasConnection[]>([]);
@@ -525,7 +532,7 @@ function InfiniteCanvasPage() {
     );
 
     useEffect(() => {
-        if (!hydrated) return;
+        if (!hydrated || waitingForProject) return;
         setProjectLoaded(false);
         const project = openProject(projectId);
         if (!project) {
@@ -533,8 +540,17 @@ function InfiniteCanvasPage() {
             return;
         }
 
+        let cancelled = false;
+        let stopDownloads: (() => void) | undefined;
         const restore = async () => {
-            const loaded = await hydrateCanvasImages(resetInterruptedGeneration(project.nodes));
+            const { missing, localUrl } = localMediaReader();
+            const [loaded, restoredSessions] = await Promise.all([
+                hydrateCanvasImages(resetInterruptedGeneration(project.nodes), localUrl),
+                hydrateAssistantImages(project.chatSessions || [], localUrl),
+            ]);
+            if (cancelled) return;
+            restoredUrls.current = new Map();
+            fillingMedia.current = false;
             const tools = getStarters(loaded);
             const moved = separateStackedStarters(tools, loaded.filter(node => !tools.includes(node)));
             const restoredNodes = loaded.map(node => fitSellingFrame(moved.get(node.id) ?? node));
@@ -548,7 +564,6 @@ function InfiniteCanvasPage() {
             setDialogNodeId(null);
             setLayerSession(null);
             setSelectedNodeIds(new Set());
-            const restoredSessions = await hydrateAssistantImages(project.chatSessions || []);
             setNodes(restoredNodes);
             setConnections(project.connections);
             setChatSessions(restoredSessions);
@@ -571,9 +586,18 @@ function InfiniteCanvasPage() {
             };
             setHistoryState({ canUndo: false, canRedo: false });
             setProjectLoaded(true);
+            if (missing.size && signedIn) {
+                stopDownloads = restoreMedia(missing, urls => {
+                    for (const [key, url] of urls) restoredUrls.current.set(key, url);
+                    fillingMedia.current = true;
+                    setNodes(current => fillNodeUrls(current, urls));
+                    setChatSessions(current => fillSessionUrls(current, urls));
+                });
+            }
         };
         void restore();
-    }, [hydrated, navigate, navigationQuery, openProject, projectId]);
+        return () => { cancelled = true; stopDownloads?.(); };
+    }, [hydrated, navigate, navigationQuery, openProject, projectId, waitingForProject]);
 
     useEffect(() => {
         if (!projectLoaded || !["new", "recent", "choose"].includes(searchParams.get("mode") || "")) return;
@@ -582,8 +606,15 @@ function InfiniteCanvasPage() {
 
     useEffect(() => {
         if (!projectLoaded || applyingHistoryRef.current || historyPausedRef.current) return;
-        const next = createHistoryEntry();
+        const next = { nodes, connections, chatSessions, activeChatId, backgroundMode, showImageInfo };
         const previous = lastHistoryRef.current;
+        if (fillingMedia.current) {
+            fillingMedia.current = false;
+            if (previous && sameContent(previous, next)) {
+                lastHistoryRef.current = next;
+                return;
+            }
+        }
         if (previous?.nodes === next.nodes && previous.connections === next.connections && previous.chatSessions === next.chatSessions && previous.activeChatId === next.activeChatId && previous.backgroundMode === next.backgroundMode && previous.showImageInfo === next.showImageInfo) return;
 
         if (historyCommitTimerRef.current) clearTimeout(historyCommitTimerRef.current);
@@ -1282,6 +1313,8 @@ function InfiniteCanvasPage() {
     );
 
     const applyHistory = useCallback((entry: CanvasHistoryEntry) => {
+        const urls = restoredUrls.current;
+        if (urls.size) entry = { ...entry, nodes: fillNodeUrls(entry.nodes, urls), chatSessions: fillSessionUrls(entry.chatSessions, urls) };
         if (historyCommitTimerRef.current) {
             clearTimeout(historyCommitTimerRef.current);
             historyCommitTimerRef.current = null;
@@ -1325,10 +1358,16 @@ function InfiniteCanvasPage() {
     }, [createProject, navigate, navigationQuery]);
 
     const deleteCurrentProject = useCallback(() => {
-        deleteProjects([projectId]);
-        cleanupAssetImages();
-        navigate(`/canvas${navigationQuery}`);
-    }, [cleanupAssetImages, deleteProjects, navigate, navigationQuery, projectId]);
+        modal.confirm({
+            title: "删除当前画布？", content: "将移除画布及其节点和连线。已登录的画布会同步删除服务器备份。",
+            okText: "删除", cancelText: "取消", okButtonProps: { danger: true },
+            onOk: () => {
+                deleteProjects([projectId]);
+                cleanupAssetImages();
+                navigate(`/canvas${navigationQuery}`);
+            },
+        });
+    }, [cleanupAssetImages, deleteProjects, modal, navigate, navigationQuery, projectId]);
 
     const handleCanvasMouseDown = useCallback(
         (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -3723,7 +3762,7 @@ function CanvasTopBar({
 
     return (
         <>
-            <div className="@container pointer-events-none absolute left-0 right-0 top-0 z-50 flex h-16 items-center justify-between px-4">
+            <div data-canvas-topbar className="@container pointer-events-none absolute left-0 right-0 top-0 z-50 flex h-16 items-center justify-between px-4">
                 <div className="pointer-events-auto flex min-w-0 items-center gap-3 overflow-hidden">
                     <Dropdown
                         trigger={["click"]}
@@ -3774,6 +3813,7 @@ function CanvasTopBar({
                         )}
                     </div>
                     {!isAPlusWorkspace && <CompactAgentStatus status={compactAgentStatus} onClick={onToggleAgent} />}
+                    <CanvasBackupStatus />
                 </div>
 
                 <div className="pointer-events-auto flex items-center gap-1.5">
@@ -3946,22 +3986,106 @@ async function resolveMetadataReferences(metadata: CanvasNodeMetadata) {
     return references.every(Boolean) ? (references as ReferenceImage[]) : null;
 }
 
-async function hydrateCanvasImages(nodes: CanvasNodeData[]) {
+type LocalUrl = (key: string, fallback?: string) => Promise<string>;
+
+function localMediaReader() {
+    const missing = new Set<string>();
+    const reads = new Map<string, Promise<string>>();
+    const localUrl: LocalUrl = async (key, fallback) => {
+        const resolve = key.startsWith("image:") ? resolveImageUrl : resolveMediaUrl;
+        if (!reads.has(key)) reads.set(key, resolve(key, "", true).catch(() => ""));
+        const url = await reads.get(key);
+        if (url) return url;
+        missing.add(key);
+        return fallback && !fallback.startsWith("blob:") ? fallback : "";
+    };
+    return { missing, localUrl };
+}
+
+// Never replay an old node snapshot over a move, replacement or deletion made during a download.
+function fillNodeUrls(nodes: CanvasNodeData[], urls: Map<string, string>) {
+    return nodes.map(node => {
+        const key = node.metadata?.storageKey;
+        const url = key && urls.get(key);
+        return url && !node.metadata?.content ? { ...node, metadata: { ...node.metadata, content: url } } : node;
+    });
+}
+
+function fillSessionUrls(sessions: CanvasAssistantSession[], urls: Map<string, string>) {
+    if (!sessions.length) return sessions;
+    return sessions.map(session => ({
+        ...session,
+        messages: session.messages.map(message => ({
+            ...message,
+            references: message.references?.map(item => {
+                const url = item.storageKey && urls.get(item.storageKey);
+                return url && !item.dataUrl ? { ...item, dataUrl: url } : item;
+            }),
+        })),
+    }));
+}
+
+function restoreMedia(missing: Set<string>, apply: (urls: Map<string, string>) => void) {
+    let stopped = false;
+    let frame: (() => void) | undefined;
+    let timer: number | undefined;
+    let running = false;
+    let delay = 4000;
+    let ready = new Map<string, string>();
+    const drain = async () => {
+        if (running || stopped) return;
+        clearTimeout(timer);
+        running = true;
+        const queue = missing.values();
+        async function load() {
+            for (const key of queue) {
+                if (stopped || !navigator.onLine) return;
+                const resolve = key.startsWith("image:") ? resolveImageUrl : resolveMediaUrl;
+                const url = await resolve(key).catch(() => "");
+                if (!url || stopped) continue;
+                missing.delete(key);
+                ready.set(key, url);
+                frame ??= whenIdle(() => {
+                    apply(ready);
+                    ready = new Map();
+                    frame = undefined;
+                }, 100);
+            }
+        }
+        await Promise.all([load(), load()]);
+        running = false;
+        if (!stopped && missing.size && navigator.onLine) {
+            timer = window.setTimeout(drain, delay);
+            delay = Math.min(60000, delay * 2);
+        }
+    };
+    window.addEventListener("online", drain);
+    void drain();
+    return () => {
+        stopped = true;
+        frame?.();
+        clearTimeout(timer);
+        window.removeEventListener("online", drain);
+    };
+}
+
+async function hydrateCanvasImages(nodes: CanvasNodeData[], localUrl: LocalUrl) {
     return Promise.all(
         nodes.map(async (node) => {
             const content = node.metadata?.content;
-            if ((node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) && node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveMediaUrl(node.metadata.storageKey, content) } };
+            if ((node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio || node.type === CanvasNodeType.Image) && node.metadata?.storageKey) {
+                return { ...node, metadata: { ...node.metadata, content: await localUrl(node.metadata.storageKey, content) } };
+            }
             if (node.type !== CanvasNodeType.Image || !content) return node;
-            if (node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveImageUrl(node.metadata.storageKey, content) } };
             if (!content.startsWith("data:image/")) return node;
             return { ...node, metadata: { ...node.metadata, ...imageMetadata(await uploadImage(content)) } };
         }),
     );
 }
 
-async function hydrateAssistantImages(sessions: CanvasAssistantSession[]) {
+async function hydrateAssistantImages(sessions: CanvasAssistantSession[], localUrl: LocalUrl) {
     const hydrateItem = async <T extends { dataUrl?: string; storageKey?: string }>(item: T) => {
-        if (item.storageKey) return { ...item, dataUrl: await resolveImageUrl(item.storageKey, item.dataUrl) };
+        if (item.storageKey) return { ...item, dataUrl: await localUrl(item.storageKey, item.dataUrl) };
         if (item.dataUrl?.startsWith("data:image/")) {
             const image = await uploadImage(item.dataUrl);
             return { ...item, dataUrl: image.url, storageKey: image.storageKey };

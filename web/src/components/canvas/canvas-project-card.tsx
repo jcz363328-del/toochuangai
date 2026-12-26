@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Check, Download, Pencil, Trash2, X } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Input } from "antd";
@@ -6,7 +7,7 @@ import { useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-s
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { exportCanvasProjects } from "@/lib/canvas/canvas-export";
 
-export function CanvasProjectCard({ project }: { project: CanvasProject }) {
+export const CanvasProjectCard = memo(function CanvasProjectCard({ project }: { project: CanvasProject }) {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const renameProject = useCanvasStore((state) => state.renameProject);
@@ -74,4 +75,4 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
             </div>
         </article>
     );
-}
+});

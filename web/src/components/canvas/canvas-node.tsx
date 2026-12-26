@@ -612,6 +612,9 @@ function ResourceLabelBadge({ reference }: { reference: CanvasResourceReference 
 }
 
 function ImageNodeContent(props: NodeContentRendererProps) {
+    if (!props.node.metadata?.content && props.node.metadata?.storageKey) {
+        return <div className="flex size-full items-center justify-center text-xs" style={{ color: props.theme.node.placeholder }}>正在加载图片…</div>;
+    }
     if (!props.node.metadata?.content && props.isBatchRoot) {
         const content =
             props.node.metadata?.status === "loading" ? (

@@ -108,22 +108,33 @@ export function CanvasNodeHoverToolbar({
     }, [node?.id]);
 
     const bar = useRef<HTMLDivElement>(null);
-    const [barWidth, setBarWidth] = useState(0);
+    const [bounds, setBounds] = useState({ width: 0, start: 0, end: 0 });
     useLayoutEffect(() => {
         const element = bar.current;
         if (!element) return;
-        const measure = () => setBarWidth(element.offsetWidth);
+        const controls = element.parentElement?.querySelectorAll<HTMLElement>("[data-canvas-topbar] > div");
+        const measure = () => setBounds({
+            width: element.offsetWidth,
+            start: 24 + (controls?.[0]?.offsetWidth || 0),
+            end: 24 + (controls?.[1]?.offsetWidth || 0),
+        });
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(element);
+        controls?.forEach(control => observer.observe(control));
         return () => observer.disconnect();
     }, [node?.id]);
     if (!node) return null;
 
     const activeNode = node;
     const center = viewport.x + (node.position.x + node.width / 2) * viewport.k;
-    const left = Math.max(10 + barWidth / 2, Math.min(canvasSize.width - 10 - barWidth / 2, center));
-    const top = pinned ? 108 : Math.max(54, Math.min(canvasSize.height - 80, viewport.y + node.position.y * viewport.k - 34));
+    // Use free space between header controls before moving the toolbar down over a node title.
+    const anchor = Math.max(54, Math.min(canvasSize.height - 80, viewport.y + node.position.y * viewport.k - 34));
+    const fitsHeader = !pinned && anchor < 114 && bounds.width + bounds.start + bounds.end <= canvasSize.width;
+    const min = (fitsHeader ? bounds.start : 10) + bounds.width / 2;
+    const max = canvasSize.width - (fitsHeader ? bounds.end : 10) - bounds.width / 2;
+    const left = Math.max(min, Math.min(max, center));
+    const top = pinned ? 108 : fitsHeader ? anchor : Math.max(114, anchor);
     const isImage = node.type === CanvasNodeType.Image;
     const isVideo = node.type === CanvasNodeType.Video;
     const isAudio = node.type === CanvasNodeType.Audio;

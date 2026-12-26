@@ -1,4 +1,5 @@
 import { Button, Modal } from "antd";
+import { signedIn } from "@/services/api/canvas-backup";
 
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
@@ -32,7 +33,7 @@ export function CanvasDeleteProjectsDialog() {
                 </>
             }
         >
-            <p className="text-sm text-stone-500">将删除 {ids.length} 个画布，里面的节点和连线也会一起移除。</p>
+            <p className="text-sm text-stone-500">将删除 {ids.length} 个画布，里面的节点和连线也会一起移除。{signedIn && "此操作也会同步到当前账号的服务器备份。"}</p>
         </Modal>
     );
 }

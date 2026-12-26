@@ -1,4 +1,5 @@
 import { isAPlusWorkspace } from "@/lib/canvas/workspace";
+import { owner, scopeKey } from "@/services/api/canvas-backup";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
@@ -36,7 +37,7 @@ type AssetStore = {
     cleanupImages: (extra?: unknown) => void;
 };
 
-const ASSET_STORE_KEY = "infinite-canvas:asset_store";
+const ASSET_STORE_KEY = scopeKey("infinite-canvas:asset_store");
 
 const assetStorage: PersistStorage<AssetStore> = {
     getItem: async (name) => {
@@ -88,10 +89,14 @@ export const useAssetStore = create<AssetStore>()(
             replaceAssets: (assets) => set({ assets }),
             cleanupImages: (extra) => {
                 window.setTimeout(async () => {
+                    // Guest cleanup must not collect the original files retained after a legacy import.
+                    if (!owner && ["canvas_store", "a_plus_canvas_store", "asset_store"].some(key =>
+                        localStorage.getItem("infinite-canvas:" + key + ":claimed"))) return;
                     const { useCanvasStore } = await import("@/stores/canvas/use-canvas-store");
+                    if (!useCanvasStore.getState().hydrated || !get().hydrated) return;
                     // Both libraries share image blobs; never collect the other workspace's assets.
                     const otherKey = isAPlusWorkspace ? "infinite-canvas:canvas_store" : "infinite-canvas:a_plus_canvas_store";
-                    const stored = await localForageStorage.getItem(otherKey);
+                    const stored = await localForageStorage.getItem(scopeKey(otherKey));
                     const otherWorkspace = stored ? JSON.parse(stored) : null;
                     const used = { assets: get().assets, projects: useCanvasStore.getState().projects, otherWorkspace, extra };
                     await cleanupUnusedImages(used);
