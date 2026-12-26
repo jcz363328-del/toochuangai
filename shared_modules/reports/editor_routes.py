@@ -267,7 +267,6 @@ def api_xiaotu_report_draft(
     _xiaotu_parse_notify_open_ids,
     _xiaotu_parse_notify_targets,
     _xiaotu_replace_html_img_src_with_paths,
-    _xiaotu_resolve_notify_names,
     _xiaotu_resolve_notify_open_ids,
     _xiaotu_save_inline_html_images_and_ocr_safe,
     _xiaotu_save_remote_html_images_and_ocr_safe,
@@ -298,10 +297,13 @@ def api_xiaotu_report_draft(
             selected_notify_targets
         )
         notify_time = _xiaotu_normalize_notify_time(data.get('notify_time') or '')
-        selected_notify_names = _xiaotu_resolve_notify_names(selected_notify_open_ids, selected_notify_targets)
 
         uploaded_files = request.files.getlist('images') if is_multipart else []
-        draft_token = f"draft_{user_id}_{int(datetime.now().timestamp())}"
+        draft_token = f"draft_{user_id}_{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+
+        def skip_ocr(_images):
+            return ""
+
         draft_root_dir = relocate_storage_path(r"D:\tuchuangai\报告缓存图片")
         draft_html = rich_content_html
         image_paths = _xiaotu_extract_report_image_paths_from_html(draft_html)
@@ -309,18 +311,24 @@ def api_xiaotu_report_draft(
             saved_paths, _, _ = _xiaotu_save_uploaded_images_and_ocr_safe(
                 uploaded_files,
                 report_token=draft_token,
-                root_base_dir=draft_root_dir
+                root_base_dir=draft_root_dir,
+                ocr=skip_ocr,
             )
+            if len(saved_paths) != len(uploaded_files):
+                return jsonify({'success': False, 'message': '部分图片未保存，请重试'}), 500
             for one_path in (saved_paths or []):
                 if one_path and one_path not in image_paths:
                     image_paths.append(one_path)
             draft_html = _xiaotu_replace_html_img_src_with_paths(draft_html, saved_paths or [])
-        if draft_html:
-            draft_html, inline_paths, _, _ = _xiaotu_save_inline_html_images_and_ocr_safe(
+        if "<img" in draft_html.lower():
+            draft_html, inline_paths, _, inline_debug = _xiaotu_save_inline_html_images_and_ocr_safe(
                 draft_html,
                 report_token=draft_token,
-                root_base_dir=draft_root_dir
+                root_base_dir=draft_root_dir,
+                ocr=skip_ocr,
             )
+            if inline_debug.get("reason_code") == "inline_image_failed":
+                return jsonify(success=False, message="内嵌图片保存失败，请重试"), 500
             for one_path in (inline_paths or []):
                 if one_path and one_path not in image_paths:
                     image_paths.append(one_path)
@@ -328,7 +336,8 @@ def api_xiaotu_report_draft(
                 draft_html,
                 report_token=draft_token,
                 agent=_get_cloud_documents_agent(),
-                root_base_dir=draft_root_dir
+                root_base_dir=draft_root_dir,
+                ocr=skip_ocr,
             )
             for one_path in (remote_paths or []):
                 if one_path and one_path not in image_paths:

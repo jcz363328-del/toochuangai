@@ -62,7 +62,8 @@ class UnifiedPortalPagesTests(unittest.TestCase):
             ):
                 session['feishu_user_id'] = 'ou_test'
                 session['feishu_user_name'] = '测试用户'
-                with patch.object(site, '_xiaotu_get_report_row', return_value={'xingming': '测试用户'}), \
+                with patch.object(site._report_status, 'reserve_recall', return_value=None), \
+                     patch.object(site, '_xiaotu_get_report_row', return_value={'xingming': '测试用户'}), \
                      patch.object(site, '_xiaotu_get_report_delivery_status', return_value={'can_recall_edit': True}), \
                      patch.object(site, '_xiaotu_collect_report_card_message_entries', return_value=[]), \
                      patch.object(site, '_xiaotu_forget_report_card_messages'), \

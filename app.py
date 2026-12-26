@@ -16,7 +16,7 @@ import time
 from core.permissions.business_analysis_guard import require_business_analysis_access
 from core.service_processes import start_background_process, start_powershell_service
 from threading import Lock, Thread
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for, flash, send_from_directory, send_file, g, stream_with_context, abort, make_response
+from flask import Flask, has_request_context, render_template, request, jsonify, session, redirect, url_for, flash, send_from_directory, send_file, g, stream_with_context, abort, make_response
 from openai import OpenAI
 from datetime import datetime, timedelta, date
 import os
@@ -71,6 +71,7 @@ import core.permissions.admin_routes as _permission_admin_routes
 import core.permissions.portal_management as _portal_management
 import core.permissions.portal_records as _portal_records
 import shared_modules.reports.submission as _report_submission
+import shared_modules.reports.submission_status as _report_status
 import shared_modules.reports.delivery as _report_delivery
 import shared_modules.reports.persistence as _report_persistence
 import integrations.feishu.events as _feishu_events
@@ -1199,8 +1200,15 @@ def _xiaotu_search_notify_users(keyword, limit=50):
 
 
 def _xiaotu_query_user_names_by_open_ids(open_ids):
-    return _report_notify_directory._xiaotu_query_user_names_by_open_ids(
-        open_ids,
+    ids = tuple(dict.fromkeys(str(item).strip() for item in (open_ids or []) if item))
+    if not ids:
+        return {}
+    # Resolving the report recipients and saving their settings share one lookup.
+    cache = g.setdefault('report_name_cache', {}) if has_request_context() else {}
+    if ids in cache:
+        return cache[ids]
+    result = _report_notify_directory._xiaotu_query_user_names_by_open_ids(
+        ids,
         _XIAOTU_NOTIFY_ID_TABLE_FALLBACK=_XIAOTU_NOTIFY_ID_TABLE_FALLBACK,
         _XIAOTU_NOTIFY_ID_TABLE_PRIMARY=_XIAOTU_NOTIFY_ID_TABLE_PRIMARY,
         _feishu_http=_feishu_http,
@@ -1210,6 +1218,8 @@ def _xiaotu_query_user_names_by_open_ids(open_ids):
         permission_manager=permission_manager,
         sf_db=sf_db,
     )
+    cache[ids] = result
+    return result
 
 
 def _xiaotu_query_user_name_by_any_id(open_id='', user_id='', union_id=''):
@@ -1323,12 +1333,13 @@ def _xiaotu_get_report_cache(user_name):
     )
 
 
-def _xiaotu_upsert_report_cache_notify(user_name, notify_open_ids, notify_targets=None, notify_time=''):
+def _xiaotu_upsert_report_cache_notify(user_name, notify_open_ids, notify_targets=None, notify_time='', *, clear_draft=False):
     return _report_draft_cache._xiaotu_upsert_report_cache_notify(
         user_name,
         notify_open_ids,
         notify_targets,
         notify_time,
+        clear_draft=clear_draft,
         _XIAOTU_REPORT_CACHE_TABLE_FALLBACK=_XIAOTU_REPORT_CACHE_TABLE_FALLBACK,
         _XIAOTU_REPORT_CACHE_TABLE_PRIMARY=_XIAOTU_REPORT_CACHE_TABLE_PRIMARY,
         _xiaotu_build_notify_cache_text=_xiaotu_build_notify_cache_text,
@@ -1482,25 +1493,25 @@ def _xiaotu_pick_doc_for_request(user_id, user_access_token, doc_id='', manual_u
     )
 
 
-def _xiaotu_save_doc_images_and_ocr(agent, doc_token, doc_url='', specific_tokens=None):
+def _xiaotu_save_doc_images_and_ocr(agent, doc_token, doc_url='', specific_tokens=None, *, ocr=None):
     return _report_media_ingestion._xiaotu_save_doc_images_and_ocr(
         agent,
         doc_token,
         doc_url,
         specific_tokens,
-        _ocr_images_bytes_with_ai=_ocr_images_bytes_with_ai,
+        _ocr_images_bytes_with_ai=ocr or _ocr_images_bytes_with_ai,
         _xiaotu_classify_image_debug=_xiaotu_classify_image_debug,
         os=os,
         relocate_storage_path=relocate_storage_path,
     )
 
 
-def _xiaotu_save_uploaded_images_and_ocr(files, report_token='', root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片')):
+def _xiaotu_save_uploaded_images_and_ocr(files, report_token='', root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片'), *, ocr=None):
     return _report_media_ingestion._xiaotu_save_uploaded_images_and_ocr(
         files,
         report_token,
         root_base_dir,
-        _ocr_images_bytes_with_ai=_ocr_images_bytes_with_ai,
+        _ocr_images_bytes_with_ai=ocr or _ocr_images_bytes_with_ai,
         datetime=datetime,
         os=os,
         relocate_storage_path=relocate_storage_path,
@@ -1508,12 +1519,12 @@ def _xiaotu_save_uploaded_images_and_ocr(files, report_token='', root_base_dir=r
     )
 
 
-def _xiaotu_save_inline_html_images_and_ocr(html_text, report_token='', root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片')):
+def _xiaotu_save_inline_html_images_and_ocr(html_text, report_token='', root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片'), *, ocr=None):
     return _report_media_ingestion._xiaotu_save_inline_html_images_and_ocr(
         html_text,
         report_token,
         root_base_dir,
-        _ocr_images_bytes_with_ai=_ocr_images_bytes_with_ai,
+        _ocr_images_bytes_with_ai=ocr or _ocr_images_bytes_with_ai,
         base64=base64,
         datetime=datetime,
         os=os,
@@ -1532,13 +1543,13 @@ def _xiaotu_extract_feishu_file_token_from_fragment(fragment_text):
     )
 
 
-def _xiaotu_save_remote_html_images_and_ocr(html_text, report_token='', agent=None, root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片')):
+def _xiaotu_save_remote_html_images_and_ocr(html_text, report_token='', agent=None, root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片'), *, ocr=None):
     return _report_media_ingestion._xiaotu_save_remote_html_images_and_ocr(
         html_text,
         report_token,
         agent,
         root_base_dir,
-        _ocr_images_bytes_with_ai=_ocr_images_bytes_with_ai,
+        _ocr_images_bytes_with_ai=ocr or _ocr_images_bytes_with_ai,
         _xiaotu_extract_feishu_file_token_from_fragment=_xiaotu_extract_feishu_file_token_from_fragment,
         datetime=datetime,
         html_unescape=html_unescape,
@@ -1570,28 +1581,28 @@ def _xiaotu_image_debug(reason_code, reason_text, saved_count=0):
     )
 
 
-def _xiaotu_save_uploaded_images_and_ocr_safe(files, report_token='', root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片')):
+def _xiaotu_save_uploaded_images_and_ocr_safe(files, report_token='', root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片'), *, ocr=None):
     return _report_media_safe._xiaotu_save_uploaded_images_and_ocr_safe(
         files,
         report_token,
         root_base_dir,
         _xiaotu_image_debug=_xiaotu_image_debug,
-        _xiaotu_save_uploaded_images_and_ocr=_xiaotu_save_uploaded_images_and_ocr,
+        _xiaotu_save_uploaded_images_and_ocr=partial(_xiaotu_save_uploaded_images_and_ocr, ocr=ocr),
     )
 
 
-def _xiaotu_save_inline_html_images_and_ocr_safe(html_text, report_token='', root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片')):
+def _xiaotu_save_inline_html_images_and_ocr_safe(html_text, report_token='', root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片'), *, ocr=None):
     return _report_media_safe._xiaotu_save_inline_html_images_and_ocr_safe(
         html_text,
         report_token,
         root_base_dir,
         _xiaotu_compact_report_body_for_storage=_xiaotu_compact_report_body_for_storage,
         _xiaotu_image_debug=_xiaotu_image_debug,
-        _xiaotu_save_inline_html_images_and_ocr=_xiaotu_save_inline_html_images_and_ocr,
+        _xiaotu_save_inline_html_images_and_ocr=partial(_xiaotu_save_inline_html_images_and_ocr, ocr=ocr),
     )
 
 
-def _xiaotu_save_remote_html_images_and_ocr_safe(html_text, report_token='', agent=None, root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片')):
+def _xiaotu_save_remote_html_images_and_ocr_safe(html_text, report_token='', agent=None, root_base_dir=relocate_storage_path('D:\\tuchuangai\\报告图片'), *, ocr=None):
     return _report_media_safe._xiaotu_save_remote_html_images_and_ocr_safe(
         html_text,
         report_token,
@@ -1599,18 +1610,18 @@ def _xiaotu_save_remote_html_images_and_ocr_safe(html_text, report_token='', age
         root_base_dir,
         _xiaotu_compact_report_body_for_storage=_xiaotu_compact_report_body_for_storage,
         _xiaotu_image_debug=_xiaotu_image_debug,
-        _xiaotu_save_remote_html_images_and_ocr=_xiaotu_save_remote_html_images_and_ocr,
+        _xiaotu_save_remote_html_images_and_ocr=partial(_xiaotu_save_remote_html_images_and_ocr, ocr=ocr),
     )
 
 
-def _xiaotu_save_doc_images_and_ocr_safe(agent, doc_token, doc_url='', specific_tokens=None):
+def _xiaotu_save_doc_images_and_ocr_safe(agent, doc_token, doc_url='', specific_tokens=None, *, ocr=None):
     return _report_media_safe._xiaotu_save_doc_images_and_ocr_safe(
         agent,
         doc_token,
         doc_url,
         specific_tokens,
         _xiaotu_image_debug=_xiaotu_image_debug,
-        _xiaotu_save_doc_images_and_ocr=_xiaotu_save_doc_images_and_ocr,
+        _xiaotu_save_doc_images_and_ocr=partial(_xiaotu_save_doc_images_and_ocr, ocr=ocr),
     )
 
 
@@ -3740,7 +3751,6 @@ def api_xiaotu_report_draft():
         _xiaotu_parse_notify_open_ids=_xiaotu_parse_notify_open_ids,
         _xiaotu_parse_notify_targets=_xiaotu_parse_notify_targets,
         _xiaotu_replace_html_img_src_with_paths=_xiaotu_replace_html_img_src_with_paths,
-        _xiaotu_resolve_notify_names=_xiaotu_resolve_notify_names,
         _xiaotu_resolve_notify_open_ids=_xiaotu_resolve_notify_open_ids,
         _xiaotu_save_inline_html_images_and_ocr_safe=_xiaotu_save_inline_html_images_and_ocr_safe,
         _xiaotu_save_remote_html_images_and_ocr_safe=_xiaotu_save_remote_html_images_and_ocr_safe,
@@ -3761,7 +3771,10 @@ def api_xiaotu_report_submit():
     return _report_submission.api_xiaotu_report_submit(
         RequestEntityTooLarge=RequestEntityTooLarge,
         Thread=Thread,
-        _XIAOTU_REPORT_ESCALATION_USER=_XIAOTU_REPORT_ESCALATION_USER,
+        status_store=_report_status,
+        recognize_images=_ocr_images_bytes_with_ai,
+        extract_paths=_xiaotu_extract_report_image_paths_from_html,
+        relocate_storage_path=relocate_storage_path,
         _feishu_upload_image_by_path_safe=_feishu_upload_image_by_path_safe,
         _generate_ai_answer_with_doc=_generate_ai_answer_with_doc,
         _get_cloud_documents_agent=_get_cloud_documents_agent,
@@ -3770,10 +3783,8 @@ def api_xiaotu_report_submit():
         _xiaotu_build_report_history_url=_xiaotu_build_report_history_url,
         _xiaotu_build_report_instance_id=_xiaotu_build_report_instance_id,
         _xiaotu_build_report_title=_xiaotu_build_report_title,
-        _xiaotu_clear_report_cache_draft=_xiaotu_clear_report_cache_draft,
         _xiaotu_clear_report_edit_ready_session=_xiaotu_clear_report_edit_ready_session,
         _xiaotu_compact_report_body_for_storage=_xiaotu_compact_report_body_for_storage,
-        _xiaotu_count_daily_date_headings=_xiaotu_count_daily_date_headings,
         _xiaotu_detect_report_kind=_xiaotu_detect_report_kind,
         _xiaotu_extract_doc_token=_xiaotu_extract_doc_token,
         _xiaotu_extract_source_doc_token=_xiaotu_extract_source_doc_token,
@@ -3784,7 +3795,6 @@ def api_xiaotu_report_submit():
         _xiaotu_get_report_row=_xiaotu_get_report_row,
         _xiaotu_guess_title=_xiaotu_guess_title,
         _xiaotu_html_to_plain_text_preserve_blocks=_xiaotu_html_to_plain_text_preserve_blocks,
-        _xiaotu_lookup_open_id_by_name=_xiaotu_lookup_open_id_by_name,
         _xiaotu_lookup_org_perf_context=_xiaotu_lookup_org_perf_context,
         _xiaotu_normalize_notify_time=_xiaotu_normalize_notify_time,
         _xiaotu_parse_notify_open_ids=_xiaotu_parse_notify_open_ids,
@@ -3793,7 +3803,6 @@ def api_xiaotu_report_submit():
         _xiaotu_person_type_from_value=_xiaotu_person_type_from_value,
         _xiaotu_pick_doc_for_request=_xiaotu_pick_doc_for_request,
         _xiaotu_pick_primary_department=_xiaotu_pick_primary_department,
-        _xiaotu_query_user_names_by_open_ids=_xiaotu_query_user_names_by_open_ids,
         _xiaotu_read_report_memory_context=_xiaotu_read_report_memory_context,
         _xiaotu_remember_report_owner_open_id=_xiaotu_remember_report_owner_open_id,
         _xiaotu_replace_html_img_src_with_paths=_xiaotu_replace_html_img_src_with_paths,
@@ -3819,6 +3828,13 @@ def api_xiaotu_report_submit():
         url_for=url_for,
     )
 
+
+@app.route('/api/xiaotu/report_submission_status', methods=['POST'])
+@require_permission('xiaotu_qa')
+def api_xiaotu_report_submission_status():
+    return _report_submission.submission_status(
+        request, session, jsonify, _report_status, app, Thread, _xiaotu_send_report_notification
+    )
 
 
 @app.route('/api/xiaotu/report_history', methods=['GET'])

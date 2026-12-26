@@ -1046,6 +1046,8 @@
             }
         }
     </style>
+    <link href="{{ url_for('static', filename='css/xiaotu_report_progress.css') }}?v=1" rel="stylesheet">
+    <script src="{{ url_for('static', filename='js/xiaotu_report_progress.js') }}?v=1"></script>
 </head>
 <body>
 <div class="head">
@@ -1869,11 +1871,13 @@
                     <span><strong>接收人:</strong> ${jieshouren}</span>
                     <span class="tag">${renyuan}</span>
                 </div>
+                ${sourceType === 'uploaded' ? `<div data-report-progress="${escapeHtml(x.wendangid)}" hidden></div>` : ''}
                 <div class="report-summary">${escapeHtml(summary)}</div>
                 ${renderFeedback(x, dataIndex, sourceType, false)}
                 </div>
             </article>`;
         }).join('');
+        if (sourceType === 'uploaded') ReportProgress.render();
     }
     function openDetail(sourceType, index) {
         const sourceKey = safeText(sourceType).trim() === 'received' ? 'received' : 'uploaded';
@@ -1893,14 +1897,30 @@
             <span class="tag">${escapeHtml(safeText(one.renyuanleixing || '-'))}</span>
             ${safeText(one.report_url).trim() ? `<a class="item-action" href="${escapeHtml(safeText(one.report_url))}" target="_blank" rel="noopener">查看日报 <i class="fas fa-up-right-from-square"></i></a>` : ''}
         `;
+        if (sourceKey === 'uploaded') {
+            const progress = document.createElement('div');
+            progress.dataset.reportProgress = one.wendangid;
+            progress.hidden = true;
+            document.getElementById('detailTags').append(progress);
+            ReportProgress.render();
+        }
         document.getElementById('detailContent').innerHTML = renderContentWithImages(one.zhengwen, one.tupianlujin);
         document.getElementById('detailFeedback').innerHTML = renderFeedback(one, idx, sourceKey, true);
         document.body.classList.add('detail-open');
         document.getElementById('detailMask').classList.add('show');
         if (sourceKey === 'uploaded' && safeText(one.wendangid).trim()) {
-            ensureDeliveryStatusLoaded(one.wendangid).catch(() => {});
+            if (!document.querySelector('#detailTags [data-state="busy"]')) {
+                ensureDeliveryStatusLoaded(one.wendangid).catch(() => {});
+            }
         }
     }
+    document.getElementById('detailTags').addEventListener('report-stage-complete', event => {
+        const wid = event.detail.report_id;
+        delete DELIVERY_STATUS_CACHE[wid];
+        if (document.getElementById('detailMask').classList.contains('show')) {
+            ensureDeliveryStatusLoaded(wid, {force: true}).catch(() => {});
+        }
+    });
     function closeDetail() {
         CURRENT_DETAIL = { source: '', index: -1 };
         document.body.classList.remove('detail-open');
@@ -1964,6 +1984,7 @@
             meta.textContent = '查询完成';
             meta.hidden = true;
             maybeAutoOpenFocusedReport();
+            ReportProgress.watch();
         } catch (e) {
             const msg = safeText((e && e.message) || e);
             meta.textContent = '查询失败 - ' + msg;

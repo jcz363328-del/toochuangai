@@ -287,13 +287,13 @@ def _xiaotu_pick_doc_for_request(
     _xiaotu_extract_doc_token,
     _xiaotu_get_doc_candidates_for_user,
 ):
-    docs, _ = _xiaotu_get_doc_candidates_for_user(
-        user_id,
-        force_refresh=False,
-        user_access_token=user_access_token
-    )
     target = str(doc_id or "").strip()
     if target:
+        docs, _ = _xiaotu_get_doc_candidates_for_user(
+            user_id,
+            force_refresh=False,
+            user_access_token=user_access_token
+        )
         for one in (docs or []):
             if str((one or {}).get('id') or '').strip() == target:
                 return one

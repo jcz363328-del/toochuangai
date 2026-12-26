@@ -75,7 +75,6 @@ def _xiaotu_parse_notify_cache_text(
             "notify_targets": [],
             "notify_open_ids": [],
         }
-    resolved_name_map = _xiaotu_query_user_names_by_open_ids(notify_open_ids)
     fallback_name_map = {}
     for item in notify_targets:
         if not isinstance(item, dict):
@@ -84,6 +83,9 @@ def _xiaotu_parse_notify_cache_text(
         name = str(item.get("name") or "").strip()
         if oid.startswith("ou_") and name and oid not in fallback_name_map:
             fallback_name_map[oid] = name
+    # Cached labels are sufficient for display. Submission still resolves the IDs against Feishu.
+    missing = [oid for oid in notify_open_ids if oid not in fallback_name_map]
+    resolved_name_map = _xiaotu_query_user_names_by_open_ids(missing) if missing else {}
     normalized_targets = []
     notify_names = []
     seen_names = set()
@@ -191,6 +193,7 @@ def _xiaotu_upsert_report_cache_notify(
     notify_targets,
     notify_time,
     *,
+    clear_draft=False,
     _XIAOTU_REPORT_CACHE_TABLE_FALLBACK,
     _XIAOTU_REPORT_CACHE_TABLE_PRIMARY,
     _xiaotu_build_notify_cache_text,
@@ -202,6 +205,7 @@ def _xiaotu_upsert_report_cache_notify(
     if not name:
         return
     name_esc = _xiaotu_sql_escape(name)
+    clear_sql = ", HuanCunWenBen=N'', TuPianLuJin=N''" if clear_draft else ""
     notify_text = _xiaotu_build_notify_cache_text(notify_open_ids, notify_targets)
     notify_esc = _xiaotu_sql_escape(notify_text)
     notify_time_esc = _xiaotu_sql_escape(_xiaotu_normalize_notify_time(notify_time))
@@ -211,7 +215,7 @@ def _xiaotu_upsert_report_cache_notify(
             IF EXISTS (SELECT 1 FROM {_XIAOTU_REPORT_CACHE_TABLE_PRIMARY} WHERE YongHu = N'{name_esc}')
                 UPDATE {_XIAOTU_REPORT_CACHE_TABLE_PRIMARY}
                 SET TiJiaoRen = N'{notify_esc}',
-                    TongZhiShiJian = N'{notify_time_esc}'
+                    TongZhiShiJian = N'{notify_time_esc}'{clear_sql}
                 WHERE YongHu = N'{name_esc}'
             ELSE
                 INSERT INTO {_XIAOTU_REPORT_CACHE_TABLE_PRIMARY} (YongHu, TiJiaoRen, HuanCunWenBen, TuPianLuJin, TongZhiShiJian)
@@ -221,7 +225,7 @@ def _xiaotu_upsert_report_cache_notify(
         BEGIN
             IF EXISTS (SELECT 1 FROM {_XIAOTU_REPORT_CACHE_TABLE_FALLBACK} WHERE YongHu = N'{name_esc}')
                 UPDATE {_XIAOTU_REPORT_CACHE_TABLE_FALLBACK}
-                SET TiJiaoRen = N'{notify_esc}'
+                SET TiJiaoRen = N'{notify_esc}'{clear_sql}
                 WHERE YongHu = N'{name_esc}'
             ELSE
                 INSERT INTO {_XIAOTU_REPORT_CACHE_TABLE_FALLBACK} (YongHu, TiJiaoRen, HuanCunWenBen, TuPianLuJin)

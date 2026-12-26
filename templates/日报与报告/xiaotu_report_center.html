@@ -1184,7 +1184,8 @@
             }
         }
     </style>
-    <link href="{{ url_for('static', filename='css/xiaotu_report_center_desktop.css') }}?v=20261210-unified" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/xiaotu_report_center_desktop.css') }}?v=20261226-receipt" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/xiaotu_report_progress.css') }}?v=1" rel="stylesheet">
 </head>
 <body class="report-desktop">
 <header class="report-app-header">
@@ -1290,7 +1291,7 @@
                 <h1 id="reportWorkspaceTitle">新建日报</h1>
                 <p>今天 · {{ user_name or '当前用户' }}</p>
             </div>
-            <div id="reportAutosaveState" class="report-autosave"><i class="fas fa-cloud"></i>草稿自动保存</div>
+            <div id="reportAutosaveState" class="report-autosave"><i class="fas fa-file-pen"></i>尚未编辑</div>
         </div>
         <div id="editModeBanner" class="edit-banner report-edit-banner"></div>
         <div class="report-editor-stage">
@@ -1333,7 +1334,7 @@
             </div>
         </div>
         <div class="report-workspace-foot">
-            <div class="report-submit-copy"><strong>正式提交模式</strong><span>内容、图片、人员类型和通知设置将写入现有报告流程。</span></div>
+            <div class="report-submit-copy"><strong>正式提交模式</strong><span>报告保存后即可离开，AI 评价和飞书通知将在后台处理。</span></div>
             <div class="report-submit-actions">
                 <button id="saveDraftBtn" type="button" class="report-work-button"><i class="far fa-floppy-disk"></i>保存草稿</button>
                 <button id="productionPreviewBtn" type="button" class="report-work-button success"><i class="far fa-eye"></i>预览</button>
@@ -1363,9 +1364,11 @@
             </div>
             <div class="report-inspector-pane" data-report-inspector-panel="activity">
                 <div class="report-activity">
-                    <div class="report-activity-item"><strong>提交状态</strong><div id="submitMeta" class="meta" role="status" aria-live="polite" aria-atomic="true">状态：待提交</div><div id="submitDebug" class="meta"></div></div>
+                    <div class="report-activity-item"><strong>提交状态</strong><div id="submitMeta" class="meta" role="status" aria-live="polite" aria-atomic="true">状态：待提交</div><div id="submitDebug" class="meta"></div>
+                        <a id="lastReportLink" hidden>查看本次报告</a>
+                        <div id="lastReportProgress" hidden></div></div>
                     <div class="report-activity-item"><strong>模板状态</strong><div id="mobanMeta" class="meta">状态：可直接编辑正文或选择已有模板</div></div>
-                    <div class="report-activity-item"><strong>草稿机制</strong><div class="meta">编辑内容会保存在本地与云端缓存，离开页面前自动记录。</div></div>
+                    <div class="report-activity-item"><strong>草稿机制</strong><div class="meta">编辑时自动记录到本机。点击“保存草稿”后可跨设备恢复，修改已有报告时仅保存到本机。</div></div>
                 </div>
             </div>
         </div>
@@ -1513,6 +1516,25 @@
     </div>
 </div>
 
+<dialog id="reportReceipt" aria-labelledby="receiptTitle" aria-describedby="receiptMessage">
+    <div class="receipt-mark" aria-hidden="true"></div>
+    <h2 id="receiptTitle">正在提交报告</h2>
+    <div id="receiptMessage" role="status" aria-live="polite"></div>
+    <progress id="receiptBar" max="100"></progress>
+    <dl id="receiptInfo" hidden>
+        <div><dt>提交时间</dt><dd id="receiptTime"></dd></div>
+        <div><dt>报告类型</dt><dd id="receiptKind"></dd></div>
+        <div><dt>附件图片</dt><dd id="receiptImages"></dd></div>
+    </dl>
+    <div id="receiptProgress" aria-live="polite" hidden></div>
+    <div class="receipt-actions" hidden>
+        <button id="receiptClose" type="button" class="report-work-button">返回编辑</button>
+        <a id="receiptLink" class="report-work-button primary">查看本次报告</a>
+        <button id="receiptRetry" type="button" class="report-work-button primary">重试提交</button>
+    </div>
+</dialog>
+<script src="{{ url_for('static', filename='js/xiaotu_report_progress.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/xiaotu_report_submit.js') }}?v=1"></script>
 <script>
     const CURRENT_USER_NAME = {{ (user_name or '')|tojson }};
     const EDIT_WENDANGID = {{ (edit_wendangid or '')|tojson }};
@@ -1597,7 +1619,7 @@
     }
 
     function updateReportImageList() {
-        const total = REPORT_IMAGE_FILES.length + DRAFT_IMAGE_PATHS.length;
+        const total = document.querySelectorAll('#crowdTemplateRich img').length;
         document.getElementById('reportImageList').textContent = '已选图片：' + total + ' 张';
     }
 
@@ -1703,7 +1725,7 @@
     }
 
     function buildDraftEditorHtml(rawHtml, imagePaths) {
-        let html = normalizeEditorHtml(rawHtml);
+        let html = normalizeEditorHtml(rawHtml).replace(/\sdata-local-image="[^"]*"/gi, '');
         html = html.replace(/(<img\b[^>]*\bsrc\s*=\s*["'])([^"']+)(["'][^>]*>)/gi, (m, p1, src, p3) => {
             const nextSrc = buildReportImageUrl(src);
             return p1 + escapeHtml(nextSrc || src) + p3;
@@ -1726,24 +1748,34 @@
 
     function hasAnyDraftContent(cacheData) {
         const data = cacheData || {};
-        return !!safeText(data.draft_html).trim()
+        return !!safeText(data.draft_html).trim() || !!data.doc_url
             || (Array.isArray(data.image_paths) && data.image_paths.some((x) => safeText(x).trim()))
             || (Array.isArray(data.notify_open_ids) && data.notify_open_ids.some((x) => safeText(x).trim()))
             || !!safeText(data.notify_time).trim();
     }
 
     function saveDraftToLocal(cacheData) {
+        if (lastSubmitSucceeded) return false;
         try {
             const data = cacheData || {};
             const payload = {
                 draft_html: safeText(data.draft_html),
+                doc_url: data.doc_url || '',
+                person_type: data.person_type || '',
+                report_type: data.report_type || '',
+                dirty: draftDirty,
+                request_id: pendingRequest,
                 image_paths: Array.isArray(data.image_paths) ? data.image_paths : [],
                 notify_targets: Array.isArray(data.notify_targets) ? data.notify_targets : [],
                 notify_open_ids: Array.isArray(data.notify_open_ids) ? data.notify_open_ids : [],
                 notify_time: safeText(data.notify_time).trim().slice(0, 5)
             };
             localStorage.setItem(getReportDraftStorageKey(), JSON.stringify(payload));
-        } catch (e) {}
+            return true;
+        } catch {
+            showDraftState('本机存储不足，请保存云端草稿', 'warning');
+            return false;
+        }
     }
 
     function loadDraftFromLocal() {
@@ -1777,6 +1809,9 @@
         const notifyTargets = getSelectedNotifyTargets();
         return {
             draft_html: normalizeEditorHtml(document.getElementById('crowdTemplateRich').innerHTML),
+            doc_url: reportElement('submitDocUrl').value.trim(),
+            person_type: reportElement('crowdTemplateType').value,
+            report_type: document.querySelector('input[name="submitReportType"]:checked').value,
             image_paths: DRAFT_IMAGE_PATHS.slice(),
             notify_targets: notifyTargets,
             notify_open_ids: notifyOpenIds,
@@ -1796,14 +1831,17 @@
     }
 
     function queueLocalDraftSnapshot(delay) {
-        if (IS_REPORT_CENTER_INITIALIZING) return;
-        if (localDraftSnapshotTimer) {
-            clearTimeout(localDraftSnapshotTimer);
-        }
+        if (IS_REPORT_CENTER_INITIALIZING || reportBusy) return;
+        draftDirty = true;
+        pendingRequest = '';
+        lastSubmitSucceeded = false;
+        showDraftState('正在保存到本机…');
+        clearTimeout(localDraftSnapshotTimer);
         localDraftSnapshotTimer = setTimeout(() => {
-            if (IS_REPORT_CENTER_INITIALIZING) return;
-            saveDraftToLocal(captureCurrentDraftState());
-        }, Math.max(0, Number(delay) || 0));
+            if (!reportBusy && draftDirty && saveDraftToLocal(captureCurrentDraftState())) {
+                showDraftState('已保存到本机 ' + draftTime(), 'saved');
+            }
+        }, delay);
     }
 
     function buildTemplatePlainText(template) {
@@ -2013,14 +2051,13 @@
             throw new Error((data && data.message) ? data.message : ('HTTP ' + resp.status));
         }
         const payload = data.data || {};
-        applyEditPayloadData(payload);
         const localDraft = loadDraftFromLocal();
+        applyEditPayloadData(payload);
         if (localDraft && hasAnyDraftContent(localDraft)) {
             applyReportCacheData(localDraft);
             meta.textContent = '状态：已恢复当前日报的本地编辑草稿';
             renderEditModeBanner(payload, '已优先恢复当前日报的本地编辑草稿。');
         }
-        saveDraftToLocal(captureCurrentDraftState());
         return payload;
     }
 
@@ -2151,18 +2188,18 @@
         closeEditorContextMenu();
     }
 
+    let imageSequence = 0;
+    function imageId(file) {
+        if (!file.editorId) file.editorId = 'img-' + (++imageSequence);
+        return file.editorId;
+    }
+
     function queueReportImages(files) {
-        const list = Array.from(files || []);
-        if (!list.length) return [];
-        const existed = new Set(REPORT_IMAGE_FILES.map((f) => (f.name + '|' + f.size + '|' + f.lastModified)));
-        const accepted = [];
-        list.forEach((file) => {
-            if (!file || !String(file.type || '').startsWith('image/')) return;
-            const key = file.name + '|' + file.size + '|' + file.lastModified;
-            if (existed.has(key)) return;
+        const accepted = Array.from(files || []).filter(file => file && file.type.startsWith('image/'));
+        accepted.forEach(file => {
+            imageId(file);
             REPORT_IMAGE_FILES.push(file);
-            existed.add(key);
-            accepted.push(file);
+            prepareImage(file);
         });
         updateReportImageList();
         return accepted;
@@ -2170,6 +2207,11 @@
 
     function applyReportCacheData(cacheData) {
         const data = cacheData || {};
+        if (data.doc_url) reportElement('submitDocUrl').value = data.doc_url;
+        if (data.person_type && CROWD_TEMPLATES[data.person_type]) reportElement('crowdTemplateType').value = data.person_type;
+        if (['day', 'week', 'month'].includes(data.report_type)) {
+            document.querySelector('input[name="submitReportType"][value="' + data.report_type + '"]').checked = true;
+        }
         const targets = hydrateNotifyTargets(
             Array.isArray(data.notify_targets) ? data.notify_targets : [],
             Array.isArray(data.notify_open_ids) ? data.notify_open_ids : []
@@ -2202,7 +2244,6 @@
         }
         updateReportImageList();
         renderNotifySummary();
-        saveDraftToLocal(data);
     }
 
     async function loadReportCache() {
@@ -2212,25 +2253,25 @@
             document.getElementById('submitMeta').textContent = '状态：已恢复本地草稿，正在同步云端缓存...';
         }
         try {
-            const resp = await fetch('/api/xiaotu/report_cache');
+            const resp = await fetch('/api/xiaotu/report_cache', { signal: AbortSignal.timeout?.(12000) });
             const data = await resp.json().catch(() => null);
             if (!resp.ok || !data || data.success !== true) {
                 throw new Error((data && data.message) ? data.message : ('HTTP ' + resp.status));
             }
             const remoteCache = data.data || {};
-            const remoteHasDraft = hasAnyDraftContent(remoteCache);
-            const localHasDraft = !!(localDraft && hasAnyDraftContent(localDraft));
-            if (remoteHasDraft || !localHasDraft) {
+            const localFirst = !!(localDraft && (localDraft.dirty || localDraft.request_id ||
+                (localDraft.dirty === undefined && localDraft.draft_html && !remoteCache.draft_html)));
+            if (!localFirst) {
+                if (!remoteCache.draft_html && localDraft?.draft_html) {
+                    reportElement('crowdTemplateRich').replaceChildren();
+                    reportElement('submitDocUrl').value = '';
+                    clearDraftFromLocal();
+                }
                 applyReportCacheData(remoteCache);
-                document.getElementById('submitMeta').textContent = remoteHasDraft
-                    ? '状态：已恢复云端草稿'
-                    : '状态：已恢复上次通知人';
-            } else {
-                document.getElementById('submitMeta').textContent = '状态：已恢复本地草稿（云端暂无草稿）';
+                if (remoteCache.draft_html) showDraftState('已恢复云端草稿', 'saved');
             }
-            if (remoteHasDraft || !localHasDraft) {
-                saveDraftToLocal(remoteCache);
-            }
+            reportElement('submitMeta').textContent = localFirst ? '已保留本机待提交的草稿'
+                : (remoteCache.draft_html ? '已恢复云端草稿' : '已加载上次通知设置');
         } catch (e) {
             document.getElementById('submitMeta').textContent = '状态：缓存读取失败 - ' + safeText((e && e.message) || e);
         }
@@ -2255,7 +2296,7 @@
             }
             const cacheData = (data && data.data) || {};
             rememberCachedNotifyTargets(Array.isArray(cacheData.notify_targets) ? cacheData.notify_targets : []);
-            saveDraftToLocal(Object.assign({}, captureCurrentDraftState(), {
+            if (!reportBusy && draftDirty) saveDraftToLocal(Object.assign({}, captureCurrentDraftState(), {
                 notify_targets: Array.isArray(cacheData.notify_targets) ? cacheData.notify_targets : [],
                 notify_open_ids: Array.isArray(cacheData.notify_open_ids) ? cacheData.notify_open_ids : Array.from(SELECTED_NOTIFY_OPEN_IDS),
                 notify_time: safeText(cacheData.notify_time).trim().slice(0, 5) || notifyTime
@@ -2278,58 +2319,6 @@
             notifyConfigSaveTimer = null;
             persistNotifyConfig(!!silent).catch(() => {});
         }, Math.max(0, Number(delayMs) || 0));
-    }
-
-    async function saveReportDraft() {
-        const btn = document.getElementById('saveDraftBtn');
-        const meta = document.getElementById('submitMeta');
-        await collectEditorInlineImages();
-        const richContentHtml = normalizeEditorHtml(document.getElementById('crowdTemplateRich').innerHTML);
-        if (!richContentHtml && REPORT_IMAGE_FILES.length <= 0) {
-            alert('请先输入内容或上传图片后再保存草稿');
-            return;
-        }
-        btn.disabled = true;
-        const oldText = btn.textContent;
-        btn.textContent = '保存中...';
-        meta.textContent = '状态：草稿保存中...';
-        try {
-            const localCacheData = {
-                draft_html: richContentHtml,
-                image_paths: DRAFT_IMAGE_PATHS,
-                notify_targets: Array.from(SELECTED_NOTIFY_OPEN_IDS).map((oid) => ({ open_id: oid, name: CACHED_NOTIFY_NAME_MAP[oid] || '' })),
-                notify_open_ids: Array.from(SELECTED_NOTIFY_OPEN_IDS),
-                notify_time: getNotifyTimeValue()
-            };
-            saveDraftToLocal(localCacheData);
-            if (isEditMode()) {
-                meta.textContent = '状态：当前修改内容已保存到本地，仅对这条日报生效';
-                return;
-            }
-            const formData = new FormData();
-            formData.append('rich_content_html', richContentHtml);
-            formData.append('notify_open_ids', JSON.stringify(Array.from(SELECTED_NOTIFY_OPEN_IDS)));
-            formData.append('notify_targets', JSON.stringify(getSelectedNotifyTargets()));
-            formData.append('notify_time', getNotifyTimeValue());
-            const uploadFiles = await buildReportUploadFiles();
-            uploadFiles.forEach((f) => formData.append('images', f, f.name));
-            const resp = await fetch('/api/xiaotu/report_draft', {
-                method: 'POST',
-                body: formData
-            });
-            const data = await resp.json().catch(() => null);
-            if (!resp.ok || !data || data.success !== true) {
-                throw new Error((data && data.message) ? data.message : ('HTTP ' + resp.status));
-            }
-            applyReportCacheData((data && data.data) || {});
-            saveDraftToLocal((data && data.data) || {});
-            meta.textContent = '状态：草稿已保存，下次打开会自动恢复';
-        } catch (e) {
-            meta.textContent = '状态：草稿保存失败 - ' + safeText((e && e.message) || e);
-        } finally {
-            btn.disabled = false;
-            btn.textContent = oldText;
-        }
     }
 
     async function testReportReminder() {
@@ -2373,18 +2362,24 @@
         const editor = document.getElementById('crowdTemplateRich');
         const accepted = queueReportImages(files);
         if (!accepted.length) return;
-        accepted.forEach((file) => {
-            const reader = new FileReader();
-            reader.onload = function () {
-                editor.focus();
-                const html = `<p><img src="${reader.result}" alt="${escapeHtml(file.name)}" data-local-image="${escapeHtml(file.name)}"></p>`;
-                try {
-                    document.execCommand('insertHTML', false, html);
-                } catch (e) {
-                    editor.innerHTML += html;
-                }
-            };
-            reader.readAsDataURL(file);
+        accepted.forEach(file => {
+            const read = new Promise(resolve => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    editor.focus();
+                    const html = '<p><img src="' + reader.result + '" alt="' + escapeHtml(file.name) +
+                        '" data-local-image="' + imageId(file) + '"></p>';
+                    if (!editor.contains(document.getSelection()?.anchorNode) || !document.execCommand('insertHTML', false, html)) {
+                        editor.insertAdjacentHTML('beforeend', html);
+                    }
+                    updateReportImageList();
+                };
+                reader.onerror = () => showDraftState('图片读取失败，请重新添加', 'warning');
+                reader.onloadend = resolve;
+                reader.readAsDataURL(file);
+            });
+            imageReads.add(read);
+            read.finally(() => imageReads.delete(read));
         });
         queueLocalDraftSnapshot(120);
     }
@@ -2445,14 +2440,6 @@
         }
     }
 
-    async function buildReportUploadFiles() {
-        const out = [];
-        for (const file of REPORT_IMAGE_FILES) {
-            out.push(await compressReportImageFile(file));
-        }
-        return out;
-    }
-
     async function imageElementToFile(img, fileName) {
         const node = img;
         if (!node) return null;
@@ -2498,21 +2485,30 @@
         return '';
     }
 
-    async function collectEditorInlineImages() {
+    async function collectInlineImagesOnce() {
         const editor = document.getElementById('crowdTemplateRich');
         const imgs = Array.from(editor.querySelectorAll('img'));
         const canvases = Array.from(editor.querySelectorAll('canvas'));
+        if (!imageReads.size) {
+            const ids = new Set(imgs.map(img => img.dataset.localImage));
+            REPORT_IMAGE_FILES = REPORT_IMAGE_FILES.filter(file => ids.has(file.editorId));
+            DRAFT_IMAGE_PATHS = DRAFT_IMAGE_PATHS.filter(path => imgs.some(img => img.getAttribute('src') === buildReportImageUrl(path)));
+            updateReportImageList();
+        }
         if (!imgs.length && !canvases.length) return 0;
         const newFiles = [];
         for (let i = 0; i < imgs.length; i += 1) {
             const img = imgs[i];
             const src = safeText(img.getAttribute('src')).trim();
             if (!src) continue;
-            if (img.hasAttribute('data-local-image')) continue;
+            if (img.hasAttribute('data-local-image')) {
+                if (REPORT_IMAGE_FILES.some(file => file.editorId === img.dataset.localImage)) continue;
+                img.removeAttribute('data-local-image');
+            }
             if (/^data:image\//i.test(src)) {
                 const file = base64ToFile(src, 'inline_' + Date.now() + '_' + (i + 1) + '.png');
                 if (file) {
-                    img.setAttribute('data-local-image', file.name);
+                    img.setAttribute('data-local-image', imageId(file));
                     newFiles.push(file);
                 }
                 continue;
@@ -2524,14 +2520,14 @@
                     if (blob && String(blob.type || '').startsWith('image/')) {
                         const ext = (String(blob.type || 'image/png').split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
                         const file = new File([blob], 'blob_' + Date.now() + '_' + (i + 1) + '.' + ext, { type: blob.type || 'image/png' });
-                        img.setAttribute('data-local-image', file.name);
+                        img.setAttribute('data-local-image', imageId(file));
                         newFiles.push(file);
                     }
                 } catch (e) {}
                 if (!img.hasAttribute('data-local-image')) {
                     const file = await imageElementToFile(img, 'blob_canvas_' + Date.now() + '_' + (i + 1) + '.png');
                     if (file) {
-                        img.setAttribute('data-local-image', file.name);
+                        img.setAttribute('data-local-image', imageId(file));
                         newFiles.push(file);
                     }
                 }
@@ -2540,7 +2536,7 @@
             if (!/^https?:\/\//i.test(src) && !/^\/api\/xiaotu\/report_image\?/i.test(src) && !/^[a-z]:[\\/]/i.test(src) && !/^\//.test(src)) {
                 const file = await imageElementToFile(img, 'inline_canvas_' + Date.now() + '_' + (i + 1) + '.png');
                 if (file) {
-                    img.setAttribute('data-local-image', file.name);
+                    img.setAttribute('data-local-image', imageId(file));
                     newFiles.push(file);
                 }
             }
@@ -2554,7 +2550,7 @@
                 const previewUrl = URL.createObjectURL(file);
                 const img = document.createElement('img');
                 img.setAttribute('src', previewUrl);
-                img.setAttribute('data-local-image', file.name);
+                img.setAttribute('data-local-image', imageId(file));
                 img.setAttribute('alt', file.name);
                 canvasEl.replaceWith(img);
             } catch (e) {}
@@ -2780,6 +2776,7 @@
         SELECTED_NOTIFY_OPEN_IDS.forEach((x) => TEMP_SELECTED_NOTIFY_OPEN_IDS.add(x));
         TEMP_PENDING_NOTIFY_TARGETS = normalizePendingNotifyTargets(PENDING_NOTIFY_TARGETS);
         document.getElementById('notifyPickerMask').classList.add('show');
+        if (!NOTIFY_DEPARTMENTS.length) loadNotifyDepartments();
         renderNotifyUsers();
     }
 
@@ -2964,80 +2961,6 @@
         }
     }
 
-    async function submitWeeklyReport() {
-        const btn = document.getElementById('submitReportBtn');
-        const docUrl = safeText(document.getElementById('submitDocUrl').value).trim();
-        const checkedReportType = document.querySelector('input[name="submitReportType"]:checked');
-        const reportType = safeText((checkedReportType && checkedReportType.value) || 'day').trim() || 'day';
-        const personType = safeText(document.getElementById('crowdTemplateType').value).trim() || 'formal_staff';
-        const meta = document.getElementById('submitMeta');
-        const debugBox = document.getElementById('submitDebug');
-        debugBox.textContent = '';
-        const editor = document.getElementById('crowdTemplateRich');
-        const initialRichContentHtml = normalizeEditorHtml(editor.innerHTML);
-        if (!docUrl && !initialRichContentHtml && REPORT_IMAGE_FILES.length <= 0) {
-            alert('请填写云文档链接或富文本内容，或上传图片后再提交');
-            return;
-        }
-        if (typeof window.showReportProcessingStatus === 'function') {
-            window.showReportProcessingStatus();
-        }
-        meta.textContent = '状态：正在准备提交内容...';
-        await collectEditorInlineImages();
-        const richContentHtml = normalizeEditorHtml(editor.innerHTML);
-        btn.disabled = true;
-        const oldText = btn.textContent;
-        btn.textContent = '提交中...';
-        meta.textContent = '状态：提交中...';
-        try {
-            const formData = new FormData();
-            formData.append('doc_url', docUrl);
-            formData.append('report_type', reportType);
-            formData.append('renyuanleixing', personType);
-            formData.append('redirect_endpoint', 'dashboard_xiaotu_report_center');
-            formData.append('rich_content_html', richContentHtml);
-            formData.append('notify_mode', 'selected_only');
-            formData.append('notify_open_ids', JSON.stringify(Array.from(SELECTED_NOTIFY_OPEN_IDS)));
-            formData.append('notify_targets', JSON.stringify(getSelectedNotifyTargets()));
-            formData.append('notify_time', getNotifyTimeValue());
-            if (isEditMode()) {
-                formData.append('edit_wendangid', safeText(EDIT_WENDANGID).trim());
-            }
-            const uploadFiles = await buildReportUploadFiles();
-            uploadFiles.forEach((f) => formData.append('images', f, f.name));
-            const resp = await fetch('/api/xiaotu/report_submit', {
-                method: 'POST',
-                body: formData
-            });
-            const data = await resp.json().catch(() => null);
-            if (data && data.auth_url) {
-                window.location.href = data.auth_url;
-                return;
-            }
-            if (!resp.ok || !data || data.success !== true) {
-                const msg = (data && data.message) ? data.message : ('HTTP ' + resp.status);
-                const stage = (data && data.stage) ? ('（阶段:' + data.stage + '）') : '';
-                meta.textContent = '状态：提交失败 - ' + msg + stage;
-                return;
-            }
-            const d = data.data || {};
-            REPORT_IMAGE_FILES = [];
-            DRAFT_IMAGE_PATHS = [];
-            clearDraftFromLocal();
-            updateReportImageList();
-            const cacheWarning = safeText((d || {}).cache_warning || '').trim();
-            meta.textContent = '状态：' + safeText((data && data.message) || '提交成功')
-                + (cacheWarning ? '（草稿清理未完成，不影响日报历史）' : '');
-            debugBox.textContent = cacheWarning ? ('缓存提示：' + cacheWarning) : '';
-        } catch (e) {
-            meta.textContent = '状态：提交异常 - ' + safeText((e && e.message) || e);
-            debugBox.textContent = '';
-        } finally {
-            btn.disabled = false;
-            btn.textContent = oldText;
-        }
-    }
-
     async function searchOwnKnowledge() {
         const btn = document.getElementById('knowledgeSearchBtn');
         const meta = document.getElementById('knowledgeMeta');
@@ -3195,20 +3118,28 @@
         if (endInput && !endInput.value) endInput.value = endDate;
         updateEditModeButtons();
         updateInternGuideState(false);
+        lockReport(true);
+        loadMobanList();
         try {
-            updateReportImageList();
-            if (isEditMode()) {
-                await loadEditPayload();
-            } else {
-                await loadReportCache();
+            const local = loadDraftFromLocal();
+            pendingRequest = local?.request_id || '';
+            draftDirty = !!local?.dirty;
+            if (pendingRequest) {
+                const existing = await lookUpReceipt(pendingRequest).catch(() => null);
+                if (existing) return confirmSubmission(existing);
             }
+            if (isEditMode()) await loadEditPayload();
+            else await loadReportCache();
             ensureCurrentTemplateLoaded(false);
-            await loadMobanList();
             renderNotifySummary();
-            await loadNotifyDepartments();
-            await loadHistoryAnalysisList();
+            if (draftDirty || pendingRequest) showDraftState(pendingRequest ? '上次提交待核实' : '已恢复本机草稿');
+            document.dispatchEvent(new Event('report-ready'));
+        } catch (error) {
+            showDraftState('报告加载失败，请刷新', 'warning');
+            reportElement('submitMeta').textContent = error.message;
         } finally {
             IS_REPORT_CENTER_INITIALIZING = false;
+            lockReport(false);
         }
     }
 
@@ -3257,8 +3188,8 @@
         queueLocalDraftSnapshot(180);
     });
     const editorObserver = new MutationObserver(() => {
-        scheduleCollectEditorInlineImages(60);
-        queueLocalDraftSnapshot(180);
+        scheduleCollectEditorInlineImages(100);
+        queueLocalDraftSnapshot(400);
     });
     editorObserver.observe(document.getElementById('crowdTemplateRich'), {
         childList: true,
@@ -3287,7 +3218,12 @@
     });
     window.addEventListener('blur', closeEditorContextMenu);
     window.addEventListener('scroll', closeEditorContextMenu, true);
-    window.addEventListener('beforeunload', () => saveDraftToLocal(captureCurrentDraftState()));
+    window.addEventListener('pagehide', () => {
+        if (draftDirty && !IS_REPORT_CENTER_INITIALIZING && !lastSubmitSucceeded) saveDraftToLocal(captureCurrentDraftState());
+    });
+    reportElement('submitDocUrl').addEventListener('input', () => queueLocalDraftSnapshot(250));
+    document.querySelectorAll('input[name="submitReportType"]').forEach(input =>
+        input.addEventListener('change', () => queueLocalDraftSnapshot(250)));
     document.getElementById('openNotifyPickerBtn').addEventListener('click', openNotifyPicker);
     document.getElementById('notifyPickerCloseBtn').addEventListener('click', closeNotifyPicker);
     document.getElementById('notifyPickerCancelBtn').addEventListener('click', closeNotifyPicker);
@@ -3354,9 +3290,11 @@
             panel.classList.toggle('active', panel.dataset.reportScreenPanel === name);
         });
         document.body.classList.remove('report-inspector-open');
+        if (name === 'summary') loadHistoryAnalysisList();
     }
 
     function setInspector(name) {
+        if (name === 'preview') updatePreview();
         document.querySelectorAll('[data-report-inspector]').forEach((button) => {
             button.classList.toggle('active', button.dataset.reportInspector === name);
         });
@@ -3476,13 +3414,13 @@
         `).join('');
     }
 
-    function markDraftState() {
-        const state = document.getElementById('reportAutosaveState');
-        state.innerHTML = '<i class="fas fa-cloud-arrow-up"></i>正在记录';
-        window.clearTimeout(markDraftState.timer);
-        markDraftState.timer = window.setTimeout(() => {
-            state.innerHTML = '<i class="fas fa-cloud"></i>草稿自动保存';
-        }, 900);
+    let metricsTimer;
+    function queueEditorUpdate() {
+        clearTimeout(metricsTimer);
+        metricsTimer = setTimeout(() => {
+            updateDesktopMetrics();
+            if (document.querySelector('[data-report-inspector-panel="preview"].active')) updatePreview();
+        }, 140);
     }
 
     document.querySelectorAll('[data-report-screen]').forEach((button) => {
@@ -3531,16 +3469,8 @@
         document.body.classList.toggle('report-inspector-open');
     });
     document.getElementById('submitDocUrl').addEventListener('input', updateDesktopMetrics);
-    editor.addEventListener('input', () => {
-        updateDesktopMetrics();
-        updatePreview();
-        markDraftState();
-    });
-
-    const desktopObserver = new MutationObserver(() => {
-        updateDesktopMetrics();
-        updatePreview();
-    });
+    editor.addEventListener('input', queueEditorUpdate);
+    const desktopObserver = new MutationObserver(queueEditorUpdate);
     desktopObserver.observe(editor, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['src'] });
     desktopObserver.observe(document.getElementById('notifySummary'), { childList: true, subtree: true, characterData: true });
     desktopObserver.observe(document.getElementById('reportImageList'), { childList: true, subtree: true, characterData: true });
@@ -3550,7 +3480,11 @@
     syncPersonType();
     updateDesktopMetrics();
     updatePreview();
-    window.setInterval(syncPersonType, 800);
+    document.addEventListener('report-ready', () => {
+        syncReportType();
+        syncPersonType();
+        queueEditorUpdate();
+    });
 })();
 </script>
 </body>

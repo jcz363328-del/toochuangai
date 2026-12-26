@@ -23,7 +23,6 @@ class ReportModuleLoadingTests(unittest.TestCase):
         dependencies["_xiaotu_parse_notify_targets"] = lambda data: []
         dependencies["_xiaotu_resolve_notify_open_ids"] = lambda *args: []
         dependencies["_xiaotu_resolve_notify_names"] = lambda *args: []
-        dependencies["_xiaotu_query_user_names_by_open_ids"] = lambda *args: {}
         dependencies["_xiaotu_pick_doc_for_request"] = lambda **kwargs: {"url":"https://example.invalid/docx/TEST"}
         dependencies["_xiaotu_extract_doc_token"] = lambda value: "TEST"
         dependencies["_get_cloud_documents_agent"] = app_module._get_cloud_documents_agent

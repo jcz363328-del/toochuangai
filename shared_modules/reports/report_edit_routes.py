@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import submission_status
+
 
 def api_xiaotu_report_prepare_edit(
     *,
@@ -16,6 +18,8 @@ def api_xiaotu_report_prepare_edit(
     session,
     url_for,
 ):
+    reservation = None
+    recalled = False
     try:
         data = request.get_json(silent=True) or {}
         user_id = session.get('feishu_user_id')
@@ -30,6 +34,10 @@ def api_xiaotu_report_prepare_edit(
             return jsonify({'success': False, 'message': '未找到对应日报'}), 404
         if session_user_name != str(row.get('xingming') or '').strip():
             return jsonify({'success': False, 'message': '只能撤回并修改自己提报的日报'}), 403
+        try:
+            reservation = submission_status.reserve_recall(user_id, wendangid)
+        except ValueError as exc:
+            return jsonify({'success': False, 'message': str(exc)}), 409
         status = _xiaotu_get_report_delivery_status(wendangid, row)
         if not bool(status.get('can_recall_edit')):
             return jsonify({
@@ -58,6 +66,7 @@ def api_xiaotu_report_prepare_edit(
                     'failures': failures,
                 }
             }), 500
+        recalled = True
         _xiaotu_forget_report_card_messages(wendangid)
         _xiaotu_set_report_edit_ready_session(
             wendangid,
@@ -79,6 +88,9 @@ def api_xiaotu_report_prepare_edit(
         })
     except Exception as e:
         return jsonify({'success': False, 'message': f'撤回并进入修改失败: {str(e)}'}), 500
+    finally:
+        if reservation:
+            submission_status.finish_recall(user_id, reservation, recalled)
 
 
 def api_xiaotu_report_edit_payload(

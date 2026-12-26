@@ -1,5 +1,101 @@
 """Report submission and evaluation generation."""
 
+import logging
+import mimetypes
+import re
+from pathlib import Path
+from uuid import uuid4
+
+
+def _restore_images(body, owner, token, extract_paths, relocate, previous_paths):
+    """Only restore files from the user's own draft or the report authorized for editing."""
+    if '/api/xiaotu/report_image?' not in body:
+        return body, [], []
+    cache = Path(relocate(r"D:\tuchuangai\报告缓存图片"))
+    root = Path(relocate(r"D:\tuchuangai\报告图片"))
+    permanent = root / f"upload_{token}_draft"
+    allowed = {Path(relocate(item)) for item in previous_paths.split('|') if item}
+    copies, images = {}, []
+
+    def promote(match):
+        tag = match.group()
+        if '/api/xiaotu/report_image?' not in tag:
+            return tag
+        paths = extract_paths(tag)
+        if not paths:
+            return tag
+        path = Path(paths[0])
+        draft = path.is_relative_to(cache)
+        if not draft and not (path in allowed and path.is_relative_to(root)):
+            return tag
+        path = path.resolve()
+        if draft and (path.parent.parent != cache.resolve() or
+                      not re.fullmatch(rf'upload_draft_{re.escape(owner)}_\d+(?:_inline|_remote)?', path.parent.name)):
+            raise ValueError("草稿图片不可用，请重新添加")
+        if (not draft and not path.is_relative_to(root.resolve())) or path.suffix.lower() not in {
+                '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif'}:
+            raise ValueError("草稿图片不可用，请重新添加")
+        if path not in copies:
+            raw = path.read_bytes()
+            if not raw:
+                raise ValueError("图片为空")
+            dest = path
+            if draft:
+                permanent.mkdir(parents=True, exist_ok=True)
+                dest = permanent / f"{len(copies) + 1}{path.suffix}"
+                dest.write_bytes(raw)
+            copies[path] = str(dest)
+            images.append((raw, mimetypes.guess_type(path.name)[0] or 'image/jpeg'))
+        return re.sub(r'(\bsrc\s*=\s*["\x27])[^"\x27]*', lambda m: m[1] + Path(copies[path]).as_posix(), tag, count=1, flags=re.I)
+
+    return re.sub(r'<img\b[^>]*>', promote, body, flags=re.I), list(copies.values()), images
+
+
+def _deliver(owner, key, job, store, send):
+    """Keep the original target order and the existing card-to-text fallback."""
+    failed = []
+    for target in dict.fromkeys(job['targets']):
+        if not target:
+            continue
+        try:
+            if send(target, "open_id", *job['args'], **job['kwargs']):
+                continue
+        except Exception:
+            logging.exception("Report delivery failed for submission %s", key)
+        failed.append(target)
+    store.set_stage(owner, key, 'notify_failed' if failed else 'sent',
+                    {**job, 'targets': failed} if failed else None)
+
+
+def submission_status(request, session, jsonify, store, app, Thread, send):
+    owner = session.get('feishu_user_id')
+    if not owner:
+        return jsonify(success=False, message='未登录'), 401
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(success=False, message="无效的进度请求"), 400
+    key = str(data.get('request_id') or '').strip()
+    ids = data.get('report_ids') or []
+    if ((key and not re.fullmatch(r'[\w-]{16,64}', key, re.ASCII)) or
+            not isinstance(ids, list) or len(ids) > 100 or
+            any(not isinstance(item, str) or len(item) > 160 for item in ids)):
+        return jsonify(success=False, message='提交凭证无效'), 400
+    if data.get('retry') is True:
+        job = store.claim_retry(owner, key)
+        if not job:
+            return jsonify(success=False, message='当前没有可重试的通知，请刷新进度'), 409
+
+        def retry():
+            with app.app_context():
+                _deliver(owner, key, job, store, send)
+
+        try:
+            Thread(target=retry, daemon=True).start()
+        except Exception:
+            store.set_stage(owner, key, 'notify_failed', job)
+            raise
+    return jsonify(success=True, data=store.lookup(owner, request_id=key, report_ids=ids))
+
 
 def _xiaotu_generate_org_perf_contribution(
     user_name,
@@ -82,7 +178,10 @@ def _xiaotu_generate_report_memory_json(
 def api_xiaotu_report_submit(
     RequestEntityTooLarge,
     Thread,
-    _XIAOTU_REPORT_ESCALATION_USER,
+    status_store,
+    recognize_images,
+    extract_paths,
+    relocate_storage_path,
     _feishu_upload_image_by_path_safe,
     _generate_ai_answer_with_doc,
     _get_cloud_documents_agent,
@@ -91,10 +190,8 @@ def api_xiaotu_report_submit(
     _xiaotu_build_report_history_url,
     _xiaotu_build_report_instance_id,
     _xiaotu_build_report_title,
-    _xiaotu_clear_report_cache_draft,
     _xiaotu_clear_report_edit_ready_session,
     _xiaotu_compact_report_body_for_storage,
-    _xiaotu_count_daily_date_headings,
     _xiaotu_detect_report_kind,
     _xiaotu_extract_doc_token,
     _xiaotu_extract_source_doc_token,
@@ -105,7 +202,6 @@ def api_xiaotu_report_submit(
     _xiaotu_get_report_row,
     _xiaotu_guess_title,
     _xiaotu_html_to_plain_text_preserve_blocks,
-    _xiaotu_lookup_open_id_by_name,
     _xiaotu_lookup_org_perf_context,
     _xiaotu_normalize_notify_time,
     _xiaotu_parse_notify_open_ids,
@@ -114,7 +210,6 @@ def api_xiaotu_report_submit(
     _xiaotu_person_type_from_value,
     _xiaotu_pick_doc_for_request,
     _xiaotu_pick_primary_department,
-    _xiaotu_query_user_names_by_open_ids,
     _xiaotu_read_report_memory_context,
     _xiaotu_remember_report_owner_open_id,
     _xiaotu_replace_html_img_src_with_paths,
@@ -156,24 +251,6 @@ def api_xiaotu_report_submit(
         person_type_raw = str(data.get('renyuanleixing') or data.get('person_type') or 'formal_staff').strip()
         notify_mode = str(data.get('notify_mode') or '').strip().lower()
         edit_wendangid = str(data.get('edit_wendangid') or '').strip()
-        selected_notify_targets = _xiaotu_parse_notify_targets(data)
-        selected_notify_open_ids = _xiaotu_resolve_notify_open_ids(
-            _xiaotu_parse_notify_open_ids(data),
-            selected_notify_targets
-        )
-        selected_notify_names = _xiaotu_resolve_notify_names(selected_notify_open_ids, selected_notify_targets)
-        selected_notify_name_map = {}
-        for item in (selected_notify_targets or []):
-            if not isinstance(item, dict):
-                continue
-            oid = str(item.get("open_id") or "").strip()
-            nm = str(item.get("name") or "").strip()
-            if oid and nm and oid not in selected_notify_name_map:
-                selected_notify_name_map[oid] = nm
-        try:
-            selected_notify_name_map.update(_xiaotu_query_user_names_by_open_ids(selected_notify_open_ids) or {})
-        except Exception:
-            pass
         person_type = _xiaotu_person_type_from_value(person_type_raw)
         selected_report_kind = _xiaotu_report_kind_from_type(report_type)
         redirect_endpoint = str(data.get('redirect_endpoint') or 'dashboard_xiaotu').strip()
@@ -192,6 +269,28 @@ def api_xiaotu_report_submit(
                 'auth_url': url_for('feishu_auth')
             }), 401
         uploader_name = str(session.get('feishu_user_name') or '未知用户').strip()
+        request_id = str(data.get("request_id") or uuid4().hex).strip()
+        if not re.fullmatch(r'[\w-]{16,64}', request_id, re.ASCII):
+            return jsonify(success=False, message="提交凭证无效"), 400
+
+        def existing_receipt():
+            rows = status_store.lookup(user_id, request_id=request_id)
+            if rows:
+                return jsonify(success=True, message="报告已提交，无需重复提交",
+                               data={**rows[0], "duplicate": True})
+            return None
+
+        # Check before validating the single-use edit session on retries.
+        if data.get("request_id"):
+            previous = existing_receipt()
+            if previous is not None:
+                return previous
+        selected_notify_targets = _xiaotu_parse_notify_targets(data)
+        selected_notify_open_ids = _xiaotu_resolve_notify_open_ids(
+            _xiaotu_parse_notify_open_ids(data),
+            selected_notify_targets
+        )
+        selected_notify_names = _xiaotu_resolve_notify_names(selected_notify_open_ids, selected_notify_targets)
         existing_report_row = {}
         existing_report_time_text = ""
         existing_source_doc_token = ""
@@ -237,12 +336,10 @@ def api_xiaotu_report_submit(
         daily_slice_debug = {"used": False, "matched_date": "", "text_sliced": False, "image_token_count": 0, "block_error": ""}
         daily_slice_image_tokens = []
         should_slice_daily = False
-        auto_daily_structured = False
         if doc_url:
             doc_text, err = agent.fetch_document_text(doc_url, include_images_ocr=False)
             if err:
                 return jsonify({'success': False, 'message': err}), 400
-            daily_heading_count = _xiaotu_count_daily_date_headings(doc_text)
             last_daily_pos, _ = _xiaotu_find_last_daily_date_start(doc_text)
             auto_daily_structured = last_daily_pos >= 0
             initial_report_kind = selected_report_kind or _xiaotu_detect_report_kind(
@@ -261,31 +358,45 @@ def api_xiaotu_report_submit(
         if not source_doc_token and edit_wendangid:
             source_doc_token = existing_source_doc_token
         report_wendangid_raw = edit_wendangid or _xiaotu_build_report_instance_id(source_doc_token)
-        upload_image_paths, upload_image_ocr_text, upload_debug = _xiaotu_save_uploaded_images_and_ocr_safe(
-            uploaded_files,
-            report_token=report_wendangid_raw
+        # Preserve each original OCR batch and its MIME types. Never pass request streams to a thread.
+        batches = {}
+
+        def defer_ocr(source):
+            def collect(images):
+                batches[source] = images
+                return ""
+            return collect
+
+        stage = "save_images"
+        media_token = uuid4().hex
+        upload_image_paths, _, upload_debug = _xiaotu_save_uploaded_images_and_ocr_safe(
+            uploaded_files, report_token=media_token, ocr=defer_ocr("upload")
         )
-        inline_image_paths, inline_image_ocr_text, inline_image_debug = ([], "", {"reason_code": "no_inline_image", "reason_text": "未检测到富文本内嵌图片", "saved_image_count": 0})
-        remote_image_paths, remote_image_ocr_text, remote_image_debug = ([], "", {"reason_code": "no_remote_image", "reason_text": "未检测到富文本远程图片", "saved_image_count": 0})
-        if rich_content_html:
+        if len(upload_image_paths) != len(uploaded_files):
+            return jsonify(success=False, message="部分图片未保存，请重试", stage=stage), 500
+        inline_image_debug, remote_image_debug = {}, {}
+        if rich_content_html and "<img" in rich_content_html.lower():
             body_text = _xiaotu_replace_html_img_src_with_paths(rich_content_html, upload_image_paths)
-            body_text, inline_image_paths, inline_image_ocr_text, inline_image_debug = _xiaotu_save_inline_html_images_and_ocr_safe(
-                body_text,
-                report_token=report_wendangid_raw
+            try:
+                body_text, restored_paths, restored_images = _restore_images(
+                    body_text, user_id, media_token, extract_paths, relocate_storage_path,
+                    existing_report_row.get("tupianlujin") or ""
+                )
+            except (OSError, ValueError):
+                return jsonify(success=False, message="草稿图片读取失败，请检查图片后重试"), 400
+            if restored_images:
+                batches["draft"] = restored_images
+                upload_image_paths.extend(restored_paths)
+            body_text, inline_paths, _, inline_image_debug = _xiaotu_save_inline_html_images_and_ocr_safe(
+                body_text, report_token=media_token, ocr=defer_ocr("inline")
             )
-            body_text, remote_image_paths, remote_image_ocr_text, remote_image_debug = _xiaotu_save_remote_html_images_and_ocr_safe(
-                body_text,
-                report_token=report_wendangid_raw,
-                agent=agent
+            body_text, remote_paths, _, remote_image_debug = _xiaotu_save_remote_html_images_and_ocr_safe(
+                body_text, report_token=media_token, agent=agent, ocr=defer_ocr("remote")
             )
-        upload_image_paths = (upload_image_paths or []) + (inline_image_paths or []) + (remote_image_paths or [])
-        upload_image_ocr_text = "\n\n".join([
-            x for x in [
-                str(upload_image_ocr_text or "").strip(),
-                str(inline_image_ocr_text or "").strip(),
-                str(remote_image_ocr_text or "").strip()
-            ] if x
-        ]).strip()
+            if inline_image_debug.get("reason_code") == "inline_image_failed":
+                return jsonify(success=False, message="内嵌图片保存失败，请重试", stage=stage), 500
+            upload_image_paths.extend(inline_paths)
+            upload_image_paths.extend(remote_paths)
         guessed_title_text = _xiaotu_guess_title(
             (selected or {}).get('name'),
             rich_text_plain or body_text,
@@ -305,21 +416,19 @@ def api_xiaotu_report_submit(
                 agent,
                 doc_token,
                 doc_url=doc_url,
-                specific_tokens=(daily_slice_image_tokens if should_slice_daily else None)
+                specific_tokens=(daily_slice_image_tokens if should_slice_daily else None),
+                ocr=defer_ocr("doc"),
             )
-        image_paths = (doc_image_paths or []) + (upload_image_paths or [])
+        image_paths = list(dict.fromkeys((doc_image_paths or []) + (upload_image_paths or [])))
         image_paths_text = "|".join(image_paths)
-        image_ocr_text = "\n\n".join([x for x in [str(doc_image_ocr_text or "").strip(), str(upload_image_ocr_text or "").strip()] if x]).strip()
+        image_ocr_text = str(doc_image_ocr_text or "").strip()
         body_text = _xiaotu_compact_report_body_for_storage(body_text)
         # Preserve the original structured body for card rendering; plain text is only a last fallback.
         notify_source_text = str(body_text or rich_content_html or doc_text or rich_text_plain or "").strip()
-        notify_image_key = _feishu_upload_image_by_path_safe(image_paths[0]) if image_paths else ""
         today_text = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
         stage = "build_sql_fast"
         pingjia_text = "AI分析中，完成后将自动更新评价结果并推送互动卡片。"
-        org_perf_context = ""
-        org_perf_contribution_text = ""
         wen_dang_id = _xiaotu_sql_escape(report_wendangid_raw)
         biao_ti = _xiaotu_sql_escape(title_text)
         zheng_wen = _xiaotu_sql_escape(body_text)
@@ -391,18 +500,19 @@ def api_xiaotu_report_submit(
                 END
             """
 
-        stage = "db_insert_fast"
-        try:
-            dui_db(sql_insert)
-        except Exception as e:
-            return jsonify({
-                'success': False,
-                'message': f'写入baogao失败: {str(e)}',
-                'stage': stage
-            }), 500
-
         comment_url = url_for('xiaotu_report_comment_page', wendangid=report_wendangid_raw, _external=True) if report_wendangid_raw else ""
         report_url = _xiaotu_build_report_history_url(report_wendangid_raw)
+        stage = "db_insert_fast"
+        receipt = dict(request_id=request_id, report_id=report_wendangid_raw, report_kind=report_kind,
+                       submitted_at=today_text, image_count=len(image_paths),
+                       stage="ocr" if batches else "analyzing")
+        try:
+            if not status_store.save_report(user_id, receipt, sql_insert, bool(edit_wendangid)):
+                return existing_receipt()
+        except Exception:
+            logging.exception("Unable to commit report submission %s", request_id)
+            return jsonify(success=False, message="未能确认保存结果，请核实提交状态", stage=stage), 500
+
         _xiaotu_remember_report_owner_open_id(report_wendangid_raw, user_id)
 
         bg_payload = {
@@ -421,17 +531,16 @@ def api_xiaotu_report_submit(
             "guessed_title_text": guessed_title_text,
             "doc_url": doc_url,
             "notify_source_text": notify_source_text,
-            "notify_image_key": notify_image_key,
             "image_paths_text": image_paths_text,
             "comment_url": comment_url,
             "report_url": report_url,
             "selected_notify_open_ids": list(selected_notify_open_ids or []),
-            "selected_notify_name_map": dict(selected_notify_name_map or {}),
             "notify_mode": notify_mode,
             "edit_wendangid": edit_wendangid,
         }
 
         def _xiaotu_report_ai_background_worker(payload):
+            evaluation_saved = False
             with app.app_context():
                 try:
                     uid = str(payload.get("user_id") or "").strip()
@@ -492,6 +601,8 @@ def api_xiaotu_report_submit(
                           AND XingMing = N'{_xiaotu_sql_escape(uname)}'
                     """)
 
+                    evaluation_saved = True
+                    update_stage("notifying")
                     targets = [uid]
                     selected_ids = [str(x or "").strip() for x in (payload.get("selected_notify_open_ids") or []) if str(x or "").strip()]
                     targets.extend([x for x in selected_ids if x != uid])
@@ -504,28 +615,23 @@ def api_xiaotu_report_submit(
                                 targets.append(leader_id)
                         except Exception:
                             pass
-                    sent = set()
-                    for target in targets:
-                        target = str(target or "").strip()
-                        if not target or target in sent:
-                            continue
-                        sent.add(target)
-                        _xiaotu_send_report_notification(
-                            target,
-                            "open_id",
-                            str(payload.get("title_text") or "").strip(),
-                            ptype,
-                            final_pingjia,
+                    notification = {
+                        "targets": [str(target or "").strip() for target in targets],
+                        "args": [str(payload.get("title_text") or "").strip(), ptype, final_pingjia],
+                        "kwargs": dict(
                             doc_url=str(payload.get("doc_url") or "").strip(),
                             source_text=str(payload.get("notify_source_text") or "").strip(),
-                            image_key=str(payload.get("notify_image_key") or "").strip(),
+                            image_key=_feishu_upload_image_by_path_safe(image_paths[0]) if image_paths else "",
                             image_paths_text=str(payload.get("image_paths_text") or "").strip(),
                             wendangid=wid,
                             comment_url=str(payload.get("comment_url") or "").strip(),
                             report_url=str(payload.get("report_url") or "").strip(),
                             org_impact_text=org_text
-                        )
+                        ),
+                    }
+                    _deliver(uid, request_id, notification, status_store, _xiaotu_send_report_notification)
                 except Exception as bg_err:
+                    update_stage("analysis_failed" if not evaluation_saved else "delivery_unknown")
                     _safe_debug_print(f"后台日报AI分析失败: {payload.get('report_wendangid_raw')} -> {bg_err}")
 
         def _xiaotu_report_memory_background_worker(payload):
@@ -558,8 +664,47 @@ def api_xiaotu_report_submit(
                         f"{payload.get('report_wendangid_raw')} -> {memory_err}"
                     )
 
-        Thread(target=_xiaotu_report_ai_background_worker, args=(bg_payload,), daemon=True).start()
-        Thread(target=_xiaotu_report_memory_background_worker, args=(bg_payload,), daemon=True).start()
+        def update_stage(next_stage):
+            try:
+                status_store.set_stage(user_id, request_id, next_stage)
+            except Exception:
+                logging.exception("Could not record report progress for %s", request_id)
+
+        def process_saved_report():
+            with app.app_context():
+                if batches:
+                    parts = []
+                    for source in ("doc", "upload", "draft", "inline", "remote"):
+                        images = batches.pop(source, [])
+                        text = ""
+                        if images:
+                            try:
+                                text = str(recognize_images(images) or "").strip()
+                            except Exception:
+                                logging.exception("Report OCR failed for %s", request_id)
+                        if not text and source == "doc":
+                            text = image_ocr_text
+                        if text:
+                            parts.append(text)
+                    bg_payload["image_ocr_text"] = "\n\n".join(parts)
+                    try:
+                        dui_db("""
+                            UPDATE baogao SET TuPianNeiRong=%s WHERE WenDangID=%s AND XingMing=%s
+                        """, params=(bg_payload["image_ocr_text"], report_wendangid_raw, uploader_name))
+                    except Exception:
+                        logging.exception("Could not persist image text for %s", request_id)
+                    update_stage("analyzing")
+                try:
+                    Thread(target=_xiaotu_report_memory_background_worker, args=(bg_payload,), daemon=True).start()
+                except Exception:
+                    logging.exception("Could not start report memory worker for %s", request_id)
+                _xiaotu_report_ai_background_worker(bg_payload)
+
+        try:
+            Thread(target=process_saved_report, daemon=True).start()
+        except Exception:
+            receipt["stage"] = "analysis_failed"
+            update_stage("analysis_failed")
 
         cache_warning = ""
         try:
@@ -567,28 +712,27 @@ def api_xiaotu_report_submit(
                 uploader_name,
                 selected_notify_open_ids,
                 selected_notify_targets,
-                notify_time
+                notify_time,
+                clear_draft=True,
             )
-            _xiaotu_clear_report_cache_draft(uploader_name)
-            if edit_wendangid:
-                _xiaotu_clear_report_edit_ready_session(edit_wendangid)
-        except Exception as cache_err:
-            cache_warning = str(cache_err)
+        except Exception:
+            cache_warning = "通知设置或草稿清理未完成"
+            logging.exception("Could not clear report draft for %s", request_id)
+        if edit_wendangid:
+            _xiaotu_clear_report_edit_ready_session(edit_wendangid)
 
         return jsonify({
             'success': True,
             'message': '提交成功，AI分析将在后台进行，完成后会自动更新评价并推送互动卡片。',
             'data': {
                 'doc_id': doc_token or "",
-                'report_id': report_wendangid_raw,
+                **receipt,
                 'source_doc_token': source_doc_token,
                 'doc_url': doc_url or "",
                 'edit_wendangid': edit_wendangid,
                 'title': title_text,
                 'submitter_name': uploader_name,
-                'report_kind': report_kind,
                 'renyuanleixing': person_type,
-                'image_count': len(image_paths),
                 'image_paths': image_paths,
                 'image_debug': image_debug,
                 'daily_slice_debug': daily_slice_debug,
@@ -609,336 +753,16 @@ def api_xiaotu_report_submit(
             }
         })
 
-        stage = "ai_analysis"
-        eval_prompt = (
-            f"请按{report_kind}要求对该文档进行总结，并结合“{person_type}”身份侧重点输出精简评价。\n"
-            f"{person_focus_text}\n"
-            "请把正文内容和图片识别内容视为同一份素材统一分析，不要分开写两套结论；若图片内容与正文互补，请合并后再判断。\n"
-            f"{'若人员类型为管培生/实习，请按“当日工作内容 -> 遇到的问题、解决方案与思路扩展 -> 明日计划 -> 好用的工作方法与素材积累”的顺序判断，其中“当日工作内容”最重要，必须优先写清楚。\\n' if person_type == '管培生/实习' else ''}"
-            "先判断素材是否足够支撑分析：如果正文和图片内容总量很少，只有几个字，或主要是“测试、试试、123、111、abc”等无实际业务信息的内容，"
-            "说明信息不足，不能根据人员类型去脑补SOP执行、流程优化、协作效率、结果稳定性等表现。\n"
-            "输出要短、准、易读，目标是让人一眼看懂，不要写成长篇分析。\n"
-            "输出结构要求为：\n"
-            "1. 重点总结：2-3句，优先写最重要进展、结果或问题，必须贴合该人员类型的侧重点。\n"
-            "2. 亮点：仅在正文或图片内容里存在明确、可落地、可说明的亮点时才写1-2条；如果没有明显亮点，就不要输出“亮点”这个标题，也不要凑内容。\n"
-            "3. 待改进：最多写1条；如果没有明确问题，可写“暂无明显问题”或直接不写。\n"
-            "要求：\n"
-            "- 如果素材明显不足，请只输出“重点总结：当前内容过少或仅为测试信息，无法据此做有效业务分析。”；不要输出亮点，不要输出待改进，不要补充推测；\n"
-            "- 总体尽量控制在220字以内；\n"
-            "- 不要复述过多原文，不要铺陈背景，不要写空话；\n"
-            "- 不要把小问题拆成很多条，不足只保留最关键的一条或不写；\n"
-            "- 只能根据素材里明确写出的事实来分析，不能把“测试”类内容扩写成真实工作表现；\n"
-            "- 语言直接、具体、简短，每条尽量一句话；没有亮点时不要为了凑格式硬写亮点。"
-        )
-        source_for_eval = (
-            f"正文：\n{rich_text_plain or body_text}\n\n"
-            f"图片识别内容：\n{image_ocr_text or '（无）'}\n"
-        )
-        pingjia = _generate_ai_answer_with_doc(
-            prompt_text=eval_prompt,
-            doc_text=source_for_eval,
-            doc_name=guessed_title_text or title_text or "上传内容",
-            chat_id=f"xiaotu_report:{user_id}:{int(datetime.now().timestamp())}"
-        )
-        pingjia_text = str(pingjia or '').strip()
-        org_perf_context = ""
-        org_perf_contribution_text = ""
-        try:
-            is_daily_report = (str(report_type or "").strip().lower() in {"day", "daily"}) or ("日报" in str(report_kind or ""))
-            if is_daily_report:
-                org_perf_context = _xiaotu_lookup_org_perf_context(uploader_name)
-                if org_perf_context:
-                    org_perf_material = (
-                        f"正文：\n{rich_text_plain or _xiaotu_html_to_plain_text_preserve_blocks(body_text)}\n\n"
-                        f"图片识别内容：\n{image_ocr_text or '（无）'}"
-                    )
-                    org_perf_contribution_text = _xiaotu_generate_org_perf_contribution(
-                        uploader_name,
-                        report_kind,
-                        org_perf_material,
-                        org_perf_context,
-                        chat_id=f"xiaotu_org_perf:{user_id}:{int(datetime.now().timestamp())}"
-                    )
-                    if org_perf_contribution_text:
-                        if "组织绩效贡献" not in org_perf_contribution_text:
-                            org_perf_contribution_text = f"组织绩效贡献：{org_perf_contribution_text}"
-                        pingjia_text = "\n\n".join([x for x in [pingjia_text, org_perf_contribution_text] if x]).strip()
-        except Exception as org_perf_err:
-            _safe_debug_print(f"组织绩效贡献分析跳过: {uploader_name} -> {org_perf_err}")
-
-        stage = "build_sql"
-        wen_dang_id = _xiaotu_sql_escape(report_wendangid_raw)
-        biao_ti = _xiaotu_sql_escape(title_text)
-        zheng_wen = _xiaotu_sql_escape(body_text)
-        tu_pian_lu_jin = _xiaotu_sql_escape(image_paths_text)
-        xing_ming = _xiaotu_sql_escape(uploader_name)
-        ping_jia = _xiaotu_sql_escape(pingjia_text)
-        tu_pian_nei_rong = _xiaotu_sql_escape(image_ocr_text)
-        lei_xing = _xiaotu_sql_escape(report_kind)
-        renyuan_lei_xing = _xiaotu_sql_escape(person_type)
-        jie_shou_ren = _xiaotu_sql_escape("|".join(selected_notify_names))
-        report_time_text = existing_report_time_text or today_text
-        report_time_esc = _xiaotu_sql_escape(report_time_text)
-
-        if edit_wendangid:
-            sql_insert = f"""
-                UPDATE baogao
-                SET BiaoTi = N'{biao_ti}',
-                    ZhengWen = N'{zheng_wen}',
-                    TuPianLujin = N'{tu_pian_lu_jin}',
-                    XingMing = N'{xing_ming}',
-                    RiQi = '{report_time_esc}',
-                    PingJia = N'{ping_jia}',
-                    TuPianNeiRong = N'{tu_pian_nei_rong}',
-                    LeiXing = N'{lei_xing}',
-                    RenYuanLeiXing = N'{renyuan_lei_xing}',
-                    JieShouRen = N'{jie_shou_ren}'
-                WHERE WenDangID = '{wen_dang_id}'
-                  AND XingMing = N'{xing_ming}'
-            """
-        else:
-            sql_insert = f"""
-                IF EXISTS (
-                    SELECT 1
-                    FROM baogao WITH (UPDLOCK, HOLDLOCK)
-                    WHERE WenDangID = '{wen_dang_id}'
-                      AND XingMing = N'{xing_ming}'
-                )
-                BEGIN
-                    UPDATE baogao
-                    SET BiaoTi = N'{biao_ti}',
-                        ZhengWen = N'{zheng_wen}',
-                        TuPianLujin = N'{tu_pian_lu_jin}',
-                        XingMing = N'{xing_ming}',
-                        RiQi = '{report_time_esc}',
-                        PingJia = N'{ping_jia}',
-                        TuPianNeiRong = N'{tu_pian_nei_rong}',
-                        LeiXing = N'{lei_xing}',
-                        RenYuanLeiXing = N'{renyuan_lei_xing}',
-                        JieShouRen = N'{jie_shou_ren}'
-                    WHERE WenDangID = '{wen_dang_id}'
-                      AND XingMing = N'{xing_ming}'
-                END
-                ELSE
-                BEGIN
-                    INSERT INTO baogao (WenDangID, BiaoTi, ZhengWen, TuPianLujin, XingMing, RiQi, PingJia, TuPianNeiRong, LeiXing, RenYuanLeiXing, JieShouRen)
-                    VALUES (
-                        '{wen_dang_id}',
-                        N'{biao_ti}',
-                        N'{zheng_wen}',
-                        N'{tu_pian_lu_jin}',
-                        N'{xing_ming}',
-                        '{report_time_esc}',
-                        N'{ping_jia}',
-                        N'{tu_pian_nei_rong}',
-                        N'{lei_xing}',
-                        N'{renyuan_lei_xing}',
-                        N'{jie_shou_ren}'
-                    )
-                END
-            """
-
-        stage = "db_insert"
-        try:
-            dui_db(sql_insert)
-        except Exception as e:
-            return jsonify({
-                'success': False,
-                'message': f'写入baogao失败: {str(e)}',
-                'stage': stage
-            }), 500
-
-        comment_url = url_for('xiaotu_report_comment_page', wendangid=report_wendangid_raw, _external=True) if report_wendangid_raw else ""
-        report_url = _xiaotu_build_report_history_url(report_wendangid_raw)
-        _xiaotu_remember_report_owner_open_id(report_wendangid_raw, user_id)
-
-        stage = "feishu_push"
-        pushed = _xiaotu_send_report_notification(
-            user_id,
-            "open_id",
-            title_text,
-            person_type,
-            pingjia_text,
-            doc_url=doc_url,
-            source_text=notify_source_text,
-            image_key=notify_image_key,
-            image_paths_text=image_paths_text,
-            wendangid=report_wendangid_raw,
-            comment_url=comment_url,
-            report_url=report_url,
-            org_impact_text=org_perf_contribution_text
-        )
-        notify_policy = "成员提交->部门leader_user_id+自己；负责人提交->陶晓飞+自己"
-        if selected_notify_open_ids:
-            notify_policy = "按指定人员通知+自己"
-            if notify_mode == "selected_plus_default":
-                notify_policy = "按指定人员通知+默认上级策略+自己"
-        notify_detail = {
-            'self_notify': bool(pushed),
-            'primary_department_id': '',
-            'primary_department_name': '',
-            'department_leader_user_id': '',
-            'is_uploader_department_leader': False,
-            'selected_mode': ('selected_plus_default' if notify_mode == 'selected_plus_default' else 'selected_only'),
-            'selected_targets': [],
-            'extra_targets': [],
-            'extra_success_count': 0,
-            'extra_failed_count': 0
-        }
-
-        try:
-            primary_dept_id, primary_dept_name = _xiaotu_pick_primary_department(user_id)
-            dept_leader_user_id = _xiaotu_get_department_leader_user_id(primary_dept_id)
-            uploader_uid = str(user_id or "").strip()
-            is_uploader_leader = bool(dept_leader_user_id) and (uploader_uid == dept_leader_user_id)
-            notify_detail['primary_department_id'] = primary_dept_id
-            notify_detail['primary_department_name'] = primary_dept_name
-            notify_detail['department_leader_user_id'] = dept_leader_user_id
-            notify_detail['is_uploader_department_leader'] = is_uploader_leader
-
-            extra_targets = []
-            if selected_notify_open_ids:
-                for oid in selected_notify_open_ids:
-                    if oid and oid != uploader_uid:
-                        extra_targets.append(oid)
-                    notify_detail['selected_targets'].append({
-                        'open_id': oid,
-                        'name': selected_notify_name_map.get(oid, ''),
-                        'is_self': bool(oid == uploader_uid)
-                    })
-                if notify_mode == "selected_plus_default":
-                    if is_uploader_leader:
-                        target_name = str(_XIAOTU_REPORT_ESCALATION_USER or '').strip()
-                        if target_name and target_name != uploader_name:
-                            escalation_open_id = _xiaotu_lookup_open_id_by_name(target_name)
-                            if escalation_open_id:
-                                extra_targets.append(escalation_open_id)
-                            else:
-                                notify_detail['extra_targets'].append({
-                                    'name': target_name,
-                                    'success': False,
-                                    'message': '未找到升级通知人对应的open_id'
-                                })
-                                notify_detail['extra_failed_count'] += 1
-                    else:
-                        if dept_leader_user_id and dept_leader_user_id != uploader_uid:
-                            extra_targets.append(dept_leader_user_id)
-                        elif not dept_leader_user_id:
-                            notify_detail['extra_targets'].append({
-                                'name': 'missing_department_leader_user_id',
-                                'success': False,
-                                'message': '当前用户部门未获取到leader_user_id'
-                            })
-                            notify_detail['extra_failed_count'] += 1
-            elif is_uploader_leader:
-                target_name = str(_XIAOTU_REPORT_ESCALATION_USER or '').strip()
-                if target_name and target_name != uploader_name:
-                    escalation_open_id = _xiaotu_lookup_open_id_by_name(target_name)
-                    if escalation_open_id:
-                        extra_targets.append(escalation_open_id)
-                    else:
-                        notify_detail['extra_targets'].append({
-                            'name': target_name,
-                            'success': False,
-                            'message': '未找到升级通知人对应的open_id'
-                        })
-                        notify_detail['extra_failed_count'] += 1
-            else:
-                if dept_leader_user_id and dept_leader_user_id != uploader_uid:
-                    extra_targets.append(dept_leader_user_id)
-                elif not dept_leader_user_id:
-                    notify_detail['extra_targets'].append({
-                        'name': 'missing_department_leader_user_id',
-                        'success': False,
-                        'message': '当前用户部门未获取到leader_user_id'
-                    })
-                    notify_detail['extra_failed_count'] += 1
-
-            sent_seen = set()
-            for target in extra_targets:
-                target = str(target or "").strip()
-                if not target or target in sent_seen:
-                    continue
-                sent_seen.add(target)
-                ok = bool(_xiaotu_send_report_notification(
-                    target,
-                    "open_id",
-                    title_text,
-                    person_type,
-                    pingjia_text,
-                    doc_url=doc_url,
-                    source_text=notify_source_text,
-                    image_key=notify_image_key,
-                    image_paths_text=image_paths_text,
-                    wendangid=report_wendangid_raw,
-                    comment_url=comment_url,
-                    report_url=report_url,
-                    org_impact_text=org_perf_contribution_text
-                ))
-                notify_detail['extra_targets'].append({'name': target, 'success': ok})
-                if ok:
-                    notify_detail['extra_success_count'] += 1
-                else:
-                    notify_detail['extra_failed_count'] += 1
-        except Exception as notify_err:
-            notify_detail['extra_targets'].append({'name': 'notify_error', 'success': False, 'message': str(notify_err)})
-            notify_detail['extra_failed_count'] += 1
-
-        cache_warning = ""
-        try:
-            _xiaotu_upsert_report_cache_notify(
-                uploader_name,
-                selected_notify_open_ids,
-                selected_notify_targets,
-                notify_time
-            )
-            _xiaotu_clear_report_cache_draft(uploader_name)
-            if edit_wendangid:
-                _xiaotu_clear_report_edit_ready_session(edit_wendangid)
-        except Exception as cache_err:
-            cache_warning = str(cache_err)
-
-        return jsonify({
-            'success': True,
-            'message': ('已更新原日报记录并完成飞书推送' if edit_wendangid else '已提交到baogao并完成飞书推送'),
-            'data': {
-                'doc_id': doc_token or "",
-                'report_id': report_wendangid_raw,
-                'source_doc_token': source_doc_token,
-                'doc_url': doc_url or "",
-                'edit_wendangid': edit_wendangid,
-                'title': title_text,
-                'submitter_name': uploader_name,
-                'report_kind': report_kind,
-                'renyuanleixing': person_type,
-                'image_count': len(image_paths),
-                'image_paths': image_paths,
-                'image_debug': image_debug,
-                'daily_slice_debug': daily_slice_debug,
-                'upload_image_debug': upload_debug,
-                'inline_image_debug': inline_image_debug,
-                'remote_image_debug': remote_image_debug,
-                'pushed': bool(pushed),
-                'notify_policy': notify_policy,
-                'notify_time': notify_time,
-                'notify_detail': notify_detail,
-                'jieshouren': selected_notify_names,
-                'pingjia': pingjia_text,
-                'org_perf_matched': bool(org_perf_context),
-                'org_perf_contribution': org_perf_contribution_text,
-                'cache_cleared': (cache_warning == ""),
-                'cache_warning': cache_warning
-            }
-        })
     except RequestEntityTooLarge:
         return jsonify({
             'success': False,
             'message': '提交内容过大，请压缩图片、减少粘贴图片数量，或分次提交后再试',
             'stage': stage
         }), 413
-    except Exception as e:
+    except Exception:
+        logging.exception("Report submission failed at %s", stage)
         return jsonify({
             'success': False,
-            'message': f'提交处理失败（阶段:{stage}）: {str(e)}',
+            'message': '报告提交暂时不可用，请稍后重试',
             'stage': stage
         }), 500
