@@ -302,10 +302,13 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         portrait_hd.assert_not_called()
         self.assertEqual(result["images"], ["https://example.com/8k.png"])
 
-    def test_batch_and_single_jobs_keep_resolution_but_use_original_colors(self) -> None:
+    def test_batch_and_single_jobs_return_model_colors_and_bytes_in_order(self) -> None:
         sources = [self.make_image_input((32, 48)), self.make_image_input((40, 20))]
-        outputs = [self.make_image_input((128, 192)), self.make_image_input((160, 80))]
-        original_urls = [site.uploaded_input_to_data_url(image) for image in outputs]
+        original_urls = []
+        for size, color, fmt in [((128, 192), (142, 81, 60), "JPEG"), ((160, 80), (27, 38, 122), "PNG")]:
+            output = io.BytesIO()
+            Image.new("RGB", size, color).save(output, format=fmt)
+            original_urls.append(site.image_bytes_to_data_url(output.getvalue(), Image.MIME[fmt]))
         for batch in (False, True):
             context = {
                 "feature": {"key": "hd_batch", "mode": "portrait_hd"},
@@ -316,6 +319,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
             }
             if batch:
                 context["batch_groups"] = [[source] for source in sources]
+                context["batch_concurrency"] = 1
             with (
                 self.subTest(batch=batch),
                 patch.object(site, "call_jimeng_hd_upscale") as upscale,
@@ -331,10 +335,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
                 self.assertEqual(call.kwargs["model"], site.NANO_BANANA_MODEL)
                 self.assertEqual(len(call.kwargs["uploaded_files"]), 1)
                 self.assertIn(site.PORTRAIT_HD_SKIN_LOCK_RULES, call.kwargs["prompt"])
-            for url in result["images"]:
-                self.assertTrue(url.startswith("data:image/png;base64,"))
-                with Image.open(io.BytesIO(site.load_image_bytes_from_url(url)[0])) as image:
-                    self.assertEqual(image.getpixel((0, 0)), (80, 120, 160))
+            self.assertEqual(result["images"], original_urls if batch else original_urls[:1])
             if batch:
                 self.assertTrue(all(url.startswith("data:image/png;base64,") for url in result["source_images"]))
             expected = [(128, 192), (160, 80)] if batch else [(128, 192)]

@@ -350,7 +350,7 @@ def render_openrouter_feature(
             '<span class="meta-pill">全局串行队列 · 所有任务依次执行</span>'
         )
     elif feature.get("key") == "hd_batch":
-        meta_items.append('<span class="meta-pill">原图比例和色彩 · 不裁切 · 不拉伸</span>')
+        meta_items.append('<span class="meta-pill">模型原图直出 · 不二次处理</span>')
     elif supports_background_texture:
         meta_items.append(f'<span class="meta-pill">最多 {BATCH_MULTI_IMAGE_MAX_FILES} 张 · 逐图设置</span>')
         meta_items.append(f'<span class="meta-pill">{len(BACKGROUND_TEXTURE_PRESETS)} 种质感 · 支持多选和自定义</span>')

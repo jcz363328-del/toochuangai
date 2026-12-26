@@ -569,8 +569,11 @@ def call_openrouter_portrait_hd(
         portrait_inputs = portrait_inputs[:1]
     source_input = portrait_inputs[0]
     source_aspect_ratio = get_uploaded_input_closest_aspect_ratio(source_input, fallback=aspect_ratio)
+    batch_hd = source_only and preserve_native_resolution
+    # Batch HD delivers the model file unchanged, so there is no later crop to remove padding.
     prepared, frame = prepare_input(
-        get_uploaded_file_bytes(source_input), aspect_ratio=source_aspect_ratio, max_edge=OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
+        get_uploaded_file_bytes(source_input), aspect_ratio="" if batch_hd else source_aspect_ratio,
+        max_edge=OMNIAKEY_MAX_INPUT_IMAGE_EDGE,
     )
     portrait_inputs[0] = prepared
     hd_prompt = build_portrait_hd_prompt(
@@ -579,6 +582,11 @@ def call_openrouter_portrait_hd(
     )
     if not preserve_native_resolution and not frame:
         hd_prompt += "\n\n" + build_portrait_hd_size_instruction(source_input)
+    if batch_hd:
+        hd_prompt += (
+            "\n在目标分辨率下还原原图可辨认的细节，尤其是睫毛、发丝、商品纹理和文字边缘。"
+            "保持线条位置和走向，避免虚焦、涂抹、锐化白边和虚构纹理。"
+        )
     try:
         result = call_openrouter_images_api(
             model=model,
@@ -594,6 +602,8 @@ def call_openrouter_portrait_hd(
             f"OmniaKey 原生 {PORTRAIT_HD_DEFAULT_IMAGE_SIZE} 调用失败。为避免画质降级，本次未使用聊天兼容通道或本地放大。"
             f"原因：{exc}"
         ) from exc
+    if batch_hd:
+        return result
     result = finalize_portrait_hd_result(
         result, source_input, preserve_native_resolution=preserve_native_resolution, frame=frame,
     )

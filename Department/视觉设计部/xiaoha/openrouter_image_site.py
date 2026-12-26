@@ -918,14 +918,14 @@ FEATURES = [
     {
         "key": "hd_batch",
         "name": "模特图批量高清",
-        "summary": "Nano Banana 3 高清增强，保留原图比例和色彩",
+        "summary": "逐张高清增强，直接返回模型生成的原文件",
         "mode": "portrait_hd",
         "model": NANO_BANANA_MODEL,
         "output_mode": "image",
         "min_images": 1,
         "max_output_images": 1,
         "fixed_output_count": 1,
-        "description": "每张原图分别增强。以原图构图、肤色和商品颜色为准，按原图比例输出高清图。",
+        "description": "每张原图分别增强，直接保存模型输出。尺寸、比例和颜色以模型返回的图片为准。",
         "default_prompt": (
             "仅使用每张原图进行高清增强，保留原图内容、比例与边界。"
             "只参考当前原图，不改变人物五官、肤色和商品颜色，每张输出一张结果。"

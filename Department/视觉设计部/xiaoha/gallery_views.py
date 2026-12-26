@@ -1446,14 +1446,19 @@ def render_before_after_compare_gallery(
             continue
         is_hd = feature_key in {"hd_batch", "jimeng_hd_upscale"}
         source_item = build_gallery_item(source_image, compress_preview=not is_hd, include_full_src=True)
-        result_item = build_gallery_item(str(result_image), compress_preview=True, include_full_src=True, hd_preview=is_hd)
-        if not source_item or not result_item:
+        if not source_item:
             continue
-        result_full_source = (
-            normalized_download_images[index]
-            if index < len(normalized_download_images)
-            else str(result_item.get("full_src") or result_image)
-        )
+        result_full_source = normalized_download_images[index] if index < len(normalized_download_images) else ""
+        if feature_key == "hd_batch":
+            # Use the same original in the comparison, viewer and download.
+            result_full_source = result_full_source or str(result_image)
+            preview_src = ""
+        else:
+            result_item = build_gallery_item(str(result_image), compress_preview=True, include_full_src=True, hd_preview=is_hd)
+            if not result_item:
+                continue
+            result_full_source = result_full_source or str(result_item.get("full_src") or result_image)
+            preview_src = result_item["src"]
         view_source = build_history_download_public_url(result_full_source)
         download_source = build_direct_image_download_url(view_source)
         download_path = Path(urllib.parse.unquote(urllib.parse.urlsplit(view_source).path or ""))
@@ -1462,7 +1467,7 @@ def render_before_after_compare_gallery(
         pairs.append(
             {
                 "source": source_item["src"],
-                "result": result_item["src"],
+                "result": preview_src or view_source,
                 "view": view_source,
                 "download": download_source,
                 "download_name": download_name,
@@ -2047,7 +2052,7 @@ def render_before_after_compare_gallery(
         resultImage.addEventListener("load", () => update(currentValue));
         nativeResultImage.addEventListener("dragstart", (event) => event.preventDefault());
         sourceImage.src = pair.source;
-        resultImage.src = pair.result;
+        resultImage.src = normalizeNativeResultSrc_{component_key}(pair.result);
         nativeResultImage.src = normalizeNativeResultSrc_{component_key}(pair.view || pair.result);
         update(50);
       }});

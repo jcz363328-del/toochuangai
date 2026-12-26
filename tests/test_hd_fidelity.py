@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -168,37 +169,80 @@ class HdFidelityTests(unittest.TestCase):
         self.assertLessEqual(max(image.size), 510)
         self.assertLessEqual(image.width, 3 * image.height)
 
-    def test_padded_nano_accepts_rounding_on_the_provider_grid(self):
+    def test_batch_hd_never_adds_gray_borders_or_reencodes_model_jpeg(self):
         source = photo((210, 345))
+        raw = encode(photo((1152, 2048)), "JPEG", quality=93, icc_profile=hd.SRGB.tobytes())
+        model_url = site.image_bytes_to_data_url(raw, "image/jpeg")
+
         def generate(**kwargs):
             submitted = decode(kwargs["uploaded_files"][0]["data"])
             self.assertEqual(kwargs["aspect_ratio"], "9:16")
-            self.assertEqual(submitted.size, (210, 373))
-            return {"images": [url(submitted.resize((1152, 2048), Image.Resampling.LANCZOS))]}
+            self.assertEqual(submitted.size, source.size)
+            self.assertEqual(submitted.tobytes(), source.tobytes())
+            self.assertNotIn("灰边", kwargs["prompt"])
+            return {"images": [model_url]}
 
-        with patch.object(site, "call_openrouter_images_api", side_effect=generate):
+        with patch.object(site, "call_openrouter_images_api", side_effect=generate), patch.object(
+            site, "finalize_portrait_hd_result", side_effect=AssertionError("unexpected postprocessing")
+        ):
             result = site.call_portrait_hd_upscale([{"data": encode(source)}])
         self.assertNotIn("hd_notice", result)
-        self.assertEqual(result["target_size"], (1247, 2048))
-        self.assert_preserved(source, decode(result["images"][0]))
+        self.assertEqual(result["images"], [model_url])
+        self.assertEqual(site.decode_data_url(result["images"][0]), (raw, "image/jpeg"))
 
-    def test_workbench_batch_and_single_keep_corners_despite_stale_target_size(self):
+    def test_workbench_batch_and_single_keep_model_bytes_despite_stale_target_size(self):
         source = photo((143, 258))
         upload = {"data": encode(source), "name": "first.png", "type": "image/png"}
+        generated = url(photo((720, 300)))
         for batch in (False, True):
             with self.subTest(batch=batch), patch.object(site, "call_openrouter_images_api",
-                    return_value={"images": [url(photo((720, 300)))]}), patch.object(
+                    return_value={"images": [generated]}), patch.object(
                     site, "resize_image_to_exact_size", side_effect=AssertionError("stretch")):
                 context = {"feature": site.get_feature_by_key("hd_batch"), "model": site.NANO_BANANA_MODEL,
                            "prompt": "", "output_mode": "image", "uploaded_files": [upload],
+                           "generation_settings": {"model": site.NANO_BANANA_MODEL, "resolution": "4K"},
                            "target_size": (820, 820), "_defer_feature_finalize": True}
                 if batch:
                     context["batch_groups"] = [[upload]]
-                result = site._run_feature_job_once(context)
-                self.assertIn("错位", result["text"])
-                output = decode(result["images"][0])
-                self.assertEqual(output.size, (399, 720))
-                self.assert_preserved(source, output)
+                result = site.run_feature_job(context)
+                self.assertEqual(result["images"], [generated])
+                self.assertNotIn("错位", result.get("text", ""))
+
+    def test_batch_hd_comparison_history_and_zip_use_model_original(self):
+        raw = encode(photo((384, 640)), "JPEG", quality=89)
+        model_url = site.image_bytes_to_data_url(raw, "image/jpeg")
+        upload = {"data": encode(photo()), "name": "source.png", "type": "image/png"}
+        with (
+            TemporaryDirectory() as folder,
+            patch.object(site, "DB_IMAGE_DIR", Path(folder)),
+            patch.object(site, "get_jimeng_public_upload_base_url", return_value=""),
+            patch.object(site, "insert_history_db_record"),
+            patch.object(site, "call_openrouter_images_api", return_value={"images": [model_url]}),
+            patch.object(site.components, "html") as render,
+        ):
+            result = site.run_feature_job({
+                "feature": site.get_feature_by_key("hd_batch"), "model": site.NANO_BANANA_MODEL,
+                "prompt": "", "output_mode": "image", "batch_groups": [[upload]],
+            })
+            records = result["history_records"]
+            original = Path(records[0]["original_images"][0])
+            self.assertEqual(original.parent, Path(folder))
+            self.assertEqual(original.read_bytes(), raw)
+            self.assertNotEqual(str(original), records[0]["thumbnail_images"][0])
+            sources = site.build_result_download_sources(result["images"], records)
+            self.assertEqual(site.load_image_bytes_from_url(sources[0])[0], raw)
+            with patch.object(site, "build_history_download_public_url", return_value="https://local.test/raw.jpg"):
+                site.render_before_after_compare_gallery(
+                    result["source_images"], result["images"], result["captions"], "hd_batch",
+                    download_images=sources,
+                )
+            html = render.call_args.args[0]
+            self.assertIn('"result": "https://local.test/raw.jpg"', html)
+            self.assertIn('"view": "https://local.test/raw.jpg"', html)
+            archive = site.build_history_download_archive_bytes(site.flatten_history_items(records))
+            with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+                name, = zipped.namelist()
+                self.assertEqual(zipped.read(name), raw)
 
     def test_seedream_large_coprime_size_uses_nearby_valid_ratio(self):
         original = (3799, 4217)
