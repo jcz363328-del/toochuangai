@@ -193,7 +193,9 @@ class FeishuResearchReader:
                     "source_id": hashlib.sha256(f"{token}:{table['table_id']}:{record_id}".encode()).hexdigest()[:24],
                     "title": title, "url": link or f"{url}?table={table['table_id']}&record={record_id}",
                     "linked": bool(link), "kind": field_text(fields.get("用研类型")),
-                    "topic": field_text(fields.get("主主题")), "stage": field_text(fields.get("状态")),
+                    "topic": field_text(fields.get("主主题")).strip(),
+                    "subtopic": field_text(fields.get("子主题")).strip(),
+                    "stage": field_text(fields.get("状态")),
                     "project_group": catalog_group(field_text(fields.get("项目组"))),
                 })
         if not entries:
@@ -301,7 +303,7 @@ def _catalog_plan(store, entries, origin):
     ResearchAccess(store).sync_groups(entries)
     normalized, unavailable = [], {}
     for item in entries:
-        entry = {k: item[k] for k in ("source_id", "title", "kind", "url", "topic", "stage") if k in item}
+        entry = {k: item[k] for k in ("source_id", "title", "kind", "url", "topic", "subtopic", "stage") if k in item}
         key = entry["source_id"]
         try:
             entry["url"] = safe_url(entry["url"])

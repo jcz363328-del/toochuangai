@@ -2,7 +2,7 @@ export interface AccessProfile { user_id: string; name: string; group: 'LKK' | '
 export interface Config { csrf: string; canManage: boolean; canAdminAccess: boolean; access: AccessProfile; catalogUrl: string; backUrl: string; sparkConfigured: boolean }
 export const config: Config = JSON.parse(document.getElementById('research-config')!.textContent!);
 export interface Source {
-  id: string; title: string; url: string; local_url?: string; kind: string; topic: string;
+  id: string; title: string; url: string; local_url?: string; kind: string; topic: string; subtopic?: string;
   stage: string; origin: string; status: string; detail: string; updated_at: string;
   project_group?: string;
   submissions?: { count: number | null; tables: { name: string; records: number }[];

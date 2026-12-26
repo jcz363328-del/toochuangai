@@ -178,6 +178,10 @@ class KnowledgeStore:
                 db.execute("ALTER TABLE source_sync_state ADD COLUMN live_counts TEXT")
                 db.execute("ALTER TABLE jobs ADD COLUMN stats TEXT")
                 db.execute("PRAGMA user_version=2")
+            if db.execute("PRAGMA user_version").fetchone()[0] < 3:
+                # Directory tags follow the current catalog, independently of cited versions.
+                db.execute("ALTER TABLE sources ADD COLUMN subtopic TEXT NOT NULL DEFAULT ''")
+                db.execute("PRAGMA user_version=3")
 
     @contextmanager
     def connect(self):
@@ -189,7 +193,7 @@ class KnowledgeStore:
         finally:
             db.close()
 
-    def save(self, *, title, url, content="", kind="搜集", topic="", stage="", origin="manual",
+    def save(self, *, title, url, content="", kind="搜集", topic="", subtopic="", stage="", origin="manual",
              status="ready", detail="", metadata=None, source_id=None):
         url = safe_url(url)
         source_id = source_id or hashlib.sha256(url.encode()).hexdigest()[:24]
@@ -242,12 +246,13 @@ class KnowledgeStore:
             for image_id in image_ids:
                 if not db.execute("SELECT 1 FROM research_images WHERE id=?", (image_id,)).fetchone():
                     raise ValueError("原图尚未保存，无法保存图文存档")
-            db.execute("""INSERT INTO sources VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            db.execute("""INSERT INTO sources(id,title,url,kind,topic,subtopic,stage,origin,status,detail,
+                content,digest,updated_at,metadata) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title,url=excluded.url,kind=excluded.kind,
-                topic=excluded.topic,stage=excluded.stage,origin=excluded.origin,status=excluded.status,
+                topic=excluded.topic,subtopic=excluded.subtopic,stage=excluded.stage,origin=excluded.origin,status=excluded.status,
                 detail=excluded.detail,content=excluded.content,digest=excluded.digest,
                 updated_at=excluded.updated_at,metadata=excluded.metadata""",
-                (source_id, str(title)[:250], url, kind if kind in KINDS else "搜集", topic, stage,
+                (source_id, str(title)[:250], url, kind if kind in KINDS else "搜集", topic, subtopic, stage,
                  origin, status, detail, content, digest, now(), json.dumps(metadata, ensure_ascii=False)))
             db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
             if status == "ready":
@@ -286,9 +291,10 @@ class KnowledgeStore:
                               VALUES (?,?,?,?,?,?,?,'pending',?)""",
                            (key, entry["title"][:250], entry["url"], kind, entry.get("topic", ""),
                             entry.get("stage", ""), origin, now()))
-                # Updating the stage does not change the version of the evidence.
-                db.execute("""UPDATE sources SET stage=?,title=?,topic=? WHERE id=? AND url=? AND origin=?""",
-                           (entry.get("stage", ""), entry["title"][:250], entry.get("topic", ""), key, entry["url"], origin))
+                # Closed sources also receive current tags, without downloading the evidence again.
+                db.execute("""UPDATE sources SET stage=?,title=?,topic=?,subtopic=? WHERE id=? AND url=? AND origin=?""",
+                           (entry.get("stage", ""), entry["title"][:250], entry.get("topic", ""),
+                            entry.get("subtopic", ""), key, entry["url"], origin))
         return old
 
     def record_submission_counts(self, source_id, url, tables):
@@ -313,7 +319,7 @@ class KnowledgeStore:
 
     def sources(self):
         with self.connect() as db:
-            rows = db.execute("""SELECT s.id,s.title,s.url,s.kind,s.topic,s.stage,s.origin,s.status,s.detail,
+            rows = db.execute("""SELECT s.id,s.title,s.url,s.kind,s.topic,s.subtopic,s.stage,s.origin,s.status,s.detail,
                 s.updated_at,json_remove(s.metadata,'$.presentation.nodes') metadata,s.digest,length(s.content) chars,a.saved_at,
                 t.status sync_status,t.detail sync_detail,t.checked_at,t.live_counts
                 FROM sources s LEFT JOIN source_snapshots a ON a.source_id=s.id AND a.digest=s.digest

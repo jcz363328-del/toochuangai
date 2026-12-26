@@ -3,6 +3,7 @@ import { Alert, Button, Checkbox, Drawer, Empty, Form, Input, Modal, Popconfirm,
 import { Attachments } from '@ant-design/x';
 import { CloudSyncOutlined, FileTextOutlined, LinkOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
 import { api, config, errorText, safeHref, timeLabel, type Library, type Scope } from './api';
+import { matchesTopics, TopicFilters, TopicTags, type TopicSelection } from './Topics';
 
 export function ImportModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => Promise<unknown> }) {
   const [form] = Form.useForm();
@@ -81,10 +82,16 @@ export function KnowledgePanel({ open, onClose, library, loading, scope, setScop
   locked: boolean; reload: () => Promise<unknown>; onImport: () => void; onNotice: (text: string) => void;
 }) {
   const [search, setSearch] = useState('');
+  const [topics, setTopics] = useState<TopicSelection>({});
+  const topicControls = {
+    selection: topics,
+    onChange: (topic: string, subtopic: string) => setTopics({ topic, subtopic }),
+  };
   const [syncStarting, setSyncStarting] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const ready = library.sources.filter(source => source.status === 'ready').length;
-  const rows = library.sources.filter(source => (!scope.kind || source.kind === scope.kind) && `${source.title} ${source.topic}`.toLowerCase().includes(search.toLowerCase()));
+  const rows = library.sources.filter(source => (!scope.kind || source.kind === scope.kind) &&
+    matchesTopics(source, topics) && [source.title, source.topic, source.subtopic].join(' ').toLowerCase().includes(search.toLowerCase()));
   async function sync() {
     setSyncStarting(true);
     try { await api('/sync', { method: 'POST', body: '{}' }); await reload(); }
@@ -110,14 +117,16 @@ export function KnowledgePanel({ open, onClose, library, loading, scope, setScop
     <Input allowClear value={search} onChange={event => setSearch(event.target.value)} prefix={<SearchOutlined />} placeholder="搜索主题或资料名称" aria-label="搜索资料" />
     <Segmented block className="kind-filter" value={scope.kind} disabled={locked} onChange={value => setScope({ kind: String(value), source_ids: [] })}
       options={[{ label: '全部', value: '' }, { label: '问卷', value: '调研' }, { label: '深访', value: '深访' }, { label: '其他', value: '搜集' }]} />
+    <div className="library-topic-filters"><TopicFilters sources={library.sources} {...topicControls} /></div>
     <div className="scope-summary"><span>{scope.source_ids.length ? `已选择 ${scope.source_ids.length} 份资料` : '分析全部可用资料'}</span>{!!scope.source_ids.length && <Button type="link" size="small" disabled={locked} onClick={() => setScope({ ...scope, source_ids: [] })}>清除选择</Button>}</div>
     <Spin spinning={loading}><div className="source-list">
-      {!rows.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={search ? '没有匹配的资料' : '暂时没有研究资料'} />}
+      {!rows.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={search || topics.topic || topics.subtopic ? '没有匹配的资料' : '暂时没有研究资料'} />}
       {rows.map(source => <article className="source-card" key={source.id} data-source-id={source.id}>
         <Checkbox aria-label={`选择资料：${source.title}`} disabled={locked || source.status !== 'ready'} checked={scope.source_ids.includes(source.id)}
           onChange={event => setScope({ ...scope, source_ids: event.target.checked ? [...scope.source_ids, source.id] : scope.source_ids.filter(id => id !== source.id) })} />
         <div className="source-content">
           <a href={safeHref(source.local_url || source.url)} target="_blank" rel="noopener noreferrer" className="source-title">{source.title}</a>
+          <TopicTags source={source} {...topicControls} />
           <div className="source-meta"><Tag bordered={false}>{source.kind === '调研' ? '问卷' : source.kind}</Tag><span className={source.status === 'ready' ? 'saved-label' : 'pending-label'}>{source.status === 'ready' ? '已存档' : source.status === 'pending' ? '正文待同步' : '待补充 / 授权'}</span>{source.stage && <span>{source.stage}</span>}</div>
           {source.project_group && <Tag className="source-project-group" color={source.project_group === 'LKK' ? 'purple' : source.project_group === 'TK' ? 'blue' : 'default'}>{({ COMMON: '普通组', LKK: 'LKK', TK: 'TK', UNCLASSIFIED: '待分组 · 仅 LKK' } as Record<string, string>)[source.project_group]}</Tag>}
           {source.submissions && <div className="source-submissions">

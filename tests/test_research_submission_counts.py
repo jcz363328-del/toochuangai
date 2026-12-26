@@ -138,6 +138,24 @@ def seed(knowledge, key, stage):
                    origin="catalog:" + DEFAULT_CATALOG, content="旧内容", metadata=metadata(("问卷", 3)))
 
 
+def test_catalog_tags_follow_current_directory_even_for_closed_documents(knowledge):
+    reader = Mock()
+    item = dict(entry("study", "已完成"), topic="簇毛", subtopic="棕毛")
+    reader.catalog.return_value = [item]
+    reader.read.return_value = ("问卷已归档", metadata(("问卷", 7)))
+    sync_catalog(knowledge, reader, knowledge.start_job()[0])
+    snapshot = knowledge.snapshot("study")
+    assert snapshot
+    for topic, subtopic in [("簇毛", "棕毛"), ("用户画像", "私域用户"), ("用户画像", "")]:
+        item.update(topic=topic, subtopic=subtopic)
+        sync_catalog(knowledge, reader, knowledge.start_job()[0])
+        row = knowledge.sources()[0]
+        assert (row["topic"], row["subtopic"]) == (topic, subtopic)
+        assert row["submissions"]["count"] == 7
+        assert knowledge.snapshot("study") == snapshot
+    reader.read.assert_called_once()
+
+
 def test_counts_publish_before_content_and_skip_finished_but_update_permissions(knowledge):
     assert all(finished(s) for s in ("已结束", "已完成", " 结项 ", "已归档", "已关闭（终止）", "Completed"))
     assert not any(finished(s) for s in ("未完成", "已暂停", "进行中", "待结束", ""))

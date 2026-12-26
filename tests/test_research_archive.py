@@ -21,6 +21,7 @@ def test_previous_schema_is_upgraded_without_remote_reads(tmp_path):
     for _ in range(2):
         store = KnowledgeStore(path)
         assert store.snapshot("old")["content"] == content
+        assert store.sources()[0]["subtopic"] == ""
         assert store.export_archive()["snapshot_count"] == 1
 
 

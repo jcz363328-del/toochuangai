@@ -193,6 +193,25 @@ def test_manual_upload_and_duplicate_urls_follow_stricter_parent(knowledge):
     assert scoped(knowledge, 'COMMON').can_read('file')
 
 
+def test_manual_sources_use_visible_unambiguous_catalog_tags(knowledge):
+    url = 'https://a.feishu.cn/docx/Study'
+    knowledge.save(source_id='parent', origin='catalog:test', title='目录', url=url, content='内容',
+                   topic='簇毛', subtopic='棕毛')
+    knowledge.save(source_id='copy', title='副本', url=url + '?from=copy', content='正文')
+    knowledge.save(source_id='file', title='文件', url=url + 'File', topic='导入标题', content='正文',
+                   metadata={'related_source_id': 'parent'})
+    policy = ResearchAccess(knowledge)
+    policy.sync_groups([{'source_id': 'parent', 'project_group': 'LKK'}])
+    assert not scoped(knowledge, 'COMMON').sources()
+    assert {(s['topic'], s['subtopic']) for s in scoped(knowledge, 'LKK').sources()} == {('簇毛', '棕毛')}
+    assert knowledge.snapshot('file')['topic'] == '导入标题'
+    knowledge.save(source_id='second', origin='catalog:test', title='同链接', url=url, content='其他正文',
+                   topic='其他主题')
+    by_id = {s['id']: s for s in scoped(knowledge, 'LKK').sources()}
+    assert by_id['copy']['topic'] == by_id['copy']['subtopic'] == ''
+    assert by_id['file']['subtopic'] == '棕毛'
+
+
 def test_group_change_applies_to_old_versions_and_history(knowledge):
     policy = add_groups(knowledge)
     old = knowledge.snapshot('COMMON')

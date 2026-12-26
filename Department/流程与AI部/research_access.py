@@ -217,8 +217,17 @@ class ScopedResearchStore:
         return RANK[self.principal["group"]] >= RANK.get(group, 2)
 
     def sources(self):
-        return [dict(source, project_group=self.groups.get(source["id"], {}).get("group", "UNCLASSIFIED"))
-                for source in self.knowledge.sources() if self.can_read(source["id"])]
+        visible = [dict(source, project_group=self.groups.get(source["id"], {}).get("group", "UNCLASSIFIED"))
+                   for source in self.knowledge.sources() if self.can_read(source["id"])]
+        # Reuse the existing related-source / canonical URL mapping. Only inherit from
+        # an unambiguous, visible catalog row, leaving the imported evidence untouched.
+        catalog = {s["id"]: s for s in visible if s["origin"].startswith("catalog:")}
+        for source in visible:
+            parents = self.groups.get(source["id"], {}).get("inherited_from", [])
+            if len(parents) == 1 and parents[0] in catalog:
+                parent = catalog[parents[0]]
+                source.update(topic=parent["topic"], subtopic=parent["subtopic"])
+        return visible
 
     def snapshot(self, source_id, digest=None):
         return self.knowledge.snapshot(source_id, digest) if self.can_read(source_id) else None

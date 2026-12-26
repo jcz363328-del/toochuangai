@@ -168,7 +168,11 @@ export default function ResearchApp() {
     {config.canManage && importOpen && <ImportModal open={importOpen} onClose={() => setImportOpen(false)} onSaved={async () => { await workspace.loadLibrary(); void message.success('资料已加入研究库，可以开始分析。'); }} />}
     {config.canAdminAccess && accessOpen && <AccessConsole open={accessOpen} onClose={() => setAccessOpen(false)} onChanged={workspace.loadLibrary} />}</Suspense>
     <EvidenceDrawer sources={evidence} onClose={() => setEvidence(null)} />
-    {entry&&<Suspense fallback={<Spin fullscreen/>}><Workbench entry={entry} onClose={()=>setEntry(null)}/></Suspense>}
+    {entry && <Suspense fallback={<Spin fullscreen/>}>
+      <Workbench entry={entry} onClose={() => setEntry(null)}
+        sources={workspace.library.sources} libraryLoading={workspace.libraryLoading}
+        libraryError={workspace.libraryError} reloadLibrary={workspace.loadLibrary} />
+    </Suspense>}
     <Modal title="重命名会话" open={!!rename} onCancel={() => !renaming && setRename(null)} okText="保存名称" cancelText="取消" confirmLoading={renaming} okButtonProps={{ disabled: !name.trim() }}
       onOk={async () => { if (!rename || !name.trim()) return; setRenaming(true); try { await workspace.rename(rename.id, name.trim()); setRename(null); } catch (error) { setRenameError(errorText(error)); } finally { setRenaming(false); } }}>
       <label className="rename-label" htmlFor="conversation-name">会话名称</label><Input id="conversation-name" value={name} maxLength={80} onChange={event => setName(event.target.value)} disabled={renaming} />

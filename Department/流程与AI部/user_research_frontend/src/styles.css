@@ -160,6 +160,28 @@ button, input, textarea { font: inherit; }
 .library-actions button { flex: 1; }
 .library-status { color: #8f9aac; font-size: 11px; margin: 15px 0; line-height: 1.7; overflow-wrap: anywhere; }
 .kind-filter { margin: 16px 0 10px; }
+.library-topic-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.library-topic-filters select { min-width: 0; border: 1px solid #d5deed; border-radius: 8px; padding: 7px 8px; color: #374968; background: white; font: inherit; }
+.research-topics { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.source-content .research-topics { margin-top: 7px; }
+.research-topics button {
+  --tag-text: #2c57af;
+  --tag-bg: #edf3ff;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--tag-bg);
+  color: var(--tag-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.research-topics .research-subtopic { --tag-text: #176b61; --tag-bg: #e6f6f2; }
+.research-topics button:hover { box-shadow: inset 0 0 0 1px var(--tag-text); }
+.research-topics button[aria-pressed="true"] { color: white; background: var(--tag-text); }
 .scope-summary { font-size: 11px; color: #95a0b1; display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
 .scope-summary button { font-size: 11px; }
 .source-card { padding: 16px 0; border-bottom: 1px solid #edf0f5; display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: 12px; align-items: start; }

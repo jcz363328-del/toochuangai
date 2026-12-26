@@ -17,6 +17,7 @@ export function useWorkspace() {
   }
   const [library, setLibrary] = useState<Library>({ sources: [] });
   const [libraryLoading, setLibraryLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [historyMore, setHistoryMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -48,8 +49,10 @@ export function useWorkspace() {
     const version = ++librarySequence.current;
     try {
       const result = await api<Library>('/library?compact=1');
-      if (version === librarySequence.current) { setLibrary(result); return result; }
-    } catch (error) { if (version === librarySequence.current) setNotice(errorText(error)); }
+      if (version === librarySequence.current) { setLibrary(result); setLibraryError(false); return result; }
+    } catch (error) {
+      if (version === librarySequence.current) { setLibraryError(true); setNotice(errorText(error)); }
+    }
     finally { if (version === librarySequence.current) setLibraryLoading(false); }
   }, []);
   const loadHistory = useCallback(async (more = false) => {
@@ -207,7 +210,7 @@ export function useWorkspace() {
     if (activeRef.current === id) newConversation();
     await loadHistory();
   }
-  return { library, libraryLoading, loadLibrary, conversations, historyMore, historyLoading, loadHistory, query, setQuery,
+  return { library, libraryLoading, libraryError, loadLibrary, conversations, historyMore, historyLoading, loadHistory, query, setQuery,
     activeId, title, turns, turnsMore, scope, setScope, question, setQuestion, busy, opening, locked: busy || opening,
     model, chooseModel, modelUnavailable, running, notice, setNotice, scrollRef, newConversation, openConversation, send, older, rename, remove };
 }

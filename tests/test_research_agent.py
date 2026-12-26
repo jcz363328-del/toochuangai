@@ -159,9 +159,11 @@ def test_catalog_does_not_ingest_link_caption_credentials():
     reader = FeishuResearchReader(lambda: "test")
     reader.resolve = Mock(return_value=("bitable", "app1", "研究目录"))
     reader.pages = Mock(side_effect=[[{"table_id": "t1"}], [{"field_name": "项目组"}], [{"record_id": "r1", "fields": {
+        "主主题": " 单店铺需求 ", "子主题": "嫁接师/化妆师",
         "用研主题": "访谈", "用研类型": "深访", "问卷链接": {"link": "https://a.feishu.cn/docx/test", "text": "密码 never-ingest-this"}}}]])
     entries = reader.catalog()
     assert "never-ingest-this" not in json.dumps(entries)
+    assert (entries[0]["topic"], entries[0]["subtopic"]) == ("单店铺需求", "嫁接师/化妆师")
 
 
 def test_reward_tables_are_not_research_samples():

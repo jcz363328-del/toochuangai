@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, App, Button, Drawer, Empty, Image, Input, Modal, Progress, Grid, Spin, Table, Tag } from 'antd';
 import {
   AppstoreOutlined,
   ArrowLeftOutlined,
   ArrowRightOutlined,
   CloseOutlined,
+  FilterOutlined,
   FormOutlined,
   MenuFoldOutlined,
   MenuOutlined,
@@ -19,7 +20,9 @@ import {
 import { AvatarMark, clearDirectoryPages, numberLabel, StageLabel, stageTone, useDirectory, UserDirectory } from './UserDirectory';
 import { UserImport } from './UserImport';
 import { AssignTag, CreateTag } from './DirectorySettings';
-import { api, errorText, timeLabel, safeHref } from './api';
+import { api, errorText, timeLabel, safeHref, type Source } from './api';
+import { matchesTopics, missingTopic, TopicFilters, TopicTags } from './Topics';
+import { BoardCharts } from './BoardCharts';
 import './workbench.css';
 
 type Dict = Record<string, string>;
@@ -46,6 +49,8 @@ type Project = {
   notice_status: string;
   overlaps?: string[];
 };
+type LibraryStudy = Pick<Project, 'id' | 'title' | 'kind' | 'status' | 'alerts'> & { source: Source };
+type ResearchItem = Project | LibraryStudy;
 type Field = {
   code: string;
   label: string;
@@ -89,7 +94,69 @@ type Pending = { id: string; match_status: string; answers: Dict; user_id: strin
 type Preview = { total: number; counts: Record<string, number>; digest: string; issues: number[]; saved: boolean };
 type Entry = { page: string; question?: string; id?: string };
 type Run = (fn: () => Promise<void>) => Promise<void>;
-const stages: Dict = { queued: '排队中', active: '进行中', done: '已完成' };
+const stages: Dict = { queued: '排队中', active: '进行中', done: '已完成', paused: '已暂停', unknown: '状态待确认' };
+const stageTones: Dict = { queued: 'amber', active: 'blue', done: 'green', paused: 'purple', unknown: 'slate' };
+
+function sourceStage(stage: string) {
+  // A saved copy can still be collecting responses. Match terminal catalog labels including suffixes.
+  const label = stage.trim().split(/[（(\s]/)[0].toLowerCase();
+  if (/^(已?(完成|结束|结项|关闭|终止|归档)|done|closed|completed|finished)$/.test(label)) return 'done';
+  if (['进行中', '收集中', 'active'].includes(label)) return 'active';
+  if (['排队中', '待开始', 'queued'].includes(label)) return 'queued';
+  if (['已暂停', '暂停', 'paused'].includes(label)) return 'paused';
+  return 'unknown';
+}
+
+function libraryStudies(sources: Source[]): LibraryStudy[] {
+  return sources
+    .filter((s) => s.status === 'ready' && (s.kind === '调研' || s.kind === '深访'))
+    .map((source) => ({
+      id: 'source:' + source.id,
+      title: source.title,
+      kind: source.kind === '调研' ? '问卷' : '深访',
+      status: sourceStage(source.stage),
+      alerts: source.submissions?.stale ? ['提交数待更新'] : [],
+      source,
+    }));
+}
+
+const dateFormatter = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' });
+function itemDate(item: ResearchItem) {
+  return dateFormatter.format(new Date('source' in item ? item.source.updated_at : item.created_at));
+}
+
+function matches(item: ResearchItem, filters: Dict) {
+  if (filters.kind && item.kind !== filters.kind) return false;
+  if (filters.status && item.status !== filters.status) return false;
+  if (filters.alert && !item.alerts.length) return false;
+  if (filters.department && ('source' in item || item.department !== filters.department)) return false;
+  if ((filters.topic || filters.subtopic) && (!('source' in item) || !matchesTopics(item.source, filters))) return false;
+  if (filters.from && itemDate(item) < filters.from) return false;
+  if (filters.to && itemDate(item) > filters.to) return false;
+  if (!filters.q) return true;
+  const fields = 'source' in item ? [item.source.topic, item.source.subtopic] : [item.details, item.conclusion, item.audience];
+  return [item.title, item.id, ...fields].join(' ').toLowerCase().includes(filters.q.trim().toLowerCase());
+}
+
+function filterLabel(key: string, value: string) {
+  if (key === 'status') return stages[value];
+  if (key === 'alert') return '仅异常';
+  if (key === 'from') return '从 ' + value;
+  if (key === 'to') return '至 ' + value;
+  if (key === 'topic' || key === 'subtopic') {
+    const name = key === 'topic' ? '主主题' : '子主题';
+    return value === missingTopic ? '未填' + name : name + ' · ' + value;
+  }
+  return value;
+}
+
+function submissionLabel(source: Source) {
+  const stats = source.submissions;
+  if (source.kind === '深访') return '访谈原文';
+  if (stats?.count != null) return '已提交 ' + numberLabel(stats.count) + ' 条';
+  return stats?.tables.length ? stats.tables.length + ' 张结果表' : '提交数待补充';
+}
+
 const events: Dict = {
   start: '接单',
   manual: '手动更新',
@@ -135,12 +202,42 @@ function Meter({ p }: { p: Project }) {
     </div>
   );
 }
+function ReportHeader({ item }: { item: ResearchItem }) {
+  const status = item.status === 'unknown' && 'source' in item ? item.source.stage : '';
+  return (
+    <small className="wb-report-head">
+      <span>{'source' in item ? '资料库' : item.department} · {item.kind}</span>
+      <span className={'wb-stage tone-' + stageTones[item.status]}>
+        <i className="wb-dot" />
+        {status || stages[item.status]}
+      </span>
+    </small>
+  );
+}
+
+function LibraryReport({ item, children }: { item: LibraryStudy; children: ReactNode }) {
+  const { source } = item;
+  return (
+    <article className="wb-report wb-source" data-stage={item.status}>
+      <ReportHeader item={item} />
+      <a href={safeHref(source.local_url || source.url)} target="_blank" rel="noopener noreferrer">
+        <strong>{item.title}</strong>
+      </a>
+      {children}
+      <small className="wb-row">
+        <span title={source.submissions?.note}>{submissionLabel(source)}</span>
+        {item.alerts.map((x) => <Tag key={x} color="warning">{x}</Tag>)}
+        <span className="wb-source-date">更新于 {itemDate(item)}</span>
+        <ArrowRightOutlined />
+      </small>
+    </article>
+  );
+}
+
 function Report({ p, open }: { p: Project; open: (id: string) => void }) {
   return (
-    <button className="wb-report" onClick={() => open(p.id)}>
-      <small>
-        {p.department} · {p.kind}
-      </small>
+    <button className="wb-report" data-stage={p.status} onClick={() => open(p.id)}>
+      <ReportHeader item={p} />
       <strong>{p.title}</strong>
       <Meter p={p} />
       {p.conclusion && <p>{p.conclusion}</p>}
@@ -157,7 +254,16 @@ function Report({ p, open }: { p: Project; open: (id: string) => void }) {
   );
 }
 
-export default function Workbench({ entry, onClose }: { entry: Entry; onClose: () => void }) {
+type WorkbenchProps = {
+  entry: Entry;
+  onClose: () => void;
+  sources: Source[];
+  libraryLoading: boolean;
+  libraryError: boolean;
+  reloadLibrary: () => Promise<unknown>;
+};
+
+export default function Workbench({ entry, onClose, sources, libraryLoading, libraryError, reloadLibrary }: WorkbenchProps) {
   const { message } = App.useApp();
   const [data, setData] = useState<Overview>();
   const [page, setPage] = useState(entry.page);
@@ -168,16 +274,30 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
   const [revision, bump] = useState(0);
   const [upload, setUpload] = useState<string>();
   const [filters, setFilters] = useState<Dict>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const mobile = Grid.useBreakpoint().md === false;
   const [folded, setFolded] = useState(false);
   const [menu, setMenu] = useState(false);
   const [uid, setUid] = useState('');
   const content = useRef<HTMLDivElement>(null);
+  const filterBar = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLElement>(null);
   const peopleActive = page === '用户管理';
+  const boardActive = page === '调研看板';
+  const researchActive = boardActive || page === '调研台账';
   const directory = useDirectory(peopleActive && !!data, revision, data?.directory_scope, data?.tags);
+  useEffect(() => {
+    if (researchActive && !libraryLoading) void reloadLibrary();
+  }, [researchActive, libraryLoading, reloadLibrary]);
   useEffect(() => {
     content.current?.scrollTo(0, 0);
   }, [page]);
+  useLayoutEffect(() => {
+    // When filtering from deep in the grid, bring the first match back below the sticky controls.
+    if (!board.current || !filterBar.current) return;
+    const gap = board.current.getBoundingClientRect().top - filterBar.current.getBoundingClientRect().bottom;
+    if (gap < 0) content.current?.scrollBy(0, gap - 12);
+  }, [filters]);
   const refresh = useCallback(async () => {
     try {
       setData(await read<Overview>('overview'));
@@ -235,6 +355,7 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
         } else {
           setData(latest);
           setOverviewError('');
+          if (researchActive) void reloadLibrary();
         }
       } catch (error) {
         if (!live) return;
@@ -250,23 +371,27 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
       clearInterval(t);
       window.removeEventListener('focus', check);
     };
-  }, [data, onClose]);
+  }, [data, onClose, researchActive, reloadLibrary]);
   const projects = data?.projects || [];
-  const filtered = projects.filter((p) =>
-    Object.entries(filters).every(
-      ([k, v]) =>
-        !v ||
-        (k === 'q'
-          ? [p.title, p.details, p.conclusion, p.audience, p.id].join(' ').toLowerCase().includes(v.toLowerCase())
-          : k === 'from' || k === 'to'
-            ? k === 'from'
-              ? p.created_at.slice(0, 10) >= v
-              : p.created_at.slice(0, 10) <= v
-            : k === 'alert'
-              ? p.alerts.length > 0
-              : p[k as 'kind' | 'status' | 'department'] === v),
-    ),
+  const libraryItems = libraryError ? [] : libraryStudies(sources);
+  const studies: ResearchItem[] = [...projects, ...libraryItems];
+  const filtered = studies.filter((item) => matches(item, filters));
+  const summaryItems = boardActive ? studies : filtered;
+  const attentionCount = summaryItems.filter((p) => p.alerts.length).length;
+  const activeFilters = Object.entries(filters).filter(([key, value]) => key !== 'q' && value);
+  const isFiltered = activeFilters.length > 0 || !!filters.q?.trim();
+  const stageOptions = Object.entries(stages).filter(
+    ([key]) => !['paused', 'unknown'].includes(key) || filters.status === key || studies.some((p) => p.status === key),
   );
+  const dateLabel = !libraryItems.length ? '提报日期' : projects.length ? '提报 / 资料更新日期' : '资料更新日期';
+  const topicControls = {
+    selection: filters,
+    onChange: (topic: string, subtopic: string) => setFilters((prev) => ({ ...prev, topic, subtopic })),
+  };
+  const showTopics = !!(libraryItems.length || filters.topic || filters.subtopic);
+  // Each chart keeps its own alternatives available while following the other filters.
+  const stageItems = boardActive ? studies.filter((item) => matches(item, { ...filters, status: '' })) : [];
+  const topicItems = boardActive ? libraryItems.filter((item) => matches(item, { ...filters, topic: '', subtopic: '' })) : [];
   const update = (k: string, v: string) => setFilters((x) => ({ ...x, [k]: v }));
   const [draft, setDraft] = useState(entry.question || '');
   const modules = [
@@ -288,14 +413,14 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
         })),
       ]
     : [
-        { name: '全部调研', key: '', count: projects.length, tone: 'slate' },
-        ...Object.entries(stages).map(([key, name], i) => ({
+        { name: '全部调研', key: '', count: studies.length, tone: 'slate' },
+        ...stageOptions.map(([key, name]) => ({
           name,
           key,
-          count: projects.filter((p) => p.status === key).length,
-          tone: ['amber', 'blue', 'green'][i],
+          count: studies.filter((p) => p.status === key).length,
+          tone: stageTones[key],
         })),
-        { name: '异常预警', key: 'alert', count: projects.filter((p) => p.alerts.length).length, tone: 'red' },
+        { name: '异常预警', key: 'alert', count: studies.filter((p) => p.alerts.length).length, tone: 'red' },
       ];
   const currentStatus = peopleActive ? phase || '' : filters.alert ? 'alert' : filters.status || '';
   const scopeLabel = data && (
@@ -347,10 +472,16 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
                 key={key}
                 className={'tone-' + tone}
                 title={name}
-                aria-pressed={(peopleActive || page === '调研台账' || page === '调研看板') && currentStatus === key}
+                aria-pressed={(peopleActive || researchActive) && currentStatus === key}
                 onClick={() => {
                   if (peopleActive) directory.filter('BT', key || undefined);
-                  else {
+                  else if (boardActive) {
+                    setFilters((prev) => key ? {
+                      ...prev,
+                      status: key === 'alert' ? '' : key,
+                      alert: key === 'alert' ? '1' : '',
+                    } : {});
+                  } else {
                     setFilters(key === 'alert' ? { alert: '1' } : { status: key });
                     setPage('调研台账');
                   }
@@ -417,7 +548,10 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
                 icon={<ReloadOutlined />}
                 type="text"
                 disabled={busy}
-                onClick={() => void run(refresh)}
+                onClick={() => {
+                  void run(refresh);
+                  void reloadLibrary();
+                }}
               >
                 {!mobile && '刷新'}
               </Button>
@@ -431,16 +565,21 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
             </div>
           </div>
           <div className="wb-scroll" ref={content}>
-            <div className="wb wb-content">
+            <div className={'wb wb-content' + (boardActive ? ' wb-board-page' : '')}>
               {(overviewError || err) && <Alert type="error" title={overviewError || err} showIcon />}
-              <Spin spinning={busy}>
-                {data && (page === '调研看板' || page === '调研台账') && (
+              {researchActive && libraryError && (
+                <Alert type="warning" title="研究资料加载失败，当前仅显示工作台项目。请点击刷新重试。" showIcon />
+              )}
+              <Spin spinning={busy || (researchActive && libraryLoading)}>
+                {data && researchActive && !libraryLoading && (
                   <>
                     <div className="wb-row wb-title">
                       <div>
                         <h2>{page}</h2>
                         <small>
-                          共 {filtered.length} 个项目 · {filtered.filter((p) => p.alerts.length).length} 个需要关注
+                          共 {summaryItems.length} 项调研 · 问卷 {summaryItems.filter((p) => p.kind === '问卷').length} · 深访{' '}
+                          {summaryItems.filter((p) => p.kind === '深访').length}
+                          {attentionCount > 0 && <span> · {attentionCount} 项需要关注</span>}
                         </small>
                       </div>
                       <Button
@@ -454,19 +593,38 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
                         提报调研
                       </Button>
                     </div>
-                    <div className="wb-filters">
+                    {boardActive && (
+                      <BoardCharts
+                        stages={stageOptions.map(([key, name]) => ({
+                          key, name, tone: stageTones[key], count: stageItems.filter((p) => p.status === key).length,
+                        }))}
+                        sources={topicItems.map((p) => p.source)}
+                        filters={filters}
+                        onStatus={(key) => update('status', key)}
+                        onTopics={topicControls.onChange}
+                      />
+                    )}
+                    <div ref={filterBar} className={'wb-filters' + (boardActive && mobile && !filtersOpen ? ' is-compact' : '')}>
                       <Input.Search
                         allowClear
                         placeholder="搜索主题、需求或结论"
-                        value={filters.q}
+                        value={filters.q || ''}
                         onChange={(e) => update('q', e.target.value)}
                       />
+                      {boardActive && mobile && (
+                        <Button className="wb-filter-toggle" icon={<FilterOutlined />} aria-expanded={filtersOpen}
+                          aria-label={filtersOpen ? '收起筛选' : '展开筛选'}
+                          onClick={() => setFiltersOpen(!filtersOpen)}>
+                          {filtersOpen ? '收起' : '筛选'}{activeFilters.length ? ' · ' + activeFilters.length : ''}
+                        </Button>
+                      )}
+                      {showTopics && <TopicFilters sources={libraryItems.map((p) => p.source)} {...topicControls} />}
                       {(
                         [
                           ['kind', '全部形式', ['问卷', '深访']],
                           ['department', '全部部门', [...new Set(projects.map((p) => p.department))]],
                         ] as [string, string, string[]][]
-                      ).map(([k, label, opts]) => (
+                      ).map(([k, label, opts]) => (opts.length > 0 || filters[k]) && (
                         <select
                           key={k}
                           aria-label={label}
@@ -483,73 +641,98 @@ export default function Workbench({ entry, onClose }: { entry: Entry; onClose: (
                         onChange={(e) => update('status', e.target.value)}
                       >
                         <option value="">全部状态</option>
-                        {Object.entries(stages).map(([k, v]) => (
+                        {stageOptions.map(([k, v]) => (
                           <option value={k} key={k}>
                             {v}
                           </option>
                         ))}
                       </select>
-                      {['from', 'to'].map((k, i) => (
-                        <input
-                          key={k}
-                          aria-label={i ? '提报截至' : '提报起始'}
-                          type="date"
-                          value={filters[k] || ''}
-                          onChange={(e) => update(k, e.target.value)}
-                        />
-                      ))}
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={!!filters.alert}
-                          onChange={(e) => update('alert', e.target.checked ? '1' : '')}
-                        />{' '}
-                        仅异常
-                      </label>
-                      <Button type="text" onClick={() => setFilters({})}>
-                        清空
-                      </Button>
-                    </div>
-                    {page === '调研看板' ? (
-                      <div className="wb-board">
-                        {Object.entries(stages).map(([key, label], i) => {
-                          const items = filtered.filter((p) => p.status === key);
-                          return (
-                            <section key={key} className={'wb-lane lane-' + i}>
-                              <h3>
-                                {label}
-                                <Tag>{items.length}</Tag>
-                              </h3>
-                              {items.length ? (
-                                items.map((p) => <Report key={p.id} p={p} open={setPid} />)
-                              ) : (
-                                <div className="wb-blank">暂无{label}项目</div>
-                              )}
-                            </section>
-                          );
-                        })}
+                      <div className="wb-dates">
+                        {['from', 'to'].map((k, i) => (
+                          <input
+                            key={k}
+                            aria-label={dateLabel + (i ? '截至' : '起始')}
+                            title={dateLabel + (i ? '截至' : '起始')}
+                            type="date"
+                            value={filters[k] || ''}
+                            onChange={(e) => update(k, e.target.value)}
+                          />
+                        ))}
                       </div>
+                      <div className="wb-filter-actions">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={!!filters.alert}
+                            onChange={(e) => update('alert', e.target.checked ? '1' : '')}
+                          />{' '}
+                          仅异常
+                        </label>
+                        <Button type="text" onClick={() => setFilters({})}>
+                          清空
+                        </Button>
+                      </div>
+                    </div>
+                    {boardActive ? (
+                      <section ref={board} className="wb-board" aria-label="调研明细">
+                        <div className="wb-board-heading">
+                          <h3>调研明细 <small aria-live="polite">
+                            {isFiltered && <b>匹配 {filtered.length} 项 · </b>}共 {studies.length} 项
+                          </small></h3>
+                          {activeFilters.map(([key, value]) => {
+                            const label = filterLabel(key, value);
+                            return (
+                              <button key={key} type="button" aria-label={'取消筛选 ' + label}
+                                onClick={() => update(key, '')}>
+                                {label}<CloseOutlined />
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {filtered.length ? (
+                          <div className="wb-results">
+                            {filtered.map((p) => 'source' in p ? (
+                              <LibraryReport key={p.id} item={p}>
+                                <TopicTags source={p.source} {...topicControls} />
+                              </LibraryReport>
+                            ) : <Report key={p.id} p={p} open={setPid} />)}
+                          </div>
+                        ) : (
+                          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+                            description={studies.length ? '没有符合筛选条件的调研' : '暂无调研'}>
+                            {!!studies.length && <Button onClick={() => setFilters({})}>清空筛选</Button>}
+                          </Empty>
+                        )}
+                      </section>
                     ) : (
-                      <Table<Project>
+                      <Table<ResearchItem>
                         size="small"
                         rowKey="id"
                         dataSource={filtered}
-                        scroll={{ x: 815 }}
+                        scroll={{ x: showTopics && projects.length ? 990 : 815 }}
                         columns={[
                           {
-                            title: '需求名称',
-                            render: (_, p) => (
+                            title: '调研名称',
+                            render: (_, p) => 'source' in p ? (
+                              <a href={safeHref(p.source.local_url || p.source.url)} target="_blank" rel="noopener noreferrer">
+                                <Tag>资料库</Tag>{p.title}
+                              </a>
+                            ) : (
                               <Button type="link" onClick={() => setPid(p.id)}>
                                 {p.title}
                               </Button>
                             ),
                           },
-                          { title: '提报部门', dataIndex: 'department' },
+                          { title: '主题标签', hidden: !showTopics, width: 185, render: (_, p) =>
+                            'source' in p ? <TopicTags source={p.source} {...topicControls} /> : '—' },
+                          { title: '提报部门', hidden: !projects.length, render: (_, p) => 'source' in p ? '—' : p.department },
                           { title: '形式', dataIndex: 'kind' },
-                          { title: '状态', render: (_, p) => stages[p.status] },
-                          { title: '进度', render: (_, p) => <Meter p={p} /> },
-                          { title: '提报日期', render: (_, p) => p.created_at.slice(0, 10) },
-                          { title: '交付日', dataIndex: 'due_date' },
+                          { title: '状态', render: (_, p) => 'source' in p ? p.source.stage || '未标注' : stages[p.status] },
+                          { title: '进度', render: (_, p) => 'source' in p
+                            ? <span title={p.source.submissions?.note}>{submissionLabel(p.source)}{p.alerts.length ? '（待更新）' : ''}</span>
+                            : <Meter p={p} /> },
+                          { title: dateLabel, render: (_, p) => itemDate(p) },
+                          { title: '交付日', hidden: !projects.length, render: (_, p) => 'source' in p ? '—' : p.due_date },
                         ]}
                       />
                     )}
@@ -739,7 +922,6 @@ function RequestForm({
             {matched.library_error && <Alert type="warning" title="历史资料查重暂不可用，本次仅查项目台账" />}
             {matched.rows.map((p) => (
               <div key={p.id}>
-                <Tag>{stages[p.status]}</Tag>
                 {p.overlaps?.join(' · ')}
                 <Report p={p} open={open} />
               </div>
