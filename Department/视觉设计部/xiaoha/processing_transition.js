@@ -5,9 +5,9 @@
   if (w === w.top && !w.__xiaohaResume) {
     try {
       const launch = JSON.parse(w.sessionStorage.getItem('tc:workspace:launch'));
-      if (/^[a-f0-9]{32}$/.test(launch?.owner)) {
+      if (/^[a-f0-9]{32}$/.test(launch?.owner) && launch.tab === w.sessionStorage.getItem('tc:workspace:tab')) {
         const script = d.createElement('script');
-        script.src = '/static/js/workspace_resume.js?v=20261228';
+        script.src = '/static/js/workspace_resume.js?v=20261228-tabs';
         script.dataset.owner = launch.owner;
         script.referrerPolicy = 'no-referrer';
         d.head.appendChild(script);

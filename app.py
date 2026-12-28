@@ -16,7 +16,7 @@ import time
 from core.permissions.business_analysis_guard import require_business_analysis_access
 from core.service_processes import start_background_process, start_powershell_service
 from threading import Lock, Thread
-from flask import Flask, has_request_context, render_template, request, jsonify, session, redirect, url_for, flash, send_from_directory, send_file, g, stream_with_context, abort, make_response
+from flask import Flask, after_this_request, has_request_context, render_template, request, jsonify, session, redirect, url_for, flash, send_from_directory, send_file, g, stream_with_context, abort, make_response
 from openai import OpenAI
 from datetime import datetime, timedelta, date
 import os
@@ -405,7 +405,13 @@ def _is_feishu_request():
     return _portal_session_pages._is_feishu_request(request=request)
 
 
-@app.after_request
+@app.before_request
+def register_workspace_resume():
+    # Run before blueprint after_request hooks gzip the replenishment HTML.
+    if request.method == 'GET' and request.headers.get('Sec-Fetch-Dest', 'document') == 'document':
+        after_this_request(attach_workspace_resume)
+
+
 def attach_workspace_resume(response):
     return _portal_session_pages.attach_workspace_resume(
         response, request=request, session=session, identity=_permission_debug_session_state,

@@ -1,4 +1,5 @@
-"""Offline Feishu reopen tests. Run with python tests/dashboard_resume_browser.py."""
+"""Offline Feishu multi-tab tests. Run with python tests/dashboard_resume_browser.py."""
+import gzip
 import os
 import sys
 from pathlib import Path
@@ -13,7 +14,8 @@ import app as site
 
 
 ORIGIN = 'http://workspace.test'
-STATE = "'tc:workspace:v1:' + document.querySelector('script[data-owner]').dataset.owner"
+OWNER = "document.querySelector('script[data-owner]').dataset.owner"
+STATE = f"'tc:workspace:v2:' + {OWNER} + ':' + sessionStorage.getItem('tc:workspace:tab')"
 
 
 def run(browser):
@@ -41,18 +43,27 @@ def run(browser):
                 html = site.render_template('主站/dashboard.html', user_id=account, user_name='demo',
                                             accessible_functions=[], dashboard_allowed_functions=[], workspace_catalog=catalog)
             return intercept.fulfill(json={'success': True, 'html': html})
-        if path not in ('/', '/dashboard', '/tool30'):
+        if path not in ('/', '/dashboard', '/tool30', '/tool31'):
             return intercept.abort()
-        with site.app.test_request_context(path if path != '/tool30' else '/training_videos',
-                                           headers={'User-Agent': 'Lark/7.0'}):
+        tool = path.startswith('/tool')
+        # Reproduce the real replenishment blueprint's gzip hook on one tool.
+        route_path = {'/tool30': '/ai/daily-replenishment-operation', '/tool31': '/training_videos'}.get(path, path)
+        with site.app.test_request_context(route_path, headers={'User-Agent': 'Lark/7.0', 'Accept-Encoding': 'gzip'}):
             site.session.update(feishu_user_id=account, feishu_user_name='demo')
-            if path == '/tool30':
-                response = site.make_response('<html><head></head><body style="height:3000px">'
-                    '<main style="overflow:auto;height:300px"><div style="height:1500px">工具</div></main>'
-                    '<a href="/dashboard">返回首页</a></body></html>')
+            site.register_workspace_resume()
+            if tool:
+                response = site.make_response(
+                    '<html><head></head><body style="height:3000px">'
+                    '<main style="overflow:auto;height:300px"><div style="height:1500px;width:2400px">工具</div></main>'
+                    '<a href="/dashboard">返回首页</a>' + '<!-- inventory row -->' * 100 + '</body></html>')
             else:
                 response = site.dashboard()
-            body = site.app.process_response(response).get_data()
+            response = site.app.process_response(response)
+            body = response.get_data()
+            if path == '/tool30':
+                assert response.headers.get('Content-Encoding') == 'gzip'
+                body = gzip.decompress(body)
+                assert body.count(b'workspace_resume.js') == 1
         return intercept.fulfill(body=body, content_type='text/html; charset=utf-8')
 
     context.route('**/*', route)
@@ -71,11 +82,17 @@ def run(browser):
         page.wait_for_timeout(220)
         assert urlsplit(page.url).path in ('/', '/dashboard')
 
-    def open_app(page):
+    def open_app(page, number=30):
         page.get_by_role('button', name='总览', exact=True).click()
-        page.get_by_text('工具30', exact=True).click()
-        page.wait_for_url('**/tool30')
+        page.get_by_text(f'工具{number}', exact=True).click()
+        page.wait_for_url(f'**/tool{number}')
         page.locator('main').wait_for()
+
+    def return_to_tool(page, number, y, pane_y, pane_x=0):
+        page.goto(ORIGIN + '/dashboard')
+        page.wait_for_url(f'**/tool{number}')
+        page.wait_for_function(f"""scrollY==={y} && document.querySelector('main').scrollTop==={pane_y}
+                                && document.querySelector('main').scrollLeft==={pane_x}""")
 
     def change_saved_state(page, *, age_minutes=0, **changes):
         key = page.evaluate(STATE)
@@ -92,55 +109,91 @@ def run(browser):
     p.get_by_role('button', name='总览', exact=True).click()
     p.evaluate('scrollTo(0,520)')
     p.wait_for_timeout(300)
-    p.close()
-    p = enter()
+    p.reload()
     home(p, 'overview')
     p.wait_for_function('scrollY===520')
     open_app(p)
-    p.evaluate("document.querySelector('main').scrollTop=360; scrollTo(0,740)")
+    p.evaluate("document.querySelector('main').scrollTo(160,360); scrollTo(0,740)")
     p.wait_for_timeout(350)
+    first_key = p.evaluate(STATE)
+    p.evaluate(f"localStorage.setItem('tc:workspace:v1:' + {OWNER}, localStorage.getItem({STATE}))")
+
+    # Same account, same origin. Each new sidebar entry must land on a clean
+    # dashboard, including a window that inherited its opener's session storage.
+    second = enter()
+    home(second)
+    second_key = second.evaluate(STATE)
+    assert second_key != first_key
+    assert second.evaluate("scrollY") == 0
+    assert second.evaluate(f"localStorage.getItem('tc:workspace:v1:' + {OWNER})") is None
+    with p.expect_popup() as popup:
+        p.evaluate("window.open('/dashboard', '_blank'); void 0")
+    third = popup.value
+    third.set_default_timeout(5500)
+    home(third)
+    assert third.evaluate(STATE) not in (first_key, second_key)
+    third.close()
+
+    open_app(second)
+    second.evaluate("document.querySelector('main').scrollTo(480,820); scrollTo(0,280)")
+    second.wait_for_timeout(350)
+    second.evaluate("sessionStorage.clear(); history.scrollRestoration='manual'")
+    second.reload()
+    second.wait_for_function("scrollY===280 && document.querySelector('main').scrollLeft===480")
+    assert second.evaluate(STATE) == second_key
+    assert second.evaluate("JSON.parse(sessionStorage.getItem('tc:workspace:launch')).arrived")
+    return_to_tool(p, 30, 740, 360, 160)
+    return_to_tool(second, 30, 280, 820, 480)
+    second.go_back()
+    home(second, 'overview')
+    open_app(second, 31)
+    second.evaluate("document.querySelector('main').scrollTop=140; scrollTo(0,320)")
+    second.wait_for_timeout(350)
     change_saved_state(p, age_minutes=24 * 60 - 1)
-    p.close()
-    p = enter('/dashboard')
-    p.wait_for_url('**/tool30')
-    p.wait_for_function("scrollY===740 && document.querySelector('main').scrollTop===360")
+    return_to_tool(p, 30, 740, 360, 160)
     assert p.evaluate(f"Date.now() - JSON.parse(localStorage.getItem({STATE})).at < 60000")
+    return_to_tool(second, 31, 320, 140)
+    assert second.evaluate(STATE) == second_key
     p.go_back()
     home(p, 'overview')
+    # A recycled WebView may restore its history entry without sessionStorage.
+    p.evaluate('sessionStorage.clear()')
+    p.reload()
+    home(p, 'overview')
+    assert p.evaluate(STATE) == first_key
     open_app(p)
     p.get_by_text('返回首页').click()
     home(p, 'overview')
     open_app(p)
-    p.close()
     account = 'dev_second'
-    p = enter()
+    p.goto(ORIGIN)
     home(p)
-    p.close()
+    assert p.evaluate(STATE) != first_key
     account = 'dev_first'
     allowed = False
-    p = enter()
+    p.goto(ORIGIN)
     home(p, 'overview')
     allowed = True
-    p.close()
-    p = enter()
+    p.reload()
+    home(p, 'overview')
     open_app(p)
     change_saved_state(p, age_minutes=24 * 60)
-    p.close()
-    p = enter()
+    p.goto(ORIGIN)
     home(p)
+    return_to_tool(second, 31, 320, 140)
+    second.close()
     open_app(p)
-    p.close()
-    p = enter('/?home=1')
+    p.goto(ORIGIN + '/?home=1')
     home(p)
     change_saved_state(p, app={'id': 'https://untrusted.invalid', 'path': '/logout'})
-    p.close()
-    p = enter()
+    p.goto(ORIGIN)
     home(p)
     p.close()
+    home(enter())
     home(enter(disable_storage=True))
     assert not errors, errors
     context.close()
-    print('PASS: Feishu 24h resume, scroll, return, expiry, account, permissions, explicit home and storage failures')
+    print('PASS: independent Feishu tabs, popup, reload, 24h expiry, positions, return, accounts and permissions')
 
 
 if __name__ == '__main__':

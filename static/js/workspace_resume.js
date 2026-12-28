@@ -5,18 +5,70 @@
     if (window.top !== window) return;
     const owner = document.currentScript.dataset.owner;
     if (!/^[a-f0-9]{32}$/.test(owner)) return;
-    const key = 'tc:workspace:v1:' + owner;
-    const tabKey = 'tc:workspace:launch';
+    const navigation = performance.getEntriesByType('navigation')[0]?.type;
+    const historyId = history.state?.tcWorkspaceTab;
+    const dashboard = location.pathname === '/' || location.pathname === '/dashboard';
+    const launchKey = 'tc:workspace:launch';
+    const tabKey = 'tc:workspace:tab';
+    const prefix = 'tc:workspace:v2:' + owner + ':';
     const ttl = 24 * 60 * 60 * 1000;
     const xiaoha = '/visual_design_dept/image_tool';
     const offset = n => Number.isFinite(n) && n > 0 ? Math.min(n, 10000000) : 0;
     const featureKey = value => typeof value === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(value);
 
+    // A Feishu sidebar tab keeps its own session across page navigations. Only
+    // its opaque ID is mirrored in history, never put in links or shared URLs.
+    function tabId() {
+        const valid = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
+        let id;
+        try {
+            id = sessionStorage.getItem(tabKey);
+            // window.open can start with a copy of the opener's sessionStorage.
+            if (navigation === 'navigate' && window.opener && history.length === 1 && !historyId) {
+                id = null;
+                sessionStorage.removeItem(tabKey);
+                launch(null);
+            }
+            if (!valid(id)) {
+                if (!dashboard && !valid(historyId)) return null;
+                id = valid(historyId) ? historyId : Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                    n => n.toString(16).padStart(2, '0')).join('');
+                sessionStorage.setItem(tabKey, id);
+            }
+        } catch (_) { return null; }
+        try {
+            const state = history.state;
+            if (historyId !== id && (state === null || Object.getPrototypeOf(state) === Object.prototype)) {
+                history.replaceState({...state, tcWorkspaceTab: id}, '');
+            }
+        } catch (_) { /* Preserve navigation when the WebView restricts history. */ }
+        return id;
+    }
+    const tab = tabId();
+    if (!tab) return;
+    const key = prefix + tab;
+
+    function fresh(entry) {
+        const age = Date.now() - entry?.at;
+        return Number.isFinite(entry?.at) && age >= 0 && age < ttl;
+    }
+    function prune() {
+        try {
+            // The previous account-wide record cannot be assigned to a tab.
+            localStorage.removeItem('tc:workspace:v1:' + owner);
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+                const name = localStorage.key(i);
+                if (!name?.startsWith(prefix)) continue;
+                let saved;
+                try { saved = JSON.parse(localStorage.getItem(name)); } catch (_) {}
+                if (!fresh(saved)) localStorage.removeItem(name);
+            }
+        } catch (_) { /* A full or disabled store must not block the dashboard. */ }
+    }
     function read() {
         try {
             const entry = JSON.parse(localStorage.getItem(key));
-            const age = Date.now() - entry?.at;
-            if (Number.isFinite(entry?.at) && age >= 0 && age < ttl) return entry;
+            if (fresh(entry)) return entry;
             localStorage.removeItem(key);
         } catch (_) { /* Storage may be disabled by the embedded browser. */ }
         return null;
@@ -26,54 +78,64 @@
     }
     function launch(value) {
         try {
-            if (value === null) sessionStorage.removeItem(tabKey);
-            else if (value) sessionStorage.setItem(tabKey, JSON.stringify(value));
-            else return JSON.parse(sessionStorage.getItem(tabKey));
+            if (value === null) sessionStorage.removeItem(launchKey);
+            else if (value) sessionStorage.setItem(launchKey, JSON.stringify({...value, tab}));
+            else {
+                const saved = JSON.parse(sessionStorage.getItem(launchKey));
+                if (saved?.tab === tab) return saved;
+            }
         } catch (_) {}
     }
 
     // Wait for deferred tables and images, but never pull the user back after input.
-    function track(element, position, save) {
+    function track(element, position, save, horizontal = 0) {
         let pending = offset(position);
+        let left = offset(horizontal);
         let retry, timer;
         const deadline = performance.now() + 5000;
         function cancel() {
             clearTimeout(retry);
             pending = 0;
+            left = 0;
         }
         function restore() {
             const node = element();
             if (node && pending) node.scrollTop = pending;
-            if (pending && performance.now() < deadline && (!node || node.scrollTop + 1 < pending)) {
+            if (node && left) node.scrollLeft = left;
+            if ((pending || left) && performance.now() < deadline &&
+                (!node || node.scrollTop + 1 < pending || node.scrollLeft + 1 < left)) {
                 retry = setTimeout(restore, 120);
             } else cancel();
         }
         function flush() {
             clearTimeout(timer);
             timer = null;
-            save(pending || offset(element()?.scrollTop));
+            const node = element();
+            save(pending || offset(node?.scrollTop), left || offset(node?.scrollLeft));
         }
         for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
             window.addEventListener(event, cancel, {capture: true, passive: true, once: true});
         }
         document.addEventListener('scroll', event => {
             if ((event.target === document ? document.scrollingElement : event.target) !== element()) return;
-            if (!timer && !pending && !document.hidden) timer = setTimeout(flush, 180);
+            if (!timer && !pending && !left && !document.hidden) timer = setTimeout(flush, 180);
         }, true);
         document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
         window.addEventListener('pagehide', flush);
-        if (pending) requestAnimationFrame(restore);
+        if (pending || left) requestAnimationFrame(restore);
         return {cancel, flush};
     }
 
-    if (location.pathname !== '/' && location.pathname !== '/dashboard') {
+    if (!dashboard) {
         const entry = read();
         const page = entry?.app;
         const opened = launch();
-        if (!page || opened?.owner !== owner || opened.id !== page.id) return;
+        // A reloaded tool can retain its history entry after losing sessionStorage.
+        if (!page || (opened ? opened.owner !== owner || opened.id !== page.id : historyId !== tab)) return;
         const isXiaoha = page.path === xiaoha && /^\/lashforge\/?$/.test(location.pathname);
         if (!isXiaoha && page.path !== location.pathname.replace(/\/$/, '')) return;
         // A successful reopen counts as use even without another scroll.
+        launch({owner, id: page.id, arrived: true});
         write(entry);
         const element = () => isXiaoha ? document.querySelector('[data-testid="stMain"]') : document.scrollingElement;
         function save(y) {
@@ -106,15 +168,16 @@
             let path = Array.isArray(page.pane) ? page.pane.slice(0, 24) : [];
             const panel = () => path.length && path.reduce((node, i) =>
                 Number.isInteger(i) && i >= 0 ? node?.children[i] : null, document.body);
-            const nested = track(panel, page.paneY, y => {
+            const nested = track(panel, page.paneY, (y, x) => {
                 const latest = read();
                 if (!path.length || latest?.app?.id !== page.id) return;
-                write({...latest, app: {...latest.app, pane: path, paneY: y}});
-            });
+                write({...latest, app: {...latest.app, pane: path, paneY: y, paneX: x}});
+            }, page.paneX);
             document.addEventListener('scroll', event => {
                 let node = event.target;
                 if (!(node instanceof HTMLElement) || node === panel() || node.clientHeight < 120 ||
-                    node.scrollHeight <= node.clientHeight || node.closest('dialog, input, textarea, [contenteditable]')) return;
+                    (node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth) ||
+                    node.closest('dialog, input, textarea, [contenteditable]')) return;
                 const next = [];
                 while (node && node !== document.body && next.length < 24) {
                     const parent = node.parentElement;
@@ -132,18 +195,18 @@
     }
 
     window.workspaceResume = function ({groups, available, dialogFor, itemKey, sidebar, selection}) {
+        prune();
         const previous = read();
         const chatLink = document.querySelector('a.dashboard-ai-link');
         const chat = chatLink && {menu: '图创AI', href: chatLink.href};
         if (chat) chatLink.addEventListener('click', event => {
             if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) open(chat);
         });
-        const navigation = performance.getEntriesByType('navigation')[0]?.type;
         const explicit = location.hash || [...new URLSearchParams(location.search).keys()]
             .some(name => !['desktop', 'from', 'source'].includes(name));
         const returning = navigation === 'back_forward' || document.referrer.startsWith(location.origin + '/');
         const lastLaunch = launch();
-        const recentLaunch = lastLaunch?.owner === owner && Date.now() - lastLaunch.at < 15000;
+        const recentLaunch = lastLaunch?.owner === owner && !lastLaunch.arrived && Date.now() - lastLaunch.at < 15000;
         const group = !explicit && (groups.has(previous?.group) || previous?.group === 'recent')
             ? previous.group : 'favorites';
         let leaving = false;
