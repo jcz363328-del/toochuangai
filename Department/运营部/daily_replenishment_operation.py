@@ -1521,7 +1521,7 @@ def sellfox_quantity_version():
 def data():
     started = perf_counter()
     user_name = _current_user_name()
-    _, access = scoped_query_executor(user_name)
+    execute, access = scoped_query_executor(user_name)
     stores = set(access["read_stores"])
     authorized = perf_counter()
     snapshot, _ = _resolve_snapshot_for_user(user_name, access=access)
@@ -1553,6 +1553,7 @@ def data():
     payload = _scope_snapshot_payload(source, access, sheet_names=wanted, share_cells=True)
     if selected_sheet and selected_sheet not in payload["sheets"]:
         return jsonify(success=False, message="当前快照不包含此工作表"), 404
+    base.load_fba_today_arrivals(payload["sheets"], query_executor=execute)
     payload["available_sheets"] = [name for name in SNAPSHOT_SHEET_ORDER if name in source.get("sheets", {})]
     payload.update(success=True, stores=sorted(stores), snapshot=snapshot_meta)
     response = jsonify(payload)
@@ -2106,13 +2107,14 @@ def update_order_quantities():
 @require_permission(PERMISSION_NAME)
 def download():
     user_name = _current_user_name()
-    _, access = scoped_query_executor(user_name)
+    execute, access = scoped_query_executor(user_name)
     snapshot, _ = _resolve_snapshot_for_user(user_name, access=access)
     if snapshot is None:
         return jsonify({"success": False, "message": "今日快照尚未生成"}), 404
     from io import BytesIO
     from openpyxl import Workbook
     payload = _scope_snapshot_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
+    base.load_fba_today_arrivals(payload["sheets"], query_executor=execute)
     workbook = Workbook()
     workbook.remove(workbook.active)
     for name, sheet in (payload.get('sheets') or {}).items():

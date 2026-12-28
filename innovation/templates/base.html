@@ -115,7 +115,9 @@
             {% endcall %}
             {% call nav_group('points', '积分与激励', 'gift', current_endpoint in ('innovation.innovation_points', 'innovation.innovation_new_year') or (current_endpoint == 'innovation.innovation_manage' and selected_section == 'rewards')) %}
                 {{ nav_link(url_for('innovation.innovation_points'), '个人积分与兑换', 'wallet2', active=current_endpoint == 'innovation.innovation_points', tracking='个人积分') }}
+{% if can_view_new_year %}
                 {{ nav_link(url_for('innovation.innovation_new_year'), '新年兑换', 'gift-fill', active=current_endpoint == 'innovation.innovation_new_year', tracking='新年兑换') }}
+{% endif %}
 {% if can_manage_rewards %}
                 {{ nav_link(url_for('innovation.innovation_manage', section='rewards'), '奖品管理', 'gift', active=current_endpoint == 'innovation.innovation_manage' and selected_section == 'rewards', tracking='奖品管理') }}
 {% endif %}

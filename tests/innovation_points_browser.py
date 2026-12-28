@@ -33,6 +33,7 @@ for filename, remote in CDN.items():
 fixture = InnovationSidebarTests()
 fixture.setUp()
 fixture.app.jinja_env.globals['can_manage_rewards'] = True
+fixture.app.jinja_env.globals['can_view_new_year'] = True
 harness = RewardApiHarness(fixture.app)
 harness.db.executemany('INSERT INTO 创新_奖品表 VALUES (?, ?, ?, ?, ?, ?, ?)', [
     (1, '创意笔记本', '记录每一个好想法', 20, 5, '/test-reward-1.svg', '办公用品'),
@@ -743,8 +744,11 @@ with sync_playwright() as runtime:
     expect(page.locator('.new-year-empty')).to_be_visible()
     expect(page.locator('#popularRewardsList, #rewardCategories')).to_have_count(0)
     expect(page.locator('.new-year-ram')).to_have_css('animation-name', 'sheep-hop')
+    mascot = page.locator('.points-greeting .new-year-mascot')
+    expect(mascot).to_have_css('animation-name', 'mascot-hop')
     page.emulate_media(reduced_motion='reduce')
     expect(page.locator('.new-year-ram')).to_have_css('animation-name', 'none')
+    expect(mascot).to_have_css('animation-name', 'none')
     page.screenshot(path=str(OUT / 'new-year-empty.png'))
     expect(page.get_by_role('link', name='管理新年礼品')).to_be_visible()
     page.get_by_role('link', name='上传奖品', exact=True).click()
@@ -774,9 +778,11 @@ with sync_playwright() as runtime:
     expect(page.get_by_role('link', name='上传奖品', exact=True)).to_be_visible()
     expect(page.locator('.reward-card-category, .popular-reward')).to_have_count(0)
     poster = page.locator('.reward-zoom img').first
-    for width in (1880, 1366, 768, 390, 320):
+    for width in (1880, 1366, 768, 686, 390, 320):
         page.set_viewport_size({'width': width, 'height': 900})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+        mascot_box = mascot.locator('image').bounding_box()
+        assert mascot_box['x'] + mascot_box['width'] <= page.locator('.new-year-title').bounding_box()['x'], width
         box = poster.bounding_box()
         assert abs(box['height'] / box['width'] - 5 / 3) < .01, box
         assert box['width'] >= (330 if width >= 1366 else 140), box

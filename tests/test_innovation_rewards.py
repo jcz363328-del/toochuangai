@@ -36,6 +36,7 @@ class RewardApiHarness:
         self.writes = []
         namespace = {
             '_can_manage_rewards': lambda: True,
+            '_can_view_new_year': lambda: True,
             'app': self.app, 'request': request, 'jsonify': jsonify,
             'sf_db': self.query, 'write_reward': self.execute,
             'REWARD_CATEGORIES': REWARD_CATEGORIES, 'UNCATEGORIZED': UNCATEGORIZED, 'NEW_YEAR_REWARD': NEW_YEAR_REWARD,

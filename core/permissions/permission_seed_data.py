@@ -60,6 +60,28 @@ ADMIN_USERS = "周俊成；蔡晶；毕景春；陶晓飞；李昌翰；孙军�
 PARTIAL_ADMIN_USERS = "张莉；周俊成；蔡晶；毕景春；陶晓飞；李昌翰；孙军；李春；宋亚倩；王丰慧；陈梦昭"
 
 
+INNOVATION_REWARD_RULES = [
+    {
+        "gongneng": "innovation_new_year",
+        "mingcheng": "创新提案 · 新年兑换",
+        "yonghu": "",
+        "bumen": "all",
+        "fujigongneng": "innovation_proposals",
+        "miaoshu": "可查看新年兑换页面并使用积分兑换新年礼品。上传和维护奖品需要另行授予奖品管理权限。",
+        "beizhu": "图创AI",
+    },
+    {
+        "gongneng": "innovation_reward_manage",
+        "mingcheng": "创新提案 · 奖品管理",
+        "yonghu": "",
+        "bumen": "流程与AI部；人力资源与行政部",
+        "fujigongneng": "innovation_proposals",
+        "miaoshu": "可上传、编辑、上下架和删除普通商城及新年奖品。新年兑换页面的访问权限需单独设置。",
+        "beizhu": "图创AI",
+    },
+]
+
+
 EXTRA_PERMISSION_ROWS = [
     {
         "gongneng": "value_evaluation",
@@ -301,6 +323,7 @@ EXTRA_PERMISSION_ROWS = [
         "fujigongneng": "innovation_proposals",
         "miaoshu": "创新委员会评分权限。",
     },
+    *INNOVATION_REWARD_RULES,
     {
         "gongneng": "innovation_special_manage",
         "mingcheng": "创新专项管理",

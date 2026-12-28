@@ -4,6 +4,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
@@ -251,6 +252,73 @@ class DailyReplenishmentOperationTests(unittest.TestCase):
                 operation.save_operation_workbook({"main": dataset, "sheets": {}}, path)
                 operation._save_snapshot_quantity_changes(path, access, [{"index": 0, "quantity": 300}])
                 self.assertEqual(999, operation.load_snapshot(path)["sheets"][base.SHEET_NAME]["rows"][0][14])
+
+    def test_fba_generation_includes_daily_sku_arrivals_once(self):
+        queries = []
+
+        def execute(sql):
+            if "sheet_fba_shipping" in sql:
+                return [
+                    ["美国", "A", "美国", store, "ASIN", sku, 80, 20, 50, 150, 15, 10, 10, 30, 13, 1, None, "MSKU", 9, None]
+                    for store, sku in [(1, "SKU-A"), (2, "SKU-A"), (1, "SKU-B")]
+                ]
+            if "GongChangFaHuo" in sql:
+                queries.append(" ".join(sql.split()))
+                return [("SKU-A", 72)]
+            return []
+
+        settings = dict(as_of_date=date.today(), sales_start=date(2026, 1, 1), sales_end=date(2026, 1, 15), recent_days=15)
+        fba = base.generate_button_sheets(settings, query_executor=execute)["FBA发货"]
+        self.assertEqual(1, len(queries))
+        self.assertIn("SUM(ShuLiang) AS 今日到货量", queries[0])
+        self.assertIn("WHERE RiQi = CAST(GETDATE() AS DATE) GROUP BY SKU", queries[0])
+        self.assertEqual(["本地库存", "今日到货量", "15天销量"], fba["columns"][8:11])
+        self.assertEqual([72, 72, 0], [row[9] for row in fba["rows"]])
+        self.assertEqual([30, 13], fba["rows"][0][14:16])
+        self.assertTrue(all(len(row) == len(fba["columns"]) for row in fba["rows"]))
+        base.load_fba_today_arrivals({"FBA发货": fba}, query_executor=lambda sql: [("SKU-A", 93)])
+        self.assertEqual(1, fba["columns"].count("今日到货量"))
+        self.assertEqual([50, 93, 150], fba["rows"][0][8:11])
+
+    def test_fba_arrivals_refresh_old_snapshot_after_scoping_and_in_excel(self):
+        payload = {"sheets": {
+            base.SHEET_NAME: {"columns": ["SKU", "店铺"], "rows": [["A", 1]]},
+            "FBA发货": {"columns": ["国", "分类", "仓", "店", "SKU", "本地库存", "发货量"],
+                        "rows": [["美国", "A", "美", 1, "A", 10, 12], ["美国", "A", "美", 2, "B", 30, 40]]},
+        }}
+        with app_module.app.app_context():
+            path = operation.get_shared_snapshot_path()
+            operation.save_json_snapshot(path, payload)
+        access = {"read_stores": {"1"}, "write_stores": set(), "visible_skus": {"A"}, "can_write": False}
+        lookups = []
+
+        def execute(sql):
+            self.assertIn("GongChangFaHuo", sql)
+            lookups.append(sql)
+            return [("A", 50 + len(lookups)), ("B", 999)]
+
+        url = "/api/ai/daily-replenishment-operation"
+        with patch.object(app_module.permission_manager, "check_user_permission", return_value=(True, "test")), \
+                patch.object(operation, "scoped_query_executor", return_value=(execute, access)):
+            initial = self.client.get(url + "/data?view=initial").get_json()
+            self.assertEqual([], lookups)
+            response = self.client.get(url + "/data", query_string={"sheet": "FBA发货", "version": initial["snapshot"]["client_cache_key"]})
+            sheet = response.get_json()["sheets"]["FBA发货"]
+            self.assertEqual(["本地库存", "今日到货量", "发货量"], sheet["columns"][-3:])
+            self.assertEqual([["美国", "A", "美", 1, "A", 10, 51, 12]], sheet["rows"])
+            download = self.client.get(url + "/download")
+            workbook = load_workbook(BytesIO(download.data))
+            self.addCleanup(workbook.close)
+            ws = workbook["FBA发货"]
+            self.assertEqual(2, ws.max_row)
+            self.assertEqual("今日到货量", ws["G1"].value)
+            self.assertEqual(52, ws["G2"].value)
+            self.assertEqual(12, ws["H2"].value)
+            self.assertEqual("solid", ws["H2"].fill.patternType)
+            self.assertIsNone(ws["G2"].fill.patternType)
+        self.assertEqual(2, len(lookups))
+        self.assertEqual(payload["sheets"], operation.load_snapshot_cached(path)["sheets"])
+        self.assertEqual(payload["sheets"], operation.load_snapshot(path)["sheets"])
 
     def test_fba_quantity_persists_to_own_snapshot_and_recalculates_days(self):
         columns = ['国','店','SKU','ASIN','MSKU','FBA库存','FBA在途','日均销量','发货量','发货后FBA可售天数']

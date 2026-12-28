@@ -1947,9 +1947,9 @@ class FeishuPermissionManager:
             pending.extend(self._split_permission_values(parent_row.get("fujigongneng")))
         return ancestors
 
-    def check_user_permission(self, user_id, function_name):
+    def check_user_permission(self, user_id, function_name, *, include_local_superadmin=True):
         """按“部门优先、个人补充、子功能只向上点亮父级”检查权限。"""
-        if user_id and is_local_superadmin() and not self._get_debug_user_from_session().get('open_id'):
+        if include_local_superadmin and user_id and is_local_superadmin() and not self._get_debug_user_from_session().get('open_id'):
             return True, '本地开发最高权限'
         function_name = str(function_name or "").strip()
         records = self.get_permission_records()

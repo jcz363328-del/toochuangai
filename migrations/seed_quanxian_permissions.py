@@ -6,6 +6,7 @@ import pytds
 
 from department_permissions import PERMISSION_CONFIG
 from core.permissions.permission_seed_data import build_permission_seed_rows
+from migrations.seed_innovation_reward_permissions import insert_missing_rule
 from secret_settings import sql_server_config
 
 
@@ -32,6 +33,8 @@ IF COL_LENGTH(N'dbo.quanxian', N'MingCheng') IS NULL
     ALTER TABLE dbo.quanxian ADD MingCheng NVARCHAR(200) NULL;
 IF COL_LENGTH(N'dbo.quanxian', N'MiaoShu') IS NULL
     ALTER TABLE dbo.quanxian ADD MiaoShu NVARCHAR(1000) NULL;
+IF COL_LENGTH(N'dbo.quanxian', N'BeiZhu') IS NULL
+    ALTER TABLE dbo.quanxian ADD BeiZhu NVARCHAR(20) NULL;
 IF COL_LENGTH(N'dbo.quanxian', N'QiYong') IS NULL
     ALTER TABLE dbo.quanxian ADD QiYong BIT NOT NULL CONSTRAINT DF_QuanXian_QiYong DEFAULT(1);
 IF COL_LENGTH(N'dbo.quanxian', N'GengXinShiJian') IS NULL
@@ -149,6 +152,10 @@ def seed_permissions():
                     "bumen": str(departments or "").strip(),
                 }
         for row in rows:
+            if row.get("beizhu"):
+                # The portal owns scoped grants, including the disabled state.
+                insert_missing_rule(cursor, row)
+                continue
             existing = existing_rows.get(row["gongneng"], {})
             # 首次创建时写入盘点数据；后续重跑只更新层级和说明，
             # 不覆盖管理员已在数据库里调整的 YongHu/BuMen。

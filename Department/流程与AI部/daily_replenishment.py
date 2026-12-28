@@ -1257,6 +1257,36 @@ SELECT SKU,RiQi,XiaoLiang,ZhiQian3TianRiJun,BeiShu
     return styles
 
 
+def load_fba_today_arrivals(sheets: dict[str, dict[str, Any]], *, query_executor=sf_db) -> None:
+    """按 SKU 补充当日工厂到货，保留各店铺行及原有库存、发货量和可售天数。"""
+    sheet = sheets.get("FBA发货")
+    if not sheet or "SKU" not in sheet.get("columns", []):
+        return
+    columns = sheet["columns"]
+    sku_index = columns.index("SKU")
+    rows = sheet.get("rows") or []
+    sql = """/* daily_replenishment:fba_today_arrivals */
+SELECT SKU, SUM(ShuLiang) AS 今日到货量
+  FROM GongChangFaHuo
+ WHERE RiQi = CAST(GETDATE() AS DATE)
+ GROUP BY SKU"""
+    records = query_executor(sql) if rows else []
+    quantities = {str(sku).strip().casefold(): qty or 0 for sku, qty in (records or []) if sku}
+
+    # 旧快照没有这一列。按列名替换或插入，不能就地改动共享缓存中的行。
+    if "今日到货量" in columns:
+        index = columns.index("今日到货量")
+        tail = index + 1
+    else:
+        index = columns.index("本地库存") + 1 if "本地库存" in columns else len(columns)
+        tail = index
+        sheet["columns"] = [*columns[:index], "今日到货量", *columns[index:]]
+    sheet["rows"] = [
+        [*row[:index], quantities.get(str(row[sku_index] or "").strip().casefold(), 0), *row[tail:]]
+        for row in rows
+    ]
+
+
 def generate_button_sheets(
     settings: dict[str, Any],
     *,
@@ -1323,7 +1353,7 @@ SELECT b.Country,ISNULL(fc.FenLei,'D'),
                WHERE NULLIF(b.MSKU,'') IS NULL AND m.SKU=b.SKU AND m.ASIN=b.ASIN
                  AND m.Guo=b.Country AND m.MSKU NOT LIKE '%Amazon%') ms
  ORDER BY b.Dian,b.SKU,ISNULL(s.Qty,0) DESC""",
-            "按站点同步 FBA 库存、在途、销量、可售天数与发货量",
+            "按站点同步 FBA 库存、在途、销量、可售天数与发货量，按 SKU 汇总今日到货量",
         ),
         "每日库存": (
             ["SKU", "仓", "日期", "可售量", "可售+待调仓+调仓中"],
@@ -1378,6 +1408,7 @@ HAVING SUM(MaoLiRun)/(SUM(MaoLiLvFenMu)+0.0001)<={margin_threshold}
             "rows": [list(row[: len(columns)]) for row in rows if isinstance(row, (list, tuple))],
             "purpose": purpose,
         }
+    load_fba_today_arrivals(sheets, query_executor=query_executor)
     return sheets
 
 
@@ -1685,6 +1716,14 @@ def _style_worksheet(sheet, row_count: int, column_count: int) -> None:
         cell.border = Border(bottom=thin_gray)
 
     widths = [12, 8, 8, 18, 11, 11, 11, 13, 11, 9, 13, 14, 14, 10, 13, 16, 10, 42, 12, 10, 13]
+    quantity_index = 13
+    wrap_column = 18
+    if sheet.title == "FBA发货":
+        headers = [cell.value for cell in sheet[1]]
+        if "今日到货量" in headers:
+            widths.insert(headers.index("今日到货量"), 14)
+        quantity_index = headers.index("发货量") if "发货量" in headers else column_count
+        wrap_column = headers.index("MSKU") + 1 if "MSKU" in headers else None
     for index in range(1, column_count + 1):
         sheet.column_dimensions[get_column_letter(index)].width = widths[index - 1] if index <= len(widths) else 16
 
@@ -1692,14 +1731,14 @@ def _style_worksheet(sheet, row_count: int, column_count: int) -> None:
         for index, cell in enumerate(row, start=1):
             cell.font = body_font
             cell.alignment = Alignment(
-                horizontal="left" if index in (1, 4, 18) else "center",
+                horizontal="left" if index in (1, 4, wrap_column) else "center",
                 vertical="center",
-                wrap_text=index == 18,
+                wrap_text=index == wrap_column,
             )
             cell.border = Border(bottom=Side(style="hair", color="E5E7EB"))
-        if len(row) >= 14 and _as_number(row[13].value) not in (None, 0):
-            row[13].fill = PatternFill("solid", fgColor="FEF3C7")
-            row[13].font = Font(name="Microsoft YaHei", size=10, bold=True, color="92400E")
+        if len(row) > quantity_index and _as_number(row[quantity_index].value) not in (None, 0):
+            row[quantity_index].fill = PatternFill("solid", fgColor="FEF3C7")
+            row[quantity_index].font = Font(name="Microsoft YaHei", size=10, bold=True, color="92400E")
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
     sheet.page_setup.fitToWidth = 1
     sheet.page_setup.fitToHeight = 0

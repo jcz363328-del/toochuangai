@@ -63,7 +63,7 @@ class InnovationSidebarTests(unittest.TestCase):
 
     def test_new_year_has_its_own_navigation_and_no_regular_catalog_sections(self):
         with self.app.test_request_context('/innovation/new-year'):
-            rendered = render_template('new_year_rewards.html', feishu_user_name='测试人员')
+            rendered = render_template('new_year_rewards.html', feishu_user_name='测试人员', can_view_new_year=True)
         self.assertRegex(rendered, r'href="/innovation/new-year"[^>]+aria-current="page"')
         self.assertEqual(rendered.count('aria-current="page"'), 1)
         self.assertIn('data-storefront="new-year"', rendered)

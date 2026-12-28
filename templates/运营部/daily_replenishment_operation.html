@@ -921,6 +921,7 @@ const CONF = {
 
     /* ------------------------------------------------------------- 列与渲染 */
     const FIELD_HELP = {
+        "今日到货量":"按数据库当天的工厂发货记录汇总，同一 SKU 在各店铺、站点显示相同数量（件）。不计入发货后 FBA 可售天数。",
         "运营":"该商品所属店铺的运营负责人。", "店铺":"商品对应的店铺编号。", "分类":"商品在当前店铺中的分类。", "SKU":"商品唯一编码，蓝色表示海运商品，黑色粗体表示新品。",
         "状态":"显示所有命中的商品标签，每排最多三个，超过后换行。筛选支持多选；选择状态但未勾选清货时，排除所有清货 SKU，重置后不限状态。", "近15天销量走势":"快照截止日前15天的逐日销量；红色表示上涨，绿色表示下降或持平。悬停可查看每日销量，各商品独立刻度。",
         "总库存":"快照记录的商品总库存数量。", "FBA可售量":"FBA仓库中当前可供销售的数量。", "待到货":"已安排但尚未到货的数量。", "日均销量":"销量统计区间内平均每天的销售数量。", "K值":"用于补货判断的销量变化指标，正值表示增长，负值表示下降。",
@@ -933,7 +934,7 @@ const CONF = {
 
     const PX = {
         "运营": 88, "店铺": 60, "分类": 60, "SKU": 144,
-        "总库存": 76, "FBA可售量": 88, "待到货": 76,
+        "总库存": 76, "FBA可售量": 88, "待到货": 76, "今日到货量": 108,
         "10.13-10.27销量": 96, "销量": 74, "日均销量": 74, "K值": 54,
         "可售量对应的可售天数": 108, "不含待到货量的可售天数": 116, "含待到货量的可售天数": 116,
         "订货量": 88, "订货后可售天数": 106, "到FBA仓日期": 118,
@@ -2143,7 +2144,13 @@ const CONF = {
             const raw = localStorage.getItem(key);
             const entry = raw ? JSON.parse(raw) : null;
             if (entry?.day === cacheDay() && entry.data?.snapshot?.client_cache_key === key &&
-                Array.isArray(entry.data.sheets?.[MAIN_SHEET]?.rows)) return entry.data;
+                Array.isArray(entry.data.sheets?.[MAIN_SHEET]?.rows)) {
+                // 工厂到货会在日内更新，重新打开页面后首次进入 FBA 发货时再读取。
+                const data = entry.data;
+                data.available_sheets ??= Object.keys(data.sheets);
+                delete data.sheets["FBA发货"];
+                return data;
+            }
             localStorage.removeItem(key);
         } catch (_) { /* A damaged or inaccessible entry is a cache miss. */ }
         return null;
@@ -2165,7 +2172,7 @@ const CONF = {
     let snapshotEpoch = 0, sheetNavigation = 0;
     const sheetRequests = new Map();
     async function ensureSheet(name) {
-        if (state.sheets[name]) return;
+        if (state.sheets[name] && (name !== "FBA发货" || state.sheets[name].columns.includes("今日到货量"))) return;
         if (!state.availableSheets.includes(name)) throw new Error("当前快照不包含此工作表");
         if (sheetRequests.has(name)) return sheetRequests.get(name);
         const epoch = snapshotEpoch;

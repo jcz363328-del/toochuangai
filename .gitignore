@@ -65,6 +65,7 @@ outputs/architecture-template/
 !static/branding/xiaoha.png
 !static/branding/replenishment-ship.png
 !innovation/static/images/rank-icons/*.png
+!innovation/static/images/new-year-mascot.png
 !innovation/static/images/ranked-emblems/Emblem_*.png
 *.jpg
 *.jpeg

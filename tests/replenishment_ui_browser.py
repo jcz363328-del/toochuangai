@@ -154,6 +154,37 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         expect(page.locator('#grid tr[data-index]').first).to_contain_text('NEW-SKU')
         self.assertEqual([], self.errors)
 
+    def test_amazon_fba_arrivals_in_table_detail_and_csv(self):
+        data = fixture()
+        data['snapshot'].update(client_cache_prefix='fba:test:', client_cache_key='fba:test:1')
+        data['sheets']['FBA发货'] = {
+            'columns': ['国', '分类', '仓', '店', 'ASIN', 'SKU', 'FBA库存', 'FBA在途', '本地库存', '今日到货量',
+                        '15天销量', '有库存的天数', '日均销量', 'FBA可售天数', '发货量', '发货后FBA可售天数'],
+            'rows': [['美国', 'A', '美国', '1', 'ASIN-A', 'SKU-A', 80, 20, 50, 72, 150, 15, 10, 10, 30, 13],
+                     ['美国', 'A', '美国', '1', 'ASIN-B', 'SKU-B', 20, 10, 15, 0, 30, 15, 2, 15, 0, 15]],
+        }
+        self.open_page('amazon', data_override=data)
+        page = self.page
+        tab = page.locator('[data-name="FBA发货"]')
+        tab.click()
+        expect(page.locator('#grid th[data-col="9"] .th-name')).to_have_text('今日到货量')
+        self.assertIn('同一 SKU', page.get_by_role('button', name='今日到货量说明').get_attribute('title'))
+        arrivals = page.locator('#grid tbody td[data-col="9"]')
+        expect(arrivals).to_have_text(['72', '0'])
+        expect(arrivals.locator('input')).to_have_count(0)
+        expect(page.locator('[data-fba-qty="0"]')).to_have_value('30')
+        with page.expect_download() as download:
+            page.locator('#exportBtn').click()
+        lines = download.value.path().read_text(encoding='utf-8-sig').splitlines()
+        self.assertEqual('72', dict(zip(lines[0].split(','), lines[1].split(',')))['今日到货量'])
+        page.locator('#grid .sku-code').first.click()
+        expect(page.locator('.fba-field').filter(has_text='今日到货量').locator('strong')).to_have_text('72')
+        data['sheets']['FBA发货']['rows'][0][9] = 85
+        page.reload()
+        tab.click()
+        expect(arrivals).to_have_text(['85', '0'])
+        self.assertEqual([], self.errors)
+
     def test_amazon_card_switch_and_parameters(self):
         self.open_page(platform="amazon", test_stores=["1", "2"])
         page = self.page

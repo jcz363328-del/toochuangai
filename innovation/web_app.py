@@ -21,7 +21,7 @@ from innovation.config import (
 from innovation.contact_cache import cache_store
 from innovation.grouped_todos import ARCHIVED_FLOW, GROUP_HANDLED, GROUP_PENDING, active_flow_predicate
 from innovation.scoring import SCORE_GRADES, has_score_note
-from department_permissions import is_local_superadmin, permission_manager
+from department_permissions import permission_manager
 from tools import escape_sql_literal as _escape_sql_literal_for_pytds
 from tools import safe_print as _safe_print
 from innovation.special_support import ensure_special_storage, special_subject_in_departments, user_in_receiver_department
@@ -382,12 +382,14 @@ def _load_chuangxinxing_proposal_notes():
     return notes
 
 
-def _innovation_has_permission(function_name):
+def _innovation_has_permission(function_name, *, include_local_superadmin=True):
     user_id = str(session.get('feishu_user_id') or '').strip()
     if not user_id:
         return False
     try:
-        return bool(permission_manager.check_user_permission(user_id, function_name)[0])
+        return bool(permission_manager.check_user_permission(
+            user_id, function_name, include_local_superadmin=include_local_superadmin,
+        )[0])
     except Exception as exc:
         _safe_print(f"⚠️ 创新模块权限表校验失败: {function_name} -> {exc}")
         return False
@@ -824,6 +826,10 @@ def points():
 
 @app.route('/new-year', endpoint='innovation.innovation_new_year')
 def new_year_rewards():
+    if not str(session.get('feishu_user_id') or '').strip():
+        return redirect('/feishu/auth?next=' + quote(request.full_path.rstrip('?'), safe=''))
+    if not _can_view_new_year():
+        abort(403)
     return render_template('new_year_rewards.html', feishu_user_name=_get_current_feishu_user_name())
 
 
@@ -1200,24 +1206,30 @@ def edit_innovation_star_content(item_id):
     })
 
 
-def _can_manage_rewards():
-    user_id = str(session.get('feishu_user_id') or '').strip()
-    if not user_id:
-        return False
-    if not hasattr(g, 'innovation_reward_access'):
-        # Simulated users and departments must still see their own permissions.
+def _reward_permission(function_name):
+    # The menu and route must agree for this request, including in permission preview.
+    access = g.setdefault('innovation_reward_access', {})
+    if function_name not in access:
         local_admin = (
-            user_id == 'dev_admin_user_001' and is_local_superadmin()
+            session.get('feishu_user_id') == 'dev_admin_user_001'
             and not permission_manager._get_debug_departments_from_session()
             and not any(permission_manager._get_debug_user_from_session().values())
         )
-        g.innovation_reward_access = local_admin or special_subject_in_departments(('流程与AI部', '人力资源与行政部'))
-    return g.innovation_reward_access
+        access[function_name] = _innovation_has_permission(function_name, include_local_superadmin=local_admin)
+    return access[function_name]
+
+
+def _can_view_new_year():
+    return _reward_permission('innovation_new_year')
+
+
+def _can_manage_rewards():
+    return _reward_permission('innovation_reward_manage')
 
 
 @app.context_processor
 def reward_access_context():
-    return {'can_manage_rewards': _can_manage_rewards()}
+    return {'can_view_new_year': _can_view_new_year(), 'can_manage_rewards': _can_manage_rewards()}
 
 
 def _reward_access_denied():
@@ -1375,6 +1387,8 @@ def innovation_meeting_cancel_draw():
 @app.route('/manage/demo', endpoint='innovation.innovation_manage_demo')
 def manage_demo():
     """创新管理新版界面预览，不承载写入操作。"""
+    if request.args.get('section') == 'rewards' and not _can_manage_rewards():
+        abort(403)
     raw_name = session.get('feishu_user_name', '')
     name_parts = str(raw_name).split('（', 1) if raw_name else []
     feishu_user_name = name_parts[0].strip() if name_parts else str(raw_name).strip()
@@ -3928,6 +3942,8 @@ def get_rewards():
     storefront = request.args.get('storefront', None if manage_mode else 'regular')
     if storefront not in (None, 'regular', 'new-year'):
         return jsonify(success=False, message='无效的展示页面'), 400
+    if not manage_mode and storefront == 'new-year' and not _can_view_new_year():
+        return jsonify(success=False, message='无权访问新年兑换'), 403
     try:
         ensure_reward_status_storage()
         category = request.args.get('category')
@@ -4062,6 +4078,8 @@ def exchange_reward():
 
             reward_name, points_required, stock, category = reward_info[0]
             is_new_year = str(category or '').strip() == NEW_YEAR_REWARD
+            if is_new_year and not _can_view_new_year():
+                return jsonify(success=False, message='无权访问新年兑换'), 403
             if data.get('storefront', 'regular') != ('new-year' if is_new_year else 'regular'):
                 return jsonify(success=False, message='奖品展示页面已变更，请刷新后重试'), 400
 
@@ -4791,11 +4809,11 @@ def export_data():
         }), 500
 
 
-# 奖品管理API（需要管理员权限）
+# 奖品管理 API 统一使用「创新提案 · 奖品管理」权限。
 @app.route('/api/add_reward', methods=['POST'])
 @_require_reward_manager
 def add_reward():
-    """添加新奖品API - 所有用户可访问"""
+    """添加新奖品。"""
     try:
         data = validate_reward_fields(request.get_json() or {})
         ensure_reward_status_storage()
@@ -4825,16 +4843,13 @@ def add_reward():
 @app.route('/api/upload_reward_image', methods=['POST'])
 @_require_reward_manager
 def upload_reward_image():
-    """上传奖品图片API - 所有用户可访问"""
+    """上传奖品图片。"""
     try:
         if 'image' not in request.files:
             return jsonify({'success': False, 'message': '没有选择文件'}), 400
 
         file = request.files['image']
-        reward_id = request.form.get('reward_id')
-
-        if not reward_id:
-            return jsonify({'success': False, 'message': '缺少奖品ID'}), 400
+        reward_id = reward_integer(request.form.get('reward_id'), '奖品ID', 1)
 
         if file.filename == '':
             return jsonify({'success': False, 'message': '没有选择文件'}), 400
@@ -4852,8 +4867,7 @@ def upload_reward_image():
 
             # 更新数据库中的图片路径（修正字段名）
             relative_path = f"rewards/{filename}"
-            sql = f"UPDATE 创新_奖品表 SET 奖励图片 = '{relative_path}' WHERE id = {reward_id}"
-            dui_db(sql)
+            write_reward('UPDATE 创新_奖品表 SET 奖励图片 = %s WHERE id = %s', params=(relative_path, reward_id))
 
             return jsonify({
                 'success': True,
@@ -4861,6 +4875,8 @@ def upload_reward_image():
                 'image_path': relative_path
             })
 
+    except ValueError as e:
+        return jsonify(success=False, message=str(e)), 400
     except Exception as e:
         return jsonify({
             'success': False,
@@ -4871,7 +4887,7 @@ def upload_reward_image():
 @app.route('/api/update_reward', methods=['POST'])
 @_require_reward_manager
 def update_reward():
-    """更新奖品API - 所有用户可访问"""
+    """更新奖品。"""
     try:
         payload = request.get_json() or {}
         reward_id = reward_integer(payload.get('reward_id'), '奖品ID', 1)
@@ -4906,13 +4922,10 @@ def update_reward():
 @app.route('/api/delete_reward', methods=['POST'])
 @_require_reward_manager
 def delete_reward():
-    """删除奖品API - 所有用户可访问"""
+    """删除奖品。"""
     try:
-        data = request.get_json()
-        reward_id = data.get('reward_id')
-
-        if not reward_id:
-            return jsonify({'success': False, 'message': '缺少奖品ID'}), 400
+        data = request.get_json() or {}
+        reward_id = reward_integer(data.get('reward_id'), '奖品ID', 1)
 
         # 检查是否有兑换记录（修正表名和字段名）
         check_sql = f"SELECT COUNT(*) FROM 兑换记录表 WHERE reward_id = {reward_id}"
@@ -4923,20 +4936,21 @@ def delete_reward():
             exchange_count = 0
 
         # 直接删除奖品（因为创新_奖品表可能没有is_active字段）
-        sql = f"DELETE FROM 创新_奖品表 WHERE id = {reward_id}"
         message = '奖品删除成功'
 
         # 如果有兑换记录，提示但仍然删除
         if exchange_count > 0:
             message = '奖品删除成功（注意：该奖品存在兑换记录）'
 
-        dui_db(sql)
+        write_reward('DELETE FROM 创新_奖品表 WHERE id = %s', params=(reward_id,))
 
         return jsonify({
             'success': True,
             'message': message
         })
 
+    except ValueError as e:
+        return jsonify(success=False, message=str(e)), 400
     except Exception as e:
         return jsonify({
             'success': False,
@@ -4947,7 +4961,7 @@ def delete_reward():
 @app.route('/api/add_reward_with_image', methods=['POST'])
 @_require_reward_manager
 def add_reward_with_image():
-    """添加带图片的奖品API - 所有用户可访问"""
+    """添加带图片的奖品。"""
     try:
         data = validate_reward_fields(request.form)
         ensure_reward_status_storage()

@@ -265,6 +265,7 @@
         try {
             const res = await api(settingsUrl);
             if (op !== pending) return;
+            const initialQuery = !data && new URLSearchParams(location.search).get('q');
             data = res.data;
             groupNames = new Map(data.groups.map(v => [v.key, v.name]));
             memberNames = new Map(data.members.map(v => [v.id, v.name]));
@@ -273,6 +274,10 @@
             $('ruleCount').textContent = data.rules.length;
             $('cardCount').textContent = data.cards.length;
             selectTab(tab);
+            if (initialQuery && tab === 'rules') {
+                $('query').value = initialQuery;
+                render();
+            }
         } catch (error) {
             notice('problem', error.message);
             if (!data) $('content').replaceChildren(node('p', '无法读取权限设置，请点击右上角刷新。', 'empty'));
@@ -394,6 +399,10 @@
         $('impact').textContent = admin
             ? '此权限可管理授权、计算机和参数，也可删除创新项目和切换测试身份。请保留自己的管理权限。'
             : '以下入口共用此权限，保存后将一起生效。' + entries.join('、');
+        if (['innovation_new_year', 'innovation_reward_manage'].includes(item.function_name)) {
+            $('impact').hidden = false;
+            $('impact').textContent = item.description;
+        }
         if (type === 'rule') {
             const all = isPublic(item.departments);
             $('enabled').checked = item.enabled;
