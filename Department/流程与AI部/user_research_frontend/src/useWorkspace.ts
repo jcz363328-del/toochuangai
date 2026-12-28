@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, config, errorText, type AnalysisModel, type Answer, type Conversation, type Detail, type HistoryPage, type Library, type Scope, type Turn } from './api';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { api, ApiError, config, errorText, type AnalysisModel, type Answer, type AnswerMode, type Conversation, type Detail, type HistoryPage, type Library, type Scope, type Turn } from './api';
 
 const emptyScope = (): Scope => ({ kind: '', source_ids: [] });
 const modelKey = 'research:model:' + config.access.user_id;
@@ -8,6 +8,7 @@ function savedModel(): AnalysisModel {
   catch { return 'default'; }
 }
 export function useWorkspace() {
+  const [answerMode, setAnswerMode] = useState<AnswerMode>('quick');
   const [model, setModel] = useState<AnalysisModel>(savedModel);
   const modelUnavailable = model === 'spark' && !config.sparkConfigured;
   function chooseModel(next: AnalysisModel) {
@@ -37,7 +38,20 @@ export function useWorkspace() {
   const historySequence = useRef(0);
   const viewSequence = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollToTurn = useRef('');
   const running = turns.some(turn => turn.status === 'running');
+
+  // A cache hit can finish before the optimistic bubble is painted. Scroll
+  // after React commits the matching turn, without a pending smooth animation.
+  useLayoutEffect(() => {
+    const latest = turns[turns.length - 1];
+    const viewport = scrollRef.current;
+    if (!viewport || !latest || latest.id !== scrollToTurn.current) return;
+    scrollToTurn.current = '';
+    const answer = viewport.querySelector('.research-turn:last-child :is(.answer-content, .research-preview)');
+    if (answer) answer.scrollIntoView({ block: answer.clientHeight > viewport.clientHeight ? 'start' : 'nearest' });
+    else viewport.scrollTop = viewport.scrollHeight;
+  }, [turns]);
 
   const select = useCallback((id: string | null) => {
     activeRef.current = id; setActiveId(id);
@@ -141,42 +155,84 @@ export function useWorkspace() {
     return () => { disposed = true; clearTimeout(timer); };
   }, [activeId, turns, running, busy, opening, newConversation]);
 
-  async function send() {
-    const text = question.trim();
+  // Completed first answers never lock the composer while the same stream finishes.
+  const pendingDetails = turns.filter(turn => turn.answer?.expanding).map(turn => turn.id).join(',');
+  useEffect(() => {
+    if (!pendingDetails) return;
+    const controller = new AbortController();
+    const timers = new Set<number>();
+    function schedule(id: string) {
+      const timer = window.setTimeout(async () => {
+        timers.delete(timer);
+        try {
+          const result = await api<{ pending: boolean; answer?: Answer }>('/analysis-detail/' + encodeURIComponent(id),
+            { signal: controller.signal });
+          if (controller.signal.aborted) return;
+          if (result.pending) return schedule(id);
+          setTurns(previous => previous.map(turn => turn.id === id && turn.answer
+            ? { ...turn, answer: result.answer || { ...turn.answer, expanding: false } } : turn));
+        } catch {
+          if (!controller.signal.aborted) setTurns(previous => previous.map(turn => turn.id === id && turn.answer
+            ? { ...turn, answer: { ...turn.answer, expanding: false } } : turn));
+        }
+      }, 1200);
+      timers.add(timer);
+    }
+    pendingDetails.split(',').forEach(schedule);
+    return () => {
+      controller.abort();
+      timers.forEach(timer => window.clearTimeout(timer));
+    };
+  }, [pendingDetails]);
+
+  async function send(previousTurn?: Turn, mode: AnswerMode = answerMode) {
+    const text = (previousTurn?.question || question).trim();
     if (actionLock.current || running || modelUnavailable) return;
     if (text.length < 2 || text.length > 3000) { setNotice('请输入 2–3000 字的需求或问题。'); return; }
     if (!library.sources.some(source => source.status === 'ready')) { setNotice('请先添加或同步可分析的研究资料。'); return; }
     actionLock.current = true; setBusy(true); setNotice('');
-    const requestedScope = { kind: scope.kind, source_ids: [...scope.source_ids], model };
+    const selectedScope = previousTurn?.scope || scope;
+    const fast = mode === 'quick';
+    const requestedScope = { kind: selectedScope.kind, source_ids: [...selectedScope.source_ids], model, quick: fast,
+      detailed: mode === 'detailed' || undefined };
     const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
     const optimistic: Turn = { id: requestId, sequence: 0, question: text, scope: requestedScope,
       status: 'running', answer: null, error: '', created_at: new Date().toISOString() };
+    scrollToTurn.current = requestId;
     setTurns(previous => [...previous, optimistic]);
-    requestAnimationFrame(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }));
     const controller = new AbortController();
-    let attempts = 0;
-    let timer = window.setTimeout(showPreview, 650);
+    let seen = -1;
+    let timer = fast ? undefined : window.setTimeout(showPreview, mode === 'detailed' ? 200 : 300);
+    function followIfAtEnd(id: string) {
+      const viewport = scrollRef.current;
+      if (viewport && (scrollToTurn.current === requestId ||
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 120)) scrollToTurn.current = id;
+    }
     async function showPreview() {
       try {
-        const { preview } = await api<{ preview: Answer | null }>('/analysis-preview/' + requestId, { signal: controller.signal });
+        const { preview } = await api<{ preview: Answer | null }>('/analysis-preview/' + requestId + '?seen=' + seen, { signal: controller.signal });
         if (controller.signal.aborted) return;
         if (preview) {
+          seen = preview.findings.length;
+          followIfAtEnd(requestId);
           setTurns(previous => previous.map(turn => turn.id === requestId && turn.status === 'running'
             ? { ...turn, answer: preview } : turn));
-        } else if (++attempts < 10) {
-          timer = window.setTimeout(showPreview, attempts < 4 ? 550 : 1200);
+          if (!preview.streaming || seen >= 5) return;
         }
+        timer = window.setTimeout(showPreview, seen < 0 || mode === 'detailed' ? 450 : 1200);
       } catch { /* The main answer does not depend on preview availability. */ }
     }
     try {
       const data = await api<Answer & { conversation_id: string; turn_id: string }>('/analyze', {
-        method: 'POST', body: JSON.stringify({ question: text, ...requestedScope, conversation_id: activeRef.current, request_id: requestId, preview: true }),
+        method: 'POST', body: JSON.stringify({ question: text, ...requestedScope, conversation_id: activeRef.current, request_id: requestId, preview: !fast }),
       });
-      select(data.conversation_id); setQuestion('');
+      const isNew = !activeRef.current;
+      followIfAtEnd(data.turn_id);
+      select(data.conversation_id);
+      if (!previousTurn) setQuestion('');
+      if (isNew) setTitle(Array.from(text.replace(/\s+/g, ' ')).slice(0, 60).join(''));
       setTurns(previous => previous.map(turn => turn.id === requestId ? { ...turn, id: data.turn_id, status: 'complete', answer: data } : turn));
       if (query) setQuery(''); else void loadHistory();
-      const detail = await api<Detail>(`/conversations/${encodeURIComponent(data.conversation_id)}`);
-      applyDetail(detail);
     } catch (error) {
       const description = errorText(error);
       setTurns(previous => previous.map(turn => turn.id === requestId ? { ...turn, status: 'failed', answer: null, error: description } : turn));
@@ -212,5 +268,5 @@ export function useWorkspace() {
   }
   return { library, libraryLoading, libraryError, loadLibrary, conversations, historyMore, historyLoading, loadHistory, query, setQuery,
     activeId, title, turns, turnsMore, scope, setScope, question, setQuestion, busy, opening, locked: busy || opening,
-    model, chooseModel, modelUnavailable, running, notice, setNotice, scrollRef, newConversation, openConversation, send, older, rename, remove };
+    answerMode, setAnswerMode, model, chooseModel, modelUnavailable, running, notice, setNotice, scrollRef, newConversation, openConversation, send, older, rename, remove };
 }

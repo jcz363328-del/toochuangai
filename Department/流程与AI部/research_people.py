@@ -310,8 +310,8 @@ def profiles(db, who, tags):
 
 
 # Counts, choices and rows must all come from the same permission-filtered profiles.
-DIRECTORY_FILTERS = ("BQ", "H", "M", "U", "V", "Y", "BT")
 DIRECTORY_DETAILS = ("M", "N", "O", "G", "H")  # 年龄、族裔、肤色、职业、国家
+DIRECTORY_FILTERS = ("BQ", *DIRECTORY_DETAILS, "U", "V", "Y", "BT")
 DIRECTORY_FIELDS = ("B", *DIRECTORY_DETAILS)
 DIRECTORY_MISSING = {
     "", "-", "--", "—", "/", "?", "？", "未知", "不详", "暂无", "未填写", "未提供", "未记录", "未收集",
@@ -423,6 +423,22 @@ def _page_columns(db, who, tags, rows, columns):
                 fields[code] = fields[code] + "；" + value if fields.get(code) else value
 
 
+def _directory_choices(code, raw):
+    # A pending lifecycle stage is meaningful, even though the same text in a
+    # demographic field means the information hasn't been collected yet.
+    if not raw:
+        return set()
+    parts = [raw] if code == "BT" else re.split("[；;]", raw)
+    choices = set()
+    for part in parts:
+        label = part.strip()
+        if label.casefold() in DIRECTORY_MISSING and not (code == "BT" and label == "待确认"):
+            continue
+        if not CONTACT.search(label):
+            choices.add(label)
+    return choices
+
+
 def people(db, who, query, *, cache=None):
     tags = dictionary(db)
     scope = directory_scope(db, who, tags) if cache is not None else ""
@@ -437,15 +453,22 @@ def people(db, who, query, *, cache=None):
     size = integer(query.get("size", 30), 1)
     coverage = text(query.get("coverage"), 20)
     filters = query.get("filters", {})
+    missing = query.get("missing", [])
+    dimensions = [k for k in DIRECTORY_FILTERS if k in tags and (private or not tags[k]["is_private"])]
     if size > 60 or (coverage and coverage not in DIRECTORY_COVERAGE):
         raise Problem("无效的分页或资料范围")
-    if not isinstance(filters, dict) or any(k not in DIRECTORY_FILTERS for k in filters):
+    if not isinstance(filters, dict) or any(k not in dimensions for k in filters):
+        raise Problem("无效的用户筛选条件")
+    if not isinstance(missing, list) or any(k not in dimensions or filters.get(k) for k in missing):
         raise Problem("无效的用户筛选条件")
     selected = {k: text(v, 2000) for k, v in filters.items() if v}
     ranked = defaultdict(list)
     total = 0
     summary = dict(all=0, **dict.fromkeys(DIRECTORY_COVERAGE, 0))
     facets = {k: Counter() for k in DIRECTORY_FILTERS}
+    filtered = {k: Counter() for k in dimensions}
+    recorded = Counter()
+    coverage_counts = Counter()
     matched = set()
     if who.can_read_private and q:
         keys, _ = identities(db, {c: q for c in PLATFORMS})
@@ -456,24 +479,29 @@ def people(db, who, query, *, cache=None):
         cache = None
     for uid, fields, portrait_id in _directory_profiles(db, who, tags, cache, scope):
         summary["all"] += 1
-        present = {name for name, codes in DIRECTORY_COVERAGE.items() if any(fields.get(k) for k in codes)}
+        # A multi-select counts once per user per option. The dropdowns stay
+        # global so that users can replace a filter without clearing it first.
+        choices = {k: _directory_choices(k, fields.get(k)) for k in dimensions}
+        for k, options in choices.items():
+            if options:
+                facets[k].update(options)
+        present = {name for name, codes in DIRECTORY_COVERAGE.items() if any(choices.get(k) for k in codes)}
         for name in present:
             summary[name] += 1
-        # Each profile counts once per option, including multi-select imports.
-        choices = {}
-        for k, counts in facets.items():
-            raw = fields.get(k, "")
-            parts = [raw] if k == "BT" else re.split("[；;]", raw)
-            choices[k] = {v.strip() for v in parts if v.strip()}
-            counts.update(choices[k])
         if coverage and coverage not in present:
             continue
-        if any(v not in choices[k] for k, v in selected.items()):
+        if any(choices[k] for k in missing) or any(v not in choices[k] for k, v in selected.items()):
             continue
         if value and value not in fields.get(key, "").casefold():
             continue
         if q and uid not in matched and q not in uid and not any(q in v.casefold() for v in fields.values()):
             continue
+        # The dashboard uses all matches, independent of page and displayed columns.
+        coverage_counts.update(present)
+        for k, options in choices.items():
+            if options:
+                recorded[k] += 1
+                filtered[k].update(options)
         # Rank only visible data. Keep at most one page prefix per rank, preserving SQL order.
         complete = sum(fields.get(k, "").strip().casefold() not in DIRECTORY_MISSING for k in DIRECTORY_DETAILS)
         group = ranked[bool(portrait_id), complete]
@@ -486,12 +514,28 @@ def people(db, who, query, *, cache=None):
     ordered = chain.from_iterable(ranked[key] for key in sorted(ranked, reverse=True))
     rows = list(islice(ordered, offset, offset + size))
     _page_columns(db, who, tags, rows, columns)
+
+    def ordered_values(counts, limit=None):
+        return sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:limit]
+
     return {
         "directory_scope": scope,
         "rows": rows,
         "total": total,
         "summary": summary,
-        "facets": {k: sorted(c.items(), key=lambda x: (-x[1], x[0])) for k, c in facets.items()},
+        "facets": {k: ordered_values(c) for k, c in facets.items()},
+        "dashboard": {
+            "summary": {"all": total, **{name: coverage_counts[name] for name in DIRECTORY_COVERAGE}},
+            "dimensions": {
+                k: {
+                    "recorded": recorded[k],
+                    "multiple": sum(counts.values()) > recorded[k],
+                    "distinct": len(counts),
+                    "values": ordered_values(counts, None if k == "BT" else 6),
+                }
+                for k, counts in filtered.items()
+            },
+        },
     }
 
 

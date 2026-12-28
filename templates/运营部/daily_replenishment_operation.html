@@ -159,6 +159,9 @@
         </div>
     </section>
 </main>
+{% if active_platform == "amazon" %}
+{% include "运营部/replenishment_slow_moving.html" %}
+{% endif %}
 
     </div>
 </div>
@@ -532,6 +535,7 @@ const CONF = {
     const el = {
         stats: $("#stats"),
         tabs: $("#tabs"),
+        slowView: $("#slowMovingView"),
         sheetCount: $("#sheetCount"),
         activeSheetName: $("#activeSheetName"),
         sidebarStatus: $("#sidebarStatus"),
@@ -713,13 +717,14 @@ const CONF = {
         el.tabs.innerHTML = names.map(n => {
             const count = state.sheets[n] ? fmtInt((state.sheets[n].rows || []).length) : "…";
             return `<div class="tab-entry">
-                <button class="tab${!state.seaView && n === state.active ? " active" : ""}" role="tab" data-name="${esc(n)}"${n === MAIN_SHEET ? ` aria-controls="sidebarStatus" aria-expanded="${statusMenuOpen}"` : ""}>
+                <button class="tab${el.slowView?.hidden !== false && !state.seaView && n === state.active ? " active" : ""}" role="tab" data-name="${esc(n)}"${n === MAIN_SHEET ? ` aria-controls="sidebarStatus" aria-expanded="${statusMenuOpen}"` : ""}>
                     ${esc(sheetLabel(n))}${n === MAIN_SHEET ? '<span class="status-chevron" aria-hidden="true"></span>' : ""}<span class="cnt">${count}</span></button>
                 ${n === MAIN_SHEET ? '<div class="tab-status-slot"></div>' : ''}
             </div>`;
         }).join("");
         const slot = el.tabs.querySelector(".tab-status-slot");
         if (slot && el.sidebarStatus) slot.replaceWith(el.sidebarStatus);
+        if (el.slowView) el.tabs.insertBefore(slowTab, el.tabs.children[1] || null);
     }
 
     /* ----------------------------------------------------------------- chips */
@@ -2253,7 +2258,8 @@ const CONF = {
 
     function renderEmpty(title, hint, action) {
         el.stats.innerHTML = "";
-        el.tabs.innerHTML = "";
+        el.tabs.replaceChildren();
+        if (el.slowView) el.tabs.append(slowTab);
         if (el.sheetCount) el.sheetCount.textContent = "0 张";
         if (el.activeSheetName) el.activeSheetName.textContent = "暂无数据";
         el.chips.innerHTML = "";
@@ -2944,9 +2950,14 @@ const CONF = {
     });
     el.grid.addEventListener("mouseleave", () => { el.tip.hidden = true; });
 
+    {% include "运营部/replenishment_slow_navigation.js" %}
     el.tabs.addEventListener("click", async e => {
         const btn = e.target.closest("[data-name]");
         if (!btn) return;
+        if (el.slowView && !el.slowView.hidden) {
+            setSlowView(false);
+            if (btn.dataset.name === state.active && !state.seaView) return;
+        }
         if (btn.dataset.name === MAIN_SHEET && state.active === MAIN_SHEET && !state.seaView) {
             statusMenuOpen = !statusMenuOpen;
             btn.setAttribute("aria-expanded", String(statusMenuOpen));
@@ -3068,8 +3079,9 @@ const CONF = {
         }
         if (e.key === "/" && !e.target.closest("input, textarea, [contenteditable=true]")) {
             e.preventDefault();
-            el.search.focus();
-            el.search.select();
+            const search = el.slowView?.hidden === false ? $("#slowSearch") : el.search;
+            search.focus();
+            search.select();
         }
     });
 

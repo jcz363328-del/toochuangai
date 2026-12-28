@@ -1,4 +1,4 @@
-"""管理员维护店铺授权、计算机登记及业务参数。查询和写入均使用主站数据库。"""
+"""管理员维护店铺授权、到货通知、计算机登记及业务参数。查询和写入均使用主站数据库。"""
 from __future__ import annotations
 
 from collections import Counter
@@ -188,6 +188,60 @@ def _record(row, fields):
     return dict(zip(fields, row), version=_version(row))
 
 
+_ARRIVALS = 'SELECT Dian, UName, QiYong FROM dbo.DianPuTongZhiRen'
+_ARRIVAL_SCOPE = " WHERE TongZhiLeiXing=N'到货通知'"
+_ARRIVAL_KEY = _ARRIVAL_SCOPE + ' AND Dian=%s AND UName=%s'
+
+
+def _arrivals(cursor, data):
+    name = _text(data.get('name', ''), '接收人姓名', 50)
+    shop = data.get('shop', '')
+    if name and shop != '':
+        raise ManagementError('接收人和店铺只能选一项查询。')
+    sql = _ARRIVALS + _ARRIVAL_SCOPE
+    if name:
+        cursor.execute(sql + ' AND UName=%s ORDER BY Dian', (name,))
+    elif shop != '':
+        cursor.execute(sql + ' AND Dian=%s ORDER BY UName', (_number(shop, '店铺代号', 0),))
+    else:
+        cursor.execute(sql + ' ORDER BY Dian, UName')
+    return dict(rows=[_record(row, ('shop', 'name', 'enabled')) for row in cursor.fetchall()])
+
+
+def _locked_arrival(cursor, key):
+    cursor.execute(_ARRIVALS + ' WITH (UPDLOCK, HOLDLOCK)' + _ARRIVAL_KEY, key)
+    return cursor.fetchone()
+
+
+def _save_arrival(cursor, data):
+    shop = _number(data.get('shop'), '店铺代号', 0)
+    name = _text(data.get('name'), '接收人姓名', 50, required=True)
+    key = (shop, name)
+    if data['action'] == 'add':
+        current = _locked_arrival(cursor, key)
+        if not current:
+            cursor.execute("""INSERT INTO dbo.DianPuTongZhiRen (Dian, TongZhiLeiXing, UName, QiYong)
+                              VALUES (%s, N'到货通知', %s, 1)""", key)
+        elif not current[2]:
+            cursor.execute('UPDATE dbo.DianPuTongZhiRen SET QiYong=1' + _ARRIVAL_KEY, key)
+        return dict(shop=shop, name=name, changed=not current or not current[2])
+
+    enabled = data.get('enabled')
+    if type(enabled) is not bool:
+        raise ManagementError('请选择到货通知的启用状态。')
+    original = (_number(data.get('original_shop'), '原店铺代号', 0),
+                _text(data.get('original_name'), '原接收人姓名', 50, required=True))
+    current = _locked_arrival(cursor, original)
+    _check_version(data.get('version'), _version(current) if current else None)
+    if key != original:
+        target = _locked_arrival(cursor, key)
+        if target and target != current:
+            raise ManagementError('该店铺已有这位接收人的到货通知权限，请在列表中修改已有记录。', 409)
+    cursor.execute('UPDATE dbo.DianPuTongZhiRen SET Dian=%s, UName=%s, QiYong=%s' + _ARRIVAL_KEY,
+                   (shop, name, enabled, *original))
+    return dict(shop=shop, name=name)
+
+
 def _computers(cursor, data):
     user = _text(data.get('user', ''), '用户名', 50)
     cnid = data.get('cnid', '')
@@ -301,6 +355,7 @@ def _edit_parameter(cursor, data):
 
 _ACTIONS = {
     'shops': {'list': _shops, 'add': _add_shops, 'delete': _delete_shops, 'clear': _clear_shops},
+    'arrivals': {'list': _arrivals, 'add': _save_arrival, 'update': _save_arrival},
     'computers': {'list': _computers, 'last_used': _last_used, 'virtual': _virtual,
                   'update': _edit_computer, 'delete': _edit_computer},
     'parameters': {'list': _parameters, 'add': _edit_parameter,

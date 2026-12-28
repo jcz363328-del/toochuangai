@@ -2,9 +2,42 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from pathlib import Path
 
 XIAOHA_ICON = Path(__file__).resolve().parents[3] / "static/branding/xiaoha.png"
+
+
+def render_launch_intro(st) -> None:
+    """Play on direct opens (including Feishu), independently of the portal."""
+    from streamlit import runtime
+    from streamlit.components.v1 import html
+    from streamlit.runtime.media_file_storage import MediaFileStorageError
+
+    # Keep the same element positions on reruns without resending the script.
+    slot = st.empty()
+    if st.session_state.get("_xiaoha_intro_sent"):
+        return
+    st.session_state["_xiaoha_intro_sent"] = True
+    try:
+        # Streamlit also runs on its own port without the portal's /static route.
+        script = (XIAOHA_ICON.parents[1] / "js/xiaoha-intro.js").read_text(encoding="utf-8")
+        path = XIAOHA_ICON.with_name("xiaoha-intro-v6.mp4")
+        url = runtime.get_instance().media_file_mgr.add(str(path), "video/mp4", "xiaoha-intro")
+    except (OSError, MediaFileStorageError):
+        logging.getLogger(__name__).warning("Xiaoha intro unavailable", exc_info=True)
+        return
+    # Install in the document that owns the workbench. Streamlit can unmount
+    # the zero-height component as soon as authentication updates the page.
+    with slot:
+        html(
+            '<script>const doc=window.parent.document;const s=doc.createElement("script");'
+            's.dataset.video=' + json.dumps("./" + url.lstrip("/")) + ';'
+            's.textContent=' + json.dumps(script).replace("</", r"<\/") + ';'
+            'doc.head.appendChild(s);s.remove();</script>',
+            height=0,
+        )
 
 
 def render_xiaoha_avatar(st, size: int = 40) -> None:

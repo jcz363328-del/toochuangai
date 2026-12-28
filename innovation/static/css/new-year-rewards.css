@@ -1,0 +1,289 @@
+/* Keep the festival colours inside the points page. */
+body.innovation-app .innovation-shell { padding: 0; }
+.points-page {
+    display: flex;
+    flex-direction: column;
+    --red: #d72a20;
+    --muted: #886b5d;
+    --line: #f3dcc2;
+    --gutter: clamp(16px, 2.25vw, 44px);
+    container-type: inline-size;
+    color: #41241c;
+    background: linear-gradient(#fff6e8 360px, #fffaf3 900px);
+    min-height: calc(100vh - var(--innovation-topbar-height));
+    padding-bottom: 48px;
+}
+.points-page [hidden] { display: none !important; }
+
+/* The illustration is in the initial HTML so it can play before the API responds. */
+.points-hero {
+    background:
+        url("../images/points-waves.svg") center bottom / 100% clamp(56px, 6cqw, 108px) no-repeat,
+        radial-gradient(ellipse at 20% 100%, #ff5832, transparent 64%),
+        linear-gradient(112deg, #c80e20, #e9191c 41%, #c3091c 80%, #e81c1e);
+    overflow: hidden;
+}
+.points-hero-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(390px, 39%, 600px);
+    align-items: center;
+    padding-right: 4%;
+    max-width: 1900px;
+    margin: auto;
+    min-height: 234px;
+}
+.points-greeting { margin: 0; }
+.new-year-art { display: block; width: 100%; max-height: 308px; overflow: visible; }
+.new-year-title { filter: drop-shadow(0 7px 0 #ac081d); }
+.new-year-ram { filter: drop-shadow(2px 6px #a4011d66); transform-origin: 136px 236px; }
+.new-year-burst { opacity: .52; }
+@media (prefers-reduced-motion: no-preference) {
+    .new-year-title { animation: greeting-in .68s cubic-bezier(.2,.8,.33,1.45) both; transform-origin: 350px 140px; }
+    .new-year-ram { animation: sheep-hop 1.65s ease-out both; }
+    .new-year-lantern { animation: lantern-sway 3.6s ease-in-out; transform-origin: 0 -90px; }
+    .new-year-burst { animation: firework 1.8s ease-out 2; }
+    .new-year-art > g:nth-of-type(2) .new-year-burst { animation-delay: .4s; }
+    .new-year-art > g:nth-of-type(3) .new-year-burst { animation-delay: .85s; }
+}
+@keyframes greeting-in {
+    from { transform: translateY(12px) scale(.8); opacity: .3; }
+    to { transform: none; opacity: 1; }
+}
+@keyframes sheep-hop {
+    0% { transform: translateY(60px) rotate(-10deg) scale(.82); }
+    24% { transform: translateY(-16px) rotate(6deg); }
+    45% { transform: translateY(3px) scale(1.04,.95); }
+    65% { transform: translateY(-9px) rotate(-4deg); }
+    82% { transform: scale(1.02,.98); }
+    100% { transform: none; }
+}
+@keyframes lantern-sway {
+    0% { transform: rotate(-13deg); }
+    23% { transform: rotate(10deg); }
+    46% { transform: rotate(-7deg); }
+    68% { transform: rotate(4deg); }
+    88% { transform: rotate(-2deg); }
+}
+@keyframes firework {
+    0% { transform: scale(.08); opacity: 0; }
+    28% { opacity: 1; }
+    74% { transform: scale(1.27); opacity: 0; }
+    75% { transform: scale(.3); opacity: 0; }
+    100% { transform: scale(1); opacity: .52; }
+}
+
+.points-wallet {
+    padding: 14px clamp(18px, 1.7cqw, 32px);
+    margin: 18px 0 34px;
+    background: linear-gradient(112deg, #fffae9, #ffedc9);
+    color: #702f1c;
+    border: 2px solid #ffcb75;
+    border-radius: 20px;
+    box-shadow: inset 0 0 0 3px #fff8df, 0 6px 0 #b5211880, 0 12px 26px #88001338;
+}
+.points-account, .points-records-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: space-between;
+}
+.points-account strong { min-width: 0; font-size: 15px; }
+.points-account .person-emblem:empty { display: none; }
+.points-account .proposal-person .proposal-avatar { width: 30px; height: 30px; color: #ab361f; background: #ffdeb3; }
+.points-records-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-radius: 20px;
+    color: #a4381c;
+    background: #ffdfb0;
+    font-size: 13px;
+}
+.points-records-toggle:hover { color: #9b2010; background: #ffcd92; }
+.points-records-toggle .bi-chevron-down { font-size: 10px; }
+.points-records-toggle[aria-expanded="true"] .bi-chevron-down { transform: rotate(180deg); }
+.points-overview { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 16px 0 12px; text-align: center; }
+.points-overview > div + div { border-left: 1px solid #ebcca3; }
+.points-overview dt { font-size: 13px; font-weight: 500; color: #8b5034; }
+.points-overview dd {
+    margin: 4px 0 0;
+    font: 700 clamp(26px, 2cqw, 34px)/42px Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+#current-points { color: var(--red); font-size: clamp(34px, 2.7cqw, 44px); }
+.points-wallet p { border-top: 1px dashed #edc296; color: #935335; margin: 0; padding-top: 10px; font-size: 12px; text-align: center; }
+.points-shop, .points-records { margin: 0 auto; width: calc(100% - 2 * var(--gutter)); max-width: 1800px; }
+.points-records { padding: 18px; margin-block: 12px; background: white; border-radius: 16px; scroll-margin-top: 80px; }
+.points-records-heading { margin-bottom: 18px; }
+.points-records-heading h2 { margin: 0; font-size: 18px; }
+
+.points-shop { order: 1; }
+.points-section-heading, .points-section-heading h2 { display: flex; align-items: center; }
+.points-section-heading { gap: 14px; }
+.points-section-heading h2 { gap: 8px; font-size: 22px; font-weight: 700; margin: 0; color: #561d14; }
+.points-section-heading svg { width: 26px; height: 28px; }
+.points-section-heading > span { font-size: 13px; color: var(--muted); }
+.points-section-heading .reward-upload { padding: 7px 14px; font-size: 13px; white-space: nowrap; }
+
+/* Filters */
+.reward-toolbar { margin: 14px 0 20px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+.reward-toolbar .points-section-heading { margin-right: auto; }
+.reward-search { position: relative; flex: 0 1 260px; }
+.reward-search > i { position: absolute; top: 50%; left: 14px; color: #997b6e; transform: translateY(-50%); pointer-events: none; }
+.reward-search input, .reward-sort { border-color: #edd6c1; border-radius: 10px; height: 38px; font-size: 13px; color: #654638; }
+.reward-search input { padding-left: 38px; }
+.reward-search input::placeholder { color: #96796b; }
+.reward-available { display: flex; align-items: center; gap: 7px; color: #654638; font-size: 13px; margin: 0; cursor: pointer; }
+.reward-available input { width: 16px; height: 16px; accent-color: var(--red); }
+.reward-sort { width: auto; }
+.points-page :is(.btn,.form-control,.form-select):focus-visible {
+    outline: 2px solid #bc320c;
+    outline-offset: 2px;
+    box-shadow: none;
+    border-color: #e7704a;
+}
+
+/* Cards share their row's image height. The image itself retains its natural aspect ratio. */
+.reward-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 20px; }
+.reward-card {
+    display: grid;
+    min-width: 0;
+    background: white;
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 12px #a74c1510;
+    border-radius: 16px;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    padding: 7px;
+    transition: box-shadow .18s, border-color .18s;
+}
+.reward-card:hover { border-color: #f6b480; box-shadow: 0 6px 20px #b74c1318; }
+.reward-image-container { display: grid; position: relative; min-width: 0; container-type: inline-size; }
+.reward-zoom { display: block; width: 100%; border: 0; padding: 0; background: transparent; cursor: zoom-in; }
+.reward-zoom:focus-visible { outline: 3px solid var(--red); outline-offset: 1px; }
+.reward-zoom img { display: block; width: 100%; }
+.reward-card .reward-zoom img {
+    height: auto;
+    aspect-ratio: auto 3/4;
+    min-height: max(180px, 78cqi);
+    max-height: 168cqi;
+}
+.reward-image-fallback > * { display: none; }
+.reward-image-fallback:only-child {
+    display: block;
+    border-radius: 11px;
+    background: url("../images/points-gift.svg") center / 78% 78% no-repeat, radial-gradient(#fff8e6, #ffebd1);
+}
+.reward-card .reward-image-fallback { min-height: clamp(136px, 64cqi, 260px); }
+.reward-card:nth-child(3n+2) .reward-image-fallback { filter: hue-rotate(-17deg); }
+.reward-card:nth-child(3n+3) .reward-image-fallback { filter: hue-rotate(14deg); }
+
+.reward-card-content { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 16px 12px 12px; }
+.reward-card h3 { font-size: 17px; font-weight: 700; line-height: 1.5; margin: 0 0 6px; overflow-wrap: anywhere; }
+.reward-description { margin: 0 0 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.reward-card-meta { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; width: 100%; margin-top: auto; padding: 8px 0 12px; }
+.reward-price { color: var(--red); font-size: 13px; font-weight: 600; }
+.reward-price strong { font: 700 25px/1.2 Arial, sans-serif; }
+.reward-stock { color: var(--muted); font-size: 13px; }
+.reward-card .btn { min-height: 40px; font-size: 15px; }
+body.innovation-app .points-shop .btn-primary {
+    border: 0;
+    border-radius: 22px;
+    font-weight: 600;
+    background: linear-gradient(110deg, #f64322, #da171b);
+}
+body.innovation-app .points-shop .btn-primary:hover { background: #c71e16; }
+body.innovation-app .points-shop .btn-primary:disabled { background: #f5f1ed; color: #88756a; opacity: 1; }
+.reward-empty { grid-column: 1/-1; text-align: center; padding: 48px 16px; color: var(--muted); font-size: 14px; }
+.reward-empty > i { display: block; font-size: 32px; color: #e08b53; margin-bottom: 12px; }
+.reward-empty p { margin: 0 0 12px; }
+.reward-empty .btn-outline-primary { color: var(--red); border-color: var(--red); background: white; }
+
+/* The close control sits outside the photograph. */
+.reward-preview { padding: 0; border: 0; background: transparent; margin: auto; }
+.reward-preview::backdrop { background: rgb(26 10 6 / 84%); }
+.reward-preview img { display: block; width: 92vw; height: calc(92vh - 52px); height: calc(92dvh - 52px); object-fit: contain; }
+.reward-preview button { display: block; width: 44px; height: 44px; margin: 8px auto 0; border: 1px solid #fff9; border-radius: 50%; background: #27181799; color: white; font-size: 28px; line-height: 1; }
+body:has(.reward-preview[open]) { overflow: hidden; }
+
+.points-shop:has(.new-year-empty) .reward-toolbar > :not(.points-section-heading),
+.points-shop:has(.new-year-empty) #rewardResults { display: none; }
+.new-year-empty { border-radius: 20px; background: #fffdf7; border: 1px solid var(--line); }
+.new-year-empty h3 { margin: 12px 0 16px; color: #8a341b; font-weight: 700; font-size: 20px; }
+.new-year-empty a { padding: 10px 24px; font-size: 14px; }
+
+/* Keep the voice shortcut off the product photos. */
+.innovation-topbar .iv-launcher { width: auto; }
+.innovation-topbar .iv-launcher :is(.iv-bubble, .iv-pet) { display: none; }
+.innovation-topbar .iv-launch-label { margin: 0; box-shadow: none; white-space: nowrap; }
+.innovation-topbar .innovation-breadcrumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@container (max-width: 1480px) {
+    .reward-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+}
+@container (max-width: 960px) {
+    .points-hero-inner { padding-right: 2%; grid-template-columns: minmax(0,1fr) 340px; min-height: 0; }
+    .points-wallet { padding: 12px; margin: 14px 0 26px; }
+    .points-wallet p { font-size: 11px; }
+    .points-overview { margin: 10px 0; }
+    .points-overview dt { font-size: 12px; }
+    .points-overview dd { line-height: 32px; }
+    .reward-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .reward-toolbar .points-section-heading { width: 100%; }
+    .reward-search { flex: 1; }
+}
+@container (max-width: 760px) {
+    .points-hero { background-size: 100% 90px, auto, auto; }
+    .points-hero-inner { display: block; padding: 0 0 20px; }
+    .new-year-art { max-height: 210px; }
+    .points-wallet { margin: -6px var(--gutter) 0; position: relative; }
+    .points-account strong { font-size: 14px; }
+    .points-records-toggle { padding: 5px 10px; font-size: 12px; }
+    .points-section-heading { gap: 10px; }
+    .points-section-heading h2 { font-size: 19px; gap: 6px; }
+    .points-section-heading svg { width: 22px; height: 25px; }
+    .points-section-heading > span { font-size: 12px; }
+    .points-section-heading .reward-upload { margin-left: auto; }
+    .reward-toolbar { column-gap: 12px; }
+    .reward-grid { gap: 12px; }
+    .reward-card { padding: 5px; border-radius: 13px; }
+    .reward-card-content { padding: 10px 6px 6px; }
+    .reward-card h3 { font-size: 15px; }
+    .reward-card-meta { padding: 5px 0 10px; gap: 4px; }
+    .reward-price strong { font-size: 21px; }
+    .reward-price, .reward-stock, .reward-description { font-size: 12px; }
+    .reward-card .btn { min-height: 36px; font-size: 14px; }
+}
+@container (max-width: 520px) {
+    .points-hero-inner { padding-bottom: 14px; }
+    .points-shop, .points-records { width: calc(100% - 24px); }
+    .points-wallet { margin-inline: 12px; }
+    .points-overview dd { font-size: 23px; }
+    #current-points { font-size: 30px; }
+    .points-overview dt { font-size: 11px; }
+    .points-records { padding: 12px; }
+    .points-records .row { --bs-gutter-x: 6px; }
+    .points-records .card-body { padding: 3px; font-size: 13px; }
+    .reward-search { flex-basis: 100%; }
+    .reward-sort { margin-left: auto; }
+    .reward-grid { gap: 10px; }
+}
+@container (max-width: 350px) {
+    .reward-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 1080px) {
+    .innovation-topbar { gap: 8px; padding: 0 12px; }
+    .innovation-global-search { display: none; }
+    .innovation-topbar .innovation-breadcrumb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    .innovation-topbar .innovation-breadcrumb > span { margin: 0 5px; }
+    .innovation-topbar > .btn { flex-shrink: 0; white-space: nowrap; font-size: 12px; }
+}
+@media (max-width: 520px) {
+    .innovation-topbar .iv-launch-label { font-size: 0; padding: 6px 8px; }
+    .innovation-topbar .iv-launch-label i { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { .reward-card { transition: none; } }

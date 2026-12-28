@@ -12,7 +12,7 @@ from flask import Flask, jsonify, request
 from werkzeug.utils import secure_filename
 
 from innovation.reward_catalog import (
-    REWARD_CATEGORIES, UNCATEGORIZED, normalize_reward_category,
+    REWARD_CATEGORIES, NEW_YEAR_REWARD, UNCATEGORIZED, normalize_reward_category,
     reward_integer, validate_reward_fields, load_popular_rewards,
     reward_active,
 )
@@ -38,11 +38,12 @@ class RewardApiHarness:
             '_can_manage_rewards': lambda: True,
             'app': self.app, 'request': request, 'jsonify': jsonify,
             'sf_db': self.query, 'write_reward': self.execute,
-            'REWARD_CATEGORIES': REWARD_CATEGORIES, 'UNCATEGORIZED': UNCATEGORIZED,
+            'REWARD_CATEGORIES': REWARD_CATEGORIES, 'UNCATEGORIZED': UNCATEGORIZED, 'NEW_YEAR_REWARD': NEW_YEAR_REWARD,
             'normalize_reward_category': normalize_reward_category,
             'reward_integer': reward_integer, 'validate_reward_fields': validate_reward_fields,
             'load_popular_rewards': load_popular_rewards,
             'ensure_reward_status_storage': self.ensure_status_storage,
+            'ensure_special_storage': lambda: None,
             'reward_active': reward_active,
             '_get_current_feishu_user_name': lambda: '测试人员',
             'dui_db': self.execute,
@@ -51,7 +52,8 @@ class RewardApiHarness:
         }
         names = {'get_rewards', 'add_reward', 'add_reward_with_image', 'update_reward', 'exchange_reward'}
         tree = ast.parse((ROOT / 'innovation/web_app.py').read_text(encoding='utf-8'))
-        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in names | {'_total_earned_points_sql'}]
         for function in functions:
             function.decorator_list = []
         exec(compile(ast.Module(body=functions, type_ignores=[]), 'reward_routes', 'exec'), namespace)
@@ -110,6 +112,61 @@ class InnovationRewardTests(unittest.TestCase):
         self.assertEqual(reward['description'], self.payload['description'])
         self.assertEqual((Path(self.harness.uploads.name) / response.json['image_path']).read_bytes(), b'image fixture')
         self.assertEqual(reward['image_path'], '/uploads/' + response.json['image_path'])
+
+    def test_new_year_is_separate_from_regular_categories_and_rankings(self):
+        self.client.post('/innovation/api/add_reward', json=self.payload)
+        gift = {**self.payload, 'name': '年货礼盒', 'storefront': 'new-year'}
+        gift.pop('category')
+        uploaded = self.client.post('/innovation/api/add_reward_with_image', data={
+            **gift, 'image': (BytesIO(b'holiday'), 'poster.jpg')
+        })
+        self.assertTrue(uploaded.json['success'])
+        self.harness.db.execute("INSERT INTO 创新_消费 (花费积分, 备注) VALUES (20, '兑换奖品「年货礼盒」')")
+        regular = self.rewards()
+        self.assertEqual([r['id'] for r in regular['rewards']], [1])
+        self.assertEqual(regular['categories'], list(REWARD_CATEGORIES))
+        self.assertEqual(regular['popular_rewards'], [])
+        self.assertEqual(self.rewards(category='未分类')['rewards'], [])
+        self.assertEqual(self.rewards(category='新年兑换')['rewards'], [])
+        self.harness.db.execute('DROP TABLE 创新_消费')
+        new_year = self.rewards(storefront='new-year')
+        self.assertEqual(set(new_year), {'rewards'})
+        self.assertEqual([r['id'] for r in new_year['rewards']], [2])
+        self.assertEqual(new_year['rewards'][0]['category'], '')
+        self.assertEqual(new_year['rewards'][0]['image_path'], '/uploads/' + uploaded.json['image_path'])
+        self.assertEqual([r['storefront'] for r in self.rewards(manage_mode='true')], ['regular', 'new-year'])
+        # Neither storefront may redeem a gift moved to the other since the last refresh.
+        for payload in ({'reward_id': 2}, {'reward_id': 1, 'storefront': 'new-year'}):
+            response = self.client.post('/innovation/api/exchange_reward', json=payload)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('展示页面', response.json['message'])
+        self.client.post('/innovation/api/update_reward', json={**gift, 'reward_id': 2, 'is_active': False})
+        self.assertEqual(self.rewards(storefront='new-year')['rewards'], [])
+        self.client.post('/innovation/api/update_reward', json={**self.payload, 'reward_id': 2, 'is_active': True})
+        self.assertEqual(self.rewards(storefront='new-year')['rewards'], [])
+        self.assertEqual(len(self.rewards()['rewards']), 2)
+
+    def test_new_year_exchange_spends_shared_points_without_raising_regular_rank(self):
+        # Use the same name in both shops. Only the normal exchange remark can affect the ranking.
+        self.client.post('/innovation/api/add_reward', json=self.payload)
+        self.client.post('/innovation/api/add_reward', json={**self.payload, 'storefront': 'new-year'})
+        self.harness.db.execute('ALTER TABLE 创新_消费 ADD 使用人 TEXT')
+        self.harness.db.execute('ALTER TABLE 创新_消费 ADD 日期 TEXT')
+        route_globals = self.harness.app.view_functions['exchange_reward'].__globals__
+        route_globals['_PROJECT_POINTS_SQL'] = "SELECT 5 AS 最高分, '测试人员' AS 发起人"
+        self.harness.db.execute("ATTACH DATABASE ':memory:' AS dbo")
+        self.harness.db.execute('''CREATE TABLE dbo.chuangxin_tibao1 AS
+            SELECT '测试人员' AS 发起人, 15 AS zhuanxiang_fafang_jifen,
+                   'yicainei' AS xiangfa_zhuangtai, 1 AS zhuanxiang_fafang_biaoshi''')
+        response = self.client.post('/innovation/api/exchange_reward', json={'reward_id': 2, 'storefront': 'new-year'})
+        self.assertTrue(response.json['success'], response.json)
+        self.assertEqual(self.harness.db.execute('SELECT 使用人, 花费积分, 备注 FROM 创新_消费').fetchall(),
+                         [('测试人员', 20, f"新年兑换「{self.payload['name']}」")])
+        self.assertEqual(self.rewards(storefront='new-year')['rewards'][0]['stock'], -1)
+        self.assertEqual(self.rewards()['popular_rewards'], [])
+        response = self.client.post('/innovation/api/exchange_reward', json={'reward_id': 1})
+        self.assertIn('积分不足', response.json['message'])
+        self.assertEqual(self.harness.db.execute('SELECT COUNT(*) FROM 创新_消费').fetchone()[0], 1)
 
     def test_form_without_image_and_edit_move_reward_between_filters(self):
         self.client.post('/innovation/api/add_reward_with_image', data=self.payload)

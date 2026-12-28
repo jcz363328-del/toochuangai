@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>权限管理 - 图创AI系统</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome-6.0.0/css/all.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal_management.css') }}?v=20261221-2">
-    <script defer src="{{ url_for('static', filename='js/portal_records.js') }}?v=20261221-2"></script>
-    <script defer src="{{ url_for('static', filename='js/portal_management.js') }}?v=20261221-1"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/portal_management.css') }}?v=20261228-1">
+    <script defer src="{{ url_for('static', filename='js/portal_records.js') }}?v=20261228-1"></script>
+    <script defer src="{{ url_for('static', filename='js/portal_management.js') }}?v=20261228-1"></script>
 </head>
 <body>
 <main id="portal" data-token="{{ session.get('permission_csrf', '') }}"
@@ -18,7 +18,7 @@
     </header>
     <div class="heading">
         <span class="emblem"><i class="fa-solid fa-user-shield"></i></span>
-        <div><h1>权限管理</h1><p>管理功能访问、部门卡片、店铺权限、计算机和参数</p></div>
+        <div><h1>权限管理</h1><p>管理功能访问、部门卡片、店铺权限、到货通知、计算机和参数</p></div>
         <button type="button" id="refresh" class="outline"><i class="fa-solid fa-rotate-right"></i>刷新</button>
     </div>
     <section class="panel" aria-label="权限概览">
@@ -27,6 +27,7 @@
             <button data-tab="cards" aria-pressed="false"><i class="fa-solid fa-table-cells-large"></i>部门卡片<span id="cardCount"></span></button>
             <button data-tab="people" aria-pressed="false"><i class="fa-solid fa-user-gear"></i>个人权限</button>
             <button data-tab="shops" aria-pressed="false"><i class="fa-solid fa-store"></i>店权限控制</button>
+            <button data-tab="arrivals" aria-pressed="false"><i class="fa-solid fa-bell" aria-hidden="true"></i>到货通知</button>
             <button data-tab="computers" aria-pressed="false"><i class="fa-solid fa-desktop"></i>登记计算机</button>
             <button data-tab="parameters" aria-pressed="false"><i class="fa-solid fa-sliders"></i>参数</button>
         </nav>
@@ -46,6 +47,7 @@
                     <button class="outline" id="grantShopDepartments"><i class="fa-solid fa-users"></i>按部门授权</button>
                     <button class="outline danger" id="revokeShops">批量删除</button>
                 </div>
+                <button class="primary" id="addArrival" hidden><i class="fa-solid fa-plus" aria-hidden="true"></i>添加权限</button>
                 <div id="computerTools" class="record-actions" hidden>
                     <button class="outline" id="multipleDepartments">检查多部门员工</button>
                     <button class="primary" id="addVirtual"><i class="fa-solid fa-plus"></i>新增虚拟电脑</button>

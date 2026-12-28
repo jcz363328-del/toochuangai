@@ -68,6 +68,213 @@ def test_compact_prompt_keeps_relevant_excerpt_and_original_citation(knowledge):
     assert result["sources"][0]["content"] == text
 
 
+def test_interview_focus_excludes_unrequested_surveys_and_respects_explicit_scope(knowledge):
+    interview = add(knowledge)
+    survey = knowledge.save(title="棕毛调研", kind="调研", url="https://example.org/test", content="棕毛用户关注什么？")
+    extra = Mock(return_value=([], []))
+    question = "棕毛用户的深访中，使用痛点有哪些？"
+    result = analyze(knowledge, question, lambda _: "{}", supplement=extra)
+    assert result["focus"] == "深访" and result["statistics"] == []
+    assert {row["source_id"] for row in result["sources"]} == {interview}
+    extra.assert_called_once_with(question, "深访")
+    mixed = analyze(knowledge, "棕毛用户在问卷和深访中分别提到了什么", lambda _: "{}")
+    assert {row["source_id"] for row in mixed["sources"]} == {survey, interview}
+    for scope in ({"kind": "调研"}, {"source_ids": [survey]}):
+        explicit = analyze(knowledge, question, lambda _: "{}", **scope)
+        assert [row["source_id"] for row in explicit["sources"]] == [survey]
+
+
+def test_stream_preview_never_publishes_partial_unverified_or_unsupported_claims(knowledge):
+    add(knowledge)
+    snapshots = []
+    points = [
+        {"text": "无效出处", "evidence_ids": ["E999"], "kind": "fact"},
+        {"text": "有80%喜欢", "evidence_ids": ["E1"], "kind": "fact"},
+        {"text": "喜欢自然感", "evidence_ids": ["E1"], "kind": "fact"},
+        {"text": "可测试简化操作", "evidence_ids": ["E1"], "kind": "inference"},
+    ]
+
+    def stream(messages, progress):
+        answer = json.dumps({"findings": points}, ensure_ascii=False)
+        for index, char in enumerate(answer):
+            if char == "}":
+                progress(answer[:index + 1])
+        return answer
+
+    result = analyze(knowledge, "棕毛", None, stream_complete=stream, on_ready=snapshots.append)
+    assert [len(s["findings"]) for s in snapshots] == [0, 1, 2]
+    assert snapshots[-1]["findings"] == result["findings"]
+    assert [p["text"] for p in result["findings"]] == ["喜欢自然感", "可测试简化操作"]
+    assert result["first_finding_ms"] >= result["retrieval_ms"] and result["generation_ms"] >= 0
+    assert "streaming" not in result and all(s["mode"] == "preview" and s["streaming"] for s in snapshots)
+
+
+def test_term_cache_respects_metadata_and_content_changes(knowledge):
+    sid = add(knowledge)
+    args = {"source_id": sid, "url": "https://example.org/test", "kind": "深访", "title": "测试"}
+    assert knowledge.retrieve("棕毛")
+    knowledge.save(**args, topic="胶水", content="佩戴体验")
+    assert not knowledge.retrieve("棕毛") and knowledge.retrieve("胶水")
+    knowledge.save(**args, topic="卸除", content="佩戴体验")
+    assert not knowledge.retrieve("胶水") and knowledge.retrieve("卸除")
+
+
+def test_repeated_interview_excerpt_and_interrupted_generation(knowledge):
+    passage = "访谈主持人询问使用情况。用户反馈打开盖子需要两只手。"
+    knowledge.save(title="使用体验", kind="深访", url="https://example.org/feedback", content=passage * 8)
+
+    def interrupted(messages, progress):
+        payload = json.loads(messages[1]["content"])
+        assert payload["evidence"][0]["content"].count(passage) == 1
+        progress('{"findings":[{"text":"需要两只手开盖","kind":"fact","evidence_ids":["E1"]}')
+        raise TimeoutError("unavailable")
+
+    result = analyze(knowledge, "深访中的使用体验", None, on_ready=lambda _: None,
+                     lookup=lambda _: None, stream_complete=interrupted)
+    assert result["mode"] == "partial" and "analysis_key" not in result
+    assert [p["text"] for p in result["findings"]] == ["需要两只手开盖"]
+    assert result["sources"][0]["content"] == passage * 8
+    assert result["gaps"] and not result["actions"]
+
+
+def test_runaway_stream_keeps_only_checked_findings_and_closes_early(knowledge):
+    add(knowledge)
+    delivered = []
+
+    def stream(messages, progress):
+        text = '{"findings":['
+        for i in range(25):
+            delivered.append(i)
+            text += ("," if i else "") + json.dumps({"text": f"反馈{i}", "kind": "fact", "evidence_ids": ["E1"]})
+            progress(text)
+        pytest.fail("Runaway stream was not interrupted")
+
+    result = analyze(knowledge, "深访中的棕毛", None, on_ready=lambda _: None, stream_complete=stream)
+    assert len(delivered) == 11 and result["mode"] == "partial"
+    assert len(result["findings"]) == 5 and "analysis_key" not in result
+
+
+def test_quick_answer_has_separate_scope_replay_and_model_cache(web_client):
+    app = web_client.application
+    with app.app_context():
+        add(routes.store())
+    quick = app.extensions["research_chat_quick"] = Mock(
+        return_value='{"text":"用户希望佩戴更方便。","kind":"fact","evidence_ids":["E1"]}'
+    )
+    headers = {"X-Research-CSRF": web_client.csrf_token}
+
+    def ask(**data):
+        return web_client.post("/api/ai/user-research/analyze", headers=headers, json={
+            "question": "棕毛深访中的用户反馈", "quick": True, **data,
+        })
+
+    with patch.object(routes.permission_manager, "check_user_permission", return_value=(True, "ok")):
+        first = ask(request_id="fast").json
+        assert first["mode"] == "analysis" and first["findings"][0]["text"] == "用户希望佩戴更方便。"
+        assert 0 < quick.call_args.kwargs["budget"] <= 4
+        assert ask(request_id="fast").json == first
+        assert ask(request_id="fast", quick=False).status_code == 409
+        assert ask().json["reused"] and quick.call_count == 1
+        assert not ask(quick=False).json.get("reused")
+        app.extensions["research_chat_complete"].assert_called_once()
+        assert ask(quick="no").status_code == 400
+
+
+def test_deep_workspace_deadline_and_isolated_reuse(web_client):
+    app = web_client.application
+    with app.app_context():
+        add(routes.store())
+    model = app.extensions["research_chat_deep"] = Mock(return_value=json.dumps({
+        "e": [1], "f": "用户喜欢自然的效果。", "i": "熟练度可能影响佩戴。", "a": "分组试戴并记录耗时。",
+    }))
+    headers = {"X-Research-CSRF": web_client.csrf_token}
+
+    def ask(**overrides):
+        return web_client.post("/api/ai/user-research/analyze", headers=headers, json={
+            "question": "棕毛深访中有哪些用户反馈？", "quick": False, "preview": True, **overrides,
+        })
+
+    with patch.object(routes.permission_manager, "check_user_permission", return_value=(True, "ok")):
+        first = ask(request_id="deep").json
+        assert 0 < model.call_args.kwargs["budget"] <= routes.research_deep.ANSWER_BUDGET
+        assert first["mode"] == "analysis" and first["gaps"] and "analysis_key" not in first
+        assert [item["kind"] for item in first["findings"]] == ["fact", "fact", "inference"]
+        assert first["actions"][0]["evidence_ids"] == ["E1"]
+        assert ask(request_id="deep").json == first
+        assert ask(request_id="deep", quick=True).status_code == 409
+        repeated = ask().json
+        assert repeated["reused"] and repeated["actions"] == first["actions"]
+        assert repeated["gaps"] == first["gaps"] and model.call_count == 1
+        with app.app_context():
+            routes.store().save(title="棕毛用户深访", url="https://company.feishu.cn/docx/Interview1",
+                                content="棕毛佩戴希望有详细的操作说明。", kind="深访")
+        assert not ask().json.get("reused") and model.call_count == 2
+
+
+def test_deep_timeout_preserves_evidence_and_does_not_cache_late_generation(knowledge):
+    from threading import Event
+    from time import monotonic
+
+    add(knowledge)
+    release, finished = Event(), Event()
+    previews = []
+
+    def delayed(*_):
+        release.wait(2)
+        finished.set()
+        return '{"e":[1],"f":"迟到结果","i":"假设","a":"试戴对比"}'
+
+    try:
+        started = monotonic()
+        result = analyze(knowledge, "棕毛深访中的反馈", delayed, deep_deadline=started + 0.15,
+                         lookup=lambda _: None, on_ready=previews.append)
+        assert monotonic() - started < 0.9
+    finally:
+        release.set()
+    assert finished.wait(1) and previews[0]["mode"] == "preview"
+    assert result["mode"] == "local_analysis" and "analysis_key" not in result and "迟到结果" not in str(result)
+    assert result["findings"][0]["text"] in result["sources"][0]["content"]
+    assert result["findings"][-1]["kind"] == "inference" and result["actions"] and result["gaps"]
+
+
+@pytest.mark.parametrize("change", [{"e": [0]}, {"e": [True]}, {"e": [99]}, {"a": "占比99%"}, {"f": "用户普遍喜欢"}])
+def test_deep_invalid_model_claims_never_become_cached_analysis(knowledge, change):
+    from time import monotonic
+
+    add(knowledge)
+    model = Mock(return_value=json.dumps({"e": [1], "f": "未经核对", "i": "不可靠推断", "a": "对照试验", **change}))
+    result = analyze(knowledge, "棕毛深访中的反馈", model, deep_deadline=monotonic() + 1, lookup=lambda _: None)
+    assert result["mode"] == "local_analysis" and "analysis_key" not in result
+    assert "不可靠推断" not in str(result) and "99%" not in str(result)
+
+
+def test_quick_slow_model_and_supplement_share_deadline(knowledge):
+    from threading import Event
+    from time import monotonic
+
+    sid = add(knowledge)
+    knowledge.save(kind="深访", title="其他资料", content="棕毛用户反馈太硬", url="https://example.org/sample")
+    release = Event()
+
+    def slow(*args):
+        release.wait(3)
+        raise TimeoutError()
+
+    try:
+        for params in ({"source_ids": [sid]}, {"supplement": slow}):
+            started = monotonic()
+            result = analyze(knowledge, "棕毛的用户反馈", slow, quick_deadline=started + 0.15, **params)
+            assert monotonic() - started < 0.9
+            assert result["mode"] == "extractive" and result["findings"]
+            assert "analysis_key" not in result
+            if "source_ids" in params:
+                assert {s["source_id"] for s in result["sources"]} == {sid}
+            else:
+                assert result["gaps"] and "工作台" in result["gaps"][0]
+    finally:
+        release.set()
+
+
 def test_citations_are_resolved_from_source_and_invalid_points_discarded(knowledge):
     add(knowledge)
     complete = Mock(return_value=json.dumps({

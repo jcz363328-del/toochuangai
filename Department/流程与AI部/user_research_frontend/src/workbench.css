@@ -68,7 +68,7 @@
 .wb-side button:not(.ant-btn),
 .ud-person,
 .ud-metric,
-.ud-clear-stage {
+.ud-clear-filter {
   border: 0;
   background: none;
   cursor: pointer;

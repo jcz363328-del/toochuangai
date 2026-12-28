@@ -9,7 +9,7 @@ if innovation_path not in sys.path:
 
 # 导入创新系统的所有函数
 from innovation.web_app import (
-    reward_access_context, index, submit, dashboard, points, points_leaderboard, excellent_cases, manage, manage_demo,
+    reward_access_context, index, submit, dashboard, points, new_year_rewards, points_leaderboard, excellent_cases, manage, manage_demo,
     submit_innovation, get_innovations, transfer_innovation,
     request_help, get_flow_details, get_project_departments,
     handle_innovation, update_committee_score, submit_to_meeting, update_user_points_summary,
@@ -78,6 +78,10 @@ def innovation_dashboard():
 def innovation_points():
     """积分页面"""
     return points()
+
+@innovation_bp.route('/new-year')
+def innovation_new_year():
+    return new_year_rewards()
 
 @innovation_bp.route('/leaderboard')
 def innovation_leaderboard():

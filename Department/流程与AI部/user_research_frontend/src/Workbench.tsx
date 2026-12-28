@@ -17,7 +17,8 @@ import {
   TagsOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
-import { AvatarMark, clearDirectoryPages, numberLabel, StageLabel, stageTone, useDirectory, UserDirectory } from './UserDirectory';
+import { AvatarMark, clearDirectoryPages, StageLabel, useDirectory, UserDirectory } from './UserDirectory';
+import { numberLabel, stageTone } from './UserCharts';
 import { UserImport } from './UserImport';
 import { AssignTag, CreateTag } from './DirectorySettings';
 import { api, errorText, timeLabel, safeHref, type Source } from './api';
@@ -422,7 +423,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
         })),
         { name: '异常预警', key: 'alert', count: studies.filter((p) => p.alerts.length).length, tone: 'red' },
       ];
-  const currentStatus = peopleActive ? phase || '' : filters.alert ? 'alert' : filters.status || '';
+  const currentStatus = peopleActive ? (phase === undefined ? '' : phase) : filters.alert ? 'alert' : filters.status || '';
   const scopeLabel = data && (
     <span className="wb-scope">
       <SafetyCertificateOutlined />

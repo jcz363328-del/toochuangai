@@ -44,6 +44,39 @@ def test_distribution_uses_answered_denominator_deduplicates_and_redacts(knowled
     assert "secret@example.com" not in json.dumps(stat)
 
 
+def test_quick_statistics_preserve_question_scope_and_check_generated_numbers(knowledge):
+    from time import monotonic
+
+    survey(knowledge)
+    invalid = Mock(return_value='{"text":"占比91%","kind":"fact","evidence_ids":["E1"]}')
+    result = analyze(knowledge, "棕毛问卷中自然的占比", invalid, quick_deadline=monotonic() + 4)
+    assert result["mode"] == "extractive"
+    fact = result["findings"][0]
+    assert "100.0%" in fact["text"] and "2/2" in fact["text"]
+    assert fact["statistic_ids"] == ["S1"] and fact["evidence_ids"] == [result["statistics"][0]["evidence_id"]]
+    assert "91%" not in str(result)
+
+    def valid(messages, remaining):
+        item = json.loads(messages[1]["content"])["evidence"][0]
+        return json.dumps({"text": item["text"], "kind": "fact", "evidence_ids": [item["id"]]})
+
+    result = analyze(knowledge, "棕毛问卷中自然的占比", valid, quick_deadline=monotonic() + 4)
+    assert result["mode"] == "analysis" and result["findings"][0] == fact
+
+
+def test_deep_statistics_uses_verified_same_question_options_and_separate_inference(knowledge):
+    from time import monotonic
+
+    survey(knowledge)
+    model = Mock(return_value='{"e":[1],"f":"受访记录提及自然感","i":"可能与场景有关","a":"分场景试戴并记录选择"}')
+    result = analyze(knowledge, "棕毛问卷中自然的占比", model, deep_deadline=monotonic() + 1)
+    assert result["mode"] == "analysis" and result["actions"]
+    support = result["findings"][1]
+    assert "100.0%" in support["text"] and "2/2" in support["text"] and "1/2" in support["text"]
+    assert support["statistic_ids"] == ["S1"] and support["evidence_ids"] == [result["statistics"][0]["evidence_id"]]
+    assert result["findings"][-1]["kind"] == "inference" and "多选" in result["gaps"][0]
+
+
 def test_legacy_full_table_statistics_need_no_remote_read(knowledge):
     key = survey(knowledge, legacy=True, multiple=False)
     stats = archived_statistics(knowledge.snapshot(key))

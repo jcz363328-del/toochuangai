@@ -6,8 +6,9 @@ let rewardsLoaded = false;
 let popularRewards = [];
 let popularRewardsAvailable = true;
 let rewardCategories = [];
+const isNewYear = document.getElementById('rewardsList').dataset.storefront === 'new-year';
 // null chooses the initial category; '' is the explicit "all gifts" option.
-let selectedCategory = null;
+let selectedCategory = isNewYear ? '' : null;
 const exchangingRewards = new Set();
 
 function escapeRewardText(value) {
@@ -25,7 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
     preview.addEventListener('click', event => {
         if (event.target === preview || event.target.closest('button')) preview.close();
     });
-    document.getElementById('current-year').textContent = new Date().getFullYear() + '年总获得积分';
+    document.getElementById('current-year').textContent = new Date().getFullYear() + (isNewYear ? ' 年累计' : '年总获得积分');
     document.getElementById('rewardSearch').addEventListener('input', applyRewardFilters);
     document.getElementById('rewardSort').addEventListener('change', applyRewardFilters);
     document.getElementById('redeemableOnly').addEventListener('change', applyRewardFilters);
@@ -33,7 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setPointRecordsExpanded(document.getElementById('pointRecordsPanel').hidden);
     });
     document.getElementById('pointRecordsClose').addEventListener('click', () => setPointRecordsExpanded(false));
-    document.getElementById('rewardCategories').addEventListener('change', event => {
+    document.getElementById('rewardCategories')?.addEventListener('change', event => {
         const radio = event.target.closest('input[data-category]');
         if (!radio || !radio.checked) return;
         selectedCategory = radio.dataset.category;
@@ -87,12 +88,18 @@ async function loadRewards() {
     const container = document.getElementById('rewardsList');
     const popularContainer = document.getElementById('popularRewardsList');
     container.setAttribute('aria-busy', 'true');
-    popularContainer.setAttribute('aria-busy', 'true');
+    popularContainer?.setAttribute('aria-busy', 'true');
     try {
-        const response = await axios.get('/innovation/api/get_rewards');
+        const response = await axios.get('/innovation/api/get_rewards', {
+            params: isNewYear ? {storefront: 'new-year'} : {}
+        });
         if (!response.data.success) throw new Error(response.data.message || '请重试');
         allRewards = response.data.data.rewards || [];
         rewardsLoaded = true;
+        if (isNewYear) {
+            applyRewardFilters();
+            return;
+        }
         rewardCategories = response.data.data.categories || [];
         popularRewards = response.data.data.popular_rewards || [];
         popularRewardsAvailable = response.data.data.popular_rewards_available !== false
@@ -113,7 +120,7 @@ async function loadRewards() {
         container.innerHTML = '<div class="reward-empty"><i class="bi bi-wifi-off" aria-hidden="true"></i><p>暂时无法加载礼品，请稍后重试</p><button type="button" class="btn btn-outline-primary btn-sm" onclick="loadRewards()">重新加载</button></div>';
     } finally {
         container.setAttribute('aria-busy', 'false');
-        popularContainer.setAttribute('aria-busy', 'false');
+        popularContainer?.setAttribute('aria-busy', 'false');
     }
 }
 
@@ -147,10 +154,12 @@ function renderRewardCategories() {
 }
 
 function resetRewardFilters() {
-    selectedCategory = getDefaultRewardCategory();
+    if (!isNewYear) {
+        selectedCategory = getDefaultRewardCategory();
+        renderRewardCategories();
+    }
     document.getElementById('rewardSearch').value = '';
     document.getElementById('redeemableOnly').checked = false;
-    renderRewardCategories();
     applyRewardFilters();
 }
 
@@ -188,6 +197,7 @@ function rewardExchangeButton(reward, classes = '') {
 }
 
 function renderPopularRewards() {
+    if (isNewYear) return;
     const container = document.getElementById('popularRewardsList');
     if (!popularRewardsAvailable) {
         container.innerHTML = '<p class="popular-rewards-status" role="status">热门兑换暂时无法加载，请稍后刷新重试</p>';
@@ -221,21 +231,28 @@ function applyRewardFilters() {
         String(reward.name).toLocaleLowerCase().includes(keyword) &&
         (!onlyRedeemable || canRedeemReward(reward))
     ).sort((left, right) => direction * (left.points_required - right.points_required) || left.id - right.id);
-    document.getElementById('rewardResults').textContent = `共 ${allRewards.length} 件礼品，当前显示 ${visible.length} 件`;
+    document.getElementById('rewardResults').textContent = isNewYear
+        ? `共 ${visible.length} 件好礼`
+        : `共 ${allRewards.length} 件礼品，当前显示 ${visible.length} 件`;
     displayRewards(visible);
 }
 
 function displayRewards(rewards) {
     const container = document.getElementById('rewardsList');
     if (!rewards.length) {
-        container.innerHTML = `<div class="reward-empty"><i class="bi bi-gift" aria-hidden="true"></i><p>${allRewards.length ? '没有符合条件的礼品，试试调整分类或搜索条件' : '暂无礼品，敬请期待'}</p>${allRewards.length ? '<button type="button" class="btn btn-outline-primary btn-sm" onclick="resetRewardFilters()">重置筛选</button>' : ''}</div>`;
+        if (isNewYear && !allRewards.length) {
+            container.replaceChildren(document.getElementById('newYearEmpty').content.cloneNode(true));
+            return;
+        }
+        const hint = isNewYear ? '没有符合条件的新年礼品，试试调整筛选条件' : '没有符合条件的礼品，试试调整分类或搜索条件';
+        container.innerHTML = `<div class="reward-empty"><i class="bi bi-gift" aria-hidden="true"></i><p>${allRewards.length ? hint : '暂无礼品，敬请期待'}</p>${allRewards.length ? '<button type="button" class="btn btn-outline-primary btn-sm" onclick="resetRewardFilters()">重置筛选</button>' : ''}</div>`;
         return;
     }
     container.innerHTML = rewards.map(reward => {
         return `<article class="reward-card" data-reward-id="${Number(reward.id)}">
             ${rewardImageMarkup(reward)}
             <div class="reward-card-content">
-                <span class="reward-card-category">${escapeRewardText(reward.category)}</span>
+                ${isNewYear ? '' : `<span class="reward-card-category">${escapeRewardText(reward.category)}</span>`}
                 <h3>${escapeRewardText(reward.name)}</h3>
                 ${reward.description ? `<p class="reward-description">${escapeRewardText(reward.description)}</p>` : ''}
                 <div class="reward-card-meta"><span class="reward-price"><strong>${Number(reward.points_required)}</strong> 积分</span><span class="reward-stock">${reward.stock === -1 ? '库存充足' : reward.stock === 0 ? '已兑完' : `剩余 ${Number(reward.stock)} 件`}</span></div>
@@ -260,7 +277,9 @@ async function directExchange(rewardId) {
     exchangingRewards.add(rewardId);
     updateRewardButtons();
     try {
-        const response = await axios.post('/innovation/api/exchange_reward', {reward_id: rewardId});
+        const payload = {reward_id: rewardId};
+        if (isNewYear) payload.storefront = 'new-year';
+        const response = await axios.post('/innovation/api/exchange_reward', payload);
         if (!response.data.success) throw new Error(response.data.message || '请重试');
         showToast('兑换成功！人力部门将收到通知并安排发放。', 'success');
         await Promise.all([loadUserPoints(), loadRewards()]);

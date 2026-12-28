@@ -104,11 +104,37 @@ class ResearchHistory:
                 AND json_extract(answer,'$.analysis_key')=? ORDER BY sequence DESC LIMIT 1""",
                 (owner, cutoff, question, json.dumps(scope, ensure_ascii=False), fingerprint)).fetchone()
         answer = json.loads(row["answer"]) if row else None
+        if answer and answer.get("expanded"):
+            answer.update(answer["expanded"])
         if answer and answer.get("mode") == "analysis" and answer.get("findings"):
             return answer
 
+    def attach_detail(self, owner, turn_id, expanded, fingerprint):
+        """Append once, without replacing the first answer or reviving deleted turns."""
+        with self.knowledge.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""SELECT answer FROM research_turns
+                WHERE owner_id=? AND id=? AND status='complete'""", (owner, turn_id)).fetchone()
+            if not row:
+                return
+            answer = json.loads(row["answer"])
+            if not answer.pop("expanding", None):
+                return
+            if expanded:
+                answer["expanded"] = expanded
+                if fingerprint:
+                    answer["analysis_key"] = fingerprint
+            db.execute("UPDATE research_turns SET answer=? WHERE owner_id=? AND id=?",
+                       (json.dumps(answer, ensure_ascii=False), owner, turn_id))
+
+    def completed_answer(self, owner, turn_id):
+        with self.knowledge.connect() as db:
+            row = db.execute("""SELECT answer FROM research_turns
+                WHERE owner_id=? AND id=? AND status='complete'""", (owner, turn_id)).fetchone()
+        return json.loads(row["answer"]) if row else None
+
     def stage(self, owner, turn_id, preview):
-        # Only verified source material is available while generation is in progress.
+        # A preview contains retrieved sources and complete, citation-checked findings only.
         with self.knowledge.connect() as db:
             db.execute("""UPDATE research_turns SET answer=?
                 WHERE owner_id=? AND id=? AND status='running'""",

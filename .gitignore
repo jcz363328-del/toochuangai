@@ -75,6 +75,7 @@ outputs/architecture-template/
 *.bmp
 *.ico
 *.mp4
+!static/branding/xiaoha-intro-v6.mp4
 *.mov
 *.webm
 *.ogg

@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -38,21 +39,45 @@ def run():
 
         gate, started = threading.Event(), threading.Event()
         gate.set()
+        finish = threading.Event()
+        finish.set()
 
-        def complete(messages):
+        def complete(messages, progress=None, *, budget=None):
             started.set()
             assert gate.wait(30)
             payload = json.loads(messages[1]['content'])
+            if budget is not None and progress is None:
+                assert 0 < budget <= 4.2 and payload['evidence']
+                assert finish.wait(20)
+                return json.dumps({'e': [1], 'f': '测试问卷提到自然感与佩戴方便。',
+                                   'i': '使用场景可能影响偏好。', 'a': '对照不同场景，记录选择差异。'})
+            if budget is not None:
+                assert 0 < budget <= 3.7 and '详细模式' in messages[0]['content']
+                interview = next(e for e in payload['evidence'] if e['type'] == '深访')
+                refs = [interview['evidence_id']]
+                findings = [{'text': '访谈中，用户既喜欢棕毛自然的外观，也关注佩戴时的舒适度。', 'kind': 'fact', 'evidence_ids': refs},
+                            {'text': '自然感可能影响初次选择，舒适度可能影响持续佩戴的意愿。', 'kind': 'inference', 'evidence_ids': refs}]
+                progress('{"findings":[' + json.dumps(findings[0]))
+                assert finish.wait(20)
+                return json.dumps({'findings': findings, 'actions': [
+                    {'text': '让试用者在相同光线下盲选不同色号，记录自然感评分。', 'evidence_ids': refs},
+                    {'text': '固定色号和长度，记录试戴过程中出现不适的位置和时间。', 'evidence_ids': refs}],
+                    'gaps': ['这段反馈没有描述佩戴时长。', '需要补问不同场景下的选择理由。']})
             findings = [{'text': '测试问卷提到自然感与佩戴方便。', 'kind': 'fact', 'evidence_ids': ['E1']}]
             if payload.get('statistics'):
                 stat = payload['statistics'][0]
                 findings.append({'text': '自然选项为3/4条回答记录，占75.0%，本题为多选。', 'kind': 'fact',
                                  'evidence_ids': [stat['evidence_id']], 'statistic_ids': [stat['statistic_id']]})
+            if progress:
+                progress('{"findings":[' + json.dumps(findings[0]))
+                assert finish.wait(20)
             return json.dumps({'findings': findings,
                                'actions': [{'text': '可以验证新手佩戴的操作步骤。', 'evidence_ids': ['E1']}],
                                'gaps': ['仅用于前端联调。']}, ensure_ascii=False)
 
         app.extensions['research_chat_complete'] = complete
+        app.extensions['research_chat_stream'] = complete
+        app.extensions['research_chat_deep'] = complete
         app.extensions['research_access_identity'] = lambda owner: {'user_id': owner, 'name': owner,
             'department_names': ['流程与AI部'] if owner == 'qa-research-user' else ['研发部']}
         knowledge = KnowledgeStore(app.config['RESEARCH_KNOWLEDGE_PATH'])
@@ -108,6 +133,11 @@ def run():
                 drawer.get_by_role('checkbox').check()
                 drawer.locator('.ant-drawer-close').click()
                 model = page.get_by_role('button', name='切换分析模型')
+                quick = page.get_by_role('button', name='快速回答', exact=True)
+                deep = page.get_by_role('button', name='深入分析', exact=True)
+                detailed = page.get_by_role('button', name='详细模式', exact=True)
+                expect(quick).to_have_attribute('aria-pressed', 'true')
+                deep.click()
                 expect(model).to_contain_text('系统默认模型')
                 model.click()
                 page.locator('.model-option').filter(has_text='DGX Spark').click()
@@ -119,6 +149,9 @@ def run():
                 expect(page.locator('.ant-bubble')).to_have_count(2)
                 spark.assert_called_once()
                 expect(page.locator('.answer-author')).to_contain_text('DGX Spark')
+                expect(page.locator('.answer-lead')).to_contain_text('自然感与佩戴方便')
+                expect(page.locator('.statistics-card')).to_have_count(0)
+                page.locator('.statistics-jump').first.click()
                 expect(page.locator('.statistics-card')).to_have_count(1)
                 expect(page.locator('.statistics-sample')).to_contain_text('全表 5 条记录')
                 expect(page.locator('.statistics-sample')).to_contain_text('本题未回答 1 条')
@@ -127,6 +160,8 @@ def run():
                 page.get_by_role('button', name='查看全部 4 个选项').click()
                 expect(page.locator('.statistics-option')).to_have_count(4)
                 page.locator('.statistics-card').screenshot(path=str(output / 'research-statistics-card.png'), animations='disabled')
+                page.get_by_role('dialog', name='数据支撑').locator('.ant-drawer-close').click()
+                expect(page.locator('.statistics-card')).to_have_count(0)
                 citation = page.locator('.citation').first.get_attribute('href')
                 assert page.locator('.citation').first.evaluate('(a)=>getComputedStyle(a).color') == 'rgb(36, 91, 219)'
                 page.locator('.citation').first.hover()
@@ -147,7 +182,14 @@ def run():
                 expect(page.locator('.workspace-heading h1')).to_have_text('棕毛需求研究')
                 page.get_by_role('button', name='新会话', exact=False).click()
                 page.locator('.ant-sender textarea').fill('棕毛新手如何佩戴？')
+                deep.click()
+                finish.clear()
                 page.get_by_role('button', name='开始分析', exact=True).click()
+                expect(page.locator('.research-preview')).to_contain_text('已找到资料')
+                expect(page.locator('.research-preview a').first).to_be_visible()
+                expect(page.locator('.request-from-answer')).to_have_count(0)
+                finish.set()
+                expect(page.locator('.answer-content .request-from-answer')).to_be_visible()
                 expect(page.locator('.history-label')).to_have_count(2)
                 page.get_by_role('textbox', name='搜索历史会话').fill('需求研究')
                 expect(page.locator('.history-label')).to_have_count(1)
@@ -156,7 +198,8 @@ def run():
                 page.locator('.ant-sender textarea').fill('棕毛自然感有哪些反馈？')
                 page.get_by_role('button', name='开始分析', exact=True).click()
                 expect(page.locator('.answer-content')).to_have_count(2)
-                expect(page.locator('.statistics-card')).to_have_count(2)
+                expect(page.locator('.answer-tools').get_by_text('数据支撑', exact=False)).to_have_count(2)
+                expect(page.locator('.statistics-card')).to_have_count(0)
                 expect(page.locator('.history-label')).to_have_count(2)
                 knowledge.save(source_id=sid, title='棕毛新版本', url='https://a.feishu.cn/docx/historyqa', kind='调研', content='棕毛新版本反馈：新的款式。')
                 page.reload()
@@ -192,6 +235,7 @@ def run():
                 page.get_by_role('button', name='新会话', exact=False).click()
                 gate.clear(); started.clear()
                 page.locator('.ant-sender textarea').fill('棕毛分析中刷新测试')
+                deep.click()
                 page.get_by_role('button', name='开始分析', exact=True).click()
                 assert started.wait(5)
                 expect(model).to_be_disabled()
@@ -213,6 +257,110 @@ def run():
                 expect(page.locator('.history-label')).to_have_count(2)
                 expect(page.locator('.welcome-panel')).to_be_visible()
                 expect(page.get_by_role('dialog')).not_to_be_visible()
+                # A blocked provider must not keep the UI waiting or write a late response.
+                quick.click()
+                gate.clear(); started.clear()
+                page.locator('.ant-sender textarea').fill('棕毛有什么用户反馈？')
+                before = time.monotonic()
+                page.get_by_role('button', name='开始分析', exact=True).click()
+                assert started.wait(2)
+                expect(page.locator('.answer-content .answer-lead .citation').first).to_be_in_viewport(timeout=5000)
+                quick_elapsed = time.monotonic() - before
+                assert quick_elapsed < 5, quick_elapsed
+                expect(page.locator('.answer-author')).to_contain_text('原文与统计速答')
+                expect(page.locator('.answer-lead .citation').first).to_be_visible()
+                gate.set()
+                page.locator('.ant-sender textarea').fill('未发送的草稿')
+                gate.clear(); started.clear()
+                before = time.monotonic()
+                page.get_by_role('button', name='深入分析此问题').click()
+                assert started.wait(2)
+                deeper = page.locator('.research-turn').nth(1)
+                expect(deeper.locator('.answer-content .answer-lead .citation').first).to_be_in_viewport(timeout=5000)
+                deep_elapsed = time.monotonic() - before
+                gate.set()
+                assert deep_elapsed < 5, deep_elapsed
+                expect(deeper.locator('.answer-author')).to_contain_text('本地整理')
+                for section in ('分析推断', '验证建议', '证据局限'):
+                    expect(deeper.locator('.answer-content')).to_contain_text(section)
+                expect(page.locator('.ant-sender textarea')).to_have_value('未发送的草稿')
+                expect(page.locator('.answer-author').first).to_contain_text('原文与统计速答')
+                # A fast cache hit must scroll the new answer into view on a phone.
+                def quick_response(messages, budget):
+                    ref = json.loads(messages[1]['content'])['evidence'][0]['id']
+                    return json.dumps({'text': '用户提到喜欢自然的外观。', 'kind': 'fact', 'evidence_ids': [ref]})
+
+                app.extensions['research_chat_quick'] = quick_response
+                page.set_viewport_size({'width':375, 'height':844})
+                for index in (2, 3):
+                    page.locator('.ant-sender textarea').fill('棕毛有什么用户反馈？')
+                    page.get_by_role('button', name='开始分析', exact=True).click()
+                    reply = page.locator('.research-turn').nth(index)
+                    expect(reply.locator('.answer-lead .citation').first).to_be_in_viewport()
+                expect(reply.locator('.answer-author')).to_contain_text('已复用近期分析')
+                app.extensions.pop('research_chat_quick')
+                # Measure a complete detailed fallback with the model deliberately stalled.
+                page.locator('.ant-sender textarea').fill('继续保留这份草稿')
+                gate.clear(); started.clear()
+                before = time.monotonic()
+                reply.get_by_role('button', name='详细回答此问题').click()
+                assert started.wait(2)
+                fallback = page.locator('.research-turn').nth(4)
+                expect(fallback.locator('.research-preview')).to_contain_text('已找到资料')
+                preview_elapsed = time.monotonic() - before
+                expect(fallback.locator('.answer-content .answer-lead .citation').first).to_be_in_viewport(timeout=5000)
+                detail_elapsed = time.monotonic() - before
+                assert detail_elapsed < 5, detail_elapsed
+                expect(fallback.locator('.answer-author')).to_contain_text('详细模式 · 本地整理')
+                expect(fallback.locator('.answer-content')).to_contain_text('验证建议')
+                expect(fallback.get_by_text('正在补充完整分析，可继续提问')).to_be_visible()
+                expect(page.locator('.ant-sender textarea')).to_have_value('继续保留这份草稿')
+                expect(page.locator('.ant-sender textarea')).to_be_enabled()
+                expect(quick).to_have_attribute('aria-pressed', 'true')
+                gate.set()
+                version = fallback.get_by_role('button', name='完整分析', exact=True)
+                expect(version).to_have_attribute('aria-pressed', 'true')
+                expect(fallback.locator('.answer-content')).to_contain_text('不同色号')
+                fallback.get_by_role('button', name='首版回答').click()
+                expect(fallback.locator('.detail-status')).to_contain_text('本地整理')
+                version.click()
+                expect(fallback.locator('.answer-content')).to_contain_text('不同色号')
+                detailed.click()
+                expect(detailed).to_have_attribute('aria-pressed', 'true')
+                finish.clear()
+                question = '棕毛访谈中提到了什么？'
+                page.locator('.ant-sender textarea').fill(question)
+                before = time.monotonic()
+                page.get_by_role('button', name='开始分析', exact=True).click()
+                full = page.locator('.research-turn').nth(5)
+                expect(full.locator('.research-preview .citation').first).to_be_visible()
+                finding_elapsed = time.monotonic() - before
+                expect(detailed).to_be_disabled()
+                finish.set()
+                expect(full.locator('.answer-content .answer-lead .citation').first).to_be_in_viewport()
+                expect(full.locator('.answer-author')).to_contain_text('详细模式 · 系统默认模型')
+                expect(full.locator('.answer-content .answer-point')).to_have_count(5)
+                expect(full.locator('.evidence-boundary p')).to_have_count(2)
+                expect(full.get_by_role('button', name='详细回答此问题')).to_have_count(0)
+                page.screenshot(animations='disabled', path=str(output / 'research-detailed-mobile.png'))
+                assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
+                page.set_viewport_size({'width':1536, 'height':1000})
+                page.locator('.ant-sender textarea').fill(question)
+                before = time.monotonic()
+                page.get_by_role('button', name='开始分析', exact=True).click()
+                cached = page.locator('.research-turn').nth(6)
+                expect(cached.locator('.answer-author')).to_contain_text('已复用近期分析')
+                cache_elapsed = time.monotonic() - before
+                expect(cached.locator('.answer-lead .citation').first).to_be_in_viewport()
+                page.screenshot(animations='disabled', path=str(output / 'research-detailed-desktop.png'))
+                page.reload()
+                expect(cached.locator('.answer-author')).to_contain_text('详细模式')
+                expect(version).to_have_attribute('aria-pressed', 'true')
+                page.get_by_role('button', name='会话操作：棕毛有什么用户反馈？').click()
+                page.get_by_role('menuitem', name='删除会话').click()
+                page.get_by_role('button', name='删除会话', exact=True).click()
+                expect(page.locator('.history-label')).to_have_count(2)
+                expect(page.locator('.welcome-panel')).to_be_visible()
                 page.set_viewport_size({'width':390, 'height':844})
                 expect(page.get_by_role('button', name='打开历史会话')).to_be_visible()
                 model.click()
@@ -237,7 +385,10 @@ def run():
                 expect(page.get_by_text('还没有历史会话', exact=False)).to_be_visible()
                 assert page.request.get(base + '/api/ai/user-research/conversations').json()['conversations'] == []
                 assert not errors, errors
-                print(json.dumps({'ant_design_x_components': True, 'history_crud_refresh': True, 'pending_recovery': True,
+                print(json.dumps({'quick_seconds': round(quick_elapsed, 2), 'deep_seconds': round(deep_elapsed, 2),
+                                  'detail_seconds': round(detail_elapsed, 2), 'detail_preview_seconds': round(preview_elapsed, 2),
+                                  'detail_finding_seconds': round(finding_elapsed, 2), 'detail_cache_seconds': round(cache_elapsed, 2),
+                                  'ant_design_x_components': True, 'history_crud_refresh': True, 'pending_recovery': True,
                                   'blue_versioned_citations': True, 'hover_preview': True, 'attachments_import': True,
                                   'scope_restored': True, 'mobile_history': True, 'read_only_permissions': True,
                                   'statistics_counts_and_percentages': True, 'statistics_history': True,
@@ -245,6 +396,7 @@ def run():
                 browser.close()
         finally:
             gate.set()
+            finish.set()
             server.shutdown()
             thread.join(timeout=5)
 

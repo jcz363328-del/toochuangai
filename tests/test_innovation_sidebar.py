@@ -21,6 +21,7 @@ class InnovationSidebarTests(unittest.TestCase):
             ('innovation.innovation_submit', '/innovation/submit'),
             ('innovation.innovation_manage', '/innovation/manage'),
             ('innovation.innovation_points', '/innovation/points'),
+            ('innovation.innovation_new_year', '/innovation/new-year'),
             ('innovation.innovation_leaderboard', '/innovation/leaderboard'),
             ('innovation.innovation_excellent_cases', '/innovation/excellent_cases'),
             ('innovation.static', '/innovation/static/<path:filename>'),
@@ -59,6 +60,17 @@ class InnovationSidebarTests(unittest.TestCase):
         self.assertNotIn('object-fit: cover;', script)
         self.assertIn('个人积分与奖励', rendered)
         self.assertIn('loadUserPoints(); loadRewards();', rendered)
+
+    def test_new_year_has_its_own_navigation_and_no_regular_catalog_sections(self):
+        with self.app.test_request_context('/innovation/new-year'):
+            rendered = render_template('new_year_rewards.html', feishu_user_name='测试人员')
+        self.assertRegex(rendered, r'href="/innovation/new-year"[^>]+aria-current="page"')
+        self.assertEqual(rendered.count('aria-current="page"'), 1)
+        self.assertIn('data-storefront="new-year"', rendered)
+        self.assertIn('new-year-rewards.css', rendered)
+        self.assertNotIn('id="popularRewardsList"', rendered)
+        self.assertNotIn('id="rewardCategories"', rendered)
+        self.assertNotIn('管理新年礼品', rendered)
 
     def test_proposal_content_is_inserted_as_text(self):
         source = (ROOT / 'innovation/templates/index.html').read_text(encoding='utf-8')

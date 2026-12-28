@@ -1863,15 +1863,35 @@ _research_ai_client = OpenAI(
 )
 
 
-def _research_chat_complete(messages):
-    response = _research_ai_client.chat.completions.create(
-        model=_OPENAI_TEXT_MODEL, messages=messages, max_tokens=3200, temperature=0.1,
-        response_format={"type": "json_object"}, stream=False,
+def _research_chat_complete(messages, progress=None, *, budget=None):
+    client = _research_ai_client.with_options(timeout=budget, max_retries=0) if budget else _research_ai_client
+    response = client.chat.completions.create(
+        model=_OPENAI_TEXT_MODEL, messages=messages, max_tokens=256 if budget and progress is None else 3200, temperature=0.1,
+        response_format={"type": "json_object"}, stream=progress is not None,
     )
+    if progress is not None:
+        text = ""
+        try:
+            for event in response:
+                if not event.choices:
+                    continue
+                choice = event.choices[0]
+                if choice.finish_reason and choice.finish_reason != "stop":
+                    raise ValueError("Incomplete research response")
+                content = choice.delta.content or ""
+                text += content
+                if "}" in content and progress(text):
+                    break
+        finally:
+            response.response.close()
+        return text
     return response.choices[0].message.content or ""
 
 
 app.extensions['research_chat_complete'] = _research_chat_complete
+app.extensions['research_chat_quick'] = _research_chat_complete
+app.extensions['research_chat_deep'] = _research_chat_complete
+app.extensions['research_chat_stream'] = _research_chat_complete
 
 # 脚本缓存
 script_cache = {}

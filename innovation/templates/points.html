@@ -4,9 +4,12 @@
 {% block topbar_actions %}
 <button class="btn btn-outline-primary btn-sm" type="button" onclick="loadUserPoints(); loadRewards();"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> 刷新</button>
 {% endblock %}
-{% block content %}
+{% block page_styles %}
 <link href="{{ url_for('innovation.static', filename='css/points.css') }}?v=20261212-preview" rel="stylesheet">
+{% endblock %}
+{% block content %}
 <div class="points-page">
+    {% block points_shop %}
     <section class="points-overview" aria-label="我的积分">
         <div class="points-stat points-stat-balance">
             <div><span class="points-stat-label">当前可用积分</span><h2 id="current-points">-</h2><small>每一份创新，都值得奖励</small></div>
@@ -30,6 +33,9 @@
             <span class="points-shop-symbol" aria-hidden="true"><i class="bi bi-gift"></i></span>
             <div><h2 id="pointsShopTitle">积分商城</h2><p>用创新积分，兑换心仪好物</p></div>
             <button id="pointRecordsToggle" class="btn points-records-toggle" type="button" aria-expanded="false" aria-controls="pointRecordsPanel"><i class="bi bi-clock-history" aria-hidden="true"></i> <span>积分记录</span><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+            {% if can_manage_rewards %}
+            <a class="btn btn-outline-primary btn-sm text-nowrap" href="{{ url_for('innovation.innovation_manage', section='rewards', _anchor='addRewardModal') }}"><i class="bi bi-upload" aria-hidden="true"></i> 上传奖品</a>
+            {% endif %}
         </div>
         <section class="popular-rewards" aria-labelledby="popularRewardsTitle">
             <div class="popular-rewards-heading">
@@ -60,6 +66,7 @@
             <div class="reward-empty">正在加载礼品…</div>
         </div>
     </section>
+    {% endblock %}
     <section id="pointRecordsPanel" class="points-records" aria-labelledby="pointRecordsTitle" hidden>
         <div class="points-records-heading">
             <h2 id="pointRecordsTitle" tabindex="-1"><i class="bi bi-clock-history" aria-hidden="true"></i> 积分记录</h2>
@@ -75,5 +82,5 @@
 {% endblock %}
 {% block scripts %}
 <script>const LOGGED_IN_USER = {{ (feishu_user_name or '') | tojson }};</script>
-<script src="{{ url_for('innovation.static', filename='js/points.js') }}?v=20261214-profile"></script>
+<script src="{{ url_for('innovation.static', filename='js/points.js') }}?v=20261228-new-year"></script>
 {% endblock %}

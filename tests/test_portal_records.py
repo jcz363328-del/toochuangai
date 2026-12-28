@@ -30,7 +30,7 @@ class PortalRecordTests(unittest.TestCase):
                         session['permission_debug_user_open_id'] = 'ou_debug'
                     return site.app.make_response(site.portal_records(section))
 
-            for key in ('shops', 'computers', 'parameters'):
+            for key in ('shops', 'arrivals', 'computers', 'parameters'):
                 check.return_value = (False, '未授权')
                 self.assertEqual(call(key, 'fixture').status_code, 403)
                 check.assert_called_with('ou_test', 'admin_functions')
@@ -53,6 +53,54 @@ class PortalRecordTests(unittest.TestCase):
         self.assertEqual(self.cursor.execute.call_args.args[1], ('张三',))
         self.db.commit.assert_not_called()
 
+    def test_arrivals_list_is_scoped_and_filterable_by_shop_or_recipient(self):
+        row = (0, '陈小乐', False)
+        self.cursor.fetchall.return_value = [row]
+        for criteria, params in [({}, ()), ({'shop': '0'}, (0,)), ({'name': ' 陈小乐 '}, ('陈小乐',))]:
+            result, = self.run_action('arrivals', 'list', **criteria)['rows']
+            self.assertEqual(result, dict(shop=0, name='陈小乐', enabled=False, version=_version(row)))
+            sql, *args = self.cursor.execute.call_args.args
+            self.assertIn("FROM dbo.DianPuTongZhiRen WHERE TongZhiLeiXing=N'到货通知'", sql)
+            self.assertEqual(args[0] if args else (), params)
+        self.db.commit.assert_not_called()
+
+    def test_add_arrival_uses_supplied_shop_and_name_and_reactivates_without_duplicates(self):
+        key = (73, "O'Neil")
+        self.cursor.fetchone.side_effect = [None, (*key, False), (*key, True)]
+        for changed in (True, True, False):
+            result = self.run_action('arrivals', 'add', shop='73', name=" O'Neil ", enabled=False, kind='其他通知')
+            self.assertEqual(result, dict(shop=73, name=key[1], changed=changed))
+        queries = [call.args for call in self.cursor.execute.call_args_list]
+        self.assertEqual(len(queries), 5)
+        for sql, params in queries:
+            self.assertIn("N'到货通知'", sql)
+            self.assertNotIn(key[1], sql)
+            self.assertEqual(params, key)
+            if sql.startswith('SELECT'):
+                self.assertIn('UPDLOCK, HOLDLOCK', sql)
+        self.assertIn('INSERT INTO dbo.DianPuTongZhiRen (Dian, TongZhiLeiXing, UName, QiYong)', queries[1][0])
+        self.assertIn("VALUES (%s, N'到货通知', %s, 1)", queries[1][0])
+        self.assertIn('SET QiYong=1 WHERE', queries[3][0])
+        self.assertEqual(self.db.commit.call_count, 3)
+
+    def test_arrival_edit_checks_original_and_never_overwrites_another_recipient(self):
+        row = (17, '陈乐', True)
+        data = dict(original_shop=17, original_name='陈乐', version=_version(row),
+                    shop='56', name='李华', enabled=False)
+        self.cursor.fetchone.side_effect = [(17, '陈乐', False), row, (56, '李华', True), row, None]
+        for message in ('其他管理员', '已有'):
+            with self.assertRaisesRegex(ManagementError, message) as error:
+                self.run_action('arrivals', 'update', **data)
+            self.assertEqual(error.exception.status, 409)
+        self.assertEqual(self.db.rollback.call_count, 2)
+        self.db.commit.assert_not_called()
+        self.run_action('arrivals', 'update', **data)
+        sql, params = self.cursor.execute.call_args.args
+        self.assertIn('UPDATE dbo.DianPuTongZhiRen SET Dian=%s, UName=%s, QiYong=%s', sql)
+        self.assertIn("WHERE TongZhiLeiXing=N'到货通知' AND Dian=%s AND UName=%s", sql)
+        self.assertEqual(params, (56, '李华', False, 17, '陈乐'))
+        self.db.commit.assert_called_once()
+
     def test_invalid_input_never_executes_a_mutation(self):
         values = dict(operator='王五', shops='0,1', kind=2)
         for changes in [{'shops': ''}, {'operator': ''}, {'operator': '超过五个字符'}, {'shops': '1,,2'},
@@ -63,6 +111,13 @@ class PortalRecordTests(unittest.TestCase):
         for section, action, data in [
             ('other', 'list', {}), ('shops', [], {}), ('computers', 'delete', {'id': 0}),
             ('shops', 'list', {'operator': '张三', 'shop': 0}),
+            ('arrivals', 'list', {'name': '李华', 'shop': 0}),
+            ('arrivals', 'add', {'name': ' ', 'shop': 12}),
+            ('arrivals', 'add', {'name': '张' * 51, 'shop': 12}),
+            ('arrivals', 'add', {'name': '李华', 'shop': '-1'}),
+            ('arrivals', 'add', {'name': '李华', 'shop': '1,2'}),
+            ('arrivals', 'update', {'name': '李华', 'shop': 12, 'enabled': 'false'}),
+            ('arrivals', 'delete', {'name': '李华', 'shop': 12}),
             ('computers', 'list', {'user': '张三', 'cnid': '12'}),
             ('computers', 'virtual', {'user': '张三', 'department': '运营部', 'left': '否'}),
             ('parameters', 'add', {'name': ' ', 'value': '', 'note': ''}),

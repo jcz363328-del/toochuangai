@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Button, Empty, Image, Input, Pagination, Select, Spin, Tooltip } from 'antd';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, Button, Empty, Image, Input, Select, Spin, Tooltip } from 'antd';
 import {
   ControlOutlined,
   DownOutlined,
@@ -20,32 +20,27 @@ import {
 } from '@ant-design/icons';
 import { api, errorText } from './api';
 import { ColumnSettings, CreateTag, useColumns, type Column, type DirectoryField } from './DirectorySettings';
+import { dimensionLabels, numberLabel, stageTone, UserCharts, type DirectoryFilters, type UserDashboard } from './UserCharts';
 import './directory.css';
 
 type Profile = { id: string; fields: Record<string, string>; portrait_id?: string };
-type Scope = 'all' | 'region' | 'brand' | 'preference';
+type Scope = keyof UserDashboard['summary'];
 type Directory = {
   directory_scope?: string;
   rows: Profile[];
   total: number;
   summary: Record<Scope, number>;
+  dashboard: UserDashboard;
   facets: Record<string, [string, number][]>;
 };
 type Query = {
   q: string;
   code: string;
   value: string;
-  filters: Record<string, string | undefined>;
+  filters: DirectoryFilters;
   coverage: '' | Exclude<Scope, 'all'>;
-  page: number;
-  size: number;
 };
-const initialQuery: Query = { q: '', code: 'BQ', value: '', filters: {}, coverage: '', page: 1, size: 30 };
-export const numberLabel = (count: number) => count.toLocaleString('zh-CN');
-export const stageTone = (stage: string) =>
-  (({ 潜在用户: 'blue', 新接触用户: 'purple', 已激活用户: 'green', 待确认: 'amber' }) as Record<string, string>)[
-    stage
-  ] || 'slate';
+const initialQuery: Query = { q: '', code: 'BQ', value: '', filters: {}, coverage: '' };
 
 // Tab memory only. Scope comes from the authenticated overview, never from browser storage.
 const pages = new Map<string, { until: number; result: Directory }>();
@@ -60,23 +55,35 @@ export function useDirectory(active: boolean, revision: number, scope?: string, 
   const [result, setResult] = useState<Directory>();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [appending, setAppending] = useState(false);
+  const nextBatch = useRef<() => void>(undefined);
+  const loadMore = useCallback(() => {
+    const load = nextBatch.current;
+    nextBatch.current = undefined;
+    load?.();
+  }, []);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const update = (changes: Partial<Query>) => setQuery((old) => ({ ...old, page: 1, ...changes }));
-  const filter = (code: string, value?: string) => update({ filters: { ...query.filters, [code]: value } });
+  const update = (changes: Partial<Query>) => setQuery((old) => ({ ...old, ...changes }));
+  const filter = (code: string, value?: string | null) => update({ filters: { ...query.filters, [code]: value } });
   const lastRevision = useRef<number>(undefined);
   useLayoutEffect(() => {
     // A manual refresh or a completed write invalidates all pages, including other filters.
     const changed = lastRevision.current !== undefined && lastRevision.current !== revision;
     if (changed) clearDirectoryPages();
     if (revision) lastRevision.current = revision;
-    if (!active) return;
+    if (!active) {
+      setResult(undefined);
+      return;
+    }
     const controller = new AbortController();
-    const { page, size, ...params } = query;
+    const { filters, ...params } = query;
     const columns = projection ? projection.split(',') : [];
-    const body = JSON.stringify({ ...params, size, offset: (page - 1) * size, columns });
+    const missing = Object.keys(filters).filter((k) => filters[k] === null);
+    const selected = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+    const body = { ...params, filters: selected, missing, size: 30, columns };
     const hasAccounts = columns.some(code => ['A', 'C', 'D', 'E', 'F'].includes(code));
-    const key = scope && !hasAccounts && !query.q && !query.value ? scope + ':' + body : '';
+    const key = scope && !hasAccounts && !query.q && !query.value ? scope + ':' + JSON.stringify(body) : '';
     const now = performance.now();
     for (const [id, item] of pages) {
       if (item.until <= now || item.result.directory_scope !== scope) pages.delete(id);
@@ -90,54 +97,63 @@ export function useDirectory(active: boolean, revision: number, scope?: string, 
     });
     setLoading(!cached);
     setRefreshing(!!cached);
+    setAppending(false);
     setError('');
-    const timer = window.setTimeout(
-      async () => {
-        try {
-          const next = await api<Directory>('/workbench/people', {
-            method: 'POST',
-            signal: controller.signal,
-            body,
-          });
-          if (controller.signal.aborted) return;
-          if (scope && next.directory_scope !== scope) {
-            clearDirectoryPages();
-            setResult(undefined);
-            location.reload();
-            return;
-          }
-          if (page > 1 && !next.rows.length) {
-            setQuery({ ...query, page: Math.max(1, Math.ceil(next.total / size)) });
-            return;
-          }
-          if (!next.summary || !next.facets) throw new Error('用户查询接口版本过旧，请更新主服务后重试。');
-          if (key) {
-            pages.delete(key);
-            if (pages.size >= 8) pages.delete(pages.keys().next().value!);
-            pages.set(key, { until: performance.now() + 30000, result: next });
-          }
-          setResult(next);
-        } catch (e) {
-          if (!controller.signal.aborted) {
-            clearDirectoryPages();
-            setResult(undefined);
-            setError(errorText(e));
-          }
-        } finally {
-          if (!controller.signal.aborted) {
-            setLoading(false);
-            setRefreshing(false);
-          }
+    const request = async (previous?: Directory) => {
+      if (previous) setAppending(true);
+      try {
+        const next = await api<Directory>('/workbench/people', {
+          method: 'POST',
+          signal: controller.signal,
+          body: JSON.stringify({ ...body, offset: previous?.rows.length || 0 }),
+        });
+        if (controller.signal.aborted) return;
+        if (scope && next.directory_scope !== scope) {
+          clearDirectoryPages();
+          setResult(undefined);
+          location.reload();
+          return;
         }
-      },
-      query.q || query.value ? 280 : 0,
-    );
+        if (!next.summary || !next.facets || !next.dashboard) throw new Error('用户查询接口版本过旧，请更新主服务后重试。');
+        if (previous) {
+          // Edits or an import may have shifted the ordering since the last batch.
+          const ids = new Set(previous.rows.map((row) => row.id));
+          if (next.total !== previous.total || !next.rows.length || next.rows.some((row) => ids.has(row.id))) {
+            clearDirectoryPages();
+            setRetry((n) => n + 1);
+            return;
+          }
+          next.rows = previous.rows.concat(next.rows);
+        } else if (key) {
+          // Only the first batch may be reused for a filter, never the accumulated list.
+          pages.delete(key);
+          if (pages.size >= 8) pages.delete(pages.keys().next().value!);
+          pages.set(key, { until: performance.now() + 30000, result: next });
+        }
+        if (next.rows.length < next.total) nextBatch.current = () => void request(next);
+        setResult(next);
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          clearDirectoryPages();
+          setResult(undefined);
+          setError(errorText(e));
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+          setAppending(false);
+        }
+      }
+    };
+    const timer = window.setTimeout(() => void request(), query.q || query.value ? 280 : 0);
     return () => {
+      nextBatch.current = undefined;
       controller.abort();
       clearTimeout(timer);
     };
   }, [active, query, revision, retry, scope, projection]);
-  return { layout, query, result, loading, refreshing, error, filter, update, reload: () => setRetry((x) => x + 1) };
+  return { layout, query, result, loading, refreshing, appending, loadMore, error, filter, update, reload: () => setRetry((x) => x + 1) };
 }
 
 const metrics: { key: Scope; title: string; icon: ReactNode; hint: string }[] = [
@@ -151,15 +167,6 @@ const metrics: { key: Scope; title: string; icon: ReactNode; hint: string }[] = 
     hint: '类型、风格、颜色中至少有一项记录的用户',
   },
 ];
-const quickFilters: Record<string, string> = {
-  BQ: '来源品牌',
-  H: '国家 / 地区',
-  M: '年龄段',
-  U: '睫毛类型',
-  V: '睫毛风格',
-  Y: '睫毛颜色',
-  BT: '用户阶段',
-};
 export function AvatarMark({ id }: { id: string }) {
   return (
     <span className={'ud-avatar tone-' + (parseInt(id.slice(0, 2), 16) % 5)} aria-hidden="true">
@@ -288,25 +295,46 @@ export function UserDirectory({
   open: (id: string) => void;
   upload: () => void;
 }) {
-  const { layout, query, result, loading, refreshing, error, update, filter, reload } = directory;
+  const { layout, query, result, loading, refreshing, appending, loadMore, error, update, filter, reload } = directory;
   const [settings, setSettings] = useState(false);
   const [creating, setCreating] = useState(false);
-  const { filters, coverage, page, size } = query;
+  const { filters, coverage } = query;
   const [more, setMore] = useState(false);
   const [portrait, setPortrait] = useState('');
   const ethnicityRestricted = !tags.some((tag) => tag.code === 'N');
   const panel = useRef<HTMLDivElement>(null);
-  const advanced = ['BT', 'M', 'U', 'Y'];
-  const advancedCount = advanced.filter((k) => k !== 'BT' && filters[k]).length + Number(!!query.value);
-  const hasFilters = !!(coverage || query.q || query.value || Object.values(filters).some(Boolean));
-  const reset = () => update({ ...initialQuery, size });
+  const tail = useRef<HTMLDivElement>(null);
+  const hasMore = !!result && result.rows.length < result.total;
+  useEffect(() => {
+    const target = tail.current;
+    if (!target || !hasMore || loading || refreshing || appending || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) loadMore();
+    }, { root: target.closest('.wb-scroll'), rootMargin: '0px 0px 360px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, loading, refreshing, appending, loadMore, result?.rows.length]);
+  useLayoutEffect(() => {
+    const element = panel.current;
+    const root = element?.closest('.wb-scroll');
+    if (element && root && element.getBoundingClientRect().top < root.getBoundingClientRect().top) {
+      element.scrollIntoView({ block: 'start' });
+    }
+  }, [query]);
+  const available = (k: string) => tags.some((tag) => tag.code === k);
+  const advanced = ['BT', 'M', 'G', 'O', 'N', 'U', 'Y'].filter(available);
+  const advancedCount = advanced.filter((k) => k !== 'BT' && filters[k] !== undefined).length + Number(!!query.value);
+  const applied = Object.entries(filters).filter(([, v]) => v !== undefined);
+  const hasFilters = !!(coverage || query.q || query.value || applied.length);
+  const counts = result?.dashboard.summary;
+  const reset = () => update(initialQuery);
   const quick = (k: string) => (
     <Select
       key={k}
       allowClear
       showSearch
-      aria-label={quickFilters[k]}
-      placeholder={quickFilters[k]}
+      aria-label={dimensionLabels[k]}
+      placeholder={filters[k] === null ? '未记录' + dimensionLabels[k] : dimensionLabels[k]}
       value={filters[k]}
       onChange={(v) => filter(k, v)}
       options={(result?.facets?.[k] || []).map(([value, count]) => ({ value, label: value, count }))}
@@ -322,7 +350,7 @@ export function UserDirectory({
   return (
     <section className="ud">
       <div className="wb-title wb-row">
-        <h2>用户总览</h2>
+        <h2>用户看板</h2>
         {(canImport || operator || canAddTags) && (
           <div className="wb-row">
             {canAddTags && (
@@ -341,30 +369,34 @@ export function UserDirectory({
           </div>
         )}
       </div>
-      <div className="ud-metrics" aria-label="用户资料概览">
-        {metrics.map(({ key, title, icon, hint }) => {
-          const count = result?.summary?.[key];
-          const percent = result?.summary?.all ? Math.round((100 * (count || 0)) / result.summary.all) : 0;
-          const selected = key === 'all' ? !hasFilters : coverage === key;
-          return (
-            <button
-              key={key}
-              className={'ud-metric metric-' + key}
-              aria-pressed={selected}
-              title={hint}
-              onClick={() => (key === 'all' ? reset() : update({ coverage: selected ? '' : key }))}
-            >
-              <span className="ud-metric-icon">{icon}</span>
-              <span className="ud-metric-copy">
-                <span>{title}</span>
-                <span>
-                  <strong>{count === undefined ? '—' : numberLabel(count)}</strong>
-                  {key !== 'all' && count !== undefined && <small>{percent}%</small>}
+      <div className="ud-dashboard" aria-busy={loading}>
+        <div className="ud-metrics" aria-label="用户资料概览">
+          {metrics.map(({ key, title, icon, hint }) => {
+            const count = counts?.[key];
+            const percent = counts?.all ? Math.round((100 * (count || 0)) / counts.all) : 0;
+            const selected = key === 'all' ? !hasFilters : coverage === key;
+            return (
+              <button
+                key={key}
+                className={'ud-metric metric-' + key}
+                aria-pressed={selected}
+                title={key === 'all' && hasFilters ? '清空条件，查看全部用户' : hint}
+                onClick={() => (key === 'all' ? reset() : update({ coverage: selected ? '' : key }))}
+              >
+                <span className="ud-metric-icon">{icon}</span>
+                <span className="ud-metric-copy">
+                  <span>{key === 'all' && hasFilters ? '匹配用户' : title}</span>
+                  <span>
+                    <strong>{count === undefined ? '—' : numberLabel(count)}</strong>
+                    {key === 'all' && hasFilters && result && <small>/ {numberLabel(result.summary.all)}</small>}
+                    {key !== 'all' && count !== undefined && <small>{percent}%</small>}
+                  </span>
                 </span>
-              </span>
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
+        {result && <UserCharts dashboard={result.dashboard} filters={filters} filter={filter} />}
       </div>
       <div className="ud-panel" ref={panel}>
         <div className="ud-tools">
@@ -377,7 +409,7 @@ export function UserDirectory({
               value={query.q}
               onChange={(e) => update({ q: e.target.value })}
             />
-            {['BQ', 'H', 'V'].map(quick)}
+            {['BQ', 'H', 'V'].filter(available).map(quick)}
             <Button
               icon={<FilterOutlined />}
               aria-expanded={more}
@@ -410,13 +442,24 @@ export function UserDirectory({
             </div>
           )}
           <div className="ud-count">
+            <h3>用户明细</h3>
             <span role="status">
               {loading ? '正在查询…' : result ? '共 ' + numberLabel(result.total) + ' 份档案' : '查询失败'}
               {refreshing && ' · 正在更新'}
             </span>
-            {filters.BT && (
-              <button className="ud-clear-stage" onClick={() => filter('BT')} aria-label="清除用户阶段">
-                {filters.BT} ×
+            {coverage && (
+              <button className="ud-clear-filter" onClick={() => update({ coverage: '' })} aria-label="清除资料范围">
+                <span>{metrics.find((m) => m.key === coverage)?.title}</span> ×
+              </button>
+            )}
+            {applied.map(([k, value]) => (
+              <button key={k} className="ud-clear-filter" onClick={() => filter(k)} aria-label={'清除' + dimensionLabels[k]}>
+                <span>{dimensionLabels[k]} · {value ?? '未记录'}</span> ×
+              </button>
+            ))}
+            {query.value && (
+              <button className="ud-clear-filter" onClick={() => update({ value: '' })} aria-label="清除字段关键词">
+                <span>{tags.find((tag) => tag.code === query.code)?.label} · 关键词</span> ×
               </button>
             )}
             {hasFilters && (
@@ -485,21 +528,15 @@ export function UserDirectory({
           items={portrait ? [portrait] : []}
           preview={{ open: !!portrait, onOpenChange: (show) => !show && setPortrait('') }}
         />
-        {result && result.total > 0 && (
-          <Pagination
-            current={page}
-            total={result.total}
-            pageSize={size}
-            disabled={loading}
-            pageSizeOptions={[15, 30, 60]}
-            showSizeChanger
-            showLessItems
-            responsive
-            onChange={(p, n) => {
-              update({ page: n === size ? p : 1, size: n });
-              panel.current?.scrollIntoView({ block: 'start' });
-            }}
-          />
+        {result && !loading && result.rows.length > 0 && (
+          <div className="ud-tail" ref={tail}>
+            <small>已显示 {numberLabel(result.rows.length)} / {numberLabel(result.total)} 人</small>
+            {hasMore && <Button type="link" loading={appending} disabled={refreshing} onClick={loadMore}>加载更多</Button>}
+            <Button type="text" aria-label="回到看板" icon={<UpOutlined />}
+              onClick={() => panel.current?.closest('.wb-scroll')?.scrollTo(0, 0)}>
+              回到看板
+            </Button>
+          </div>
         )}
       </div>
       {settings && <ColumnSettings layout={layout} close={() => setSettings(false)} />}

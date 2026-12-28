@@ -1,0 +1,77 @@
+{% extends "points.html" %}
+{% set voice_in_topbar = true %}
+{% block title %}新年兑换 - 团队创新奖励管理系统{% endblock %}
+{% block page_label %}新年兑换{% endblock %}
+{% block topbar_actions %}
+{{ super() }}
+<a class="btn btn-primary btn-sm" href="{{ url_for('innovation.innovation_submit') }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> 新建提案</a>
+{% endblock %}
+{% block page_styles %}
+<link href="{{ url_for('innovation.static', filename='css/new-year-rewards.css') }}?v=20261228-upload" rel="stylesheet">
+{% endblock %}
+{% block points_shop %}
+<header class="points-hero">
+    <div class="points-hero-inner">
+        <h1 class="points-greeting">
+            <span class="visually-hidden">新春兑好礼，用创新积分，兑换心仪好物</span>
+            {% include '_points_new_year.html' %}
+        </h1>
+        <section class="points-wallet" aria-label="我的积分">
+            <div class="points-account">
+                <strong id="currentUserName" data-person data-self>{{ feishu_user_name or '未登录' }}</strong>
+                <button id="pointRecordsToggle" class="btn points-records-toggle" type="button" aria-expanded="false" aria-controls="pointRecordsPanel">
+                    <i class="bi bi-clock-history" aria-hidden="true"></i> <span>积分记录</span><i class="bi bi-chevron-down" aria-hidden="true"></i>
+                </button>
+            </div>
+            <dl class="points-overview">
+                <div><dt>当前可用积分</dt><dd id="current-points">-</dd></div>
+                <div><dt id="current-year">年度累计积分</dt><dd id="annual-points">-</dd></div>
+                <div><dt>历史总获得</dt><dd id="total-earned">-</dd></div>
+            </dl>
+            <p><i class="bi bi-info-circle" aria-hidden="true"></i> 积分来自创新项目评分，兑换后由人力部门安排发放</p>
+        </section>
+    </div>
+</header>
+<section class="points-shop" aria-labelledby="pointsShopTitle">
+    <div class="reward-toolbar">
+        <div class="points-section-heading">
+            <h2 id="pointsShopTitle">
+                <svg viewBox="0 0 28 30" aria-hidden="true">
+                    <path d="M14 10C-6 6 9-6 14 10c4-16 20-4 0 0Z" fill="none" stroke="#ef3e26" stroke-width="3"/>
+                    <rect x="3" y="11" width="22" height="17" rx="3" fill="#e93222"/>
+                    <rect x="1" y="9" width="26" height="7" rx="2" fill="#ff5832"/>
+                    <path fill="#ffcc54" d="M12 9h4v19h-4z"/>
+                </svg>
+                新年兑换
+            </h2>
+            <span id="rewardResults" role="status" aria-live="polite">正在加载礼品…</span>
+            {% if can_manage_rewards %}
+            <a class="btn btn-primary btn-sm reward-upload" href="{{ url_for('innovation.innovation_manage', section='rewards', storefront='new-year', _anchor='addRewardModal') }}"><i class="bi bi-upload" aria-hidden="true"></i> 上传奖品</a>
+            {% endif %}
+        </div>
+        <div class="reward-search">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input id="rewardSearch" class="form-control" type="search" placeholder="搜索礼品名称" aria-label="搜索礼品名称">
+        </div>
+        <label class="reward-available"><input id="redeemableOnly" type="checkbox">只看可兑换</label>
+        <select id="rewardSort" class="form-select reward-sort" aria-label="礼品排序">
+            <option value="points-asc">积分从低到高</option>
+            <option value="points-desc">积分从高到低</option>
+        </select>
+    </div>
+    <div id="rewardsList" class="reward-grid" data-storefront="new-year" aria-busy="true">
+        <div class="reward-empty">正在加载礼品…</div>
+    </div>
+    <template id="newYearEmpty">
+        <div class="reward-empty new-year-empty">
+            <img src="{{ url_for('innovation.static', filename='images/points-gift.svg') }}" width="200" height="154" alt="">
+            <h3>新年好礼准备中</h3>
+            {% if can_manage_rewards %}
+            <a class="btn btn-primary" href="{{ url_for('innovation.innovation_manage', section='rewards', storefront='new-year') }}">管理新年礼品</a>
+            {% else %}
+            <p>礼品上架后，就可以用创新积分兑换了</p>
+            {% endif %}
+        </div>
+    </template>
+</section>
+{% endblock %}

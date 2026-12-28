@@ -246,6 +246,27 @@ class ReplenishmentNavigationBrowserTests(unittest.TestCase):
                                         self.assertAlmostEqual(content_bounds[axis], sample['content'][axis], delta=0.5,
                                                                msg=f'{initial} at {width}px: content moved between frames on {axis}')
                                 self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+                            if initial == 'walmart':
+                                expect(page.locator('#slowMovingTab')).to_have_count(0)
+                            else:
+                                reports = []
+                                def empty_report(route):
+                                    reports.append(urlparse(route.request.url).path)
+                                    route.fulfill(json={'success': True, 'stores': [], 'items': []})
+
+                                page.route('**/*.slow_moving', empty_report)
+                                page.locator('#slowMovingTab').click()
+                                expect(page.locator('#slowStatus')).to_contain_text('暂无滞销报表')
+                                target = 'TikTok' if initial == 'amazon' else 'Amazon'
+                                page.get_by_role('link', name=target, exact=True).click()
+                                frame = page.frame_locator('#workspace-platforms iframe:not([hidden])')
+                                expect(frame.locator('#slowStatus')).to_contain_text('暂无滞销报表')
+                                self.assertCountEqual(reports, ['/api/daily_replenishment_operation.slow_moving',
+                                                                '/api/daily_replenishment_tiktok.slow_moving'])
+                                page.get_by_role('link', name=initial_label, exact=True).click()
+                                page.locator('[data-name="日常补货"]').click()
+                                expect(page.locator('#search')).to_be_visible()
+                                expect(page.locator('#search')).to_have_value('TK-001')
                             self.assertEqual([], errors)
                         finally:
                             context.close()

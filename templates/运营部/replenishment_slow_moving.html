@@ -1,0 +1,65 @@
+{% set slow_amazon = active_platform == "amazon" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-slow-moving.css', v='20261228-ratio') }}">
+<script defer src="{{ url_for('static', filename='js/replenishment-slow-moving.js', v='20261228-ratio') }}"></script>
+<button class="tab" type="button" role="tab" id="slowMovingTab" aria-selected="false" aria-controls="slowMovingView">
+    滞销与存销比<span class="cnt" id="slowCount" hidden></span>
+</button>
+<section id="slowMovingView" role="tabpanel" aria-labelledby="slowMovingTab" hidden
+         data-url="{{ url_for('daily_replenishment_operation.slow_moving' if slow_amazon else 'daily_replenishment_tiktok.slow_moving') }}">
+    <header class="sm-heading">
+        <div>
+            <h1>{{ "亚马逊" if slow_amazon else "TK" }}滞销与存销比</h1>
+            <span id="slowDate"></span>
+        </div>
+        <div class="sm-actions">
+            <button type="button" class="btn" id="slowBack">返回工作表</button>
+            <button type="button" class="btn" id="slowReload">
+                <svg class="ic sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.6 6.1"/><path d="M20 5v6h-6"/></svg>
+                刷新数据
+            </button>
+        </div>
+    </header>
+    <p id="slowStatus" role="status">正在读取滞销数据…</p>
+    <div id="slowReport" hidden>
+        <div class="sm-summary">
+            <div class="sm-metrics" id="slowMetrics"></div>
+            <article class="sm-chart">
+                <div>
+                    <div class="sm-chart-toggle" aria-label="近 14 天走势">
+                        <button type="button" data-chart="slow" aria-pressed="true">滞销金额</button>
+                        <button type="button" data-chart="ratio" aria-pressed="false">存销比</button>
+                    </div>
+                    <span id="slowPoint"></span>
+                </div>
+                <div id="slowTrend"></div>
+            </article>
+        </div>
+        <section class="sm-details">
+            <div class="sm-tools">
+                <div class="sm-modes">
+                    <button type="button" data-mode="items" aria-pressed="true">SKU 明细</button>
+                    <button type="button" data-mode="stores" aria-pressed="false">店铺汇总</button>
+                </div>
+                <select id="slowStore" aria-label="筛选店铺"></select>
+                <input type="search" id="slowSearch" placeholder="搜索 SKU、品名或运营" aria-label="搜索滞销明细">
+                <button type="button" id="slowExport" class="btn">导出 CSV</button>
+            </div>
+            <div class="sm-filters" id="slowFilters"></div>
+            <div class="sm-scroll" tabindex="0" aria-label="滞销数据">
+                <table>
+                    <thead id="slowHead"></thead>
+                    <tbody id="slowBody"></tbody>
+                </table>
+            </div>
+            <footer>
+                <div><span id="slowTotal"></span><span id="slowSales" role="status"></span><span id="slowRatios" role="status"></span></div>
+                <div class="sm-pages">
+                    <button type="button" id="slowPrev" aria-label="上一页">‹</button>
+                    <span id="slowPage"></span>
+                    <button type="button" id="slowNext" aria-label="下一页">›</button>
+                </div>
+            </footer>
+        </section>
+        <p class="sm-note">滞销率 = 滞销金额 ÷ 全部库存金额。30 天存销比 = 近 30 天平均库存额 ÷ 同期销售成本。店铺取日报值，SKU 按明细计算。销售成本为零或缺少数据时显示「—」。销量取{{ "亚马逊核算销量" if slow_amazon else "TK 订单销量" }}。</p>
+    </div>
+</section>

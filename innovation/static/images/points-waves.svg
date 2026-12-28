@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 110" preserveAspectRatio="none">
+    <defs>
+        <pattern id="sea" width="56" height="28" patternUnits="userSpaceOnUse">
+            <g fill="#ec3024" stroke="#ff7350" stroke-width="1.4">
+                <g id="wave">
+                    <circle r="28"/><circle r="22"/><circle r="16"/><circle r="10"/><circle r="4"/>
+                </g>
+                <use href="#wave" x="56"/>
+                <use href="#wave" x="28" y="14"/>
+                <use href="#wave" y="28"/><use href="#wave" x="56" y="28"/>
+                <use href="#wave" x="28" y="42"/>
+            </g>
+        </pattern>
+    </defs>
+    <path fill="#be101e" d="M0 30Q122 9 285 81T667 76Q920 11 1219 72T1600 0V110H0Z"/>
+    <path fill="url(#sea)" d="M0 5Q190 67 377 82T780 64Q932 34 1097 93Q1327 106 1600 16V110H0Z"/>
+    <path fill="#ff7431" d="M0 45Q203 115 552 81T876 84Q1159 126 1600 34V110H0Z"/>
+    <path fill="#ffdc8c" d="M0 57Q236 125 607 83Q838 65 1143 93T1600 44V110H0Z"/>
+    <path fill="#fff6e8" d="M0 69Q169 109 410 95T768 91Q996 103 1286 96T1600 58V110H0Z"/>
+</svg>

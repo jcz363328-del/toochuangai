@@ -77,6 +77,41 @@ def test_spark_rejects_invalid_selection_and_respects_access(spark_client):
     upstream.assert_not_called()
 
 
+def test_detail_spark_keeps_full_generation_limit_with_short_timeout(spark_client):
+    _, ask, upstream = spark_client
+    upstream.return_value.headers = {"Content-Type": "application/json"}
+    result = ask(request_id="detail", detailed=True).json
+    assert result["mode"] == "analysis" and result["findings"][0]["text"] == "喜欢自然感"
+    call = upstream.call_args.kwargs
+    assert call["json"]["stream"] and call["json"]["max_tokens"] == 3200
+    assert 0 < call["timeout"][1] <= routes.research_quick.ANSWER_BUDGET
+    assert "详细模式" in call["json"]["messages"][0]["content"]
+
+
+def test_spark_stream_reads_only_visible_content_and_finishes(spark_client):
+    _, ask, upstream = spark_client
+    response = upstream.return_value
+    response.headers = {"Content-Type": "text/event-stream; charset=utf-8"}
+    content = '{"findings":[{"kind":"fact","text":"喜欢自然感","evidence_ids":["E1"]}]}'
+
+    def event(delta):
+        return ("data: " + json.dumps({"choices": [{"delta": delta}]})).encode()
+
+    response.iter_lines.return_value = [
+        b": hello", event({"reasoning_content": "not for display"}), event({"content": content[:18]}),
+        event({"content": content[18:]}), b"data: [DONE]",
+    ]
+    data = ask(request_id="stream", preview=True).json
+    assert upstream.call_args.kwargs["json"]["stream"] is True
+    assert data["mode"] == "analysis" and data["findings"][0]["text"] == "喜欢自然感"
+    assert "not for display" not in str(data)
+    assert "first_finding_ms" in data
+    response.close.assert_called_once()
+    response.iter_lines.return_value = [event({"content": content[:18]})]
+    failure = ask(question="棕毛反馈", request_id="interrupted", preview=True).json
+    assert failure["mode"] == "evidence_only" and not failure["findings"]
+
+
 @pytest.mark.parametrize("setting", ["SPARK_API_KEY", "SPARK_BASE_URL", "SPARK_MODEL"])
 def test_missing_or_wrong_config_never_forwards_evidence(spark_client, monkeypatch, setting):
     client, ask, upstream = spark_client

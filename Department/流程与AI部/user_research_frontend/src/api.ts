@@ -18,14 +18,17 @@ export interface SurveyStatistic {
   options: { label: string; count: number; percent: number }[];
   url: string; local_url: string; saved_at: string; digest: string; stage?: string;
 }
-export interface Point { text: string; kind: string; evidence_ids: string[]; statistic_ids?: string[] }
+export interface Point { text: string; kind: string; evidence_ids: string[]; statistic_ids?: string[]; origin?: 'excerpt' | 'rule' }
 export interface Answer { mode: string; elapsed_ms?: number; reused?: boolean; findings: Point[]; actions: Point[]; gaps: string[]; sources: Evidence[];
+  expanding?: boolean; expanded?: Pick<Answer, 'mode' | 'findings' | 'actions' | 'gaps' | 'elapsed_ms' | 'generation_ms'>;
+  focus?: string; retrieval_ms?: number; generation_ms?: number; first_finding_ms?: number; streaming?: boolean; excerpt?: string; preview_id?: string;
   statistics?: SurveyStatistic[]; coverage?: { sources: number; passages: number } }
 export interface Scope { kind: string; source_ids: string[] }
 export type AnalysisModel = 'default' | 'spark';
+export type AnswerMode = 'quick' | 'deep' | 'detailed';
 export const modelLabels: Record<AnalysisModel, string> = { default: '系统默认模型', spark: 'DGX Spark · GPT-OSS 120B' };
 export interface Turn {
-  id: string; sequence: number; question: string; scope: Scope & {model?: AnalysisModel}; created_at: string;
+  id: string; sequence: number; question: string; scope: Scope & {model?: AnalysisModel; quick?: boolean; detailed?: boolean}; created_at: string;
   status: string; answer: Answer | null; error: string;
 }
 export interface Conversation { id: string; title: string; updated_at: string; turn_count: number; running: boolean }

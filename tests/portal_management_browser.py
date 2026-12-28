@@ -294,6 +294,61 @@ def check_records(page):
     expect(page.locator('tbody')).to_contain_text('差评分析系统')
 
 
+def check_arrivals(page):
+    rows = []
+
+    def respond(route):
+        request = route.request
+        assert request.method == 'POST' and request.headers['x-permission-csrf'] == TOKEN
+        body = request.post_data_json
+        action = body.pop('action')
+        if action == 'list':
+            matches = [row for row in rows if all(str(row[key]) == value for key, value in body.items())]
+            return route.fulfill(json=dict(success=True, rows=matches))
+        if action == 'add':
+            assert body == dict(shop='73', name='陈乐')
+            rows.append(dict(shop=73, name='陈乐', enabled=True, version='a1'))
+        else:
+            assert action == 'update'
+            assert body == dict(original_shop=73, original_name='陈乐', version='a1',
+                                shop='56', name='新接收人', enabled=False)
+            rows[0].update(shop=56, name='新接收人', enabled=False, version='a2')
+        return route.fulfill(json=dict(success=True, shop=rows[0]['shop'], name=rows[0]['name'], changed=True))
+
+    page.route(ORIGIN + '/api/admin/portal_records/arrivals', respond)
+    page.set_viewport_size(dict(width=1366, height=900))
+    page.get_by_role('button', name='到货通知', exact=True).click()
+    expect(page.locator('#shopTools')).to_be_hidden()
+    expect(page.locator('#content')).to_contain_text('没有符合条件的到货通知权限')
+    page.locator('#lookup').fill('73')
+    page.locator('#runQuery').click()
+    expect(page.locator('#recordSummary')).to_contain_text('店铺 · 73')
+    page.locator('#addArrival').click()
+    expect(page.get_by_label('店铺代号')).to_have_value('73')
+    recipient = page.get_by_label('接收人姓名')
+    expect(recipient).to_have_attribute('list', 'members')
+    recipient.fill('陈乐')
+    page.locator('#recordSave').click()
+    expect(page.locator('tbody')).to_contain_text('已启用')
+    page.get_by_role('button', name='陈乐', exact=True).click()
+    expect(page.locator('#recordSummary')).to_contain_text('接收人 · 陈乐')
+    page.locator('#addArrival').click()
+    expect(recipient).to_have_value('陈乐')
+    page.locator('#recordCancel').click()
+    page.set_viewport_size(dict(width=390, height=844))
+    page.get_by_role('button', name='修改权限').click()
+    page.get_by_label('店铺代号').fill('56')
+    recipient.fill('新接收人')
+    page.get_by_label('通知状态').select_option('0')
+    expect(page.locator('#recordSave')).to_be_in_viewport()
+    page.locator('#recordSave').click()
+    expect(page.locator('#lookup')).to_have_value('56')
+    expect(page.locator('tbody')).to_contain_text('新接收人')
+    expect(page.locator('tbody')).to_contain_text('已停用')
+    for selector in ('html', '#tabs', '#content', '.record-bar'):
+        assert page.locator(selector).evaluate('el => el.scrollWidth <= el.clientWidth + 1'), selector
+
+
 def check_department_grants(page):
     saved = []
     departments = [dict(id='a', path='运营部'), dict(id='b', path='运营部 / 一组'), dict(id='c', path='研发部')]
@@ -372,10 +427,11 @@ def main():
         check_person(page, mock)
         check_mobile(page)
         check_records(page)
+        check_arrivals(page)
         check_department_grants(page)
         assert not errors, errors
         browser.close()
-    print('权限管理六个选项卡的桌面和手机测试通过，未连接数据库。')
+    print('权限管理七个选项卡的桌面和手机测试通过，未连接数据库。')
 
 
 if __name__ == '__main__':

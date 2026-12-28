@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from time import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .research_knowledge import now
@@ -233,7 +234,9 @@ class ScopedResearchStore:
         return self.knowledge.snapshot(source_id, digest) if self.can_read(source_id) else None
 
     def retrieve(self, question, *, kind="", source_ids=None, limit=14):
-        visible = [source["id"] for source in self.sources() if source["status"] == "ready"]
+        # source_groups already covers the catalog. The SQL query below filters
+        # ready sources, so retrieval needn't deserialize every survey's metadata.
+        visible = [key for key in self.groups if self.can_read(key)]
         if source_ids:
             visible = [key for key in visible if key in source_ids]
         if not visible:
@@ -255,7 +258,10 @@ class ScopedResearchStore:
         if any(not key or not self.can_read(key) for key in referenced):
             return {"mode": "access_changed", "sources": [], "statistics": [], "findings": [], "actions": [],
                     "gaps": ["此回答引用的资料权限已变化，当前账号无法查看；请按当前可见资料重新分析。"]}
-        return {k: v for k, v in answer.items() if k != "analysis_key"}
+        visible = {k: v for k, v in answer.items() if k != "analysis_key"}
+        if "expanding" in visible:
+            visible["expanding"] = visible["expanding"] > time()
+        return visible
 
     def sanitize_detail(self, detail):
         for turn in detail["turns"]:

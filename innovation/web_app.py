@@ -4,7 +4,7 @@ import pytds
 from secret_settings import relocate_storage_path, sql_server_config
 from innovation.leaderboard import load_points_leaderboard
 from innovation.reward_catalog import (
-    REWARD_CATEGORIES, UNCATEGORIZED, normalize_reward_category,
+    REWARD_CATEGORIES, NEW_YEAR_REWARD, UNCATEGORIZED, normalize_reward_category,
     reward_integer, validate_reward_fields, load_popular_rewards,
     ensure_reward_status_storage, reward_active,
 )
@@ -21,7 +21,7 @@ from innovation.config import (
 from innovation.contact_cache import cache_store
 from innovation.grouped_todos import ARCHIVED_FLOW, GROUP_HANDLED, GROUP_PENDING, active_flow_predicate
 from innovation.scoring import SCORE_GRADES, has_score_note
-from department_permissions import permission_manager
+from department_permissions import is_local_superadmin, permission_manager
 from tools import escape_sql_literal as _escape_sql_literal_for_pytds
 from tools import safe_print as _safe_print
 from innovation.special_support import ensure_special_storage, special_subject_in_departments, user_in_receiver_department
@@ -822,6 +822,11 @@ def points():
     return render_template('points.html', feishu_user_name=_get_current_feishu_user_name())
 
 
+@app.route('/new-year', endpoint='innovation.innovation_new_year')
+def new_year_rewards():
+    return render_template('new_year_rewards.html', feishu_user_name=_get_current_feishu_user_name())
+
+
 @app.route('/leaderboard', endpoint='innovation.innovation_leaderboard')
 def points_leaderboard():
     if not session.get('feishu_user_id'):
@@ -1196,10 +1201,17 @@ def edit_innovation_star_content(item_id):
 
 
 def _can_manage_rewards():
-    if not str(session.get('feishu_user_id') or '').strip():
+    user_id = str(session.get('feishu_user_id') or '').strip()
+    if not user_id:
         return False
     if not hasattr(g, 'innovation_reward_access'):
-        g.innovation_reward_access = special_subject_in_departments(('流程与AI部', '人力资源与行政部'))
+        # Simulated users and departments must still see their own permissions.
+        local_admin = (
+            user_id == 'dev_admin_user_001' and is_local_superadmin()
+            and not permission_manager._get_debug_departments_from_session()
+            and not any(permission_manager._get_debug_user_from_session().values())
+        )
+        g.innovation_reward_access = local_admin or special_subject_in_departments(('流程与AI部', '人力资源与行政部'))
     return g.innovation_reward_access
 
 
@@ -3778,6 +3790,23 @@ def batch_update_all_users_points():
         }), 500
 
 
+def _total_earned_points_sql(user_esc):
+    """Use the same awarded points for the balance display and the redemption check."""
+    return f"""
+        SELECT (
+            SELECT COALESCE(SUM(最高分), 0)
+            FROM ({_PROJECT_POINTS_SQL}) project_points
+            WHERE 发起人 = '{user_esc}' AND 最高分 > 0
+        ) + (
+            SELECT COALESCE(SUM(zhuanxiang_fafang_jifen), 0)
+            FROM dbo.chuangxin_tibao1
+            WHERE 发起人 = '{user_esc}'
+              AND xiangfa_zhuangtai = 'yicainei'
+              AND ISNULL(zhuanxiang_fafang_biaoshi, 0) = 1
+        ) AS total_earned_points
+    """
+
+
 # 积分系统API
 @app.route('/api/get_user_points', methods=['GET'])
 def get_user_points():
@@ -3841,27 +3870,8 @@ def get_user_points():
             annual_points = 0
 
         # 2. 计算历史总积分 - 放宽条件
-        total_points_sql = f"""
-            SELECT COALESCE(SUM(最高分), 0) as annual_points
-            FROM ({_PROJECT_POINTS_SQL}) project_points
-            WHERE 发起人 = '{user_esc}'
-
-            AND 最高分 IS NOT NULL AND 最高分 > 0
-        """
-
         try:
-            total_result = sf_db(total_points_sql)
-
-            total_earned_points = extract_value(total_result)
-
-            special_total_result = sf_db(f"""
-                SELECT COALESCE(SUM(zhuanxiang_fafang_jifen), 0)
-                FROM dbo.chuangxin_tibao1
-                WHERE 发起人 = '{user_esc}'
-                  AND xiangfa_zhuangtai = 'yicainei'
-                  AND ISNULL(zhuanxiang_fafang_biaoshi, 0) = 1
-            """)
-            total_earned_points += extract_value(special_total_result)
+            total_earned_points = extract_value(sf_db(_total_earned_points_sql(user_esc)))
 
         except Exception as e:
             _safe_print(f"[ERROR] 历史总积分查询失败: {e}")
@@ -3915,6 +3925,9 @@ def get_rewards():
     manage_mode = request.args.get('manage_mode', 'false').lower() == 'true'
     if manage_mode and not _can_manage_rewards():
         return _reward_access_denied()
+    storefront = request.args.get('storefront', None if manage_mode else 'regular')
+    if storefront not in (None, 'regular', 'new-year'):
+        return jsonify(success=False, message='无效的展示页面'), 400
     try:
         ensure_reward_status_storage()
         category = request.args.get('category')
@@ -3938,6 +3951,9 @@ def get_rewards():
         rewards = []
         all_rewards = []
         for row in rewards_data:
+            is_new_year = str(row[6] or '').strip() == NEW_YEAR_REWARD
+            if storefront and is_new_year != (storefront == 'new-year'):
+                continue
             is_active = bool(row[7])
 
             # 处理图片路径
@@ -3952,13 +3968,16 @@ def get_rewards():
                 'points_required': row[3],
                 'stock': row[4],
                 'image_path': image_path,
-                'category': normalize_reward_category(row[6]),
+                'storefront': 'new-year' if is_new_year else 'regular',
+                'category': '' if is_new_year else normalize_reward_category(row[6]),
                 'available': is_active and row[4] != 0,
                 'is_active': is_active,
             }
             all_rewards.append(reward_dict)
             if manage_mode or is_active:
                 rewards.append(reward_dict)
+        if storefront == 'new-year' and not manage_mode:
+            return jsonify(success=True, data={'rewards': rewards})
         categories = list(REWARD_CATEGORIES)
         if any(reward['category'] == UNCATEGORIZED for reward in rewards):
             categories.append(UNCATEGORIZED)
@@ -4031,7 +4050,7 @@ def exchange_reward():
 
         try:
             reward_sql = f"""
-                SELECT 奖品, 奖品对应积分, 库存
+                SELECT 奖品, 奖品对应积分, 库存, 商品分类
                 FROM 创新_奖品表
                 WHERE id = {reward_id} AND ISNULL(is_active, 1) = 1
             """
@@ -4041,25 +4060,15 @@ def exchange_reward():
             if not reward_info:
                 return jsonify({'success': False, 'message': '奖品不存在或已下架，请刷新商城'}), 400
 
-            reward_name, points_required, stock = reward_info[0]
+            reward_name, points_required, stock, category = reward_info[0]
+            is_new_year = str(category or '').strip() == NEW_YEAR_REWARD
+            if data.get('storefront', 'regular') != ('new-year' if is_new_year else 'regular'):
+                return jsonify(success=False, message='奖品展示页面已变更，请刷新后重试'), 400
 
-            if stock <= 0:
+            if stock != -1 and stock <= 0:
                 raise Exception('奖品库存不足')
 
-            current_year = datetime.now().year
-            annual_points_sql = f"""
-                SELECT COALESCE(SUM(最高分), 0) as annual_points
-                FROM ({_PROJECT_POINTS_SQL}) project_points
-                WHERE 发起人 = '{user_esc}' 
-                AND YEAR(发起时间) = {current_year}
-                AND 最高分 IS NOT NULL AND 最高分 > 0
-            """
-            total_points_sql = f"""
-                SELECT COALESCE(SUM(最高分), 0) as total_points
-                FROM ({_PROJECT_POINTS_SQL}) project_points
-                WHERE 发起人 = '{user_esc}'
-                AND 最高分 IS NOT NULL AND 最高分 > 0
-            """
+            ensure_special_storage()
             spent_sql = f"""
                 SELECT COALESCE(SUM(花费积分), 0) as spent_points
                 FROM 创新_消费 
@@ -4080,11 +4089,9 @@ def exchange_reward():
                     return result
                 return 0
 
-            annual_result = sf_db(annual_points_sql)
-            total_result = sf_db(total_points_sql)
+            total_result = sf_db(_total_earned_points_sql(user_esc))
             spent_result = sf_db(spent_sql)
 
-            annual_points = extract_value(annual_result)
             total_earned_points = extract_value(total_result)
             spent_points = extract_value(spent_result)
 
@@ -4101,15 +4108,17 @@ def exchange_reward():
                 WHERE id = {reward_id}
             """
 
-            dui_db(update_stock_sql)
+            if stock != -1:
+                dui_db(update_stock_sql)
 
             # 添加消费记录到创新_消费表
-            insert_consumption_sql = f"""
+            action = NEW_YEAR_REWARD if is_new_year else '兑换奖品'
+            insert_consumption_sql = """
                 INSERT INTO 创新_消费 (使用人, 日期, 花费积分, 备注)
-                VALUES ('{user_esc}', '{current_time}', {points_required}, '兑换奖品「{reward_name}」')
+                VALUES (%s, %s, %s, %s)
             """
 
-            dui_db(insert_consumption_sql)
+            write_reward(insert_consumption_sql, params=(user_name, current_time, points_required, f'{action}「{reward_name}」'))
 
             # 计算剩余积分
             new_points = current_points - points_required

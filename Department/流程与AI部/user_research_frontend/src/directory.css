@@ -98,7 +98,7 @@
 }
 .ud-metrics {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 .ud-panel,
 .ud-metrics .ud-metric {
@@ -177,6 +177,97 @@
   font-size: 12px;
   color: #73819a;
 }
+.ud-dashboard[aria-busy='true'] {
+  opacity: 0.6;
+  transition: opacity 0.16s;
+  pointer-events: none;
+}
+.ud .ud-charts {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+.ud-charts .ud-chart-picker {
+  display: none;
+}
+.ud-charts .wb-chart {
+  padding: 14px clamp(12px, 1.2cqw, 20px);
+  gap: 8px;
+}
+.ud-charts .wb-chart-heading {
+  flex-wrap: wrap;
+}
+.ud-charts .wb-chart-toggle button {
+  padding-inline: clamp(6px, 0.65cqw, 12px);
+}
+.ud-charts .wb-chart-body {
+  gap: 10px;
+}
+.ud-charts .wb-donut {
+  width: min(39%, 158px);
+}
+.ud-charts .wb-donut strong {
+  font-size: clamp(18px, 2.1cqw, 29px);
+}
+.ud-charts .wb-chart-legend {
+  min-width: 0;
+  max-height: 176px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.ud-charts .wb-chart-legend button {
+  grid-template-columns: 7px minmax(0, 1fr) auto 39px;
+  padding-inline: 4px;
+  gap: 6px;
+  height: 34px;
+}
+.ud-charts .wb-chart-legend span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ud-charts .wb-bars {
+  display: flex;
+  flex-direction: column;
+  min-height: 150px;
+}
+.ud-charts .wb-bars button {
+  grid-template-columns: minmax(0, 31%) 1fr 39px;
+  min-height: 25px;
+  padding-inline: 4px;
+}
+.ud-charts .wb-bars i i {
+  min-width: 2px;
+}
+.ud-charts [data-group='preference'] .wb-bars i i {
+  background: #48bca4;
+}
+.ud-charts [data-group='preference'] .wb-bars button:is(:hover, [aria-pressed='true']) i i {
+  background: #149a80;
+}
+.ud-charts .wb-bars > small {
+  margin: auto;
+}
+.ud-chart-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #edf1f7;
+  padding-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.ud-charts .ud-chart-footer button {
+  font-size: 12px;
+  white-space: nowrap;
+  color: #3262c5;
+  padding: 2px 6px;
+}
+.ud-chart-footer button:is(:hover, [aria-pressed='true']):enabled {
+  background: #edf3ff;
+}
+.ud-chart-footer button:disabled {
+  color: #7584a0;
+  cursor: default;
+}
 .ud-tools {
   padding: 18px 20px 0;
 }
@@ -186,7 +277,7 @@
   gap: 10px;
 }
 .ud-more {
-  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr) minmax(0, 1.5fr);
+  grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
   margin-top: 12px;
 }
 .ud-tools :is(.ant-input-affix-wrapper, .ant-select),
@@ -230,12 +321,21 @@
   margin-left: auto;
   color: #42597d;
 }
-.ud-count .ud-clear-stage {
+.ud-count h3 {
+  color: #20304b;
+  margin-right: 4px;
+}
+.ud-count .ud-clear-filter {
   color: #3565ca;
   background: #edf3ff;
   padding: 2px 9px;
   border-radius: 6px;
-  max-width: 46%;
+  max-width: min(260px, 100%);
+  gap: 5px;
+  font-size: 12px;
+}
+.ud-clear-filter span {
+  text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -250,11 +350,13 @@
   margin-left: auto;
   color: #7584a0;
 }
-.ud-panel > .ant-pagination {
-  padding: 16px 20px;
-  justify-content: flex-end;
+.ud-tail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  gap: 6px;
   flex-wrap: wrap;
-  row-gap: 10px;
 }
 .ud-panel .ant-spin-nested-loading > div > .ant-spin {
   max-height: 180px;
@@ -512,6 +614,14 @@
   }
 }
 @container (width > 760px) {
+  .ud-tools {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: white;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 1px #edf0f6;
+  }
   .ud-results {
     overflow-x: auto;
     scrollbar-width: thin;
@@ -548,6 +658,44 @@
 }
 .ud-missing {
   color: #b4bdcc;
+}
+@container (max-width: 999px) {
+  .ud .ud-charts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .ud-charts .ud-chart-picker {
+    display: flex;
+    background: #e7edf7;
+  }
+  .ud-charts .ud-chart-picker button {
+    padding-block: 6px;
+    font-size: 13px;
+  }
+  .ud-charts:not([data-view='stage']) .wb-status-chart,
+  .ud-charts:not([data-view='profile']) [data-group='profile'],
+  .ud-charts:not([data-view='preference']) [data-group='preference'] {
+    display: none;
+  }
+  .ud-charts .wb-chart-heading h3 {
+    display: none;
+  }
+  .ud-charts .wb-chart-heading {
+    min-height: 0;
+    justify-content: flex-end;
+  }
+  .ud-charts .wb-chart-heading .wb-chart-toggle {
+    width: 100%;
+  }
+  .ud-charts .wb-status-chart .wb-chart-heading:not(:has(button)) {
+    display: none;
+  }
+  .ud-charts .wb-donut strong {
+    font-size: clamp(17px, 4cqw, 26px);
+  }
+  .ud-charts .wb-bars {
+    min-height: 52px;
+  }
 }
 @container (max-width:930px) {
   .ud-metrics {
@@ -678,15 +826,15 @@
   .ud-table tbody tr:is(:hover, :focus-within) {
     background: #f5f9ff;
   }
-  .ud-panel > .ant-pagination {
-    padding: 14px 8px;
-    justify-content: center;
-  }
   .ud-identity {
     gap: 10px;
   }
 }
 @container (max-width:400px) {
+  .ud-charts .wb-chart-legend button {
+    padding-inline: 1px;
+    gap: 4px;
+  }
   .ud-metrics .ud-metric {
     gap: 9px;
     padding: 11px 10px;

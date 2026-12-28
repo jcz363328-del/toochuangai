@@ -161,6 +161,7 @@
         </div>
     </section>
 </main>
+{% include "运营部/replenishment_slow_moving.html" %}
 
     </div>
 </div>
@@ -398,6 +399,7 @@ const CONF = {
     const el = {
         stats: $("#stats"),
         tabs: $("#tabs"),
+        slowView: $("#slowMovingView"),
         sheetCount: $("#sheetCount"),
         activeSheetName: $("#activeSheetName"),
         sidebarStatus: $("#sidebarStatus"),
@@ -590,13 +592,14 @@ const CONF = {
         el.tabs.innerHTML = names.map(n => {
             const count = !state.sheets[n] || state.sheets[n].missing ? "—" : fmtInt(state.sheets[n].rows.length);
             return `<div class="tab-entry">
-                <button class="tab${n === state.active ? " active" : ""}" role="tab" data-name="${esc(n)}"${n === MAIN_SHEET ? ` aria-controls="sidebarStatus" aria-expanded="${statusMenuOpen}"` : ""}>
+                <button class="tab${el.slowView.hidden && n === state.active ? " active" : ""}" role="tab" data-name="${esc(n)}"${n === MAIN_SHEET ? ` aria-controls="sidebarStatus" aria-expanded="${statusMenuOpen}"` : ""}>
                     ${esc(sheetLabel(n))}${n === MAIN_SHEET ? '<span class="status-chevron" aria-hidden="true"></span>' : ""}<span class="cnt">${count}</span></button>
                 ${n === MAIN_SHEET ? '<div class="tab-status-slot"></div>' : ''}
             </div>`;
         }).join("");
         const slot = el.tabs.querySelector(".tab-status-slot");
         if (slot && el.sidebarStatus) slot.replaceWith(el.sidebarStatus);
+        el.tabs.insertBefore(slowTab, el.tabs.children[1] || null);
     }
 
     /* ----------------------------------------------------------------- chips */
@@ -2266,9 +2269,14 @@ const CONF = {
     });
     el.grid.addEventListener("mouseleave", () => { el.tip.hidden = true; });
 
+    {% include "运营部/replenishment_slow_navigation.js" %}
     el.tabs.addEventListener("click", e => {
         const btn = e.target.closest("[data-name]");
         if (!btn) return;
+        if (!el.slowView.hidden) {
+            setSlowView(false);
+            if (btn.dataset.name === state.active) return;
+        }
         if (!state.sheets[MAIN_SHEET]) {
             state.active = btn.dataset.name;
             shipping.show(state.active === SHIPPING_SHEET);
@@ -2342,8 +2350,9 @@ const CONF = {
         }
         if (e.key === "/" && !e.target.closest("input, textarea, [contenteditable=true]")) {
             e.preventDefault();
-            el.search.focus();
-            el.search.select();
+            const search = el.slowView.hidden ? el.search : $("#slowSearch");
+            search.focus();
+            search.select();
         }
     });
 

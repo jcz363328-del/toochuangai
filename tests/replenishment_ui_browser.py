@@ -1239,6 +1239,88 @@ class ReplenishmentBrowserTests(unittest.TestCase):
             page.screenshot(path=OUTPUT / f'tiktok-sellfox-{width}.png')
         self.assertEqual([], self.errors)
 
+    def test_slow_moving_readonly_is_independent_from_workbooks(self):
+        data = {
+            'success': True, 'dates': [f'2026-12-{i}' for i in range(14, 28)],
+            'stores': [
+                dict(store='1', owner='运营甲', name='一店', inventory=500, trend=[60] * 13 + [110], total=5, slow_count=2),
+                dict(store='2', owner='运营乙', name='二店', inventory=1000, trend=[220] * 13 + [190], total=5, slow_count=1),
+            ],
+            'items': [
+                dict(store='1', sku='SKU-1', title='测试款', grade='A', inventory=200, trend=[50] * 13 + [80]),
+                dict(store='1', sku='=1+2', title='<img src=x>', grade='B', inventory=100, trend=[0] * 13 + [30]),
+                dict(store='1', sku='SKU-3', title='已消除款', grade='C', inventory=50, trend=[10] * 13 + [0]),
+                dict(store='2', sku='SKU-1', title='同款', grade='A', inventory=400, trend=[220] * 13 + [190]),
+                dict(store='2', sku='SKU-4', title='正常商品', grade='B', inventory=200, trend=[0] * 14),
+            ],
+        }
+        for row, average, cost in zip(data['stores'], (420, 900), (210, 300)):
+            day = dict(average=average, cost=cost, ratio=average / cost)
+            row.update(**day, ratio_history=[day] * 14)
+        page = self.page
+        for platform, endpoint in [('amazon', 'operation'), ('tiktok', 'tiktok')]:
+            self.open_page(platform=platform, empty=True, writable=False)
+            expect(page.locator('#grid')).to_contain_text('尚未生成')
+            calls = []
+
+            def handle(route):
+                calls.append(route.request.url)
+                if 'view=sales' in route.request.url:
+                    route.fulfill(json=dict(success=True, date='2026-12-27', sales=[['1', 'SKU-1', 2, 8]]))
+                elif 'view=ratios' in route.request.url:
+                    route.fulfill(json=dict(success=True, date='2026-12-27', ratios=[
+                        ['1', 'SKU-1', 180, 60], ['1', '=1+2', 120, 20], ['2', 'SKU-1', 150, 0], ['2', 'SKU-4', 200, 25],
+                    ]))
+                elif len(calls) == 1:
+                    route.fulfill(status=503, json={'success': False})
+                else:
+                    route.fulfill(json=data)
+
+            page.route(f'**/api/daily_replenishment_{endpoint}.slow_moving*', handle)
+            page.locator('#slowMovingTab').click()
+            expect(page.locator('#slowStatus')).to_contain_text('失败')
+            page.locator('#slowReload').click()
+            expect(page.locator('#slowMetrics')).to_contain_text('20.00%')
+            expect(page.locator('#slowMetrics')).to_contain_text('2.59 倍')
+            page.locator('[data-chart="ratio"]').click()
+            expect(page.locator('#slowPoint')).to_contain_text('2.59 倍')
+            expect(page.locator('#slowBody tr')).to_have_count(3)
+            expect(page.locator('#slowBody img')).to_have_count(0)
+            expect(page.locator('#slowBody tr').first).to_contain_text('190.00')
+            page.locator('[data-filter="all"]').click()
+            page.locator('[data-sort="ratio"]').click()
+            expect(page.locator('#slowBody tr').first).to_contain_text('SKU-4')
+            expect(page.locator('#slowBody tr').first).to_contain_text('8.00 倍')
+            expect(page.locator('#slowBody tr').filter(has_text='同款').locator('.sm-ratio')).to_have_text('—')
+            page.locator('[data-filter="zero"]').click()
+            expect(page.locator('#slowBody tr')).to_have_count(2)
+            page.locator('[data-filter="new"]').click()
+            with page.expect_download() as download:
+                page.locator('#slowExport').click()
+            csv = Path(download.value.path()).read_text(encoding='utf-8-sig')
+            self.assertIn("'=1+2", csv)
+            self.assertIn('30 天存销比（倍）', csv)
+            self.assertIn('6.00', csv)
+            self.assertNotIn('SKU-1', csv)
+            page.locator('[data-filter="cleared"]').click()
+            expect(page.locator('#slowBody')).to_contain_text('SKU-3')
+            page.locator('[data-mode="stores"]').click()
+            expect(page.locator('#slowBody tr').first).to_contain_text('3.00 倍')
+            page.locator('#slowBody [data-store="1"]').click()
+            expect(page.locator('#slowMetrics')).to_contain_text('22.00%')
+            expect(page.locator('#slowMetrics')).to_contain_text('2.00 倍')
+            page.locator('#slowSearch').fill('测试款')
+            expect(page.locator('#slowBody tr')).to_have_count(1)
+            page.set_viewport_size({'width': 390, 'height': 820})
+            self.assertTrue(page.evaluate('document.body.scrollWidth <= window.innerWidth'))
+            page.locator('#slowBack').click()
+            expect(page.locator('#grid')).to_be_visible()
+            expect(page.locator('#grid')).to_contain_text('尚未生成')
+            page.set_viewport_size({'width': 1440, 'height': 1000})
+            self.assertEqual(4, len(calls))
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.writes)
+
     def test_readonly_and_empty_states(self):
         self.open_page(writable=False, empty=True)
         expect(self.page.locator('#grid')).to_contain_text('尚未生成')

@@ -356,14 +356,21 @@
                                 </div>
                             </div>
                             <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
-                                <label for="rewardManageCategory" class="small text-muted">礼品分类</label>
-                                <select id="rewardManageCategory" class="form-select form-select-sm w-auto" onchange="filterRewardsManage()">
-                                    <option value="">全部分类</option>
-                                    {% for category in reward_categories %}
-                                    <option value="{{ category }}">{{ category }}</option>
-                                    {% endfor %}
-                                    <option value="未分类">未分类</option>
+                                <label for="rewardManageStorefront" class="small text-muted">展示页面</label>
+                                <select id="rewardManageStorefront" class="form-select form-select-sm w-auto" onchange="filterRewardsManage()">
+                                    <option value="regular">积分商城</option>
+                                    <option value="new-year" {% if request.args.get('storefront') == 'new-year' %}selected{% endif %}>新年兑换</option>
                                 </select>
+                                <span id="rewardManageCategoryGroup">
+                                    <label for="rewardManageCategory" class="small text-muted">礼品分类</label>
+                                    <select id="rewardManageCategory" class="form-select form-select-sm w-auto d-inline-block" onchange="filterRewardsManage()">
+                                        <option value="">全部分类</option>
+                                        {% for category in reward_categories %}
+                                        <option value="{{ category }}">{{ category }}</option>
+                                        {% endfor %}
+                                        <option value="未分类">未分类</option>
+                                    </select>
+                                </span>
                                 <label for="rewardManageStatus" class="small text-muted ms-2">状态</label>
                                 <select id="rewardManageStatus" class="form-select form-select-sm w-auto" onchange="filterRewardsManage()">
                                     <option value="active">已启用</option>
@@ -707,7 +714,7 @@
 
 {% if can_manage_rewards %}
 <div class="modal fade" id="addRewardModal" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">添加奖品</h5>
@@ -716,41 +723,50 @@
             <div class="modal-body">
                 <form id="addRewardForm" enctype="multipart/form-data">
                     <div class="mb-3">
-                        <label class="form-label">奖品名称 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="rewardName" maxlength="100" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">奖品描述</label>
-                        <textarea class="form-control" id="rewardDescription" maxlength="500" rows="3"></textarea>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">所需积分 <span class="text-danger">*</span></label>
-                        <input type="number" class="form-control" id="rewardPoints" min="1" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">库存数量</label>
-                        <input type="number" class="form-control" id="rewardStock" min="-1" step="1" required value="-1">
-                        <small class="text-muted">-1 表示无限库存</small>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="rewardCategory">礼品分类 <span class="text-danger">*</span></label>
-                        <select class="form-select" id="rewardCategory" required>
-                            <option value="" disabled selected>请选择礼品分类</option>
-                            {% for category in reward_categories %}
-                            <option value="{{ category }}">{{ category }}</option>
-                            {% endfor %}
-                        </select>
-                        <small class="text-muted">用于积分商城的分类筛选</small>
-                    </div>
-                    <!-- 新增图片上传功能 -->
-                    <div class="mb-3">
-                        <label class="form-label">奖品图片</label>
-                        <input type="file" class="form-control" id="rewardImage" accept="image/*">
-                        <small class="text-muted">支持 PNG、JPG、JPEG、GIF 格式，建议尺寸 200x200px</small>
-                    </div>
-                    <div class="mb-3">
+                        <label class="form-label" for="rewardImage">奖品图片</label>
+                        <input type="file" class="form-control" id="rewardImage" accept="image/*" aria-describedby="rewardImageHint">
+                        <small id="rewardImageHint" class="text-muted">支持 PNG、JPG、JPEG、GIF。新年礼品建议用 900 × 1500 像素竖图。</small>
                         <div id="addRewardImagePreview"></div>
                     </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="rewardName">奖品名称 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="rewardName" maxlength="100" required>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <label class="form-label" for="rewardPoints">所需积分 <span class="text-danger">*</span></label>
+                            <input type="number" class="form-control" id="rewardPoints" min="1" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label" for="rewardStock">库存数量</label>
+                            <input type="number" class="form-control" id="rewardStock" min="-1" step="1" required value="-1">
+                            <small class="text-muted">-1 表示无限库存</small>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="rewardDescription">奖品描述</label>
+                        <textarea class="form-control" id="rewardDescription" maxlength="500" rows="2"></textarea>
+                    </div>
+                    {% macro reward_placement(prefix) %}
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ prefix }}Storefront">展示页面</label>
+                            <select class="form-select" id="{{ prefix }}Storefront" required>
+                                <option value="regular">积分商城</option>
+                                <option value="new-year">新年兑换</option>
+                            </select>
+                            <small class="text-muted">新年礼品只在「新年兑换」展示，不参与热门兑换排行。</small>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ prefix }}Category">礼品分类 <span class="text-danger">*</span></label>
+                            <select class="form-select" id="{{ prefix }}Category" required>
+                                <option value="" disabled selected>请选择礼品分类</option>
+                                {% for category in reward_categories %}
+                                <option value="{{ category }}">{{ category }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    {% endmacro %}
+                    {{ reward_placement('reward') }}
                 </form>
             </div>
             <div class="modal-footer">
@@ -775,7 +791,7 @@
                     <div class="mb-3">
                         <label class="form-label">选择图片文件</label>
                         <input type="file" class="form-control" id="imageFile" accept="image/*" required>
-                        <small class="text-muted">支持 PNG、JPG、JPEG、GIF 格式，建议尺寸 200x200px</small>
+                        <small class="text-muted">支持 PNG、JPG、JPEG、GIF。新年兑换建议上传 3:5 竖版大图，如 900 × 1500 像素。</small>
                     </div>
                     <div class="mb-3">
                         <div id="imagePreview"></div>
@@ -818,23 +834,14 @@
                         <input type="number" class="form-control" id="editRewardStock" min="-1" step="1" required>
                         <small class="text-muted">-1 表示无限库存</small>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="editRewardCategory">礼品分类 <span class="text-danger">*</span></label>
-                        <select class="form-select" id="editRewardCategory" required>
-                            <option value="" disabled selected>请选择礼品分类</option>
-                            {% for category in reward_categories %}
-                            <option value="{{ category }}">{{ category }}</option>
-                            {% endfor %}
-                        </select>
-                        <small class="text-muted">用于积分商城的分类筛选</small>
-                    </div>
+                    {{ reward_placement('editReward') }}
                     <div class="mb-3">
                         <label class="form-label" for="editRewardStatus">状态</label>
                         <select class="form-select" id="editRewardStatus" aria-describedby="editRewardStatusHint">
                             <option value="1">启用</option>
                             <option value="0">禁用</option>
                         </select>
-                        <small id="editRewardStatusHint" class="text-muted">禁用并保存后，将从默认列表、积分商城和热门兑换中隐藏。</small>
+                        <small id="editRewardStatusHint" class="text-muted">禁用并保存后，奖品将从默认列表和所有兑换页面中隐藏。</small>
                     </div>
                 </form>
             </div>
@@ -964,6 +971,10 @@ document.addEventListener('DOMContentLoaded', function() {
     const managementSection = {{ management_section | tojson }};
     if (managementSection === 'rewards') {
         loadRewardsManage();
+        if (window.location.hash === '#addRewardModal') {
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('addRewardModal')).show();
+            history.replaceState(history.state, '', location.pathname + location.search);
+        }
     } else if (managementSection === 'meeting-draw') {
         loadMeetingDrawState();
     } else {
@@ -1369,7 +1380,7 @@ document.getElementById('imageFile')?.addEventListener('change', function(e) {
         const reader = new FileReader();
         reader.onload = function(e) {
             document.getElementById('imagePreview').innerHTML =
-                `<img src="${e.target.result}" style="max-width: 200px; max-height: 200px;" alt="预览">`;
+                `<img src="${e.target.result}" style="display:block; margin:auto; max-width:100%; max-height:55vh; object-fit:contain" alt="预览">`;
         };
         reader.readAsDataURL(file);
     }
@@ -2976,6 +2987,21 @@ function viewDetails(innovationId) {
 {% if can_manage_rewards %}
 // ==================== 奖品管理功能 ====================
 
+const rewardStorefront = document.getElementById('rewardManageStorefront');
+function syncRewardPlacement(prefix) {
+    const category = document.getElementById(prefix + 'Category');
+    const seasonal = document.getElementById(prefix + 'Storefront').value === 'new-year';
+    category.disabled = seasonal;
+    category.parentElement.hidden = seasonal;
+}
+for (const prefix of ['reward', 'editReward']) {
+    document.getElementById(prefix + 'Storefront').addEventListener('change', () => syncRewardPlacement(prefix));
+}
+document.getElementById('addRewardModal').addEventListener('show.bs.modal', () => {
+    document.getElementById('rewardStorefront').value = rewardStorefront.value;
+    syncRewardPlacement('reward');
+});
+
 // 加载奖品管理列表
 function loadRewardsManage() {
     console.log('开始加载奖品管理列表');
@@ -2999,9 +3025,12 @@ function loadRewardsManage() {
         });
 }
 function filterRewardsManage() {
-    const category = document.getElementById('rewardManageCategory').value;
+    const seasonal = rewardStorefront.value === 'new-year';
+    document.getElementById('rewardManageCategoryGroup').hidden = seasonal;
+    const category = seasonal ? '' : document.getElementById('rewardManageCategory').value;
     const status = document.getElementById('rewardManageStatus').value;
     displayRewardsManage(allRewards.filter(reward =>
+        reward.storefront === rewardStorefront.value &&
         (!category || reward.category === category) &&
         (status === 'all' || Boolean(reward.is_active) === (status === 'active'))
     ));
@@ -3035,7 +3064,7 @@ function displayRewardsManage(rewards) {
                 <td>${escapeHtml(reward.description || '-')}</td>
                 <td>${reward.points_required}</td>
                 <td>${reward.stock === -1 ? '无限' : reward.stock}</td>
-                <td>${escapeHtml(reward.category)}</td>
+                <td>${reward.storefront === 'new-year' ? '—' : escapeHtml(reward.category)}</td>
                 <td>${statusBadge}</td>
                 <td>
                     <div class="btn-group" role="group">
@@ -3068,7 +3097,7 @@ document.getElementById('rewardImage').addEventListener('change', function(e) {
         reader.onload = function(e) {
             preview.innerHTML = `
                 <div class="text-center">
-                    <img src="${e.target.result}" style="max-width: 200px; max-height: 200px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd;" alt="预览图片">
+                    <img src="${e.target.result}" style="max-width:100%; max-height:55vh; object-fit:contain" alt="预览图片">
                     <p class="mt-2 text-muted">图片预览</p>
                 </div>
             `;
@@ -3087,6 +3116,7 @@ function addReward() {
     const points = parseInt(document.getElementById('rewardPoints').value);
     const stock = parseInt(document.getElementById('rewardStock').value);
     const category = document.getElementById('rewardCategory').value;
+    const storefront = document.getElementById('rewardStorefront').value;
     const imageFile = document.getElementById('rewardImage').files[0];
 
     if (!name || !points) {
@@ -3100,7 +3130,8 @@ function addReward() {
     formData.append('description', description);
     formData.append('points_required', points);
     formData.append('stock', stock);
-    formData.append('category', category);
+    formData.append('storefront', storefront);
+    if (storefront === 'regular') formData.append('category', category);
 
     if (imageFile) {
         formData.append('image', imageFile);
@@ -3120,6 +3151,7 @@ function addReward() {
     .then(response => {
         if (response.data.success) {
             InnovationApp.showMessage('奖品添加成功', 'success');
+            rewardStorefront.value = storefront;
             document.getElementById('addRewardForm').reset();
             document.getElementById('addRewardImagePreview').innerHTML = '';
             bootstrap.Modal.getInstance(document.getElementById('addRewardModal')).hide();
@@ -3196,6 +3228,8 @@ function showEditModal(rewardId) {
     document.getElementById('editRewardDescription').value = reward.description || '';
     document.getElementById('editRewardPoints').value = reward.points_required;
     document.getElementById('editRewardStock').value = reward.stock;
+    document.getElementById('editRewardStorefront').value = reward.storefront;
+    syncRewardPlacement('editReward');
     document.getElementById('editRewardCategory').value = reward.category === '未分类' ? '' : reward.category;
     document.getElementById('editRewardStatus').value = reward.is_active ? '1' : '0';
 
@@ -3211,6 +3245,7 @@ function updateReward() {
     const points = parseInt(document.getElementById('editRewardPoints').value);
     const stock = parseInt(document.getElementById('editRewardStock').value);
     const category = document.getElementById('editRewardCategory').value;
+    const storefront = document.getElementById('editRewardStorefront').value;
     const isActive = document.getElementById('editRewardStatus').value === '1';
 
     if (!name || !points) {
@@ -3224,7 +3259,8 @@ function updateReward() {
         description: description,
         points_required: points,
         stock: stock,
-        category: category,
+        storefront,
+        category: storefront === 'regular' ? category : '',
         is_active: isActive
     };
 

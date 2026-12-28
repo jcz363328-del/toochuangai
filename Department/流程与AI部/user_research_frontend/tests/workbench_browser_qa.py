@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from flask import Flask, redirect, session
 from playwright.sync_api import expect, sync_playwright
-from test_research_workbench import isolated, routes, wb
+from test_research_workbench import isolated, people, routes, wb
 from werkzeug.serving import WSGIRequestHandler, make_server
 
 
@@ -248,6 +248,30 @@ def run():
                 expect(directory.locator(".ud-table th")).to_have_text(
                     ["用户档案", "年龄", "种族", "肤色", "职业", "国家", "操作"]
                 )
+                dashboard = directory.locator(".ud-dashboard")
+                expect(dashboard.locator(".wb-donut strong")).to_have_text("2")
+                expect(directory.locator(".ant-pagination")).to_have_count(0)
+                assert dashboard.bounding_box()["y"] < directory.locator(".ud-tools").bounding_box()["y"]
+                dashboard.get_by_role("button", name="筛选年龄段 25–34").click()
+                expect(users).to_have_count(1)
+                expect(dashboard.locator(".metric-all strong")).to_have_text("1")
+                expect(dashboard.locator(".metric-preference strong")).to_have_text("0")
+                expect(directory.locator(".ud-count")).to_contain_text("年龄段 · 25–34")
+                dashboard.get_by_role("button", name="按族裔查看").click()
+                expect(dashboard.locator('[data-group="profile"]')).to_contain_text("自报样例")
+                directory.get_by_role("button", name="清除年龄段").click()
+                expect(users).to_have_count(2)
+                dashboard.get_by_role("button", name="按睫毛风格查看").click()
+                dashboard.get_by_role("button", name="筛选未记录睫毛风格").click()
+                expect(users).to_have_count(1)
+                expect(directory.locator(".ud-table")).to_contain_text("测试地区")
+                expect(dashboard.locator(".wb-donut strong")).to_have_text("1")
+                directory.get_by_role("button", name="重置筛选").click()
+                expect(users).to_have_count(2)
+                dashboard.get_by_role("button", name="筛选用户阶段 潜在用户").click()
+                expect(users).to_have_count(1)
+                dashboard.get_by_role("button", name="全部阶段").click()
+                expect(users).to_have_count(2)
                 sidebar.get_by_text("潜在用户", exact=True).click()
                 expect(users).to_have_count(1)
                 expect(directory.locator(".ud-table td.ud-field")).to_have_text(
@@ -329,6 +353,11 @@ def run():
                 expect(button("打开导航")).to_be_visible()
                 expect(panel.locator(".ant-alert-error")).to_have_count(0)
                 expect(directory.locator("thead")).not_to_be_visible()
+                dashboard.get_by_role("button", name="基础画像", exact=True).click()
+                expect(dashboard.locator('[data-group="profile"]')).to_be_visible()
+                expect(dashboard.locator(".wb-status-chart")).not_to_be_visible()
+                dashboard.get_by_role("button", name="品牌与偏好", exact=True).click()
+                expect(dashboard.locator('[data-group="preference"]')).to_be_visible()
                 assert panel.locator(".wb-scroll").evaluate("x=>x.scrollWidth<=x.clientWidth+1")
                 button("打开导航").click()
                 expect(page.locator(".wb-menu .wb-status")).to_be_visible()
@@ -435,6 +464,8 @@ def run():
                     page.locator(".research-shortcuts").get_by_text("用户管理").click()
                 expect(directory.locator(".ud-table")).to_be_visible()
                 expect(directory.locator(".ud-table")).not_to_contain_text("自报样例")
+                expect(dashboard.get_by_role("button", name="按族裔查看")).to_have_count(0)
+                expect(dashboard).not_to_contain_text("自报样例")
                 expect(directory.locator(".ud-restricted").first).to_be_visible()
                 expect(directory.get_by_text("新增标签", exact=True)).not_to_be_visible()
                 tab("调研看板")
@@ -451,6 +482,24 @@ def run():
                 expect(panel.locator(".wb-toolbar .wb-scope")).to_contain_text("用研管理员")
                 expect(directory.locator(".ud-table")).to_contain_text("自报样例")
                 expect(directory.get_by_text("新增标签", exact=True)).to_be_visible()
+
+                # Statistics include matches beyond the first batch. Scrolling appends
+                # rows, and changing filters discards every row of the old query.
+                with factory() as db:
+                    owner = wb.Actor("qa", {wb.TEAM: "qa"})
+                    for index in range(32):
+                        people.save_user(db, owner, {"fields": {"C": f"scroll_{index}", "BQ": "连续加载品牌"}})
+                panel.get_by_role("button", name="刷新").click()
+                expect(users).to_have_count(30)
+                expect(dashboard.locator(".wb-donut strong")).to_have_text("35")
+                directory.locator(".ud-tail").scroll_into_view_if_needed()
+                expect(users).to_have_count(35)
+                expect(directory.locator(".ud-tools")).to_be_in_viewport()
+                directory.get_by_role("button", name="回到看板").click()
+                dashboard.get_by_role("button", name="按来源品牌查看").click()
+                dashboard.get_by_role("button", name="筛选来源品牌 测试品牌").click()
+                expect(users).to_have_count(1)
+                expect(directory.locator(".ud-table")).to_contain_text("自报样例")
 
                 # All matches remain in one grid, even beyond the former desktop and mobile page sizes.
                 for index in range(16):

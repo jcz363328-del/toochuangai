@@ -5,7 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>小哈 - 图创AI系统</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='branding/xiaoha.png') }}">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script defer src="{{ url_for('static', filename='js/xiaoha-intro.js') }}"
+            data-video="{{ url_for('static', filename='branding/xiaoha-intro-v6.mp4') }}"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+          rel="stylesheet" media="print" onload="this.media='all'">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/xiaoha-waiting.css') }}?v=20261226">
     <style>
         * { box-sizing: border-box; }
@@ -178,6 +181,7 @@
                 </div>
                 <iframe
                     data-src="{{ lashforge_url }}"
+                    name="xiaoha-portal-workbench"
                     title="小哈"
                     referrerpolicy="strict-origin-when-cross-origin"
                     allow="clipboard-read; clipboard-write; fullscreen"
@@ -238,10 +242,6 @@
                 return;
             }
 
-            window.setTimeout(function () {
-                loadFrame(false);
-            }, 120);
-
             frame.addEventListener('load', function () {
                 hideLoading();
             });
@@ -276,6 +276,7 @@
                     loadFrame(true);
                 });
             }
+            loadFrame(false);
         })();
     </script>
 </body>

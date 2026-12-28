@@ -80,11 +80,17 @@ if (workspace) {
         if (version !== navigationVersion) return;
         link.removeAttribute("aria-busy");
         const returningToInitial = active === initialView && initialView.hidden;
+        // A switch from the slow-moving report should open the other platform's
+        // own report, without copying any of its filters or data between frames.
+        const surface = frame => frame === initialView ? frame : frame.contentDocument;
+        const previous = [...frames.values()].find(frame => !frame.hidden && frame !== active);
+        const keepReport = previous && surface(previous)?.querySelector("#slowMovingView:not([hidden])");
         if (initialView && !initialView.hidden && active !== initialView) {
             initialScrollY = window.scrollY;
             for (const dialog of initialView.querySelectorAll("dialog[open]")) dialog.close();
         }
         for (const frame of frames.values()) frame.hidden = frame !== active;
+        if (keepReport) surface(active)?.querySelector("#slowMovingTab")?.click();
         if (returningToInitial) window.scrollTo(0, initialScrollY);
         for (const item of links) {
             if (item === link) item.setAttribute("aria-current", "page");

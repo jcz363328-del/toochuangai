@@ -126,7 +126,7 @@
         $('next').disabled = page === pages;
         return visible;
     }
-    const records = createPortalRecords({$, node, button, notice, success, api, table, paginate, picker,
+    const records = createPortalRecords({$, node, button, notice, success, api, table, paginate, picker, status,
         firstPage: () => { page = 1; }});
     function render() {
         if (records.has(tab)) return records.render();

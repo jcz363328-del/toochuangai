@@ -152,14 +152,42 @@ def test_directory_filters_visible_profiles_before_pagination(monkeypatch):
     assert result["total"] == 3 and [r["id"] for r in result["rows"]] == ["1"]
     assert result["facets"]["BT"] == [("潜在用户", 2), ("待确认", 1)]
     assert dict(result["facets"]["V"]) == {"自然": 1, "浓密": 1}
+    dashboard = result["dashboard"]
+    assert dashboard["summary"] == result["summary"]
+    assert dashboard["dimensions"]["BT"]["values"] == result["facets"]["BT"]
+    assert dashboard["dimensions"]["V"]["recorded"] == 1
+    assert dashboard["dimensions"]["V"]["multiple"] and not dashboard["dimensions"]["H"]["multiple"]
+    assert dashboard["dimensions"]["V"]["values"] == result["facets"]["V"]
+    assert "B" not in dashboard["dimensions"]
     result = people.people(db, who, {"filters": {"BQ": "甲", "BT": "潜在用户", "H": "地区一"}})
     assert result["total"] == 1 and result["rows"][0]["id"] == "0"
+    assert result["dashboard"]["summary"] == {"all": 1, "brand": 1, "region": 1, "preference": 1}
+    assert result["dashboard"]["dimensions"]["BT"]["values"] == [("潜在用户", 1)]
+    assert result["dashboard"]["dimensions"]["BQ"]["values"] == [("乙", 1), ("甲", 1)]
+    assert result["facets"]["H"] == [("地区一", 2), ("地区二", 1)]
     assert "private" not in str(result) and "受限风格" not in str(result)
+    missing = people.people(db, who, {"missing": ["V"], "q": "地区一", "columns": []})
+    assert [row["id"] for row in missing["rows"]] == ["1"]
+    assert missing["dashboard"]["dimensions"]["V"] == {
+        "recorded": 0, "distinct": 0, "multiple": False, "values": [],
+    }
+    assert missing["dashboard"]["summary"]["preference"] == 0
     assert people.people(db, who, {"coverage": "preference", "filters": {"V": "自然"}})["total"] == 1
     assert people.people(db, who, {"code": "BQ", "value": "甲", "q": "地区一"})["total"] == 2
-    for invalid in ({"filters": {"B": "private"}}, {"filters": []}, {"size": 61}, {"coverage": "other"}):
+    for invalid in (
+        {"filters": {"B": "private"}}, {"filters": []}, {"size": 61}, {"coverage": "other"},
+        {"missing": ["B"]}, {"missing": "H"}, {"missing": ["H"], "filters": {"H": "地区一"}},
+    ):
         with pytest.raises(wb.Problem):
             people.people(db, who, invalid)
+    source.extend({"H": f"地区{i}", "V": "未填写"} for i in range(10))
+    result = people.people(db, who, {"size": 1, "missing": ["V"]})
+    region = result["dashboard"]["dimensions"]["H"]
+    assert region["recorded"] == region["distinct"] == 12
+    assert len(region["values"]) == 6 and len(result["facets"]["H"]) == 12
+    last = result["facets"]["H"][-1][0]
+    narrowed = people.people(db, who, {"filters": {"H": last}})
+    assert narrowed["dashboard"]["dimensions"]["H"]["values"] == [(last, 1)]
 
 
 def test_directory_prioritizes_portraits_and_complete_visible_fields_before_paging(monkeypatch):
@@ -205,8 +233,17 @@ def test_directory_prioritizes_portraits_and_complete_visible_fields_before_pagi
     filtered = people.people(db, owner, {"filters": {"BQ": "甲"}, "q": "测试地区", "size": 2})
     assert [r["id"] for r in filtered["rows"]] == ["complete", "older"]
     assert filtered["total"] == len(source) - 1
+    dims = filtered["dashboard"]["dimensions"]
+    assert dims["N"]["recorded"] == 4 and dims["G"]["recorded"] == 4
+    assert dims["G"]["values"] == [("测试职业", 4)]
+    assert people.people(db, owner, {"filters": {"N": "自报样例"}, "missing": ["G"]})["total"] == 1
     reader = wb.Actor("reader", {"品牌中心": "qa"})
-    rows = people.people(db, reader, {})["rows"]
+    result = people.people(db, reader, {})
+    assert "N" not in result["dashboard"]["dimensions"] and "自报样例" not in str(result)
+    for query in ({"filters": {"N": "自报样例"}}, {"missing": ["N"]}):
+        with pytest.raises(wb.Problem):
+            people.people(db, reader, query)
+    rows = result["rows"]
     assert [r["id"] for r in rows[:3]] == ["no-photo", "four", "complete"]
     assert all("N" not in r["fields"] and "portrait_id" not in r for r in rows)
 

@@ -1,9 +1,10 @@
 'use strict';
 
 /* Additional tabs in the permission portal. Fetch business records only on demand. */
-function createPortalRecords({$, node, button, notice, success, api, table, paginate, firstPage, picker}) {
+function createPortalRecords({$, node, button, notice, success, api, table, paginate, firstPage, picker, status}) {
     const lookups = {
         shops: [['operator', '运营', '输入完整运营姓名'], ['shop', '店铺', '输入店铺编号']],
+        arrivals: [['shop', '店铺', '输入店铺代号'], ['name', '接收人', '输入接收人完整姓名']],
         computers: [['user', '用户名', '输入姓名或部分文字'], ['cnid', 'CNID', '输入计算机登记编号']],
         parameters: [['keyword', '参数', '搜索参数名、参数值或说明']],
     };
@@ -20,7 +21,7 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         lookup.placeholder = hint;
         lookup.inputMode = ['cnid', 'shop'].includes(by.value) ? 'numeric' : 'search';
         lookup.value = value;
-        if (by.value === 'operator' || by.value === 'user') lookup.setAttribute('list', 'members');
+        if (['operator', 'user', 'name'].includes(by.value)) lookup.setAttribute('list', 'members');
         else lookup.removeAttribute('list');
     }
     function select(key) {
@@ -30,6 +31,7 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         $('recordTools').hidden = !has(tab);
         if (!has(tab)) return;
         $('shopTools').hidden = tab !== 'shops';
+        $('addArrival').hidden = tab !== 'arrivals';
         $('shopResults').hidden = true;
         $('computerTools').hidden = tab !== 'computers';
         by.hidden = $('runQuery').hidden = tab === 'parameters';
@@ -121,6 +123,19 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
             button('删除权限', () => revokeShops(r), 'text danger'),
         ]));
     }
+    function renderArrivals() {
+        const subject = query.name ? '接收人 · ' + query.name : query.shop != null ? '店铺 · ' + query.shop : '全部店铺';
+        summary.append(node('strong', subject + ' · ' + rows.length + ' 条'),
+            node('span', '仅管理到货通知，不影响店铺的阅读或增删改权限。', 'note'));
+        const visible = paginate(rows, '没有符合条件的到货通知权限');
+        if (!visible.length) return;
+        table(['店铺', '接收人', '状态', '操作'], [20, 35, 25, 20], visible.map(r => [
+            button(String(r.shop), () => find('shop', String(r.shop)), 'record-link'),
+            button(r.name, () => find('name', r.name), 'record-link'),
+            status(r.enabled),
+            button('修改权限', () => editArrival(r)),
+        ]));
+    }
     function renderComputers() {
         const subject = query.multiple ? '登记在多个部门的员工' : query.cnid ? 'CNID · ' + query.cnid
             : query.user ? '用户名包含“' + query.user + '”' : '全部计算机';
@@ -153,6 +168,7 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         if (!rows) return;
         summary.replaceChildren();
         if (tab === 'shops') renderShops();
+        else if (tab === 'arrivals') renderArrivals();
         else if (tab === 'computers') renderComputers();
         else renderParameters();
     }
@@ -294,6 +310,22 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
             fields: [field('confirm', '请再次输入运营姓名', '', {required: true, limit: 5})],
             payload: {action: 'clear', operator: query.operator, version}});
     }
+    function editArrival(row) {
+        const shop = field('shop', '店铺代号', row?.shop ?? query.shop, {required: true, limit: 10});
+        shop.querySelector('input').inputMode = 'numeric';
+        const fields = [shop, field('name', '接收人姓名', row?.name ?? query.name,
+            {required: true, limit: 50, members: true, placeholder: '选择成员或输入完整姓名'})];
+        if (row) {
+            fields.push(field('enabled', '通知状态', row.enabled ? '1' : '0',
+                {choices: [['1', '启用'], ['0', '停用']]}));
+        }
+        edit({title: row ? '修改到货通知权限' : '添加到货通知权限', fields,
+            hint: row ? '修改店铺或接收人会替换原记录。停用后可随时重新启用。'
+                : '保存后启用该店铺的到货通知。已有权限不会重复添加，已停用的权限会重新启用。',
+            payload: row ? {action: 'update', original_shop: row.shop, original_name: row.name, version: row.version}
+                : {action: 'add'}});
+    }
+    $('addArrival').onclick = () => editArrival();
     async function lastUsed(row) {
         edit({title: row.computer + ' · 最后使用时间', hint: '正在查询使用记录…'});
         const op = ++requestId;
@@ -377,6 +409,11 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
             } else {
                 showShopResults(body, result);
             }
+        } else if (tab === 'arrivals') {
+            success(body.action === 'update' ? '到货通知权限已更新'
+                : result.changed ? '已启用到货通知' : '该接收人已启用到货通知，无需重复添加');
+            if (query.name === result.name) refresh();
+            else find('shop', String(result.shop));
         } else if (tab === 'computers' && body.action !== 'delete') {
             success((body.action === 'virtual' ? '虚拟电脑已新增' : '登记已更新') + ' · CNID ' + result.id);
             find('cnid', String(result.id));
@@ -406,6 +443,7 @@ function createPortalRecords({$, node, button, notice, success, api, table, pagi
         notice('recordError');
         const fields = new FormData(form);
         const body = {...editing, ...Object.fromEntries(fields)};
+        if (tab === 'arrivals' && body.action === 'update') body.enabled = body.enabled === '1';
         if (tab === 'shops' && ['add', 'preview_departments'].includes(body.action)) {
             if (body.action === 'preview_departments') {
                 body.departments = [...editing.departments];

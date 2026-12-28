@@ -30,7 +30,7 @@ h1{font-size:25px;line-height:1.4;letter-spacing:.5px}
 .primary{background:var(--accent);color:white;min-width:98px}
 .primary:hover:not(:disabled){background:#2746be;color:white}
 .panel{background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 5px 20px #253b6505;overflow:hidden}
-nav{display:flex;gap:26px;padding:0 24px;border-bottom:1px solid var(--line)}
+nav{display:flex;gap:clamp(14px,2vw,26px);padding:0 24px;border-bottom:1px solid var(--line)}
 nav button{position:relative;gap:9px;padding:18px 2px;font-size:15px;border-radius:0;color:#536683}
 nav button[aria-pressed=true]{color:var(--accent);font-weight:650}
 nav button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 -1px;height:3px;background:var(--accent);border-radius:4px}
@@ -177,8 +177,9 @@ dialog footer{border-top:1px solid var(--line);justify-content:flex-end}
     .heading h1{font-size:21px}
     .heading button{padding:8px 10px}
     .emblem{display:none}
-    nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px;gap:3px}
-    nav button{font-size:13px;gap:3px;padding:10px 0;border-radius:7px}
+    nav{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));padding:6px;gap:3px}
+    nav button{grid-column:span 3;font-size:13px;gap:3px;padding:10px 0;border-radius:7px}
+    nav button:nth-child(-n+3){grid-column:span 4}
     nav button[aria-pressed=true]{background:var(--pale)}
     nav button[aria-pressed=true]::after{display:none}
     nav button i{display:none!important}

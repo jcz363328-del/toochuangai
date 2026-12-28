@@ -6,19 +6,20 @@ from functools import wraps
 from datetime import datetime, timedelta, timezone
 import hmac
 import json
+import logging
 from io import BytesIO
 from pathlib import Path
 import threading
-from time import monotonic
+from time import monotonic, time
 from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 
-from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, session
+from flask import Blueprint, Response, abort, copy_current_request_context, current_app, jsonify, render_template, request, session
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from department_permissions import is_local_superadmin, permission_manager, require_permission
 from secret_settings import relocate_storage_path
-from . import research_spark
+from . import research_deep, research_quick, research_spark
 from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
 from .research_history import HistoryConflict, ResearchHistory
 from .research_access import ResearchAccess, ScopedResearchStore, GROUPS, directory_people
@@ -29,6 +30,7 @@ from .research_workbench_api import register as register_workbench
 research_agent_bp = Blueprint("research_agent", __name__)
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research-sync")
 _analysis_slots = threading.BoundedSemaphore(3)
+_quick_slots = threading.BoundedSemaphore(4)
 
 
 def store():
@@ -235,15 +237,32 @@ def analysis_preview(request_id):
     knowledge = store()
     owner = str(session["feishu_user_id"])
     preview = ResearchHistory(knowledge).preview(owner, request_id)
+    seen = request.args.get("seen", default=-1, type=int)
+    if preview and len(preview.get("findings", [])) <= seen:
+        return private_json(preview=None)
     if preview:
         preview = scoped_store(knowledge).sanitize_answer(preview)
     return private_json(preview=preview)
+
+
+@research_agent_bp.get("/api/ai/user-research/analysis-detail/<turn_id>")
+@require_permission("user_research")
+def analysis_detail(turn_id):
+    knowledge = store()
+    answer = ResearchHistory(knowledge).completed_answer(str(session["feishu_user_id"]), turn_id)
+    if not answer:
+        return private_json(pending=False)
+    answer = scoped_store(knowledge).sanitize_answer(answer)
+    if answer.get("expanding"):
+        return private_json(pending=True)
+    return private_json(pending=False, answer=answer)
 
 
 @research_agent_bp.post("/api/ai/user-research/analyze")
 @require_permission("user_research")
 @csrf_protected
 def ask():
+    started = monotonic()
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):
         return jsonify(message="问题格式无效"), 400
@@ -262,7 +281,14 @@ def ask():
     for value in (conversation_id, request_id):
         if value is not None and (not isinstance(value, str) or not 1 <= len(value) <= 80):
             return jsonify(message="会话或请求编号无效"), 400
-    if not _analysis_slots.acquire(blocking=False):
+    quick = data.get("quick", False)
+    detailed = data.get("detailed", False)
+    if not isinstance(quick, bool) or not isinstance(detailed, bool) or (quick and detailed):
+        return jsonify(message="回答模式无效"), 400
+    # Preserve the untimed streaming protocol for clients without a mode.
+    timed = "quick" in data or detailed
+    slots = _quick_slots if quick else _analysis_slots
+    if not slots.acquire(blocking=False):
         return jsonify(message="当前分析任务较多，请稍后重试"), 429
     history, owner, turn = None, str(session["feishu_user_id"]), None
     try:
@@ -275,6 +301,10 @@ def ask():
         # Preserve the request fingerprint for clients that predate model selection.
         if model == "spark":
             scope["model"] = model
+        if quick:
+            scope["quick"] = True
+        if detailed:
+            scope["detailed"] = True
         turn, created = history.begin(owner, question, scope, conversation_id, request_id)
         if not created:
             if turn["status"] != "complete":
@@ -282,8 +312,19 @@ def ask():
                                conversation_id=turn["conversation_id"]), 409
             return private_json(**scoped.sanitize_answer(turn["answer"]), conversation_id=turn["conversation_id"], turn_id=turn["id"])
         complete = research_spark.complete if model == "spark" else current_app.extensions.get("research_chat_complete")
+        stream = research_spark.complete if model == "spark" else current_app.extensions.get("research_chat_stream")
         from .research_insights import evidence
-        started = monotonic()
+
+        provider = research_spark.complete if model == "spark" else current_app.extensions.get(
+            "research_chat_quick" if quick else "research_chat_deep")
+
+        def timed_complete(messages, seconds):
+            return provider(messages, budget=seconds) if provider else complete(messages)
+
+        def detailed_stream(messages, progress):
+            remaining = max(0.1, started + research_quick.ANSWER_BUDGET - monotonic())
+            return stream(messages, progress, budget=remaining)
+
         def lookup(fingerprint):
             if model == "spark" and not research_spark.configured():
                 return None
@@ -293,11 +334,39 @@ def ask():
         def preview(answer):
             history.stage(owner, turn["id"], answer)
 
-        result = analyze(scoped, question, complete, kind=kind, source_ids=source_ids, supplement=evidence,
-                         on_ready=preview if request_id and data.get("preview") is True else None, lookup=lookup)
+        deferred = None
+
+        def continue_detail(task, resolve, fingerprint):
+            nonlocal deferred
+
+            def attach(future):
+                expanded = None
+                try:
+                    expanded = resolve(future.result())
+                except Exception as exc:
+                    logging.getLogger(__name__).info("Detail unavailable: %s", type(exc).__name__)
+                history.attach_detail(owner, turn["id"], expanded, fingerprint)
+
+            deferred = task, attach
+
+        previews = request_id and data.get("preview") is True
+        result = analyze(scoped, question, timed_complete if timed and not detailed else complete,
+                         kind=kind, source_ids=source_ids,
+                         supplement=copy_current_request_context(evidence) if timed else evidence,
+                         stream_complete=detailed_stream if detailed and stream else stream,
+                         quick_deadline=started + research_quick.ANSWER_BUDGET if quick else None,
+                         deep_deadline=started + research_deep.ANSWER_BUDGET if timed and not quick and not detailed else None,
+                         detail_deadline=started + research_deep.DETAIL_FIRST_BUDGET if detailed else None,
+                         on_deferred=continue_detail if detailed and previews else None,
+                         on_ready=preview if previews else None, lookup=lookup)
         result["elapsed_ms"] = round((monotonic() - started) * 1000)
+        if deferred:
+            result["expanding"] = time() + 30
         if not history.finish(owner, turn["id"], answer=result):
             return jsonify(message="该会话已在其他页面删除，本次结果未保存。"), 409
+        if deferred:
+            task, attach = deferred
+            task.add_done_callback(attach)
         return private_json(**scoped_store(knowledge).sanitize_answer(result), conversation_id=turn["conversation_id"], turn_id=turn["id"])
     except KeyError:
         return jsonify(message="会话不存在或已删除"), 404
@@ -309,7 +378,7 @@ def ask():
             history.finish(owner, turn["id"], error="分析未完成，请重新提交问题。")
         return jsonify(message="分析未完成，请稍后在历史会话中查看并重试。"), 500
     finally:
-        _analysis_slots.release()
+        slots.release()
 
 
 @research_agent_bp.post("/api/ai/user-research/sync")

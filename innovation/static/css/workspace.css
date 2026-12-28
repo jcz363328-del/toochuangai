@@ -105,7 +105,7 @@ body.innovation-app {
     .innovation-sidebar-collapsed .innovation-sidebar .innovation-nav-children { display: none !important; }
     .innovation-sidebar-collapsed .innovation-sidebar .innovation-nav-item > i:first-child { font-size: 19px; }
 }
-@media (max-height: 760px) {
+@media (max-height: 800px) {
     body.innovation-app { --innovation-nav-row: 30px; }
     .innovation-menu, .innovation-sidebar-footer { padding-block: 4px; }
 }

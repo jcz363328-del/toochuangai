@@ -69,7 +69,7 @@ with sync_playwright() as runtime:
     browser = runtime.chromium.launch(headless=True, executable_path=executable)
     page = browser.new_page(viewport={'width': 1584, 'height': 1000}, device_scale_factor=1)
     page.on('pageerror', lambda error: errors.append(str(error)))
-    page.on('dialog', lambda dialog: dialog.dismiss())
+    page.on('dialog', lambda dialog: dialog.accept() if state.pop('accept_test_exchange', False) else dialog.dismiss())
 
     def respond(route):
         request = route.request
@@ -144,12 +144,12 @@ with sync_playwright() as runtime:
                 <rect width="64" height="64" fill="#6377cc"/><circle cx="32" cy="23" r="13" fill="white"/>
                 <circle cx="32" cy="62" r="22" fill="white"/></svg>""")
         elif path.startswith('/test-reward-'):
-            width, height = (800, 200) if path.endswith('1.svg') else (200, 800)
+            width, height = {'1.svg': (800, 200), '2.svg': (200, 800), '3.svg': (900, 1500)}[path.split('-')[-1]]
             route.fulfill(content_type='image/svg+xml', body=f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect width="100%" height="100%" fill="#e2e9fb"/><rect x="2" y="2" width="{width-4}" height="{height-4}" fill="none" stroke="#6983d7" stroke-width="4"/></svg>')
         elif path == '/broken-image.png':
             route.fulfill(status=404, body='')
         else:
-            template = 'manage.html' if path.endswith('/manage') else 'points.html'
+            template = {'manage': 'manage.html', 'new-year': 'new_year_rewards.html'}.get(path.split('/')[-1], 'points.html')
             with fixture.app.test_request_context(path + ('?' + url.query if url.query else '')):
                 html = render_template(template, feishu_user_name='测试人员', feishu_user_id='test-user', is_committee_member=False, departments=['流程与AI部', '品牌中心'])
             route.fulfill(content_type='text/html', body=html)
@@ -738,8 +738,77 @@ with sync_playwright() as runtime:
     page.get_by_role('button', name='展开侧栏', exact=True).click()
     expect(page.locator('.innovation-sidebar')).to_have_css('width', '224px')
     assert writes == ['add_reward_with_image', 'update_reward', 'update_reward', 'update_reward']
+    # The seasonal storefront has no category or ranking, even with no gifts yet.
+    page.get_by_role('link', name='新年兑换', exact=True).click()
+    expect(page.locator('.new-year-empty')).to_be_visible()
+    expect(page.locator('#popularRewardsList, #rewardCategories')).to_have_count(0)
+    expect(page.locator('.new-year-ram')).to_have_css('animation-name', 'sheep-hop')
+    page.emulate_media(reduced_motion='reduce')
+    expect(page.locator('.new-year-ram')).to_have_css('animation-name', 'none')
+    page.screenshot(path=str(OUT / 'new-year-empty.png'))
+    expect(page.get_by_role('link', name='管理新年礼品')).to_be_visible()
+    page.get_by_role('link', name='上传奖品', exact=True).click()
+    expect(page.locator('#rewardManageStorefront')).to_have_value('new-year')
+    expect(page.locator('#rewardManageCategory')).to_be_hidden()
+    expect(page.locator('#addRewardModal')).to_be_visible()
+    expect(page.locator('#rewardImage')).to_be_in_viewport()
+    expect(page.locator('#rewardStorefront')).to_have_value('new-year')
+    expect(page.locator('#rewardCategory')).to_be_disabled()
+    page.locator('#rewardName').fill('新春福袋')
+    page.locator('#rewardPoints').fill('50')
+    page.locator('#addRewardModal .modal-footer .btn-primary').click()
+    expect(page.locator('#rewardsManageList tbody tr')).to_have_count(1)
+    page.locator('#rewardsManageList').get_by_title('编辑', exact=True).click()
+    expect(page.locator('#editRewardStorefront')).to_have_value('new-year')
+    expect(page.locator('#editRewardCategory')).to_be_hidden()
+    page.locator('#editRewardStorefront').select_option('regular')
+    expect(page.locator('#editRewardCategory')).to_be_enabled()
+    page.locator('#editRewardModal .modal-footer .btn-secondary').click()
+    harness.db.executemany('INSERT INTO 创新_奖品表 (奖品, 商品描述, 奖品对应积分, 库存, 奖励图片, 商品分类) VALUES (?, ?, ?, ?, ?, ?)', [
+        ('新春年礼', '', 20, 5, '/test-reward-3.svg', '新年兑换'),
+        ('团圆礼盒', '', 90, 5, '/test-reward-1.svg', '新年兑换'),
+    ])
+    harness.db.commit()
+    page.goto('http://preview.local/innovation/new-year', wait_until='networkidle')
+    expect(page.locator('.reward-card')).to_have_count(3)
+    expect(page.get_by_role('link', name='上传奖品', exact=True)).to_be_visible()
+    expect(page.locator('.reward-card-category, .popular-reward')).to_have_count(0)
+    poster = page.locator('.reward-zoom img').first
+    for width in (1880, 1366, 768, 390, 320):
+        page.set_viewport_size({'width': width, 'height': 900})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+        box = poster.bounding_box()
+        assert abs(box['height'] / box['width'] - 5 / 3) < .01, box
+        assert box['width'] >= (330 if width >= 1366 else 140), box
+        expect(poster).to_have_css('object-fit', 'contain')
+        if width in (1366, 390):
+            page.screenshot(path=str(OUT / f'new-year-{width}.png'), full_page=True)
+    poster.click()
+    expect(preview).to_be_visible()
+    page.keyboard.press('Escape')
+    page.locator('#redeemableOnly').check()
+    expect(page.locator('.reward-card')).to_have_count(2)
+    page.locator('#rewardSearch').fill('福袋')
+    expect(page.locator('.reward-card')).to_have_count(1)
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(page.locator('.reward-card h3')).to_have_text('新春福袋')
+    # Only the intercepted request is approved. The real exchange endpoint is never called.
+    page.route('**/api/exchange_reward', lambda route: route.fulfill(json={'success': True}), times=1)
+    state['accept_test_exchange'] = True
+    with page.expect_request('**/api/exchange_reward') as redemption:
+        page.locator('.reward-card .btn-primary').click()
+    assert redemption.value.post_data_json == {
+        'reward_id': int(page.locator('.reward-card').get_attribute('data-reward-id')),
+        'storefront': 'new-year',
+    }
+    expect(page.locator('.reward-card .btn-primary')).to_be_enabled()
+    page.goto('http://preview.local/innovation/points', wait_until='networkidle')
+    page.locator('#allRewardCategories').check()
+    expect(page.locator('.reward-card')).to_have_count(8)
+    expect(page.locator('#rewardsList')).not_to_contain_text('新春福袋')
+    assert writes[-1] == 'add_reward_with_image'
     assert not errors, errors
     browser.close()
 
 harness.close()
-print('Browser checks passed: points/catalog, reward disable/hide/re-enable lifecycle, scored proposal stamps and responsive layout, comment auto-expansion and manual state, icon sidebar persistence/flyouts/keyboard/mobile, single-row filters, department search, keyboard selection, date ranges/cancel/validation, multiple scores, reset and responsive popovers; no real data or exchange touched.')
+print('Browser checks passed: points/catalog, new-year storefront and posters, reward disable/hide/re-enable lifecycle, scored proposal stamps and responsive layout, comment auto-expansion and manual state, icon sidebar persistence/flyouts/keyboard/mobile, single-row filters, department search, keyboard selection, date ranges/cancel/validation, multiple scores, reset and responsive popovers; no real data or exchange touched.')

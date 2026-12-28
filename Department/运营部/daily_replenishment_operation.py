@@ -34,6 +34,7 @@ from core.replenishment_http import compress_replenishment_response
 from core.replenishment_navigation import default_replenishment_platform
 from shared_modules.replenishment_sites import PAID_SALES, SALES_SOURCES, SITE_STOCK
 from .shipping_reference import get_reference as get_shipping_reference, reference_response
+from .replenishment_slow_moving import slow_moving_response
 
 
 daily_replenishment_operation_bp = Blueprint("daily_replenishment_operation", __name__)
@@ -2651,6 +2652,14 @@ def table_preferences():
     response = jsonify(success=True, preferences=payload)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@daily_replenishment_operation_bp.get("/api/ai/daily-replenishment-operation/slow-moving")
+@require_permission(PERMISSION_NAME)
+def slow_moving():
+    return slow_moving_response(
+        "amazon", lambda: get_store_permissions(_current_user_name()), query_executor=base.sf_db
+    )
 
 
 @daily_replenishment_operation_bp.get("/api/ai/daily-replenishment-operation/shipping-p90")

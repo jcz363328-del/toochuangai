@@ -1,6 +1,6 @@
 """Xiaoha application and navigation rendering."""
 
-from .workbench_assets import XIAOHA_ICON, render_xiaoha_avatar
+from .workbench_assets import XIAOHA_ICON, render_launch_intro, render_xiaoha_avatar
 
 
 def render_login_page(
@@ -84,6 +84,7 @@ def main(
     sync_background_jobs,
 ):
     st.set_page_config(page_title="小哈", page_icon=XIAOHA_ICON, layout="wide", initial_sidebar_state="expanded")
+    render_launch_intro(st)
     ensure_state()
     restore_auth_session()
     sync_background_jobs()

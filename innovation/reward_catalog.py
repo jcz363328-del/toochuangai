@@ -42,6 +42,8 @@ def reward_active(value):
     raise ValueError('请选择有效的奖品状态')
 
 REWARD_CATEGORIES = ('办公用品', '零食礼包', '生活用品', '数码好物')
+# Exclusive placement in the existing column. Never expose this as a regular category.
+NEW_YEAR_REWARD = '新年兑换'
 UNCATEGORIZED = '未分类'
 LEGACY_CATEGORIES = {
     '办公耗材': '办公用品', '学习': '办公用品',
@@ -102,7 +104,12 @@ def validate_reward_fields(data):
         raise ValueError('请填写奖品名称，最多100个字')
     if len(description) > 500:
         raise ValueError('奖品描述最多500个字')
-    if category not in REWARD_CATEGORIES:
+    storefront = data.get('storefront', 'regular')
+    if storefront == 'new-year':
+        category = NEW_YEAR_REWARD
+    elif storefront != 'regular':
+        raise ValueError('请选择有效的展示页面')
+    elif category not in REWARD_CATEGORIES:
         raise ValueError('请选择礼品分类：' + '、'.join(REWARD_CATEGORIES))
     return {
         'name': name,

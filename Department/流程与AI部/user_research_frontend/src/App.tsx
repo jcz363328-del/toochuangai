@@ -4,7 +4,7 @@ import { Bubble, Conversations, Prompts, Sender, Welcome } from '@ant-design/x';
 import type { SenderRef } from '@ant-design/x/es/sender';
 import { AppstoreOutlined, TeamOutlined, ArrowLeftOutlined, ArrowUpOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
 import { CheckOutlined, DownOutlined, RobotOutlined } from '@ant-design/icons';
-import { api, config, errorText, modelLabels, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence } from './api';
+import { api, config, errorText, modelLabels, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence, type Turn } from './api';
 import { useWorkspace } from './useWorkspace';
 import { AnswerView, EvidenceDrawer } from './AnswerView';
 
@@ -13,6 +13,22 @@ const ImportModal = lazy(() => import('./KnowledgePanel').then(module => ({ defa
 const AccessConsole = lazy(() => import('./AccessConsole'));
 const Workbench = lazy(() => import('./Workbench'));
 type Entry = { page:string; id?:string; question?:string };
+
+const answerModes = [
+  { key: 'quick', label: '快速回答', short: '快速', hint: '优先给出简短结论。模型未及时返回时直接展示可核对的资料。' },
+  { key: 'deep', label: '深入分析', short: '深入', hint: '聚焦关键反馈，分析可能的原因并给出验证建议。' },
+  { key: 'detailed', label: '详细模式', short: '详细', hint: '逐项展开反馈、推断、验证建议和证据局限。先看有出处的首版，完整分析就绪后可切换查看。' },
+] as const;
+
+function answerLabel({ scope, answer }: Turn) {
+  const mode = scope.detailed ? '详细模式' : scope.quick ? '快速回答' : '深入分析';
+  if (answer?.expanded) return mode + ' · ' + modelLabels[scope.model || 'default'];
+  if (answer?.mode === 'extractive') return '原文与统计速答';
+  if (answer?.mode === 'local_analysis') return (scope.detailed ? '详细模式 · ' : '') + '本地整理 · 推断与验证建议来自预设规则';
+  if (answer?.mode === 'no_evidence') return mode + ' · 仅检索';
+  if (answer?.mode === 'evidence_only') return mode + ' · 仅原文';
+  return mode + ' · ' + modelLabels[scope.model || 'default'];
+}
 
 const prompts = [
   { key: 'product', icon: <BulbOutlined />, label: '发现产品机会', description: '棕毛用户最在意什么？', question: '根据已有问卷和深访，棕毛用户最关注哪些产品特点？有哪些证据和待验证的问题？' },
@@ -118,14 +134,26 @@ export default function ResearchApp() {
               <Bubble placement="end" shape="corner" content={turn.question} rootClassName="question-bubble"
                 footer={<span className="turn-meta">{timeLabel(turn.created_at)} · {scopeLabel(turn.scope)}</span>} />
               <Bubble placement="start" variant="borderless" rootClassName="answer-bubble" avatar={<Avatar className="answer-avatar" src="/static/branding/research-owl.png" alt="用研助手" />}
-                header={<span className="answer-author">用研智能体 <span>
-                  {turn.answer?.mode === 'no_evidence' ? '仅检索' : modelLabels[turn.scope.model || 'default']}
+                header={<span className="answer-author">用研智能体 <span title={turn.answer?.retrieval_ms != null
+                  ? ['检索与准备 ' + turn.answer.retrieval_ms + ' 毫秒',
+                    turn.answer.first_finding_ms != null && '首条发现 ' + (turn.answer.first_finding_ms / 1000).toFixed(1) + ' 秒',
+                    turn.answer.generation_ms != null && '模型生成 ' + (turn.answer.generation_ms / 1000).toFixed(1) + ' 秒']
+                    .filter(Boolean).join(' · ') : undefined}>
+                  {answerLabel(turn)}
                   {turn.answer?.reused && ' · 已复用近期分析'}
-                  {turn.status === 'running' ? ' · 正在分析' : turn.answer?.elapsed_ms != null && ' · ' + (turn.answer.elapsed_ms / 1000).toFixed(1) + ' 秒'}
+                  {turn.status === 'running' ? ' · 正在分析' : turn.answer?.elapsed_ms != null &&
+                    (turn.answer.expanding || turn.answer.expanded ? ' · 首版 ' : ' · ') + (turn.answer.elapsed_ms / 1000).toFixed(1) + ' 秒'}
                 </span></span>}
                 loading={turn.status === 'running' && !turn.answer} loadingRender={() => <div className="analysis-loading"><Spin size="small" /><span>正在检索研究资料和用户反馈…<small>完成后会自动保存到历史会话</small></span></div>}
-                content={turn.answer ? <AnswerView answer={turn.answer} onEvidence={setEvidence} /> : turn.status === 'failed' ? <div className="failed-answer"><Alert type="warning" showIcon title={turn.error || '分析未完成，请重新提交问题。'} /><Button type="link" disabled={workspace.locked} onClick={() => { workspace.setQuestion(turn.question); senderRef.current?.focus(); }}>重新填写此问题</Button></div> : null} />
-              {turn.status === 'complete' && turn.answer && turn.answer.mode !== 'access_changed' && <Button type="link" onClick={()=>setEntry({page:'提报需求',question:turn.question})}>转为调研需求</Button>}
+                content={turn.answer ? <AnswerView answer={turn.answer} onEvidence={setEvidence}
+                  onDeepen={turn.scope.quick && turn.status === 'complete' && turn.answer.mode !== 'access_changed'
+                    ? () => void workspace.send(turn, 'deep') : undefined}
+                  onDetail={!turn.scope.detailed && turn.status === 'complete' && turn.answer.mode !== 'access_changed'
+                    ? () => void workspace.send(turn, 'detailed') : undefined}
+                  disabled={workspace.locked || workspace.running || workspace.modelUnavailable}
+                  onRequest={turn.status === 'complete' && turn.answer.mode !== 'access_changed'
+                    ? () => setEntry({ page: '提报需求', question: turn.question }) : undefined} />
+                  : turn.status === 'failed' ? <div className="failed-answer"><Alert type="warning" showIcon title={turn.error || '分析未完成，请重新提交问题。'} /><Button type="link" disabled={workspace.locked} onClick={() => { workspace.setQuestion(turn.question); senderRef.current?.focus(); }}>重新填写此问题</Button></div> : null} />
             </article>)}
           </div>
         </div>
@@ -134,8 +162,16 @@ export default function ResearchApp() {
         {workspace.notice && <Alert type="warning" showIcon closable onClose={() => workspace.setNotice('')} title={workspace.notice} className="page-notice" />}
         {workspace.modelUnavailable && <Alert className="page-notice" type="warning" showIcon title="当前服务未配置 DGX Spark，请切回系统默认模型或联系管理员。" />}
         <div className="composer-scope">
-          <Button type="text" size="small" icon={<FolderOpenOutlined />} onClick={() => setKnowledgeOpen(true)}>{scopeLabel(workspace.scope)}</Button>
-          {!mobile && <span>每个问题独立分析</span>}
+          <Button type="text" size="small" title={scopeLabel(workspace.scope)} icon={<FolderOpenOutlined />} onClick={() => setKnowledgeOpen(true)}>
+            {mobile && !workspace.scope.kind && !workspace.scope.source_ids.length ? '全部资料' : scopeLabel(workspace.scope)}
+          </Button>
+          <div className="research-speed" role="group" aria-label="回答模式">
+            {answerModes.map(option => <button key={option.key} type="button" aria-label={option.label}
+              aria-pressed={workspace.answerMode === option.key} disabled={workspace.locked || workspace.running}
+              onClick={() => workspace.setAnswerMode(option.key)} title={option.hint}>
+              {mobile ? option.short : option.label}
+            </button>)}
+          </div>
           <Dropdown trigger={['click']} placement="topRight" disabled={workspace.locked || workspace.running}
             menu={{ selectable: true, selectedKeys: [workspace.model],
               items: (['default', 'spark'] as const).map(key => ({

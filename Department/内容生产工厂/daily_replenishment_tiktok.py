@@ -35,6 +35,7 @@ from core.replenishment_http import compress_replenishment_response
 from . import tiktok_overseas_shipping as shipping
 from .tiktok_purchase_recommendation import normalize_params, recommend_purchase
 from Department.运营部.shipping_reference import reference_response
+from Department.运营部.replenishment_slow_moving import slow_moving_response
 
 
 daily_replenishment_tiktok_bp = Blueprint("daily_replenishment_tiktok", __name__)
@@ -1007,6 +1008,14 @@ def page():
         write_stores=sorted(access["write_stores"]), can_write=bool(access["can_write"]),
         purchase_targets=_purchase_targets(str(session.get("feishu_user_id") or "")),
         platform_workspace=request.args.get("embedded") != "1",
+    )
+
+
+@daily_replenishment_tiktok_bp.get("/api/ai/daily-replenishment-tiktok/slow-moving")
+@require_permission(PERMISSION_NAME)
+def slow_moving():
+    return slow_moving_response(
+        "tiktok", lambda: get_store_permissions(_current_user_name()), query_executor=base.sf_db
     )
 
 

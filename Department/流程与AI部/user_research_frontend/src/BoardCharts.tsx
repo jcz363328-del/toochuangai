@@ -11,10 +11,19 @@ type Props = {
   onTopics: (topic: string, subtopic: string) => void;
 };
 
-function StatusChart({ stages, filters, onStatus }: Pick<Props, 'stages' | 'filters' | 'onStatus'>) {
+export function DistributionChart({ stages, value, onChange, title, allLabel, resetLabel, filterLabel, unit }: {
+  stages: Stage[];
+  value?: string;
+  onChange: (value?: string) => void;
+  title: string;
+  allLabel: string;
+  resetLabel: string;
+  filterLabel: string;
+  unit: string;
+}) {
   const total = stages.reduce((sum, stage) => sum + stage.count, 0);
-  const current = stages.find((stage) => stage.key === filters.status);
-  const select = (key: string) => onStatus(key === current?.key ? '' : key);
+  const current = stages.find((stage) => stage.key === value);
+  const select = (key: string) => onChange(key === current?.key ? undefined : key);
   let offset = 0;
   const slices = stages.map((stage) => {
     const start = offset;
@@ -24,10 +33,10 @@ function StatusChart({ stages, filters, onStatus }: Pick<Props, 'stages' | 'filt
     return { ...stage, start, percent, gap };
   });
   return (
-    <section className="wb-chart wb-status-chart" aria-label="调研状态分布">
+    <section className="wb-chart wb-status-chart" aria-label={title + '分布'}>
       <div className="wb-chart-heading">
-        <h3>调研状态</h3>
-        {current && <button type="button" onClick={() => onStatus('')}>全部状态</button>}
+        <h3>{title}</h3>
+        {current && <button type="button" onClick={() => onChange()}>{resetLabel}</button>}
       </div>
       <div className="wb-chart-body">
         <div className="wb-donut">
@@ -38,17 +47,18 @@ function StatusChart({ stages, filters, onStatus }: Pick<Props, 'stages' | 'filt
                 transform="rotate(-90 60 60)" stroke="var(--tone, #8594ad)"
                 strokeDasharray={`${percent - gap} 100`} strokeDashoffset={-start}
                 opacity={current && current.key !== key ? 0.22 : 1} onClick={() => select(key)}>
-                <title>{name} · {count} 项</title>
+                <title>{name} · {count.toLocaleString('zh-CN')} {unit}</title>
               </circle>
             ))}
           </svg>
-          <div><strong>{current ? current.count : total}</strong><small>{current?.name || '全部调研'}</small></div>
+          <div><strong>{(current ? current.count : total).toLocaleString('zh-CN')}</strong><small>{current?.name || allLabel}</small></div>
         </div>
         <div className="wb-chart-legend">
           {slices.map(({ key, name, count, percent, tone }) => (
-            <button key={key} type="button" className={'tone-' + tone} aria-label={'筛选状态 ' + name}
+            <button key={key} type="button" className={'tone-' + tone} aria-label={filterLabel + ' ' + name}
               aria-pressed={current?.key === key} onClick={() => select(key)}>
-              <i className="wb-dot" /><span>{name}</span><b>{count}</b><small>{Math.round(percent)}%</small>
+              <i className="wb-dot" /><span title={name}>{name}</span><b>{count.toLocaleString('zh-CN')}</b>
+              <small>{percent > 0 && percent < 0.1 ? '<0.1' : Math.round(percent * 10) / 10}%</small>
             </button>
           ))}
         </div>
@@ -108,7 +118,8 @@ export function BoardCharts(props: Props) {
         <button type="button" aria-pressed={!topics} onClick={() => setTopics(false)}>调研状态</button>
         <button type="button" aria-pressed={topics} onClick={() => setTopics(true)}>主题分布</button>
       </div>
-      <StatusChart {...props} />
+      <DistributionChart stages={props.stages} value={props.filters.status} onChange={(key) => props.onStatus(key || '')}
+        title="调研状态" allLabel="全部调研" resetLabel="全部状态" filterLabel="筛选状态" unit="项" />
       <TopicChart {...props} />
     </div>
   );
