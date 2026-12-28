@@ -4,8 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>小哈 - 图创AI系统</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='branding/xiaoha.png') }}">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/xiaoha-waiting.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/xiaoha-waiting.css') }}?v=20261226">
     <style>
         * { box-sizing: border-box; }
         body {
@@ -37,7 +38,7 @@
             font-weight: 700;
             margin: 0;
         }
-        .title i { color: #5b7cff; }
+        .title img { border-radius: 50%; }
         .actions {
             display: flex;
             align-items: center;
@@ -152,7 +153,7 @@
 <body>
     <div class="page">
         <div class="page-head">
-            <h1 class="title"><i class="fas fa-wand-magic-sparkles"></i>小哈</h1>
+            <h1 class="title"><img src="{{ url_for('static', filename='branding/xiaoha.png') }}" width="32" height="32" alt="">小哈</h1>
             <div class="actions">
                 <a class="open-btn" href="{{ lashforge_url }}" target="_blank" rel="noopener noreferrer">
                     <i class="fas fa-up-right-from-square"></i> 新窗口打开
@@ -170,7 +171,7 @@
             </div>
             <div class="iframe-shell">
                 <div class="iframe-loading" id="iframe-loading">
-                    <div class="xiaoha-waiting-animation" aria-hidden="true"><div class="xiaoha-waiting-spinner"><div class="xiaoha-waiting-spinner-core"></div></div></div>
+                    <div class="xiaoha-waiting-animation xiaoha-waiting-animation--brand" aria-hidden="true"><div class="xiaoha-waiting-spinner"><div class="xiaoha-waiting-spinner-core"></div></div></div>
                     <div id="loading-text">正在打开小哈...</div>
                     <div class="loading-tip">首次进入如果飞书内核抖动，系统会自动重试一次</div>
                     <button type="button" class="retry-btn" id="retry-btn" hidden>重新加载</button>

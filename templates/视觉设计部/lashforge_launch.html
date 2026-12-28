@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>正在启动小哈 - 图创AI系统</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/xiaoha-waiting.css') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='branding/xiaoha.png') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/xiaoha-waiting.css') }}?v=20261226">
     <style>
         * { box-sizing: border-box; }
         body {
@@ -65,7 +66,7 @@
 </head>
 <body>
     <main class="launch-panel">
-        <div class="xiaoha-waiting-animation" id="spinner" aria-hidden="true" style="margin:0 auto"><div class="xiaoha-waiting-spinner"><div class="xiaoha-waiting-spinner-core"></div></div></div>
+        <div class="xiaoha-waiting-animation xiaoha-waiting-animation--brand" id="spinner" aria-hidden="true" style="margin:0 auto"><div class="xiaoha-waiting-spinner"><div class="xiaoha-waiting-spinner-core"></div></div></div>
         <h1>正在启动小哈</h1>
         <p class="status" id="status">首次打开可能需要几十秒，准备好后会自动进入。</p>
         <div class="actions">

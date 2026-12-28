@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..generation_settings import IMAGE_MODELS, resolution_options
+from ..workbench_assets import XIAOHA_ICON, render_xiaoha_avatar
 
 import hashlib
 import json
@@ -30,8 +31,9 @@ body:has(.qa-page-title) section[data-testid="stMain"] .block-container {
 .st-key-qa_chat_nav,.st-key-qa_chat_main,.st-key-qa_chat_messages {flex:none!important;}
 [data-testid="stLayoutWrapper"]:has(> .st-key-qa_chat_messages) {height:calc(100dvh - 312px)!important;flex:none!important;}
 .st-key-qa_chat_nav {height:calc(100dvh - 112px)!important;min-height:560px;position:relative;background:#0b1126;border:0;border-right:1px solid #292d4c;border-radius:0;padding:20px 16px 64px!important;overflow:auto;gap:12px!important;}
-.qa-brand {font-size:25px;color:#f3f0ff;margin-bottom:20px;line-height:1.5;}
-.qa-brand:first-letter {color:#bda5ff;}
+.st-key-qa_brand {gap:10px!important;margin-bottom:8px;}
+.st-key-qa_chat_messages [data-testid="stChatMessageAvatarImage"] {border-radius:50%;}
+.qa-brand {font-size:25px;color:#f3f0ff;line-height:1.5;}
 .st-key-qa_chat_nav > [data-testid="stElementContainer"]:has(.qa-nav-account) {position:absolute!important;bottom:16px;left:16px;right:16px;width:auto;}
 .qa-nav-account {border-top:1px solid #282d4b;padding-top:18px;color:#cbd0e4;font-size:13px;}
 .st-key-qa_chat_nav button {justify-content:flex-start!important;border:1px solid transparent!important;border-radius:10px!important;min-height:42px!important;box-shadow:none!important;}
@@ -47,8 +49,7 @@ body:has(.qa-page-title) section[data-testid="stMain"] .block-container {
 .st-key-qa_chat_messages [data-testid="stChatMessageAvatarUser"] {background:#303354!important;color:#cfd3f4!important;}
 .st-key-qa_chat_messages button {background:transparent!important;color:#c9d1ed!important;border:1px solid #303652!important;border-radius:9px!important;box-shadow:none!important;}
 .st-key-qa_chat_messages [data-testid="stLayoutWrapper"]:has(> [class*="st-key-qa_images_"]) {max-width:560px!important;}
-.qa-welcome {text-align:center;padding:clamp(60px,13vh,160px) 20px 20px;}
-.qa-welcome-icon {font-size:40px;color:#b39aff;line-height:1.4;}
+.st-key-qa_welcome {text-align:center;padding:clamp(60px,13vh,160px) 20px 20px;}
 .qa-welcome h2 {font-size:27px!important;line-height:1.6!important;color:#f1efff;margin:12px 0 6px!important;padding:0!important;}
 .qa-welcome p {font-size:14px!important;line-height:1.8;color:#919bb9!important;}
 .st-key-qa_chat_composer {position:fixed;bottom:4px;left:50%;transform:translateX(-50%);z-index:40;background:linear-gradient(145deg,#121c31,#10172a);border:1px solid #39415d!important;border-radius:22px;padding:14px 18px 10px!important;max-width:880px!important;width:calc(100% - 64px)!important;margin:0!important;gap:6px!important;box-shadow:0 16px 48px #02071660;transition:border-color .18s,box-shadow .18s;}
@@ -80,7 +81,7 @@ body:has(.qa-page-title) .st-key-qa_chat_composer textarea::placeholder {color:#
  [data-testid="stLayoutWrapper"]:has(> .st-key-qa_chat_nav) {height:150px!important;}
  [data-testid="stLayoutWrapper"]:has(> .st-key-qa_chat_main) {height:auto!important;}
  [data-testid="stLayoutWrapper"]:has(> .st-key-qa_chat_messages) {height:45dvh!important;min-height:240px!important;}
- .qa-brand,.qa-nav-account {display:none;}
+ .st-key-qa_brand,.qa-nav-account {display:none;}
  .st-key-qa_chat_messages {height:45dvh!important;min-height:240px!important;}
  .st-key-qa_chat_main {height:auto!important;min-height:0;transform:none;}
  .st-key-qa_chat_composer {left:50%;width:calc(100% - 32px)!important;bottom:12px;}
@@ -294,7 +295,9 @@ def render(site, feature, default_model, ratio):
     with st.container(key="qa_chat_layout"):
         nav, main = st.columns([1, 4], gap="large")
         with nav, st.container(key="qa_chat_nav"):
-            st.markdown('<div class="qa-brand">✦ <b>小哈</b></div>', unsafe_allow_html=True)
+            with st.container(key="qa_brand", horizontal=True, vertical_alignment="center"):
+                render_xiaoha_avatar(st)
+                st.html('<div class="qa-brand"><b>小哈</b></div>', width="content")
             if st.button("＋ 新建对话", key="qa_new_chat", use_container_width=True, type="primary"):
                 st.session_state[active_key] = store.create(account)
                 st.rerun()
@@ -324,10 +327,12 @@ def render_conversation(site, store, account, chat, default_model, ratio):
         busy = False
         with st.container(key="qa_chat_messages", height=520, border=False):
             if not turns:
-                st.markdown('<div class="qa-welcome"><div class="qa-welcome-icon">✦</div>'
+                with st.container(key="qa_welcome", horizontal_alignment="center", gap=None):
+                    render_xiaoha_avatar(st, size=64)
+                    st.html('<div class="qa-welcome">'
                             '<h2>今天想创作什么图片？</h2>'
                             '<p>描述你的灵感，或上传参考图，让小哈帮你实现。</p>'
-                            '</div>', unsafe_allow_html=True)
+                            '</div>')
             for index, turn in enumerate(turns):
                 turn, queue_state = refresh_turn_status(site, store, account, chat, turn)
                 turns[index] = turn
@@ -335,7 +340,7 @@ def render_conversation(site, store, account, chat, default_model, ratio):
                     if turn["refs"]:
                         st.image(turn["refs"], width=100)
                     st.write(turn["prompt"])
-                with st.chat_message("assistant", avatar="✨"):
+                with st.chat_message("assistant", avatar=XIAOHA_ICON):
                     status = turn["status"]
                     if status in {"queued", "running"}:
                         busy = True

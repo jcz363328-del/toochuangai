@@ -9,6 +9,16 @@
     pointer-events: none;
 }
 .xiaoha-waiting-animation--compact { width: 72px; height: 72px; font-size: 4px; }
+.xiaoha-waiting-animation--brand .xiaoha-waiting-spinner,
+.xiaoha-waiting-animation--brand::after { grid-area: 1 / 1; }
+.xiaoha-waiting-animation--brand::after {
+    content: "";
+    z-index: 1;
+    width: 9.2em;
+    height: 9.2em;
+    border-radius: 50%;
+    background: url("../branding/xiaoha.png") center / cover;
+}
 .xiaoha-waiting-spinner {
     background-image: linear-gradient(rgb(186, 66, 255) 35%, rgb(0, 225, 255));
     width: 10em;

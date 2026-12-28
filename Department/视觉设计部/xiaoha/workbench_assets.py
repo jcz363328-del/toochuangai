@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+XIAOHA_ICON = Path(__file__).resolve().parents[3] / "static/branding/xiaoha.png"
+
+
+def render_xiaoha_avatar(st, size: int = 40) -> None:
+    # Size the container so Streamlit keeps the full PNG for high-density screens.
+    with st.container(width=size):
+        st.image(XIAOHA_ICON, width="stretch", output_format="PNG")
+
 
 def inject_processing_transition(
     *,
@@ -231,37 +241,41 @@ def inject_app_styles(
             padding: 0 14px 16px;
         }
         [data-testid="stSidebarHeader"] {
-            position: absolute;
-            top: 12px;
-            right: 12px;
+            position: sticky;
+            top: 16px;
+            width: max-content;
             height: 32px;
             min-height: 0;
+            margin: 0 0 -32px auto;
             padding: 0;
             z-index: 20;
         }
         [data-testid="stSidebarUserContent"] {
             padding-top: 0;
         }
-        .st-key-xiaoha_sidebar_brand {
+        [data-testid="stLayoutWrapper"]:has(> .st-key-xiaoha_sidebar_brand) {
             position: sticky;
             top: 0;
             z-index: 10;
             background: #080f23;
-            padding: 18px 8px 16px;
+        }
+        .st-key-xiaoha_sidebar_brand {
+            padding: 12px 8px;
+            gap: 10px;
             border-bottom: 1px solid rgba(169, 155, 255, 0.14);
             margin-bottom: 8px;
+        }
+        :is(.st-key-xiaoha_sidebar_brand, .st-key-qa_brand, .st-key-qa_welcome) [data-testid="stElementToolbar"] {
+            display: none !important;
+        }
+        :is(.st-key-xiaoha_sidebar_brand, .st-key-qa_brand, .st-key-qa_welcome) img {
+            border-radius: 50%;
         }
         .xiaoha-sidebar-brand strong {
             display: block;
             font-size: 22px;
             line-height: 30px;
             color: #f5f7ff;
-        }
-        .xiaoha-sidebar-brand span {
-            display: block;
-            margin-top: 4px;
-            font-size: 11px;
-            color: #929bb5;
         }
         [data-testid="stSidebar"] [data-testid="stExpander"] {
             border: none;

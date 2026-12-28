@@ -1,5 +1,7 @@
 """Xiaoha application and navigation rendering."""
 
+from .workbench_assets import XIAOHA_ICON, render_xiaoha_avatar
+
 
 def render_login_page(
     authenticate_requested_user,
@@ -18,11 +20,9 @@ def render_side_menu(
     select_feature,
     st,
 ):
-    with st.container(key="xiaoha_sidebar_brand"):
-        st.markdown(
-            '<div class="xiaoha-sidebar-brand"><strong>小哈</strong></div>',
-            unsafe_allow_html=True,
-        )
+    with st.container(key="xiaoha_sidebar_brand", horizontal=True, vertical_alignment="center"):
+        render_xiaoha_avatar(st)
+        st.html('<div class="xiaoha-sidebar-brand"><strong>小哈</strong></div>', width="content")
 
     visible_features = get_visible_features()
     features_by_key = {str(feature["key"]): feature for feature in visible_features}
@@ -83,7 +83,7 @@ def main(
     st,
     sync_background_jobs,
 ):
-    st.set_page_config(page_title="小哈", layout="wide", initial_sidebar_state="expanded")
+    st.set_page_config(page_title="小哈", page_icon=XIAOHA_ICON, layout="wide", initial_sidebar_state="expanded")
     ensure_state()
     restore_auth_session()
     sync_background_jobs()
