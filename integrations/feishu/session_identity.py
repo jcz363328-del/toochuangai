@@ -578,10 +578,26 @@ def check_feishu_user(
     _safe_debug_print(f"请求方法: {request.method}")
     _safe_debug_print(f"请求主机: {request.host}")
 
+    public_training_video = (
+        request.endpoint == 'public_enterprise_ai_video'
+        or (
+            request.endpoint in {
+                'enterprise_ai_training_video_file',
+                'training_playback_status',
+                'training_playback_file',
+            }
+            and str((request.view_args or {}).get('relpath') or '') == '12月23日金冠兄弟分享.mov'
+            and (
+                request.endpoint == 'enterprise_ai_training_video_file'
+                or str((request.view_args or {}).get('course') or '') == 'enterprise-ai'
+            )
+        )
+    )
+
     # 跳过静态文件和特定路由
     if (request.endpoint in ['static', 'feishu_auth', 'feishu_callback', 'dev_login',
                              'makeup_survey.survey', 'makeup_survey.submit'] or
-            request.path.startswith('/static/')):
+            request.path.startswith('/static/') or public_training_video):
         _safe_debug_print(f"⏭️ 跳过中间件检查: {request.endpoint or request.path}")
         _debug_log_elapsed(
             "before_request_skip",

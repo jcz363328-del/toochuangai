@@ -61,6 +61,21 @@ class TrainingPlaybackTests(unittest.TestCase):
             self.assertEqual('no-store', response.headers['Cache-Control'])
             self.assertFalse(streams.cache_root().exists())
 
+    def test_designated_public_video_works_without_feishu_session(self):
+        with patch.object(module, '_PUBLIC_ENTERPRISE_AI_VIDEO', 'lesson.mp4'):
+            with module.app.test_request_context('/'):
+                response = module.training_playback_status('enterprise-ai', 'lesson.mp4')
+                self.assertEqual('not_requested', response.get_json()['status'])
+            with module.app.test_request_context('/'):
+                response = module.enterprise_ai_training_video_file('lesson.mp4')
+                self.assertEqual(200, response.status_code)
+                response.close()
+            with patch.object(module, '_ENTERPRISE_AI_TRAINING_VIDEO_DIR', str(self.folder)):
+                client = module.app.test_client()
+                page = client.get('/public/training/dec23', base_url='http://example.com')
+                self.assertEqual(200, page.status_code)
+                self.assertIn(b'/training_videos/playback/enterprise-ai/status/lesson.mp4', page.data)
+
     def test_derived_video_supports_range_and_keeps_original(self):
         _, output = streams.status('enterprise-ai', 'lesson.mp4', enqueue=True)
         output.write_bytes(b'0123456789')

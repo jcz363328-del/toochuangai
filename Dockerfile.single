@@ -5,6 +5,21 @@ COPY scripts/setup_toonflow.py ./
 COPY scripts/toonflow/ ./toonflow/
 RUN python3 setup_toonflow.py
 
+# Build the canvas UI from the submodule revision pinned by this checkout.
+# The xiaoha base image may contain an older /opt/infinite-canvas bundle, so
+# copying that bundle would deploy new Python endpoints with a stale frontend.
+FROM oven/bun:1.4.5 AS infinite-canvas-runtime
+WORKDIR /opt/infinite-canvas-source/web
+COPY Department/视觉设计部/xiaoha/infinite-canvas/web/package.json Department/视觉设计部/xiaoha/infinite-canvas/web/bun.lock ./
+# The pinned canvas revision currently has package.json ahead of bun.lock
+# (streamdown is present only in package.json). Resolve inside this disposable
+# build stage so deployment is not held back by the stale upstream lockfile.
+RUN bun install
+COPY Department/视觉设计部/xiaoha/infinite-canvas/VERSION /opt/infinite-canvas-source/VERSION
+COPY Department/视觉设计部/xiaoha/infinite-canvas/CHANGELOG.md /opt/infinite-canvas-source/CHANGELOG.md
+COPY Department/视觉设计部/xiaoha/infinite-canvas/web/ ./
+RUN bun run build
+
 FROM toochuangai-docker-web:latest AS web-runtime
 FROM toochuangai-docker-xiaoha:latest AS xiaoha-runtime
 FROM toochuangai-docker-videoclaw-backend:latest AS video-runtime
@@ -20,7 +35,7 @@ COPY --from=video-runtime /app/backend /app/backend
 COPY --from=video-runtime /root/.cache/ms-playwright /root/.cache/ms-playwright
 COPY --from=video-ui-runtime /video/frontend /opt/video-frontend
 COPY --from=sales-runtime /app/business_analysis /app/business_analysis
-COPY --from=xiaoha-runtime /opt/infinite-canvas /opt/infinite-canvas
+COPY --from=infinite-canvas-runtime /opt/infinite-canvas-source/web/dist /opt/infinite-canvas
 COPY --from=toonflow-runtime /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=toonflow-runtime /opt/toonflow /opt/toonflow
 COPY docker/toonflow_entrypoint.py /opt/toonflow/

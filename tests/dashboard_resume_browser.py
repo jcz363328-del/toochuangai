@@ -85,12 +85,12 @@ def run(browser):
     def open_app(page, number=30):
         page.get_by_role('button', name='总览', exact=True).click()
         page.get_by_text(f'工具{number}', exact=True).click()
-        page.wait_for_url(f'**/tool{number}')
+        page.wait_for_url(f'**/tool{number}*')
         page.locator('main').wait_for()
 
     def return_to_tool(page, number, y, pane_y, pane_x=0):
         page.goto(ORIGIN + '/dashboard')
-        page.wait_for_url(f'**/tool{number}')
+        page.wait_for_url(f'**/tool{number}*')
         page.wait_for_function(f"""scrollY==={y} && document.querySelector('main').scrollTop==={pane_y}
                                 && document.querySelector('main').scrollLeft==={pane_x}""")
 
@@ -118,6 +118,14 @@ def run(browser):
     first_key = p.evaluate(STATE)
     p.evaluate(f"localStorage.setItem('tc:workspace:v1:' + {OWNER}, localStorage.getItem({STATE}))")
 
+    # A real Feishu client may destroy the WebView and later reopen only the
+    # fixed app URL. The released lease lets that entry reclaim its durable ID.
+    p.close()
+    p = enter()
+    p.wait_for_url('**/tool30*')
+    p.wait_for_function("scrollY===740 && document.querySelector('main').scrollTop===360")
+    assert p.evaluate(STATE) == first_key
+
     # Same account, same origin. Each new sidebar entry must land on a clean
     # dashboard, including a window that inherited its opener's session storage.
     second = enter()
@@ -140,7 +148,10 @@ def run(browser):
     second.evaluate("sessionStorage.clear(); history.scrollRestoration='manual'")
     second.reload()
     second.wait_for_function("scrollY===280 && document.querySelector('main').scrollLeft===480")
-    assert second.evaluate(STATE) == second_key
+    assert second.evaluate(STATE) == second_key, second.evaluate("""({
+        state: 'tc:workspace:v2:' + document.querySelector('script[data-owner]').dataset.owner + ':' + sessionStorage.getItem('tc:workspace:tab'),
+        url: location.href, history: history.state, tab: sessionStorage.getItem('tc:workspace:tab')
+    })""")
     assert second.evaluate("JSON.parse(sessionStorage.getItem('tc:workspace:launch')).arrived")
     return_to_tool(p, 30, 740, 360, 160)
     return_to_tool(second, 30, 280, 820, 480)

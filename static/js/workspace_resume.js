@@ -11,7 +11,11 @@
     const launchKey = 'tc:workspace:launch';
     const tabKey = 'tc:workspace:tab';
     const prefix = 'tc:workspace:v2:' + owner + ':';
+    const recentKey = 'tc:workspace:recent:' + owner;
+    const leasePrefix = 'tc:workspace:lease:' + owner + ':';
+    const workspaceParam = 'tc_workspace';
     const ttl = 24 * 60 * 60 * 1000;
+    const leaseTtl = 2 * 60 * 1000;
     const xiaoha = '/visual_design_dept/image_tool';
     const offset = n => Number.isFinite(n) && n > 0 ? Math.min(n, 10000000) : 0;
     const featureKey = value => typeof value === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(value);
@@ -22,24 +26,36 @@
         const valid = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
         let id;
         try {
-            id = sessionStorage.getItem(tabKey);
+            const queryId = new URLSearchParams(location.search).get(workspaceParam);
+            id = valid(queryId) ? queryId : sessionStorage.getItem(tabKey);
             // window.open can start with a copy of the opener's sessionStorage.
-            if (navigation === 'navigate' && window.opener && history.length === 1 && !historyId) {
+            if (!valid(queryId) && navigation === 'navigate' && window.opener && history.length === 1 && !historyId) {
                 id = null;
                 sessionStorage.removeItem(tabKey);
                 launch(null);
             }
             if (!valid(id)) {
                 if (!dashboard && !valid(historyId)) return null;
-                id = valid(historyId) ? historyId : Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                id = valid(historyId) ? historyId : null;
+                // Feishu can destroy a WebView and later reopen the fixed app
+                // URL. Reclaim its last record only after the old tab released
+                // its lease; an actually new parallel tab therefore stays new.
+                const recent = localStorage.getItem(recentKey);
+                const saved = valid(recent) && JSON.parse(localStorage.getItem(prefix + recent));
+                const leased = valid(recent) && Number(localStorage.getItem(leasePrefix + recent));
+                if (!id && valid(recent) && fresh(saved) && !(Date.now() - leased < leaseTtl)) id = recent;
+                if (!id) id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
                     n => n.toString(16).padStart(2, '0')).join('');
-                sessionStorage.setItem(tabKey, id);
             }
+            sessionStorage.setItem(tabKey, id);
         } catch (_) { return null; }
         try {
             const state = history.state;
-            if (historyId !== id && (state === null || Object.getPrototypeOf(state) === Object.prototype)) {
-                history.replaceState({...state, tcWorkspaceTab: id}, '');
+            const url = new URL(location.href);
+            url.searchParams.set(workspaceParam, id);
+            if ((historyId !== id || url.href !== location.href) &&
+                (state === null || Object.getPrototypeOf(state) === Object.prototype)) {
+                history.replaceState({...state, tcWorkspaceTab: id}, '', url.href);
             }
         } catch (_) { /* Preserve navigation when the WebView restricts history. */ }
         return id;
@@ -47,6 +63,27 @@
     const tab = tabId();
     if (!tab) return;
     const key = prefix + tab;
+
+    function lease(active = true) {
+        try {
+            if (active) localStorage.setItem(leasePrefix + tab, String(Date.now()));
+            else localStorage.removeItem(leasePrefix + tab);
+        } catch (_) {}
+    }
+    lease();
+    const leaseTimer = setInterval(() => lease(), 30000);
+    window.addEventListener('pagehide', () => { clearInterval(leaseTimer); lease(false); });
+    document.addEventListener('click', event => {
+        const anchor = event.target.closest?.('a[href]');
+        if (!anchor || event.defaultPrevented) return;
+        try {
+            const url = new URL(anchor.href, location.href);
+            if (url.origin === location.origin && (url.pathname === '/' || url.pathname === '/dashboard')) {
+                url.searchParams.set(workspaceParam, tab);
+                anchor.href = url.href;
+            }
+        } catch (_) {}
+    }, true);
 
     function fresh(entry) {
         const age = Date.now() - entry?.at;
@@ -74,7 +111,10 @@
         return null;
     }
     function write(entry) {
-        try { localStorage.setItem(key, JSON.stringify({...entry, at: Date.now()})); } catch (_) {}
+        try {
+            localStorage.setItem(key, JSON.stringify({...entry, at: Date.now()}));
+            localStorage.setItem(recentKey, tab);
+        } catch (_) {}
     }
     function launch(value) {
         try {
@@ -203,7 +243,7 @@
             if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) open(chat);
         });
         const explicit = location.hash || [...new URLSearchParams(location.search).keys()]
-            .some(name => !['desktop', 'from', 'source'].includes(name));
+            .some(name => !['desktop', 'from', 'source', workspaceParam].includes(name));
         const returning = navigation === 'back_forward' || document.referrer.startsWith(location.origin + '/');
         const lastLaunch = launch();
         const recentLaunch = lastLaunch?.owner === owner && !lastLaunch.arrived && Date.now() - lastLaunch.at < 15000;
@@ -223,6 +263,7 @@
             // Never replay arbitrary links, actions, OAuth parameters or downloads.
             if (url.origin !== location.origin || url.username || url.password || url.search ||
                 /^\/(?:$|dashboard$|api\/|static\/|feishu\/|login|logout|download|uploads\/)/i.test(url.pathname)) return;
+            url.searchParams.set(workspaceParam, tab);
             return url;
         }
         function open(item) {

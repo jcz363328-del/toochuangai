@@ -251,6 +251,7 @@ _ANNUAL_MOMENTS_IMAGE_DIR = relocate_storage_path(r"D:\tuchuangai\2026-06-18年�
 _ANNUAL_MOMENTS_VIDEO_DIR = relocate_storage_path(r"D:\tuchuangai\2026-06-18年会视频")
 _VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv"}
 _IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".avif", ".heic", ".heif"}
+_PUBLIC_ENTERPRISE_AI_VIDEO = '12月23日金冠兄弟分享.mov'
 _PUBLIC_DOWNLOAD_APR16_VIDEO = relocate_storage_path(r"D:\tuchuangai\4月16日.mp4")
 _XIAOTU_SHARED_DOCS = []
 _xiaotu_doc_list_cache = {}
@@ -4321,7 +4322,8 @@ def chuanshi_training_video_file(relpath):
 
 @app.route('/training_videos/playback/<course>/status/<path:relpath>', methods=['GET', 'POST'])
 def training_playback_status(course, relpath):
-    if not session.get('feishu_user_id'):
+    public_video = course == 'enterprise-ai' and relpath == _PUBLIC_ENTERPRISE_AI_VIDEO
+    if not public_video and not session.get('feishu_user_id'):
         return jsonify(success=False, message='请先登录'), 401
     from core.training_streams import status
     try:
@@ -4336,7 +4338,8 @@ def training_playback_status(course, relpath):
 
 @app.route('/training_videos/playback/<course>/files/<path:relpath>')
 def training_playback_file(course, relpath):
-    if not session.get('feishu_user_id'):
+    public_video = course == 'enterprise-ai' and relpath == _PUBLIC_ENTERPRISE_AI_VIDEO
+    if not public_video and not session.get('feishu_user_id'):
         return redirect(url_for('feishu_auth'))
     from core.training_streams import status
     try:
@@ -4367,8 +4370,35 @@ def enterprise_ai_training_videos():
 
 @app.route('/training_videos/enterprise-ai/files/<path:relpath>')
 def enterprise_ai_training_video_file(relpath):
+    if relpath == _PUBLIC_ENTERPRISE_AI_VIDEO:
+        from core.training_streams import resolve_source
+        try:
+            source = resolve_source('enterprise-ai', relpath)
+        except FileNotFoundError:
+            return '视频不存在', 404
+        response = send_file(source, conditional=True, max_age=3600)
+        response.headers['Cache-Control'] = 'public, max-age=3600'
+        return response
     return _send_annual_moment_file(
         _ENTERPRISE_AI_TRAINING_VIDEO_DIR, relpath, _VIDEO_EXTENSIONS,
+    )
+
+
+@app.route('/public/training/dec23')
+def public_enterprise_ai_video():
+    video = {
+        'name': _PUBLIC_ENTERPRISE_AI_VIDEO,
+        'relpath': _PUBLIC_ENTERPRISE_AI_VIDEO,
+        'url': url_for('enterprise_ai_training_video_file', relpath=_PUBLIC_ENTERPRISE_AI_VIDEO),
+        'status_url': url_for(
+            'training_playback_status', course='enterprise-ai', relpath=_PUBLIC_ENTERPRISE_AI_VIDEO,
+        ),
+        'size_label': '',
+    }
+    return _training_media.render_training_course(
+        render_template,
+        page_title='12月23日金冠兄弟分享',
+        grouped_videos=[{'folder_name': '公开视频', 'videos': [video]}],
     )
 
 
