@@ -3,20 +3,50 @@
 from __future__ import annotations
 
 
+_HD_GEOMETRY = (
+    "GLOBAL GEOMETRY LOCK: Preserve the entire original frame, aspect ratio and proportions. "
+    "Uniform scaling only. No cropping, padding, stretching, reframing or outpainting."
+)
+
+# Bind only the resolution when the worker starts. The chosen instructions travel with the queued job.
+BATCH_HD_NATURAL = (
+    "Restore this exact photograph as a finely resolved, full-frame {output_size} editorial photograph. "
+    "Apply two visible corrections throughout the original image.\n"
+    "1. Correct the lighting cast. When there is a strong orange or red wash, remove most of that cast with "
+    "a neutral camera white balance. Make near-white surfaces creamy ivory and neutral shadows clean. "
+    "Retain gentle warmth in the lighting, open up blocked dark detail and keep a smooth highlight "
+    "roll-off. Keep the subject's individual complexion, original makeup and true product colors. No "
+    "whitening, heavy contrast or teal-orange grade.\n"
+    "2. Recover fine, tactile photographic detail across the entire scene including the background. Resolve "
+    "the actual pattern of woven materials into tiny crossing threads with irregular individual fibers "
+    "under the print, following every fold. Keep the shapes and colors of the existing motifs. Preserve "
+    "seams, jewelry contours and small metal reflections, along with fine surface imperfections and "
+    "textures on furniture and walls. Never flatten or blur these areas. Match the source depth of field.\n"
+    "If people are present, keep their exact facial structure, gaze, expression and pose. Preserve soft, "
+    "even skin with subtle natural pore variation, fine facial hair, satin highlights and realistic lip "
+    "texture. Eyelashes are soft, tapered and naturally grouped, never thick ink spikes. Resolve individual "
+    "hairs and wispy flyaways in the shadows. Remove JPEG blocking and color noise while keeping natural, "
+    "material-specific microtexture. No artificial sharpening, uniform grain, invented blemishes, makeup "
+    "changes or face reshaping. Preserve every existing object, logo, word, shape and placement.\n"
+    + _HD_GEOMETRY
+)
+
 BATCH_HD_DETAILS = (
     "先消除 JPEG 方块、色阶断层和边缘锯齿，沿原本的纹理方向恢复光学清晰度。让焦内的细发丝根根分明，在暗部也能分辨层次。"
     "眉毛、睫毛应有自然的疏密和细尖，保持眼形、视线、妆容与眼神光。保留皮肤真实的细微起伏、毛孔和原有斑痣，禁止磨皮、美颜、加颗粒或画出新斑点。\n"
     "衣料和商品要能看清材质纹理、接缝和边缘，严格保留原有图案、标识和文字。保留原片景深，不要把焦外背景锐化成杂乱噪点。"
     "避免油画感、塑料皮肤、锐化光晕、双边和重复纹理。\n"
     "以原图为唯一依据。人物身份、五官比例、表情、姿势、肤色、色温、白平衡、明暗与全部物体的位置保持不变。\n"
-    "GLOBAL GEOMETRY LOCK: Preserve the entire original frame, aspect ratio and proportions. "
-    "Uniform scaling only. No cropping, padding, stretching, reframing or outpainting."
+    + _HD_GEOMETRY
 )
 
 
 def build_batch_hd_prompt(prompt: str, output_size: str) -> str:
     """One source per request. Add the selected resolution only after the job is bound."""
     instructions = str(prompt or "").strip()
+    if instructions.startswith(BATCH_HD_NATURAL):
+        # Keep any braces in user-supplied instructions literal.
+        return instructions.replace("{output_size}", output_size, 1)
     if BATCH_HD_DETAILS not in instructions:
         instructions = "\n".join(filter(None, (instructions, BATCH_HD_DETAILS)))
     return (
@@ -95,7 +125,7 @@ def build_prompt(
         )
     elif feature.get("key") == JIMENG_HD_FEATURE_KEY:
         sections.append(
-            "使用即梦智能超清专用接口的 8K 档，只增强已有细节，不改变原图内容、构图、比例或颜色关系。"
+            "使用即梦智能超清专用接口，只增强已有细节，不改变原图内容、构图、比例或颜色关系。"
         )
     elif feature.get("output_mode") == "image":
         sections.append(

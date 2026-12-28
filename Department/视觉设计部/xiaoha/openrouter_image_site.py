@@ -312,7 +312,7 @@ ARK_MAX_INPUT_IMAGE_BYTES = 29 * 1024 * 1024
 ARK_MAX_INPUT_IMAGE_EDGE = 6000
 ARK_MAX_INPUT_IMAGE_PIXELS = 36_000_000
 JIMENG_HD_API_RESOLUTION = "8k"
-# This controls synthesis of new details, independently of the 8K output setting.
+# This controls synthesis of new details independently of resolution.
 JIMENG_HD_API_SCALE = 0
 DB_IMAGE_DIR = Path(relocate_storage_path(r"D:\tuchuangai\视觉图片"))
 CUTOUT_OUTPUT_DIR = Path(relocate_storage_path(r"D:\tuchuangai\视觉图片"))
@@ -918,7 +918,7 @@ FEATURES = [
     {
         "key": "hd_batch",
         "name": "模特图批量高清",
-        "summary": "逐张高清增强，直接返回模型生成的原文件",
+        "summary": "可选自然质感或原色高清，逐张返回模型原文件",
         "mode": "portrait_hd",
         "model": NANO_BANANA_MODEL,
         "output_mode": "image",
@@ -931,15 +931,15 @@ FEATURES = [
     {
         "key": JIMENG_HD_FEATURE_KEY,
         "name": "即梦超清",
-        "summary": "即梦 8K 超清，可选保真、均衡或强细节",
+        "summary": "即梦 4K / 8K 超清，可选保真、均衡或强细节",
         "mode": "jimeng_upscale",
         "model": JIMENG_HD_MODEL_NAME,
         "output_mode": "image",
         "min_images": 1,
         "max_output_images": 1,
-        "description": "普通照片直接保存即梦 8K 原文件。强度越高，越可能改变五官、饰品或商品纹理。透明图和超长图会单独处理。",
+        "description": "普通照片直接保存即梦原文件。强度越高，越可能改变五官、饰品或商品纹理。透明图和超长图会单独处理。",
         "default_prompt": (
-            f"使用火山引擎即梦智能超清专用接口处理输入原图，resolution={JIMENG_HD_API_RESOLUTION}。"
+            "使用火山引擎即梦智能超清专用接口处理输入原图。"
             "这是超分辨率增强，不是图片生成或重绘任务；不得改变、替换、增删或改写原图中的人物、商品、文字、Logo、背景和任何内容。"
             "保持原图宽高比、构图、取景、颜色、光影及边界内容，只提升分辨率、清晰度和原有细节的可见度。"
         )
@@ -4670,15 +4670,19 @@ def poll_jimeng_task_result(req_key: str, task_id: str, timeout: int=120) -> dic
 
 
 @limited_request("jimeng")
-def call_jimeng_hd_upscale(uploaded_files: list[Any] | None=None, *, detail_scale: int | None=None) -> dict[str, Any]:
+def call_jimeng_hd_upscale(uploaded_files: list[Any] | None=None, *, detail_scale: int | None=None,
+                           resolution: str | None=None) -> dict[str, Any]:
     scale = JIMENG_HD_API_SCALE if detail_scale is None else detail_scale
     if type(scale) is not int or scale not in _jimeng_client.JIMENG_HD_DETAIL_PRESETS:
         raise ValueError("即梦超清细节强度无效，请重新选择。")
+    resolution = str(resolution or JIMENG_HD_API_RESOLUTION).lower()
+    if resolution not in {"4k", "8k"}:
+        raise ValueError("即梦超清仅支持 4K 或 8K。")
     return _jimeng_client.call_jimeng_hd_upscale(
         uploaded_files,
         JIMENG_HD_API_MAX_BYTES=JIMENG_HD_API_MAX_BYTES,
         JIMENG_HD_API_MAX_EDGE=JIMENG_HD_API_MAX_EDGE,
-        JIMENG_HD_API_RESOLUTION=JIMENG_HD_API_RESOLUTION,
+        JIMENG_HD_API_RESOLUTION=resolution,
         JIMENG_HD_API_SCALE=scale,
         JIMENG_HD_UPSCALE_REQ_KEY=JIMENG_HD_UPSCALE_REQ_KEY,
         JIMENG_SUBMIT_ACTION=JIMENG_SUBMIT_ACTION,

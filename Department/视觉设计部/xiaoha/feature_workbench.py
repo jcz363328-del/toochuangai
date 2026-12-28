@@ -5,6 +5,7 @@ from __future__ import annotations
 from .waiting_animation import waiting_status
 
 from .action_dock import create_action_dock
+from .feature_prompts import BATCH_HD_NATURAL
 from .jimeng_client import JIMENG_HD_DETAIL_PRESETS
 from .features.background_texture import BACKGROUND_TEXTURE_STYLES, BACKGROUND_TEXTURE_UPLOAD_KEY, apply_first_texture
 from .features.first_screen_selling_points import DISPLAY_ORDERS, normalize_display_order
@@ -344,7 +345,7 @@ def render_openrouter_feature(
         meta_items.append('<span class="meta-pill">整图一次生成 · 无矩形拼接</span>')
         meta_items.append('<span class="meta-pill">每张原图可选返回 1–4 张结果</span>')
     elif feature.get("key") == JIMENG_HD_FEATURE_KEY:
-        meta_items.append('<span class="meta-pill">即梦智能超清 · 8K · 可选细节强度</span>')
+        meta_items.append('<span class="meta-pill">即梦智能超清 · 4K / 8K · 可选细节强度</span>')
         meta_items.append(
             '<span class="meta-pill">全局串行队列 · 所有任务依次执行</span>'
         )
@@ -382,7 +383,7 @@ def render_openrouter_feature(
     elif supports_outpaint:
         workflow_steps = ("上传原图", "框定扩图区域", "补充要求", "开始扩图", "对比结果")
     elif feature.get("key") == JIMENG_HD_FEATURE_KEY:
-        workflow_steps = ("上传原图", "提交 8K 超清", "查看结果")
+        workflow_steps = ("上传原图", "选择分辨率与细节强度", "查看结果")
     elif feature.get("key") == "hd_batch":
         workflow_steps = ("上传图片", "专用超清", "查看结果")
     elif supports_background_texture:
@@ -404,7 +405,18 @@ def render_openrouter_feature(
 
     dock_parameters, shared_action_dock = create_action_dock(st)
     jimeng_detail_scale = None
-    if feature.get("key") == JIMENG_HD_FEATURE_KEY:
+    jimeng_resolution = None
+    hd_style = None
+    if feature.get("key") == "hd_batch":
+        hd_style = dock_parameters.selectbox(
+            "高清风格", ["自然质感", "原色高清"], key="hd_batch_style", width=160,
+            help="自然质感突出发丝和织物细节，并减轻明显的橙红偏色。需要保留原片色温和商品颜色时选原色高清。",
+        )
+    elif feature.get("key") == JIMENG_HD_FEATURE_KEY:
+        jimeng_resolution = dock_parameters.selectbox(
+            "分辨率", ["8K", "4K"], key="jimeng_hd_resolution", width=130,
+            help="分辨率决定输出尺寸。增强衣料或背景织纹可试 4K 搭配强细节，人物和饰品可能变化。",
+        )
         jimeng_detail_scale = dock_parameters.selectbox(
             "细节强度", list(JIMENG_HD_DETAIL_PRESETS), format_func=JIMENG_HD_DETAIL_PRESETS.get,
             key="jimeng_hd_detail_scale", width=200,
@@ -1505,7 +1517,7 @@ def render_openrouter_feature(
                 st.caption(f"输出 {resize_target_width} × {resize_target_height} px · PNG")
 
         process_button_label = (
-            "开始 8K 超清"
+            f"开始 {jimeng_resolution} 超清"
             if feature.get("key") == JIMENG_HD_FEATURE_KEY
             else (
                 "开始放大"
@@ -2168,7 +2180,7 @@ def render_openrouter_feature(
             st.session_state.feature_results.pop(feature["key"], None)
             if feature["key"] == JIMENG_HD_FEATURE_KEY:
                 extra_notes = (
-                    f"使用即梦智能超清专用接口的 8K 档，细节生成强度为 {jimeng_detail_scale}。"
+                    f"使用即梦智能超清专用接口的 {jimeng_resolution} 档，细节生成强度为 {jimeng_detail_scale}。"
                     "不调用生图模型，不需要提示词或高清参考图；每张原图只返回一张对应的超清结果。"
                 )
             elif supports_outpaint:
@@ -2314,6 +2326,8 @@ def render_openrouter_feature(
                     part for part in (extra_notes.strip(), active_layout_skill_prompt) if part
                 )
             feature_for_request = dict(feature)
+            if feature["key"] == "hd_batch" and hd_style == "自然质感":
+                feature_for_request["default_prompt"] = BATCH_HD_NATURAL
             if supports_a_plus_first_screen_selling_points:
                 feature_for_request["selling_point_order"] = order_input
             if supports_remove_eyelashes:
@@ -2376,7 +2390,8 @@ def render_openrouter_feature(
                     "model": active_model,
                     "prompt": final_prompt,
                     "custom_prompt": custom_prompt,
-                    **({"jimeng_detail_scale": jimeng_detail_scale} if jimeng_detail_scale is not None else {}),
+                    **({"jimeng_detail_scale": jimeng_detail_scale, "jimeng_resolution": jimeng_resolution.lower()}
+                       if jimeng_resolution else {}),
                     **({"background_textures": background_textures} if supports_background_texture else {}),
                     "uploaded_files": [prepare_uploaded_input(item) for item in files] if not supports_batch_multi_upload else [],
                     "batch_groups": (

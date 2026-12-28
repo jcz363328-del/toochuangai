@@ -197,20 +197,25 @@ class HdFidelityTests(unittest.TestCase):
             patch.object(site, "jimeng_signed_post", return_value={"code": 10000, "data": {"task_id": "hd"}}) as sent,
             patch.object(site, "poll_jimeng_task_result", return_value={"images": [url(source)]}),
         ):
-            for scale in (0, 20, 50):
+            for scale, resolution in ((0, "8k"), (20, "8k"), (50, "8k"), (50, "4K"), (0, "4k")):
                 for batch in (False, True):
-                    with self.subTest(scale=scale, batch=batch):
+                    with self.subTest(scale=scale, resolution=resolution, batch=batch):
                         result = site.run_feature_job({
                             "feature": site.get_feature_by_key(site.JIMENG_HD_FEATURE_KEY),
                             "model": site.JIMENG_HD_MODEL_NAME, "output_mode": "image", "prompt": "",
                             "uploaded_files": [item], "batch_groups": [[item]] if batch else [],
-                            "jimeng_detail_scale": scale, "_defer_feature_finalize": True,
+                            "jimeng_detail_scale": scale, "jimeng_resolution": resolution, "_defer_feature_finalize": True,
                         })
                         self.assertEqual(sent.call_args.args[1]["scale"], scale)
+                        self.assertEqual(sent.call_args.args[1]["resolution"], resolution.lower())
+                        self.assertEqual(result["resolution"], resolution.lower())
+                        self.assertIn(resolution.upper(), result["channel"])
                         self.assertEqual(result["images"], [url(source)])
             sent.reset_mock()
             with self.assertRaises(ValueError):
                 site.call_jimeng_hd_upscale([item], detail_scale=101)
+            with self.assertRaises(ValueError):
+                site.call_jimeng_hd_upscale([item], resolution="1k")
             sent.assert_not_called()
 
     def test_jimeng_still_handles_transparency_and_displaced_content(self):
@@ -243,6 +248,36 @@ class HdFidelityTests(unittest.TestCase):
             self.assertEqual(text.count(detail), 1)
         for unwanted in ("第二张", "第2张", "background extension"):
             self.assertNotIn(unwanted, text)
+
+    def test_natural_texture_is_bound_per_job_and_never_adds_a_second_photo(self):
+        from Department.视觉设计部.xiaoha.feature_prompts import BATCH_HD_DETAILS, BATCH_HD_NATURAL
+
+        feature = site.get_feature_by_key("hd_batch")
+        natural = dict(feature, default_prompt=BATCH_HD_NATURAL)
+        note = "保留标签 {A}"
+        inputs = [photo(), photo((140, 100))]
+        batches = [[{"data": encode(image)}] for image in inputs]
+        expected = [url(image) for image in inputs]
+        for resolution in ("4K", "2K"):
+            with self.subTest(resolution=resolution), patch.object(
+                site, "call_openrouter_images_api", side_effect=[{"images": [item]} for item in expected],
+            ) as api:
+                result = site.run_feature_job({
+                    "feature": natural, "model": site.NANO_BANANA_MODEL, "output_mode": "image",
+                    "prompt": site.build_prompt(natural, note, site.DEFAULT_ASPECT_RATIO, ""),
+                    "resolution": resolution, "batch_concurrency": 1, "batch_groups": batches,
+                    "_defer_feature_finalize": True,
+                })
+                self.assertEqual(result["images"], expected)
+                self.assertEqual(api.call_count, 2)
+                for call in api.call_args_list:
+                    self.assertEqual(len(call.kwargs["uploaded_files"]), 1)
+                    text = call.kwargs["prompt"]
+                    self.assertIn(BATCH_HD_NATURAL.format(output_size=resolution), text)
+                    self.assertIn(note, text)
+                    self.assertNotIn(BATCH_HD_DETAILS, text)
+                    self.assertEqual(text.count("GLOBAL GEOMETRY LOCK"), 1)
+        self.assertEqual(feature["default_prompt"], BATCH_HD_DETAILS)
 
     def test_batch_hd_never_adds_gray_borders_or_reencodes_model_jpeg(self):
         source = photo((210, 345))

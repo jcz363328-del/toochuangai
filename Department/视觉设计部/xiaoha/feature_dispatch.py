@@ -452,8 +452,8 @@ def _run_feature_job_once(
             "outpaint_alignments": merged_outpaint_alignments,
         }
         if str((job_context.get("feature") or {}).get("key") or "") == JIMENG_HD_FEATURE_KEY:
-            result["channel"] = "即梦智能超清 · 原生 8K"
-            result["resolution"] = JIMENG_HD_API_RESOLUTION
+            result["resolution"] = str(job_context.get("jimeng_resolution") or JIMENG_HD_API_RESOLUTION).lower()
+            result["channel"] = f"即梦智能超清 · 原生 {result['resolution'].upper()}"
             result["req_key"] = JIMENG_HD_UPSCALE_REQ_KEY
     else:
         if job_id:
@@ -465,6 +465,7 @@ def _run_feature_job_once(
             result = call_jimeng_hd_upscale(
                 uploaded_files=list(job_context.get("uploaded_files") or [])[:1],
                 detail_scale=job_context.get("jimeng_detail_scale"),
+                resolution=job_context.get("jimeng_resolution"),
             )
         elif feature_mode == "jimeng" or is_jimeng_model(str(job_context.get("model") or "")):
             result = call_jimeng_v40(

@@ -497,7 +497,7 @@ def call_jimeng_hd_upscale(
         result = finalize_portrait_hd_result(
             result, source, preserve_native_resolution=True, frame=frame, prefer_native_file=True,
         )
-    result["channel"] = "即梦智能超清 · 原生 8K"
+    result["channel"] = f"即梦智能超清 · 原生 {JIMENG_HD_API_RESOLUTION.upper()}"
     result["resolution"] = JIMENG_HD_API_RESOLUTION
     result["req_key"] = JIMENG_HD_UPSCALE_REQ_KEY
     result["task_id"] = task_id

@@ -81,7 +81,8 @@ class PortraitHdSkinLockTests(unittest.TestCase):
         render_source = inspect.getsource(site._feature_workbench.render_openrouter_feature)
 
         self.assertIn("JIMENG_HD_MODEL_NAME", render_source)
-        self.assertIn("开始 8K 超清", render_source)
+        self.assertIn('["8K", "4K"]', render_source)
+        self.assertIn("开始 {jimeng_resolution} 超清", render_source)
         self.assertIn("即梦智能超清专用接口", render_source)
         self.assertIn("全局串行队列", render_source)
         self.assertIn("所有任务依次执行", render_source)
@@ -297,7 +298,7 @@ class PortraitHdSkinLockTests(unittest.TestCase):
                 1,
             )
 
-        upscale.assert_called_once_with(uploaded_files=[source], detail_scale=None)
+        upscale.assert_called_once_with(uploaded_files=[source], detail_scale=None, resolution=None)
         openrouter.assert_not_called()
         portrait_hd.assert_not_called()
         self.assertEqual(result["images"], ["https://example.com/8k.png"])
