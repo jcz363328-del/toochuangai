@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 
 def _build_lashforge_auth_token(
     user_name,
@@ -85,6 +87,10 @@ def visual_design_image_tool(
     _ensure_lashforge_watchdog_started()
     lashforge_url = _build_lashforge_entry_url(user_name)
     if _is_feishu_request() and request.args.get('embed') != '1':
+        feature = request.args.get('feature', '')
+        if re.fullmatch(r'[a-z][a-z0-9_]{0,79}', feature):
+            # Rebuild the signed entry on every visit. Only the tool name is restored.
+            lashforge_url += ('&' if '?' in lashforge_url else '?') + 'feature=' + feature
         if _is_lashforge_reachable(timeout=0.8):
             return redirect(lashforge_url)
         return render_template(

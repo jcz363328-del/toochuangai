@@ -405,6 +405,13 @@ def _is_feishu_request():
     return _portal_session_pages._is_feishu_request(request=request)
 
 
+@app.after_request
+def attach_workspace_resume(response):
+    return _portal_session_pages.attach_workspace_resume(
+        response, request=request, session=session, identity=_permission_debug_session_state,
+    )
+
+
 def _debug_elapsed_ms(start_ts):
     try:
         return round((time.perf_counter() - float(start_ts or 0)) * 1000, 1)

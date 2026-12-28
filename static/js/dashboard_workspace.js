@@ -23,7 +23,9 @@
         else groups.get('business').sources.push(item);
     });
     let catalogError = '';
-    let userKey = (await window.dashboardBootstrapReady)?.userKey || '';
+    const bootstrapUser = (await window.dashboardBootstrapReady)?.userKey || '';
+    let userKey = bootstrapUser;
+    let canResume = false;
     try {
         const embedded = document.getElementById('workspaceCatalog');
         let catalog = embedded ? JSON.parse(embedded.textContent) : null;
@@ -34,6 +36,8 @@
         }
         Array.from(groups.keys()).filter(key => !['overview', 'favorites', 'business'].includes(key)).forEach(key => groups.delete(key));
         userKey = catalog.user_key || userKey;
+        canResume = !!window.workspaceResume && catalog.success && catalog.user_key === bootstrapUser &&
+            bootstrapUser === JSON.parse(document.getElementById('dashboardClientConfig').textContent).userKey;
         catalog.groups.forEach(group => groups.set(group.key, group));
     } catch (error) { catalogError = error.message; }
     const storageKey = 'dashboard_favorite_items:' + userKey;
@@ -154,6 +158,9 @@
     const quote = welcome.querySelector('#workspaceQuote');
     const headerSearch = document.getElementById('featureSearch');
     let selected = 'favorites';
+    const resume = canResume && !catalogError && userKey && userKey !== 'guest'
+        ? window.workspaceResume({groups, available, dialogFor, itemKey, sidebar, selection: () => selected}) : null;
+    if (resume) selected = resume.group;
     const dailyQuotes = [
         ['再小的想法，也值得一次试飞。', '试飞'],
         ['把重复交给 AI，把创造留给自己。', '创造'],
@@ -287,7 +294,10 @@
         window._logMenuClick?.(item.menu, item.href);
         const dialog = dialogFor(item);
         if (dialog) dialog.showModal();
-        else window.location.href = item.href;
+        else {
+            resume?.open(item);
+            window.location.href = item.href;
+        }
     }
 
     function configureOrder(card, item, index) {
@@ -513,6 +523,7 @@
     }
     function select(key) {
         selected = key;
+        resume?.select();
         editing = null;
         headerSearch.value = '';
         syncNavigation();
@@ -543,8 +554,9 @@
         link.title = innovation.menu;
         link.setAttribute('aria-label', innovation.menu);
         link.append(icon('idea'), node('span', '', innovation.menu));
-        link.addEventListener('click', () => {
+        link.addEventListener('click', event => {
             remember(innovation);
+            if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) resume?.open(innovation);
             window._logMenuClick?.(innovation.menu, link.href);
         });
         sidebar.append(link);
@@ -602,4 +614,5 @@
         if (event.detail?.userKey === userKey) render();
     });
     window.addEventListener('pageshow', event => { if (event.persisted) render(); });
+    resume?.mount();
 })();

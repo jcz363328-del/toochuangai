@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 
 def _is_feishu_request(*, request):
     ua = (request.headers.get('User-Agent') or '').lower()
@@ -18,6 +20,34 @@ def _is_feishu_request(*, request):
             'X-User-Plugin-Token',
         )
     )
+
+
+def attach_workspace_resume(response, *, request, session, identity):
+    """Load the position recorder on signed-in Feishu documents, never downloads or API results."""
+    if (request.method != 'GET' or response.status_code != 200 or response.mimetype != 'text/html'
+            or response.direct_passthrough or response.is_streamed or 'Content-Encoding' in response.headers
+            or 'Content-Disposition' in response.headers or not request.endpoint
+            or request.path.startswith(('/api/', '/static/', '/feishu/', '/uploads/'))
+            or request.headers.get('Sec-Fetch-Dest', 'document') != 'document'
+            or not _is_feishu_request(request=request)):
+        return response
+    user = session.get('feishu_user_id')
+    if not user or user == 'guest' or identity()['enabled']:
+        return response
+    body = response.get_data()
+    head = body[:262144].lower().find(b'</head>')
+    if head < 0:
+        return response
+    scope = hashlib.sha256(str(user).encode()).hexdigest()[:32]
+    script = (f'<script defer src="/static/js/workspace_resume.js?v=20261228" '
+              f'data-owner="{scope}"></script>\n').encode()
+    response.set_data(body[:head] + script + body[head:])
+    response.headers.pop('ETag', None)
+    if not response.cache_control.no_store:
+        response.cache_control.public = False
+        response.cache_control.private = True
+        response.vary.add('User-Agent')
+    return response
 
 
 def _normalize_feishu_user_name(

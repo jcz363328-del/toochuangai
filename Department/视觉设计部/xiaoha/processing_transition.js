@@ -1,5 +1,20 @@
 (() => {
   const w = window, d = w.document;
+  // Feishu opens Xiaoha outside the Flask document. Reuse the portal's scroll
+  // tracker without copying the signed URL into browser storage.
+  if (w === w.top && !w.__xiaohaResume) {
+    try {
+      const launch = JSON.parse(w.sessionStorage.getItem('tc:workspace:launch'));
+      if (/^[a-f0-9]{32}$/.test(launch?.owner)) {
+        const script = d.createElement('script');
+        script.src = '/static/js/workspace_resume.js?v=20261228';
+        script.dataset.owner = launch.owner;
+        script.referrerPolicy = 'no-referrer';
+        d.head.appendChild(script);
+        w.__xiaohaResume = true;
+      }
+    } catch (_) { /* Storage may be disabled. */ }
+  }
   if (w.__xiaohaProcessingTransition) return;
   w.__xiaohaProcessingTransition = true;
   const style = d.createElement('style');
