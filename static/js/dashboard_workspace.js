@@ -251,7 +251,7 @@
         '创新提案管理': ['amber', '提交提案，跟进评审进度'],
         '报告智能体': ['purple', '生成日报、周报和月报'],
         '培训视频': ['coral', '在线学习培训课程'],
-        '智能补货中心': ['blue', '查看库存与补货建议'],
+        '智能补货中心': ['blue', '查看库存与补货建议', '/static/branding/replenishment-ship.png'],
         '智能补货中心-Tiktok': ['dark', '管理 TikTok 店铺补货'],
         '智能补货中心-沃尔玛': ['sky', '管理沃尔玛店铺补货'],
         '小哈': ['teal', 'AI 图片生成与处理', '/static/branding/xiaoha.png'],

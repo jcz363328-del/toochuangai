@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -31,6 +32,7 @@ from daily_replenishment_operation import (
 from department_permissions import require_permission
 from tools import escape_sql_literal
 from core.replenishment_http import compress_replenishment_response
+from . import tiktok_overseas_shipping as shipping
 from .tiktok_purchase_recommendation import normalize_params, recommend_purchase
 from Department.运营部.shipping_reference import reference_response
 
@@ -39,7 +41,7 @@ daily_replenishment_tiktok_bp = Blueprint("daily_replenishment_tiktok", __name__
 daily_replenishment_tiktok_bp.after_request(compress_replenishment_response)
 
 PERMISSION_NAME = "daily_replenishment_tiktok"
-SHEET_ORDER = (base.SHEET_NAME, "SKU销量", "数据源", "站点销量库存")
+SHEET_ORDER = (base.SHEET_NAME, shipping.SHEET, "SKU销量", "数据源", "站点销量库存")
 MAIN_SHEET = base.SHEET_NAME
 DEFAULT_RECENT_DAYS = 7
 DEFAULT_SAMPLE_DAYS = 30
@@ -266,6 +268,10 @@ def scoped_query_executor(user_name: str, *, query_executor=base.sf_db):
             return [row for row in rows if len(row) > 1 and _normalized_store(row[1]) in stores]
         if "daily_replenishment_tiktok:visible_skus" in marker:
             return rows
+        if "daily_replenishment_tiktok:site_sales_inventory" in marker or "daily_replenishment_tiktok:warehouse_age" in marker:
+            store_index = 5 if "daily_replenishment_tiktok:site_sales_inventory" in marker else 1
+            return [row for row in rows if len(row) > store_index and (row[store_index] is None or _normalized_store(row[store_index]) in stores)
+                    and str(row[0] or "").strip() in visible_skus]
         if any(token in marker for token in (
             "daily_replenishment_tiktok:sales",
             "daily_replenishment_tiktok:sales_detail",
@@ -273,7 +279,6 @@ def scoped_query_executor(user_name: str, *, query_executor=base.sf_db):
             "daily_replenishment_tiktok:purchase_plan",
             "daily_replenishment_tiktok:aux_consumption",
             "daily_replenishment_tiktok:new_sales",
-            "daily_replenishment_tiktok:site_sales_inventory",
             "daily_replenishment_tiktok:yesterday_orders",
             "daily_replenishment_tiktok:video",
             "daily_replenishment_tiktok:first_sale",
@@ -382,23 +387,18 @@ SELECT SKU,SUM(ISNULL(XiaoLiang,0))
  WHERE DingGouRiQi BETWEEN '{(settings['as_of_date'] - timedelta(days=settings['recent_launch_sales_days'] + 1)).isoformat()}' AND '{(settings['as_of_date'] - timedelta(days=2)).isoformat()}'
  GROUP BY SKU""",
     )
-    site_sales_rows = _optional(
-        query_executor,
-        f"""/* daily_replenishment_tiktok:site_sales_inventory */
-SELECT SKU,FaHuoCang,SUM(销量),SUM(库存量),SUM(在途)
-  FROM (
-        SELECT SKU,FaHuoCang,SUM(XiaoLiang) 销量,0 库存量,0 在途
-          FROM v_TK_DingDan
-         WHERE DingGouRiQi BETWEEN '{(settings['as_of_date'] - timedelta(days=settings['site_days'] + 1)).isoformat()}' AND '{(settings['as_of_date'] - timedelta(days=2)).isoformat()}'
-         GROUP BY SKU,FaHuoCang
-        UNION ALL
-        SELECT ZhuSKU,Cang,0,SUM(ShuLiang),SUM(ZaiTu)
-          FROM v_TK_KuCun
-         GROUP BY ZhuSKU,Cang
-  ) t
- GROUP BY SKU,FaHuoCang
- ORDER BY SKU,FaHuoCang""",
-    )
+    site_available = True
+    try:
+        site_sales_rows = list(query_executor(shipping.site_sql(settings)) or [])
+    except Exception:
+        logging.getLogger(__name__).exception("TikTok 分仓库存和销量读取失败")
+        site_sales_rows = []
+        site_available = False
+    try:
+        age_rows = list(query_executor(shipping.AGE_SQL) or [])
+    except Exception:
+        logging.getLogger(__name__).exception("TikTok 海外仓库龄读取失败")
+        age_rows = None
     yesterday_order_rows = _optional(
         query_executor,
         f"""/* daily_replenishment_tiktok:yesterday_orders */
@@ -487,11 +487,16 @@ SELECT zhuSKU,平均到货天数,单数
                 purchase_plans[sku].append(detail)
     aux_consumption = {str(row[0] or "").strip(): _compact(row[1]) for row in aux_consumption_rows if isinstance(row, (list, tuple)) and len(row) >= 2}
     new_sales = {str(row[0] or "").strip(): _compact(row[1]) for row in new_sales_rows if isinstance(row, (list, tuple)) and len(row) >= 2}
-    site_sales_inventory = [
-        [str(row[0] or "").strip(), str(row[1] or "").strip(), _compact(row[2]), _compact(row[3]), _compact(row[4])]
-        for row in site_sales_rows
-        if isinstance(row, (list, tuple)) and len(row) >= 5 and str(row[0] or "").strip()
-    ]
+    site_totals = defaultdict(lambda: [0, 0, 0])
+    for row in site_sales_rows:
+        if not row[0]:
+            continue
+        totals = site_totals[str(row[0]).strip(), str(row[1] or "").strip()]
+        if row[2] is not None:
+            totals[0] = _compact(row[2])
+        totals[1] += _compact(row[3])
+        totals[2] += _compact(row[4])
+    site_sales_inventory = [[sku, warehouse, *totals] for (sku, warehouse), totals in site_totals.items()]
     yesterday_orders: dict[str, list[str]] = defaultdict(list)
     for row in yesterday_order_rows:
         if isinstance(row, (list, tuple)) and len(row) >= 5:
@@ -678,6 +683,10 @@ SELECT zhuSKU,平均到货天数,单数
             "recent_days": settings["recent_days"],
             "sales_source": "TK_DingDan.XiaoLiang",
             "platform": "TikTok",
+            "ship_days": int(_number(settings["parameters"].get("海外仓发货_应该发货"), 35)),
+            "order_days": int(_number(settings["parameters"].get("海外仓发货_应该下单"), 45)),
+            "site_available": site_available,
+            "age_available": age_rows is not None,
             **{key: purchase_params[key] for key in TARGET_PARAMETER_KEYS},
         },
         "rows": rows,
@@ -690,6 +699,7 @@ SELECT zhuSKU,平均到货天数,单数
     return {
         "main": main,
         "sheets": {
+            shipping.SHEET: shipping.build_sheet(main, site_sales_rows, age_rows or [], notes, settings["recent_days"]),
             "SKU销量": {"columns": ["SKU", "日期", "销量"], "rows": daily_rows, "purpose": "TikTok 最近 N 天销量明细"},
             "数据源": {"columns": ["SKU", "样品数", "视频数", "视频播放量", "昨日下单付款明细"], "rows": [[sku, samples.get(sku, 0), videos.get(sku, (0, 0))[0], videos.get(sku, (0, 0))[1], "\n".join(yesterday_orders.get(sku, []))] for sku in sorted({str(row["values"][3]) for row in rows})], "purpose": "TikTok 生成按钮使用的样品、视频和昨日订单统计"},
             "站点销量库存": {"columns": ["SKU", "发货仓", "销量", "库存量", "在途"], "rows": site_sales_inventory, "purpose": "TikTok 最近站点销量、库存与在途明细"},
@@ -705,6 +715,8 @@ def save_tiktok_workbook(dataset: dict[str, Any], destination: Path) -> Path:
     try:
         for name in SHEET_ORDER[1:]:
             sheet_data = dataset["sheets"].get(name) or {}
+            if not sheet_data.get("columns"):
+                continue
             sheet = workbook.create_sheet(name)
             columns = list(sheet_data.get("columns") or [])
             for column, value in enumerate(columns, 1):
@@ -713,6 +725,8 @@ def save_tiktok_workbook(dataset: dict[str, Any], destination: Path) -> Path:
                 for column, value in enumerate(values, 1):
                     base._write_literal(sheet.cell(row_index, column), value)
             base._style_worksheet(sheet, len(sheet_data.get("rows") or []) + 1, len(columns))
+            if name == shipping.SHEET:
+                shipping.save_details(workbook, sheet_data.get("details", {}), dataset["main"].get("generation", {}))
         ordered = [workbook[name] for name in SHEET_ORDER if name in workbook.sheetnames]
         remaining = [sheet for sheet in workbook.worksheets if sheet.title not in SHEET_ORDER]
         workbook._sheets = ordered + remaining
@@ -732,6 +746,8 @@ def _sheet_payload(dataset: dict[str, Any]) -> dict[str, Any]:
         name: {"columns": list(sheet.get("columns") or []), "rows": [[base._json_value(value) for value in row] for row in sheet.get("rows") or []], "purpose": str(sheet.get("purpose") or "")}
         for name, sheet in dataset["sheets"].items()
     }
+    if shipping.SHEET in sheets:
+        sheets[shipping.SHEET]["details"] = dataset["sheets"][shipping.SHEET].get("details", {})
     sheets[MAIN_SHEET] = {
         "columns": main["columns"], "rows": [row["values"] for row in main["rows"]],
         "header_comments": dict(main.get("header_comments") or {}),
@@ -856,6 +872,8 @@ def load_snapshot(path: Path) -> dict[str, Any]:
                 continue
             values = list(workbook[name].iter_rows(values_only=True))
             sheets[name] = {"columns": [str(value or "") for value in (values[0] if values else [])], "rows": [[base._json_value(value) for value in row] for row in values[1:] if any(value not in (None, "") for value in row)], "comments": {}, "styles": {}, "purpose": "TikTok 智能补货中心快照"}
+        if shipping.SHEET in sheets:
+            sheets[shipping.SHEET]["details"] = shipping.load_details(workbook)
         generation = {}
         if "_生成信息" in workbook.sheetnames:
             generation = {str(key): base._json_value(value) for key, value in workbook["_生成信息"].iter_rows(max_col=2, values_only=True) if key not in (None, "")}
@@ -889,7 +907,12 @@ def _scope_payload(payload: dict[str, Any], access: dict[str, Any]) -> dict[str,
     for name, sheet in (scoped.get("sheets") or {}).items():
         columns = [str(value or "").strip() for value in sheet.get("columns") or []]
         rows = sheet.get("rows") or []
-        if name == MAIN_SHEET:
+        if name == shipping.SHEET:
+            keep = [i for i, row in enumerate(rows) if len(row) >= 4 and _normalized_store(row[2]) in stores
+                    and str(row[3] or "").strip() in visible]
+            details = sheet.get("details", {})
+            sheet["details"] = {str(new): details[str(old)] for new, old in enumerate(keep) if str(old) in details}
+        elif name == MAIN_SHEET:
             try:
                 index = columns.index("店铺")
             except ValueError:
@@ -977,7 +1000,14 @@ def page():
     user_name = _current_user_name()
     _, access = scoped_query_executor(user_name)
     snapshot, shared = _resolve_snapshot_for_user(user_name)
-    return render_template("内容生产工厂/daily_replenishment_tiktok.html", snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared), initial_data=None, operator_stores=sorted(access["read_stores"]), can_write=bool(access["can_write"]), purchase_targets=_purchase_targets(str(session.get("feishu_user_id") or "")), platform_workspace=request.args.get("embedded") != "1")
+    return render_template(
+        "内容生产工厂/daily_replenishment_tiktok.html",
+        snapshot=_snapshot_meta(snapshot, user_name=user_name, access=access, shared=shared),
+        initial_data=None, operator_stores=sorted(access["read_stores"]),
+        write_stores=sorted(access["write_stores"]), can_write=bool(access["can_write"]),
+        purchase_targets=_purchase_targets(str(session.get("feishu_user_id") or "")),
+        platform_workspace=request.args.get("embedded") != "1",
+    )
 
 
 @daily_replenishment_tiktok_bp.get("/api/ai/daily-replenishment-tiktok/shipping-p90")
@@ -1149,6 +1179,28 @@ def download():
     if snapshot is None:
         return jsonify({"success": False, "message": "今日快照尚未生成"}), 404
     return send_file(snapshot, as_attachment=True, download_name=snapshot.name)
+
+
+@daily_replenishment_tiktok_bp.post("/api/ai/daily-replenishment-tiktok/overseas-templates")
+@require_permission(PERMISSION_NAME)
+def overseas_templates():
+    user_name = _current_user_name()
+    _, access = scoped_query_executor(user_name)
+    if not access["can_write"]:
+        return jsonify(success=False, message="当前用户只有阅读权限，不能生成备货单"), 403
+    snapshot, _ = _resolve_snapshot_for_user(user_name)
+    if snapshot is None:
+        return jsonify(success=False, message="请先生成今日快照"), 404
+    payload = _scope_payload(load_snapshot_cached(snapshot, copy_payload=False), access)
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict) or body.get("generated_at") != payload["generation"].get("generated_at"):
+        return jsonify(success=False, message="快照已变化，请刷新后再导出"), 409
+    rows = payload["sheets"].get(shipping.SHEET, {}).get("rows", [])
+    try:
+        name, stream = shipping.export_templates(rows, body.get("items"), access["write_stores"])
+    except ValueError as exc:
+        return jsonify(success=False, message=str(exc)), 400
+    return send_file(stream, as_attachment=True, download_name=name, max_age=0)
 
 
 @daily_replenishment_tiktok_bp.post("/api/ai/daily-replenishment-tiktok/purchase-plan/create")

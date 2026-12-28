@@ -5,6 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>智能补货中心-Tiktok - 图创AI系统</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/replenishment-workspace.css', v='20261207-platform-viewport') }}">
+<style>
+    #shippingOptions:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:12px; color:var(--muted); font-size:12px; }
+    #shippingOptions label { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+    #shippingOptions input { accent-color:#927300; }
+    .grid tr.ship-total td { background:#f5f6f1; font-weight:600; }
+    .grid td.ship-needed { background:#fee8e4!important; color:#a42d20; font-weight:650; }
+    .grid td.order-needed { background:#fff1be!important; color:#865000; font-weight:650; }
+    .grid .qty-input[data-ship-row] { background:#fffdf1; border-color:#dcd4ae; text-align:center; }
+    .grid .qty-input[data-ship-row].dirty { background:#fff3ae; border-color:#c5a523; }
+    .grid td.ship-short, .grid .ship-short .qty-input { background:#302c27!important; color:white; -webkit-text-fill-color:white; }
+    .grid .ship-short .qty-input::placeholder { color:#ddd8cc; }
+    .shipping-sheet .stat-sub { padding-right:0; }
+    @media (max-width:900px) {
+        .tabs .tab-entry { flex:0 0 auto; }
+        .shipping-sheet .stat { padding:10px 12px; }
+        .shipping-sheet .stat-main { margin-top:5px; }
+        .shipping-sheet .stat-main b { font-size:22px; }
+        .shipping-sheet .stat-sub { margin-top:4px; }
+        .shipping-sheet .ws-head { padding-top:10px; }
+        .shipping-sheet .tablewrap { max-height:70dvh; }
+    }
+    @media (max-width:700px) {
+        .grid.shipping-grid :is(th,td).pin { position:static; }
+        .grid.shipping-grid thead th.pin { position:sticky; left:auto!important; }
+    }
+</style>
 </head>
 <body>
 {% set active_platform = "tiktok" %}
@@ -68,6 +94,7 @@
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
                         在赛狐创建采购计划
                     </button>
+                    <button class="btn" id="exportShipping" type="button" hidden disabled>导出备货单</button>
                     {% endif %}
 
                     <button class="btn" id="legendTopButton" type="button" title="查看状态与标记说明">
@@ -92,7 +119,12 @@
         <div class="ws-layout">
             <div class="ws-main">
                 <div class="ws-head">
-                    <div class="ws-context"><span class="eyebrow">当前工作表</span><strong id="activeSheetName">智能补货</strong></div>
+                    <div class="ws-context"><span class="eyebrow">当前工作表</span><strong id="activeSheetName">智能补货</strong>
+                        <div id="shippingOptions" hidden>
+                            <label><input type="checkbox" id="excludeSamples">销量扣除达人样品</label>
+                            <span id="shippingHint"></span>
+                        </div>
+                    </div>
                     <div class="ws-tools">
                         <label class="search">
                             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><path d="M20.5 20.5 16.7 16.7"/></svg>
@@ -250,6 +282,7 @@
 <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}" defer fetchpriority="low"
         onload="window.dispatchEvent(new Event('replenishment:charts-ready'))"
         onerror="document.documentElement.dataset.chartLoadFailed='true';window.dispatchEvent(new Event('replenishment:charts-ready'))"></script>
+<script src="{{ url_for('static', filename='js/tiktok-overseas-shipping.js', v='20261228') }}"></script>
 <script>
 const CONF = {
     preferencesUrl: {{ url_for('daily_replenishment_tiktok.table_preferences')|tojson }},
@@ -258,6 +291,8 @@ const CONF = {
     statusUrl: {{ '/api/ai/daily-replenishment-tiktok/refresh/'|tojson }},
     downloadUrl: {{ url_for('daily_replenishment_tiktok.download')|tojson }},
     quantityUpdateUrl: {{ url_for('daily_replenishment_tiktok.update_order_quantities')|tojson }},
+    shippingUrl: "/api/ai/daily-replenishment-tiktok/overseas-templates",
+    writeStores: {{ write_stores|default(operator_stores)|tojson }},
     parametersUrl: {{ url_for('daily_replenishment_tiktok.purchase_parameters')|tojson }},
     purchasePlanUrl: {{ url_for('daily_replenishment_tiktok.purchase_plan')|tojson }},
     purchaseCreateUrl: {{ url_for('daily_replenishment_tiktok.create_sellfox_purchase_plan')|tojson }},
@@ -334,20 +369,22 @@ const CONF = {
     const WIDE_COLS = new Set(["备注", "产品备注", "筛选规则", "配送地址", "单号", "创建时间", "ASIN", "MSKU"]);
     const DATE_COLS = new Set(["到平台仓日期", "日期", "开船日期", "到港日期", "创建时间"]);
 
-    const SHEET_ORDER = ["日常补货", "SKU销量", "数据源", "站点销量库存"];
+    const SHIPPING_SHEET = "海外仓发货";
+    const SHEET_ORDER = ["日常补货", SHIPPING_SHEET, "SKU销量", "数据源", "站点销量库存"];
     const MAIN_SHEET = "日常补货";
+    const initialSheet = new URLSearchParams(location.search).get("sheet") === "overseas" ? SHIPPING_SHEET : MAIN_SHEET;
     const SHEET_LABELS = { [MAIN_SHEET]: "智能补货" };
     const sheetLabel = name => SHEET_LABELS[name] || name;
 
     const state = {
         sheets: {},
         generation: {},
-        active: MAIN_SHEET,
+        active: initialSheet,
         filters: {},
         sort: {},
         hidden: {},
         columnOrder: {},
-        quick: "order",
+        quick: initialSheet === MAIN_SHEET ? "order" : "all",
         search: "",
         limit: 160,
         rows: [],
@@ -416,7 +453,7 @@ const CONF = {
         if (name === "FBA可售量") {
             return ["美东库存", "美西库存", "FBT-US库存", "FBT-UK库存"].reduce((sum, column) => sum + num(rawValue(row, column)), 0);
         }
-        if (name === "待到货") return rawValue(row, "采购在途");
+        if (name === "待到货" && state.active === MAIN_SHEET) return rawValue(row, "采购在途");
         if (name === "可售量对应的可售天数") return rawValue(row, "不含待到货量的可售天数");
         return rawValue(row, name);
     };
@@ -441,6 +478,8 @@ const CONF = {
         el.metaStatus.className = "meta-chip " + (tone === "error" ? "danger" : tone === "warn" ? "warn" : tone === "plain" ? "plain" : "accent");
         el.metaStatus.textContent = text;
     }
+
+    const shipping = createTikTokShipping({ conf: CONF, esc, fmtInt, toast, icon, renderTable, renderStats });
 
     /* ------------------------------------------------------------------ KPI */
     function mainMetrics() {
@@ -499,6 +538,10 @@ const CONF = {
     }
 
     function renderStats() {
+        if (state.active === SHIPPING_SHEET) {
+            el.stats.innerHTML = shipping.stats();
+            return;
+        }
         const m = mainMetrics();
         if (!m) { el.stats.innerHTML = ""; return; }
         const health = Math.max(0, m.total - m.stockout - m.low);
@@ -540,15 +583,15 @@ const CONF = {
     let statusMenuOpen = false;
 
     function renderTabs() {
-        const names = SHEET_ORDER.filter(n => state.sheets[n]);
-        if (!state.sheets[state.active]) state.active = names[0] || MAIN_SHEET;
+        const names = state.sheets[MAIN_SHEET] ? SHEET_ORDER.filter(n => state.sheets[n]) : SHEET_ORDER;
+        if (!names.includes(state.active)) state.active = names[0] || MAIN_SHEET;
         if (el.sheetCount) el.sheetCount.textContent = `${names.length} 张`;
-        if (el.activeSheetName) el.activeSheetName.textContent = state.sheets[state.active] ? sheetLabel(state.active) : "暂无数据";
+        if (el.activeSheetName) el.activeSheetName.textContent = sheetLabel(state.active);
         el.tabs.innerHTML = names.map(n => {
-            const count = (state.sheets[n].rows || []).length;
+            const count = !state.sheets[n] || state.sheets[n].missing ? "—" : fmtInt(state.sheets[n].rows.length);
             return `<div class="tab-entry">
                 <button class="tab${n === state.active ? " active" : ""}" role="tab" data-name="${esc(n)}"${n === MAIN_SHEET ? ` aria-controls="sidebarStatus" aria-expanded="${statusMenuOpen}"` : ""}>
-                    ${esc(sheetLabel(n))}${n === MAIN_SHEET ? '<span class="status-chevron" aria-hidden="true"></span>' : ""}<span class="cnt">${fmtInt(count)}</span></button>
+                    ${esc(sheetLabel(n))}${n === MAIN_SHEET ? '<span class="status-chevron" aria-hidden="true"></span>' : ""}<span class="cnt">${count}</span></button>
                 ${n === MAIN_SHEET ? '<div class="tab-status-slot"></div>' : ''}
             </div>`;
         }).join("");
@@ -785,6 +828,7 @@ const CONF = {
         disposeSalesCharts();
         el.grid.classList.toggle("label-view", state.active === MAIN_SHEET);
         el.grid.classList.toggle("auxiliary-grid", state.active !== MAIN_SHEET);
+        el.grid.classList.toggle("shipping-grid", state.active === SHIPPING_SHEET);
         const columns = sheet().columns || [];
         const hidden = hiddenOf();
         const sort = sortOf();
@@ -865,7 +909,9 @@ const CONF = {
         let html;
         let align = "";
 
-        if (SKU_COLS.has(colName)) {
+        if (state.active === SHIPPING_SHEET && colName === "发货量") {
+            html = shipping.quantityCell(row, rowIndex);
+        } else if (SKU_COLS.has(colName)) {
             const marks = new Set(Object.values(stylesAt(rowIndex)).flat());
             html = `<span class="sku-code${marks.has("mark-ocean") ? " ocean-code" : ""}${marks.has("mark-new-product") ? " new-code" : ""}">${esc(value)}</span>` + (tokens.includes("mark-clearance") ? `<span class="tag-clear">清货</span>` : "");
             cls.push("sku");
@@ -961,6 +1007,10 @@ const CONF = {
         disposeSalesCharts();
         const tbody = el.grid.querySelector("tbody");
         if (!tbody) return;
+        if (state.active === SHIPPING_SHEET && !sheet().rows.length) {
+            tbody.innerHTML = shipping.emptyState();
+            return;
+        }
         if (!state.rows.length) {
             tbody.innerHTML = `<tr><td colspan="${(sheet().columns || []).length}" style="border:0">
                 <div class="empty">${icon("search")}<div>没有符合当前筛选条件的行</div>
@@ -980,6 +1030,7 @@ const CONF = {
             const tokens = stylesAt(index);
             const isClear = Object.values(tokens).some(t => t.includes("mark-clearance"));
             let trCls = "";
+            if (state.active === SHIPPING_SHEET && row[0] === "全国美") trCls = "ship-total";
             if (state.active === MAIN_SHEET) {
                 if (stock === 0 && daily > 0) trCls = "risk";
                 else if (daily > 0 && days < 30) trCls = "warn";
@@ -994,6 +1045,7 @@ const CONF = {
                 if (i === -1) return `<td class="spark-cell">${salesSparkline(row, index)}</td>`;
                 const name = String(columns[i]);
                 const c = cellRender(name, row[i], index, row);
+                if (state.active === SHIPPING_SHEET) c.cls += " " + shipping.cellClass(row, i);
                 if (name === "站点") c.cls += " site-cell";
                 if (i >= 4) c.cls += " centered-data";
                 const pinned = i < 4 && visible.slice(0, visible.indexOf(i)).every(j => j >= 0 && j < 4);
@@ -1059,6 +1111,7 @@ const CONF = {
     }
 
     function renderTable() {
+        if (!state.sheets[MAIN_SHEET]) return;
         renderHead();
         state.rows = computeRows();
         renderBody();
@@ -1083,10 +1136,16 @@ const CONF = {
         el.footLeft.innerHTML = state.active === MAIN_SHEET
             ? `已显示 <b>${fmtInt(Math.min(state.limit, shown))}</b> / ${fmtInt(shown)} 行 · 断货 <b>${fmtInt(stockout)}</b> · 订货合计 <b>${fmtInt(orderSum)}</b> 件`
             : `已显示 <b>${fmtInt(Math.min(state.limit, shown))}</b> / ${fmtInt(shown)} 行`;
+        if (state.active === SHIPPING_SHEET && !s.missing) {
+            el.footLeft.innerHTML += " · 全国美仅汇总美东、美西和 FBT-US";
+        }
     }
 
     function renderAll() {
-        document.body.classList.toggle("auxiliary-sheet",state.active !== MAIN_SHEET);
+        const isShipping = state.active === SHIPPING_SHEET;
+        document.body.classList.toggle("shipping-sheet", isShipping);
+        document.body.classList.toggle("auxiliary-sheet", state.active !== MAIN_SHEET && !isShipping);
+        shipping.show(isShipping);
         renderTabs();
         renderChips();
         renderStats();
@@ -1371,7 +1430,7 @@ const CONF = {
         const row = (s.rows || [])[index];
         if (!row) return;
         state.selected = { sheet: state.active, index };
-        el.dSku.textContent = String(row[0] ?? "—");
+        el.dSku.textContent = state.active === SHIPPING_SHEET ? `${row[3]} · ${row[0]}` : String(row[0] ?? "—");
         el.dChips.innerHTML = `<span class="pill">${esc(state.active)}</span><span class="pill line">第 ${index + 1} 行</span>`;
         const commentMap = commentsAt(index);
         el.dBody.innerHTML = `
@@ -1640,7 +1699,8 @@ const CONF = {
     }
 
     function apply(data, persist = true) {
-        state.sheets = data.sheets || {};
+        state.sheets = {...data.sheets};
+        state.sheets[SHIPPING_SHEET] = shipping.load(state.sheets[SHIPPING_SHEET], data);
         trendCache.clear();
         const dailySheet = state.sheets["SKU销量"] || {};
         const dc = dailySheet.columns || [];
@@ -1682,9 +1742,8 @@ const CONF = {
 
     function renderEmpty(title, hint, action) {
         el.stats.innerHTML = "";
-        el.tabs.innerHTML = "";
-        if (el.sheetCount) el.sheetCount.textContent = "0 张";
-        if (el.activeSheetName) el.activeSheetName.textContent = "暂无数据";
+        shipping.show(state.active === SHIPPING_SHEET);
+        renderTabs();
         el.chips.innerHTML = "";
         if (el.sidebarStatus) el.sidebarStatus.hidden = true;
         el.count.textContent = "尚未载入";
@@ -1776,7 +1835,8 @@ const CONF = {
     async function refresh(event) {
         el.refreshError.hidden = true;
         if (!CONF.canWrite) { toast("当前为只读权限，不能生成或刷新", "warn"); return; }
-        if (!confirm("确定刷新“智能补货中心-Tiktok”的全部 TikTok 工作表吗？")) return;
+        if (!confirm("确定刷新“智能补货中心-Tiktok”的全部 TikTok 工作表吗？" +
+            (shipping.hasPlan() ? "重新生成将清空试算的发货量，请先导出备货单。" : ""))) return;
         if (state.dirtyQuantities.size && !(await syncOrderQuantities())) return;
         const btn = el.refresh;
         const html = btn.innerHTML;
@@ -2150,7 +2210,7 @@ const CONF = {
     /* ------------------------------------------------------------- 事件绑定 */
     el.grid.addEventListener("click", e => {
         if (e.target.closest(".field-help")) { e.stopPropagation(); return; }
-        if (e.target.closest("[data-qty-row]")) {
+        if (e.target.closest("[data-qty-row], [data-ship-row]")) {
             e.stopPropagation();
             return;
         }
@@ -2209,6 +2269,12 @@ const CONF = {
     el.tabs.addEventListener("click", e => {
         const btn = e.target.closest("[data-name]");
         if (!btn) return;
+        if (!state.sheets[MAIN_SHEET]) {
+            state.active = btn.dataset.name;
+            shipping.show(state.active === SHIPPING_SHEET);
+            renderTabs();
+            return;
+        }
         if (btn.dataset.name === MAIN_SHEET && state.active === MAIN_SHEET && !state.seaView) {
             statusMenuOpen = !statusMenuOpen;
             btn.setAttribute("aria-expanded", String(statusMenuOpen));
@@ -2216,6 +2282,7 @@ const CONF = {
         }
         statusMenuOpen = btn.dataset.name === MAIN_SHEET;
         state.active = btn.dataset.name;
+        el.wrap.scrollTo(0, 0);
         state.quick = "all";
         state.search = "";
         el.search.value = "";
@@ -2487,11 +2554,12 @@ const CONF = {
                     state.columnOrder[name] = settings.order || [];
                     if (settings.sort && index(settings.sort.key) >= 0) state.sort[name] = {col: index(settings.sort.key), dir: settings.sort.dir};
                 });
-                // Match Amazon: open the main sheet with the order filter.
-                state.quick = "order";
-                state.search = saved.search || "";
-                el.search.value = state.search;
-                renderAll();
+                if (state.active === MAIN_SHEET) {
+                    state.quick = "order";
+                    state.search = saved.search || "";
+                    el.search.value = state.search;
+                }
+                if (state.sheets[MAIN_SHEET]) renderAll();
             }
             preferencesLast = JSON.stringify(capturePreferences());
             preferencesReady = true;

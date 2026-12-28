@@ -1036,6 +1036,85 @@ class ReplenishmentBrowserTests(unittest.TestCase):
         self.assertEqual([], self.errors)
         self.assertEqual([], self.writes)
 
+    def test_tiktok_overseas_shipping_trial_and_export(self):
+        from tests.test_tiktok_overseas_shipping import dataset
+        data = fixture()
+        data["generation"].update(generated_at="test-day", recent_days=7)
+        data["snapshot"].update(client_cache_prefix="tk:trial:")
+        shipping = data["sheets"]["海外仓发货"] = dataset()["sheets"]["海外仓发货"]
+        for row in shipping["rows"]:
+            row[2] = 1
+        self.open_page(data_override=data)
+        page = self.page
+        page.locator('[data-name="海外仓发货"]').click()
+        expect(page.locator('#activeSheetName')).to_have_text("海外仓发货")
+        expect(page.locator('#grid th')).to_have_count(18)
+        expect(page.locator('#grid [data-ship-row]')).to_have_count(4)
+        expect(page.locator('#shippingPlan')).to_be_hidden()
+        expect(page.locator('#exportShipping')).to_be_disabled()
+
+        def cell(row, col):
+            return page.locator(f'#grid tr[data-index="{row}"] td[data-col="{col}"]')
+
+        self.assertIn("ship-needed", cell(0, 11).get_attribute("class").split())
+        expect(cell(0, 17)).to_have_attribute("data-tip", "001-030：3\n091-120：2")
+        page.locator('[data-ship-row="0"]').fill("10")
+        page.locator('[data-ship-row="3"]').fill("5")
+        expect(cell(0, 6)).to_have_text("35")
+        expect(cell(0, 13)).to_have_text("10")
+        expect(cell(4, 13)).to_have_text("11")
+        page.locator('#excludeSamples').check()
+        expect(cell(0, 8)).to_have_text("7")
+        expect(cell(0, 13)).to_have_text("20")
+        expect(cell(4, 13)).to_have_text("17")
+        page.locator('#search').fill('美西')
+        expect(page.locator('#grid tr[data-index]')).to_have_count(1)
+        page.locator('[data-ship-row="1"]').fill("40")
+        expect(cell(1, 6)).to_have_text("-5")
+        expect(page.locator('.ship-short')).to_have_count(2)
+        page.locator('[data-ship-row="1"]').fill("")
+        page.locator('[data-name="日常补货"]').click()
+        expect(page.locator('#shippingPlan')).to_be_visible()
+        expect(page.locator('[data-qty-row="0"]')).to_have_value("200")
+        page.reload()
+        page.locator('[data-name="海外仓发货"]').click()
+        expect(page.locator('[data-ship-row="0"]')).to_have_value("10")
+        expect(page.locator('#excludeSamples')).to_be_checked()
+        expect(cell(4, 6)).to_have_text("35")
+        requests = []
+
+        def export(route):
+            requests.append(route.request.post_data_json)
+            route.fulfill(content_type="application/zip", body=b"test")
+
+        page.route("**/overseas-templates", export)
+        page.once('dialog', lambda dialog: dialog.accept())
+        with page.expect_download() as download:
+            page.locator('#exportShipping').click()
+        self.assertTrue(download.value.suggested_filename.endswith(".zip"))
+        self.assertEqual([("美东", 10), ("FBT-UK", 5)], [(i["warehouse"], i["quantity"]) for i in requests[0]["items"]])
+        page.set_viewport_size({"width": 390, "height": 900})
+        self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        self.assertTrue(page.locator('#tabs').evaluate('t => [...t.children].every(e => e.clientWidth >= e.firstElementChild.offsetWidth)'))
+        self.assertFalse(self.errors)
+
+    def test_tiktok_overseas_shipping_read_only(self):
+        from tests.test_tiktok_overseas_shipping import dataset
+        data = fixture()
+        data["sheets"]["海外仓发货"] = dataset()["sheets"]["海外仓发货"]
+        self.open_page(data_override=data, writable=False)
+        self.page.locator('[data-name="海外仓发货"]').click()
+        expect(self.page.locator('#grid tr[data-index]')).to_have_count(5)
+        expect(self.page.locator('[data-ship-row],#exportShipping')).to_have_count(0)
+        self.assertFalse(self.errors)
+
+    def test_tiktok_legacy_snapshot_offers_shipping_tab(self):
+        self.open_page()
+        self.page.locator('[data-name="海外仓发货"]').click()
+        expect(self.page.locator('#grid')).to_contain_text("当前快照尚未包含海外仓发货")
+        expect(self.page.locator('#refresh')).to_be_visible()
+        self.assertFalse(self.errors)
+
     def test_tiktok_workflow_and_responsive_layout(self):
         self.open_page()
         page = self.page
