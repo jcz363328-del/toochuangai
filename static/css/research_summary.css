@@ -1,0 +1,20 @@
+.study-brief { box-sizing: border-box; max-width: 900px; overflow-wrap: anywhere; line-height: 1.8; color: #223550; }
+.study-brief h1 { line-height: 1.4; }
+.study-brief h2 { margin: 0 0 6px; color: #1a335b; font-size: 17px; }
+.study-brief section { padding: 18px 0; border-bottom: 1px solid #e6edf5; }
+.study-brief p, .study-brief ul { margin: 0; }
+.study-brief ul { padding-inline-start: 22px; }
+.study-brief li + li { margin-top: 6px; }
+.study-brief .brief-lead { padding: 17px 21px; margin-top: 20px; background: #f0f6ff; border-radius: 10px; color: #173863; font-weight: 550; font-size: 17px; }
+.study-brief small, .study-brief footer { color: #586f89; font-size: 13px; }
+.study-brief footer { margin-top: 24px; }
+.brief-metric { margin-top: 10px; padding: 12px 16px; background: #f7f9fc; border-radius: 9px; }
+.brief-metric summary { cursor: pointer; color: #234476; font-weight: 550; }
+.brief-option { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 12px; align-items: baseline; margin-top: 10px; font-size: 14px; }
+.brief-option b { font-variant-numeric: tabular-nums; }
+.brief-option progress { grid-column: 1 / -1; width: 100%; height: 7px; accent-color: #386eda; }
+@media (max-width: 640px) {
+  .study-brief { padding: 20px 16px; }
+  .study-brief .brief-lead { padding: 13px; font-size: 16px; }
+  .brief-option { grid-template-columns: 1fr; }
+}

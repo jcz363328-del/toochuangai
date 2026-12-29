@@ -1,16 +1,26 @@
-export interface AccessProfile { user_id: string; name: string; group: 'LKK' | 'TK' | 'COMMON'; label: string; reason: string; department_names: string[]; revision: number }
+export interface AccessProfile { can_submit: boolean; user_id: string; name: string; group: 'FULL' | 'SHARED' | 'NONE'; label: string; reason: string; department_names: string[]; revision: number }
 export interface Config { csrf: string; canManage: boolean; canAdminAccess: boolean; access: AccessProfile; catalogUrl: string; backUrl: string; sparkConfigured: boolean }
 export const config: Config = JSON.parse(document.getElementById('research-config')!.textContent!);
+export interface ResearchDepartment { id: string; name: string; path: string; aliases: string[]; level: 'FULL' | 'SHARED' | 'NONE'; can_submit: boolean }
+export function ownerOptions(rows: ResearchDepartment[]) {
+  return [{ value: '', label: '待确认（仅全部可见部门）', keywords: '待确认' },
+    ...rows.map(r => ({value: r.name, label: r.path, keywords: [r.path, ...r.aliases].join(' ')}))];
+}
+export function ownerLabel(rows?: string[]) {
+  return rows?.map(name => name || '待确认').join('、') || '待确认';
+}
 export interface Source {
   id: string; title: string; url: string; local_url?: string; kind: string; topic: string; subtopic?: string;
   stage: string; origin: string; status: string; detail: string; updated_at: string;
-  project_group?: string;
+  departments?: string[];
+  summary_state?: 'pending' | 'running' | 'ready' | 'failed'; summary_at?: string;
   submissions?: { count: number | null; tables: { name: string; records: number }[];
     as_of: string | null; stale: boolean; live?: boolean; note: string } | null;
 }
 export interface Evidence {
   evidence_id: string; source_id: string; title: string; url: string; local_url?: string;
-  kind: string; stage: string; position: number; content: string; digest: string;
+  summary_preview?: string; summary_url?: string;
+  kind: string; stage: string; position: number; content: string; digest: string; context_only?: boolean;
 }
 export interface SurveyStatistic {
   statistic_id: string; evidence_id: string; source_id: string; title: string; table: string; question: string;
@@ -19,10 +29,22 @@ export interface SurveyStatistic {
   url: string; local_url: string; saved_at: string; digest: string; stage?: string;
 }
 export interface Point { text: string; kind: string; evidence_ids: string[]; statistic_ids?: string[]; origin?: 'excerpt' | 'rule' }
-export interface Answer { mode: string; elapsed_ms?: number; reused?: boolean; findings: Point[]; actions: Point[]; gaps: string[]; sources: Evidence[];
+export interface Decision {
+  status: 'sufficient' | 'partial' | 'insufficient' | 'unavailable';
+  conclusion: string; scope: string; audience: string; recommendation?: string;
+  basis: { id: string; text: string; title?: string; url?: string }[];
+  segments: {label: string; count: number}[];
+  gaps: string[]; questions: string[];
+}
+export interface Answer { mode: string; elapsed_ms?: number; reused?: boolean; decision?: Decision; findings: Point[]; actions: Point[]; gaps: string[]; sources: Evidence[];
+  phase?: 'titles' | 'overview' | 'detail' | 'done' | 'partial';
+  revision?: number; processing?: boolean; total_titles?: number; scanned?: number; rechecking?: number;
+  focus?: string; overview?: string; overview_count?: number; advice?: string; audience?: string; questions?: string[];
+  duplicates?: number; saved_summaries?: number; first_summary_ms?: number;
+  reading?: number[]; reviews?: { id: number; summary: string; fit: 'direct' | 'context' | 'skip'; note: string }[];
   expanding?: boolean; expanded?: Pick<Answer, 'mode' | 'findings' | 'actions' | 'gaps' | 'elapsed_ms' | 'generation_ms'>;
-  focus?: string; retrieval_ms?: number; generation_ms?: number; first_finding_ms?: number; streaming?: boolean; excerpt?: string; preview_id?: string;
-  statistics?: SurveyStatistic[]; coverage?: { sources: number; passages: number } }
+  retrieval_ms?: number; generation_ms?: number; first_finding_ms?: number; streaming?: boolean; excerpt?: string; preview_id?: string;
+  statistics?: SurveyStatistic[]; statistics_note?: string; coverage?: { sources: number; passages: number } }
 export interface Scope { kind: string; source_ids: string[] }
 export type AnalysisModel = 'default' | 'spark';
 export type AnswerMode = 'quick' | 'deep' | 'detailed';
@@ -55,6 +77,7 @@ function responseError(response: Response, path: string) {
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set('X-Research-CSRF', config.csrf);
+  headers.set('X-Research-Stages', '1');
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   const response = await fetch('/api/ai/user-research' + path, { ...options, headers, cache: 'no-store' });
   let data;

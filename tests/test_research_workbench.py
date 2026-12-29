@@ -22,13 +22,17 @@ from secret_settings import sql_server_config
 SQL = (Path(__file__).resolve().parents[1] / "migrations/20261219_research_workbench.sql").read_text(
     encoding="utf-8"
 )
-TABLES = re.findall(r"CREATE TABLE dbo\.(research_\w+) \(\n(.*?)\n  \);", SQL, re.DOTALL)
+NOTICE_SQL = (Path(__file__).resolve().parents[1] / "migrations/20261229_research_notice_receipts.sql").read_text(encoding="utf8")
+TABLES = re.findall(r"CREATE TABLE dbo\.(research_\w+) \(\n(.*?)\n  \);", SQL + NOTICE_SQL, re.DOTALL)
 
 
 def test_schema_documented():
-    assert len(TABLES) == 6
+    assert len(TABLES) == 7
     total = 0
     for name, body in TABLES:
+        if name == "research_notice_receipts":
+            assert NOTICE_SQL.count("N'MS_Description'") == 4
+            continue
         fields = re.findall(r"^    (\w+) ", body, re.MULTILINE)
         descriptions = re.findall(r"\(N'" + name + r"',N'([^']*)',N'([^']+)'\)", SQL)
         assert {k for k, v in descriptions if len(v) >= 8} == set(fields) | {""}
@@ -282,6 +286,10 @@ def test_sync_outage_not_reported_as_slow_collection():
 
 
 class LocalDB(wb.DB):
+    def lock(self, resource):
+        # Connection-local test tables must never lock production jobs or other suites.
+        return super().lock(f"qa:{os.getpid()}:{id(self.cursor)}:{resource}")
+
     def run(self, sql, *args):
         return super().run(sql.replace("dbo.research_", "#research_"), *args)
 

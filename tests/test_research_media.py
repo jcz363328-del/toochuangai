@@ -123,7 +123,7 @@ def test_original_route_checks_current_group_and_exact_version(web_client):
         save(store, 'second')
         policy = ResearchAccess(store)
         policy.sync_groups([{'source_id': 'first', 'project_group': 'LKK'},
-                            {'source_id': 'second', 'project_group': 'COMMON'}])
+                            {'source_id': 'second', 'department': '供应链中心'}])
         snapshot = store.snapshot('first')
         url = image_url(snapshot)
         second_url = image_url(store.snapshot('second'))
@@ -139,9 +139,9 @@ def test_original_route_checks_current_group_and_exact_version(web_client):
         login_group(web_client, 'TK')
         assert web_client.get(url).status_code == 404
         assert web_client.get(second_url).status_code == 200  # same blob, separately authorized source
-        policy.sync_groups([{'source_id': 'first', 'project_group': 'COMMON'}])
+        policy.assign('first', '供应链中心', 'admin')
         assert web_client.get(url).status_code == 200
-        policy.sync_groups([{'source_id': 'first', 'project_group': 'LKK'}])
+        policy.assign('first', '彩妆品类事业部', 'admin')
         assert web_client.get(url).status_code == 404  # old URLs cannot preserve old access
     with patch.object(routes.permission_manager, 'check_user_permission', return_value=(False, 'denied')):
         assert web_client.get(second_url).status_code == 302

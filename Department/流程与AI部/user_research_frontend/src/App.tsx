@@ -2,26 +2,30 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, App as AntApp, Avatar, Button, Drawer, Dropdown, Empty, Grid, Input, Modal, Space, Spin, Tag, Tooltip } from 'antd';
 import { Bubble, Conversations, Prompts, Sender, Welcome } from '@ant-design/x';
 import type { SenderRef } from '@ant-design/x/es/sender';
-import { AppstoreOutlined, TeamOutlined, ArrowLeftOutlined, ArrowUpOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, TeamOutlined, ArrowLeftOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
 import { CheckOutlined, DownOutlined, RobotOutlined } from '@ant-design/icons';
 import { api, config, errorText, modelLabels, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence, type Turn } from './api';
 import { useWorkspace } from './useWorkspace';
 import { AnswerView, EvidenceDrawer } from './AnswerView';
+import { CopyButton } from './CopyButton';
 
 const KnowledgePanel = lazy(() => import('./KnowledgePanel').then(module => ({ default: module.KnowledgePanel })));
 const ImportModal = lazy(() => import('./KnowledgePanel').then(module => ({ default: module.ImportModal })));
 const AccessConsole = lazy(() => import('./AccessConsole'));
 const Workbench = lazy(() => import('./Workbench'));
-type Entry = { page:string; id?:string; question?:string };
+type Entry = { page:string; id?:string; question?:string; scope?:Turn['scope'] };
 
 const answerModes = [
   { key: 'quick', label: '快速回答', short: '快速', hint: '优先给出简短结论。模型未及时返回时直接展示可核对的资料。' },
   { key: 'deep', label: '深入分析', short: '深入', hint: '聚焦关键反馈，分析可能的原因并给出验证建议。' },
-  { key: 'detailed', label: '详细模式', short: '详细', hint: '逐项展开反馈、推断、验证建议和证据局限。先看有出处的首版，完整分析就绪后可切换查看。' },
+  { key: 'detailed', label: '详细模式', short: '详细', hint: '先看总体判断，再精读相关原文和统计，逐项核对结论与数据支撑。' },
 ] as const;
 
 function answerLabel({ scope, answer }: Turn) {
   const mode = scope.detailed ? '详细模式' : scope.quick ? '快速回答' : '深入分析';
+  if (answer?.phase) return mode + ' · ' + modelLabels[scope.model || 'default'] +
+    (answer.first_finding_ms != null && !answer.reused ? ' · 首条回答 ' + (answer.first_finding_ms / 1000).toFixed(1) + ' 秒' : '');
+  if (answer?.mode === 'review_required') return mode + ' · 历史回答待复核';
   if (answer?.expanded) return mode + ' · ' + modelLabels[scope.model || 'default'];
   if (answer?.mode === 'extractive') return '原文与统计速答';
   if (answer?.mode === 'local_analysis') return (scope.detailed ? '详细模式 · ' : '') + '本地整理 · 推断与验证建议来自预设规则';
@@ -36,9 +40,23 @@ const prompts = [
   { key: 'validate', icon: <ExperimentOutlined />, label: '验证优化方向', description: '胶水产品应该优先优化什么？', question: '如果要优化睫毛胶水，现有调研支持优先解决哪些需求？请给出依据、建议与证据局限。' },
 ];
 export default function ResearchApp() {
+  if (config.access.group === 'NONE' && config.access.can_submit) {
+    return <Suspense fallback={<Spin fullscreen />}>
+      <Workbench entry={{ page: '提报需求' }} onClose={() => location.assign(config.backUrl)}
+        sources={[]} libraryLoading={false} libraryError={false} reloadLibrary={async () => {}} />
+    </Suspense>;
+  }
+  return <ResearchWorkspace />;
+}
+
+function ResearchWorkspace() {
   const workspace = useWorkspace();
   const { modal, message } = AntApp.useApp();
   const senderRef = useRef<SenderRef>(null);
+  const canSend = !workspace.locked && !workspace.running && !workspace.modelUnavailable && workspace.question.trim().length >= 2;
+  function submitQuestion() {
+    if (canSend) void workspace.send();
+  }
   const screens = Grid.useBreakpoint();
   const mobile = screens.md === false;
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -60,7 +78,7 @@ export default function ResearchApp() {
     const check = async () => {
       try {
         const { access, can_admin_access } = await api<{ access: AccessProfile; can_admin_access: boolean }>('/access/me');
-        if (access.group !== config.access.group || can_admin_access !== config.canAdminAccess || String(access.department_names) !== String(config.access.department_names) || (access.group !== 'LKK' && access.revision !== config.access.revision)) location.reload();
+        if (access.can_submit !== config.access.can_submit || access.group !== config.access.group || can_admin_access !== config.canAdminAccess || String(access.department_names) !== String(config.access.department_names) || (access.group !== 'FULL' && access.revision !== config.access.revision)) location.reload();
       } catch { /* Data endpoints still enforce the current policy on every request. */ }
     };
     const timer = setInterval(() => void check(), 30000);
@@ -107,7 +125,7 @@ export default function ResearchApp() {
         <div className="header-tools">
           <Button type="primary" aria-label="用户洞察工作台" size={mobile?'small':'middle'} icon={<ExperimentOutlined/>} onClick={()=>setEntry({page:'调研看板'})}>{!mobile&&'洞察工作台'}</Button>
           <Button className="knowledge-button" icon={<BookOutlined />} onClick={() => setKnowledgeOpen(true)}>研究资料 <span className="source-total">{ready}</span></Button>
-          {config.canAdminAccess && <Tooltip title="管理人员及资料权限"><Button className="access-console-button" icon={<SafetyCertificateOutlined />} aria-label="权限控制台" onClick={() => setAccessOpen(true)}><span className="access-console-label">权限控制台</span></Button></Tooltip>}
+          {config.canAdminAccess && <Tooltip title="核对部门权限及资料归属"><Button className="access-console-button" icon={<SafetyCertificateOutlined />} aria-label="权限控制台" onClick={() => setAccessOpen(true)}><span className="access-console-label">权限控制台</span></Button></Tooltip>}
           {mobile && <Button type="text" icon={<PlusOutlined />} aria-label="新会话" disabled={workspace.locked} onClick={fresh} />}
           {(config.catalogUrl || config.canManage) && <Dropdown trigger={['click']} menu={{ items: [
             ...(config.catalogUrl ? [{ key: 'source', label: <a href={config.catalogUrl} target="_blank" rel="noopener noreferrer">飞书资料目录</a>, icon: <LinkOutlined /> }] : []),
@@ -132,7 +150,10 @@ export default function ResearchApp() {
           <div className="turn-list" aria-live="polite">
             {workspace.turns.map(turn => <article className="research-turn" key={turn.id} data-turn-id={turn.id}>
               <Bubble placement="end" shape="corner" content={turn.question} rootClassName="question-bubble"
-                footer={<span className="turn-meta">{timeLabel(turn.created_at)} · {scopeLabel(turn.scope)}</span>} />
+                footer={<div className="question-footer">
+                  <span className="turn-meta">{timeLabel(turn.created_at)} · {scopeLabel(turn.scope)}</span>
+                  <CopyButton label="复制问题" getText={() => turn.question} />
+                </div>} />
               <Bubble placement="start" variant="borderless" rootClassName="answer-bubble" avatar={<Avatar className="answer-avatar" src="/static/branding/research-owl.png" alt="用研助手" />}
                 header={<span className="answer-author">用研智能体 <span title={turn.answer?.retrieval_ms != null
                   ? ['检索与准备 ' + turn.answer.retrieval_ms + ' 毫秒',
@@ -145,14 +166,15 @@ export default function ResearchApp() {
                     (turn.answer.expanding || turn.answer.expanded ? ' · 首版 ' : ' · ') + (turn.answer.elapsed_ms / 1000).toFixed(1) + ' 秒'}
                 </span></span>}
                 loading={turn.status === 'running' && !turn.answer} loadingRender={() => <div className="analysis-loading"><Spin size="small" /><span>正在检索研究资料和用户反馈…<small>完成后会自动保存到历史会话</small></span></div>}
-                content={turn.answer ? <AnswerView answer={turn.answer} onEvidence={setEvidence}
+                content={turn.answer ? <AnswerView answer={turn.answer} detailed={turn.scope.detailed} onEvidence={setEvidence}
+                  onRetry={() => void workspace.send(turn, turn.scope.detailed ? 'detailed' : turn.scope.quick ? 'quick' : 'deep')}
                   onDeepen={turn.scope.quick && turn.status === 'complete' && turn.answer.mode !== 'access_changed'
                     ? () => void workspace.send(turn, 'deep') : undefined}
                   onDetail={!turn.scope.detailed && turn.status === 'complete' && turn.answer.mode !== 'access_changed'
                     ? () => void workspace.send(turn, 'detailed') : undefined}
                   disabled={workspace.locked || workspace.running || workspace.modelUnavailable}
-                  onRequest={turn.status === 'complete' && turn.answer.mode !== 'access_changed'
-                    ? () => setEntry({ page: '提报需求', question: turn.question }) : undefined} />
+                  onRequest={config.access.can_submit && turn.status === 'complete' && turn.answer.mode !== 'access_changed'
+                    ? () => setEntry({ page: '提报需求', question: turn.question, scope: turn.scope }) : undefined} />
                   : turn.status === 'failed' ? <div className="failed-answer"><Alert type="warning" showIcon title={turn.error || '分析未完成，请重新提交问题。'} /><Button type="link" disabled={workspace.locked} onClick={() => { workspace.setQuestion(turn.question); senderRef.current?.focus(); }}>重新填写此问题</Button></div> : null} />
             </article>)}
           </div>
@@ -190,12 +212,24 @@ export default function ResearchApp() {
           </Dropdown>
         </div>
         <Sender ref={senderRef} rootClassName="research-sender" value={workspace.question} onChange={value => workspace.setQuestion(value.slice(0, 3000))}
-          onSubmit={() => void workspace.send()} disabled={workspace.locked || workspace.running} loading={workspace.busy}
+          submitType="enter" onSubmit={submitQuestion} disabled={workspace.locked || workspace.running} loading={workspace.busy}
           autoSize={{ minRows: 2, maxRows: 6 }} placeholder="描述你想分析的需求，例如：新手希望睫毛更容易佩戴，已有研究支持哪些改进方向？"
-          onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void workspace.send(); } }}
+          onKeyDown={event => {
+            if (event.key !== 'Enter') return;
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return false;
+            if (event.shiftKey || event.altKey) return;
+            if (event.repeat || event.ctrlKey || event.metaKey) {
+              event.preventDefault();
+              if (!event.repeat) submitQuestion();
+              return false;
+            }
+          }}
           prefix={config.canManage ? <Tooltip title="添加资料到共享研究库"><Button aria-label="添加研究资料" type="text" icon={<PaperClipOutlined />} onClick={() => setImportOpen(true)} /></Tooltip> : <FileSearchOutlined className="sender-prefix" />}
-          suffix={<Button type="primary" shape="circle" icon={<ArrowUpOutlined />} aria-label="开始分析" loading={workspace.busy} disabled={workspace.locked || workspace.running || workspace.modelUnavailable || workspace.question.trim().length < 2} onClick={() => void workspace.send()} />}
-          footer={<div className="sender-footer"><span><CheckCircleFilled /> 自动保存到当前会话</span><span>{workspace.question.length ? `${workspace.question.length} / 3000` : 'Enter 发送 · Shift + Enter 换行'}</span></div>} />
+          suffix={(_, { components: { SendButton } }) =>
+            <SendButton aria-label="开始分析" title="发送问题（Enter）" loading={workspace.busy} disabled={!canSend} />}
+          footer={<div className="sender-footer"><span><CheckCircleFilled /> 自动保存到当前会话</span>
+            <span>{workspace.running ? '正在分析，完成后可继续提问' : <>{workspace.question.length > 0 && `${workspace.question.length} / 3000 · `}Enter 发送 · Shift + Enter 换行</>}</span>
+          </div>} />
         <p className="composer-note">结论仅适用于当前研究样本；点击蓝色出处查看已保存原文。</p>
       </div>
     </main>

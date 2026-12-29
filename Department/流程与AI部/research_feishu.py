@@ -15,6 +15,7 @@ import requests
 from .research_knowledge import DEFAULT_CATALOG, finished, redact, result_table, safe_url
 from .research_statistics import distribution, statistic_text
 from .research_access import ResearchAccess, catalog_group
+from .research_departments import IDS, ROOTS, TEAM, canonical, resolve as resolve_departments
 from .research_media import MAX_IMAGE_BYTES, Presentation
 
 API = "https://open.feishu.cn/open-apis"
@@ -34,6 +35,29 @@ def feishu_location(url):
     if not match:
         raise SourceError("该链接是填写表单或不支持的分享链接，请改用问卷结果表、文档或知识库链接")
     return match.group(1), match.group(2)
+
+
+OWNER_FIELDS = ("提报部门", "需求部门", "归属部门", "所属部门", "发起部门", "部门", "需求方")
+
+
+def catalog_owner(fields):
+    """Only explicit department fields and unambiguous requester labels can grant visibility."""
+    labels = {"用户部": TEAM, "用户部自主发起": TEAM, "TK": "TK运营部"}
+    for column in OWNER_FIELDS:
+        value = fields.get(column)
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
+        raw = (value.get("open_department_id") if isinstance(value, dict) else "") or field_text(value).strip()
+        if not raw:
+            continue
+        if isinstance(value, dict) and value.get("open_department_id"):
+            name = next(iter(resolve_departments([value]).workbench), "")
+        else:
+            name = ROOTS.get(raw) or labels.get(raw) or canonical(raw)
+        # No names or contact details need to be stored in the permission metadata.
+        return {"department": name if name in IDS else "",
+                "catalog_key": hashlib.sha256((column + "\0" + raw).encode()).hexdigest()}
+    return {"department": "", "catalog_key": "empty"}
 
 
 def field_text(value):
@@ -179,8 +203,9 @@ class FeishuResearchReader:
         entries = []
         for table in self.pages(base + "/tables", limit=100):
             table_fields = self.pages(base + f"/tables/{table['table_id']}/fields", limit=300)
-            if not any(field.get("field_name") == "项目组" for field in table_fields):
-                raise SourceError("研究目录缺少“项目组”列，未更新资料权限，请恢复该列后重试")
+            if not any(field.get("field_name") in (*OWNER_FIELDS, "项目组")
+                       for field in table_fields):
+                raise SourceError("研究目录缺少部门或需求方列，无法核对资料归属")
             for record in self.pages(base + f"/tables/{table['table_id']}/records", limit=1000):
                 fields = record.get("fields") or {}
                 title = field_text(fields.get("用研主题"))
@@ -197,6 +222,7 @@ class FeishuResearchReader:
                     "subtopic": field_text(fields.get("子主题")).strip(),
                     "stage": field_text(fields.get("状态")),
                     "project_group": catalog_group(field_text(fields.get("项目组"))),
+                    **catalog_owner(fields),
                 })
         if not entries:
             raise SourceError("没有找到“用研主题”目录记录，请检查目录结构")

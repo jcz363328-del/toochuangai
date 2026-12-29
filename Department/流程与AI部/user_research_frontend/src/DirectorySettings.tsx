@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, App, Button, Checkbox, Input, Modal, Select } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, CloseOutlined, LockOutlined, SearchOutlined } from '@ant-design/icons';
-import { api, config, errorText } from './api';
+import { config, errorText } from './api';
+import { TagEditor } from './TagManager';
+import { indexTags, searchTags, shortNames } from './tagSearch';
 
 export type DirectoryField = {
   code: string;
@@ -10,10 +12,11 @@ export type DirectoryField = {
   is_private: boolean;
   is_builtin: boolean;
   options: string[];
+  aliases: string[];
+  description: string;
 };
 export type Column = { code: string; label: string };
 const defaults = ['M', 'N', 'O', 'G', 'H'];
-const shortNames: Record<string, string> = { M: '年龄', N: '种族', O: '肤色', G: '职业', H: '国家' };
 const storageKey = 'research:directory-columns:v1:' + config.access.user_id;
 
 function readColumns(): string[] {
@@ -33,7 +36,7 @@ export function useColumns(tags: DirectoryField[]) {
   // Keep the existing locked ethnicity placeholder on the default layout.
   if (!choices.some(t => t.code === 'N')) {
     choices.push({ code: 'N', label: '种族', original: '族裔', section_name: '基础信息',
-      is_private: true, is_builtin: true, options: [] });
+      is_private: true, is_builtin: true, options: [], aliases: [], description: '' });
   }
   const byCode = new Map(choices.map(t => [t.code, t]));
   const columns = preferred.flatMap(code => byCode.get(code) || []);
@@ -116,58 +119,6 @@ export function ColumnSettings({ layout, close }: { layout: ReturnType<typeof us
   );
 }
 
-const lines = (v: string) => [...new Set(v.split('\n').map(s => s.trim()).filter(Boolean))];
-
-export function CreateTag({ close, created, offerColumn = false }: {
-  close: () => void;
-  created: (code: string, show: boolean) => Promise<void>;
-  offerColumn?: boolean;
-}) {
-  const [label, setLabel] = useState('');
-  const [options, setOptions] = useState('');
-  const [aliases, setAliases] = useState('');
-  const [show, setShow] = useState(offerColumn);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const { message } = App.useApp();
-  async function submit() {
-    if (busy || !label.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      const { code } = await api<{ code: string }>('/workbench/tag', {
-        method: 'POST', body: JSON.stringify({ label: label.trim(), options: lines(options), aliases: lines(aliases) }),
-      });
-      close();
-      try {
-        await created(code, show);
-        void message.success('已新增标签「' + label.trim() + '」');
-      } catch {
-        void message.warning('标签已创建，请刷新工作台查看。');
-      }
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal open title="新增标签" onCancel={() => !busy && close()} onOk={() => void submit()}
-      confirmLoading={busy} okText="创建标签" cancelText="取消" okButtonProps={{ disabled: !label.trim() }}>
-      <div className="ud-tag-form">
-        <p className="ud-help">新标签会加入共享标签库。请勿在标签名或选项中填写个人联系方式。</p>
-        <label>标签名称<Input value={label} maxLength={128} placeholder="例如，试用意愿"
-          onChange={e => setLabel(e.target.value)} /></label>
-        <label>标签选项（选填）<Input.TextArea value={options} rows={3} onChange={e => setOptions(e.target.value)}
-          placeholder="每行一个选项，留空可自由填写" /></label>
-        <label>同义问法（选填）<Input.TextArea value={aliases} rows={2} onChange={e => setAliases(e.target.value)}
-          placeholder="每行一条，导入问卷时用于匹配" /></label>
-        {offerColumn && <Checkbox checked={show} onChange={e => setShow(e.target.checked)}>同时设为默认展示列</Checkbox>}
-        {error && <Alert type="error" showIcon title={error} />}
-      </div>
-    </Modal>
-  );
-}
-
 export function AssignTag({ tags, fields, close, refresh, save }: {
   tags: DirectoryField[];
   fields: Record<string, string>;
@@ -180,9 +131,10 @@ export function AssignTag({ tags, fields, close, refresh, save }: {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const choices = tags.filter(t => !t.is_builtin && !t.is_private);
-  const field = choices.find(t => t.code === code);
-  const choose = (key: string) => { setCode(key); setValue(fields[key] || ''); setError(''); };
+  const [search, setSearch] = useState('');
+  const choices = useMemo(() => indexTags(tags.filter(t => !t.is_builtin && !t.is_private)), [tags]);
+  const field = choices.find(t => t.tag.code === code)?.tag;
+  const choose = (key: string) => { setSearch(''); setCode(key); setValue(fields[key] || ''); setError(''); };
   async function submit() {
     if (!field || busy || !value.trim()) return;
     setBusy(true);
@@ -201,8 +153,9 @@ export function AssignTag({ tags, fields, close, refresh, save }: {
       <div className="ud-tag-form">
         <div className="ud-tag-choice">
           <Select value={code} placeholder="选择自定义标签" aria-label="选择自定义标签"
-            showSearch={{ optionFilterProp: 'label' }} onChange={choose}
-            options={choices.map(t => ({ label: t.label, value: t.code }))}
+            showSearch={{ filterOption: false, searchValue: search, onSearch: setSearch }}
+            onChange={choose}
+            options={searchTags(choices, search).map(({ tag }) => ({ label: tag.label, value: tag.code }))}
             notFoundContent="暂无匹配标签，可在右侧新增" />
           <Button onClick={() => setCreating(true)}>新增标签</Button>
         </div>
@@ -216,8 +169,9 @@ export function AssignTag({ tags, fields, close, refresh, save }: {
         {field && fields[field.code] && <p className="ud-help">保存后会更新原标签值，历史记录将保留。</p>}
         {error && <Alert type="error" showIcon title={error} />}
       </div>
-      {creating && <CreateTag close={() => setCreating(false)}
-        created={async key => { await refresh(); choose(key); }} />}
+      {creating && <TagEditor tags={tags} close={() => setCreating(false)}
+        reuse={key => { setCreating(false); choose(key); }}
+        saved={async key => { await refresh(); choose(key); }} />}
     </Modal>
   );
 }

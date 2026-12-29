@@ -9,6 +9,7 @@ from time import monotonic
 
 from .research_knowledge import KnowledgeStore, tokens
 from .research_statistics import verified_numeric_claim
+from .research_relevance import focus_for
 
 
 # Leave 1.3 seconds for middleware, persistence, access revalidation, transport and paint.
@@ -93,6 +94,7 @@ def _snippets(question, evidence, *, per_source=1, distinct_passages=True):
     """Rank verbatim statements, preserving the original evidence IDs and context."""
     query = KnowledgeStore.query_terms(question)
     pain = bool(_PAIN.search(question))
+    focus = focus_for(question)
     ranked = []
     for index, doc in enumerate(evidence):
         title = doc["title"] + " " + doc.get("topic", "")
@@ -100,6 +102,8 @@ def _snippets(question, evidence, *, per_source=1, distinct_passages=True):
         for line in re.split(r"[\n。；;！!]+|(?<=[?？])", doc["content"]):
             text = re.sub(r"^(?:中文|回答|受访者|用户反馈|用户原话|答|A\d*)\s*[:：]\s*", "", line.strip())
             if not 7 <= len(text) <= 230 or _NOISE.search(text) or not verified_numeric_claim(text, []):
+                continue
+            if focus and not focus.accepts(title, text):
                 continue
             if re.search(r"(?:吗|呢|是否|请问|你觉得|你认为|您觉得|请描述|如何评价|您会|你的|您的)|^(how|what|why|which|do you)\b", text, re.I):
                 continue

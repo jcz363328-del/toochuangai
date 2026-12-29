@@ -6,6 +6,7 @@ import json
 from time import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from .research_departments import IDS, ROOTS, RESTRICTED, canonical, visibility, can_read
 from .research_knowledge import now
 
 GROUPS = {"COMMON", "TK", "LKK"}
@@ -97,6 +98,12 @@ class ResearchAccess:
         with self.knowledge.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT * FROM research_access_rules WHERE id=?", (expected_id,)).fetchone()
+            if subject_type == "department" and not rule_id:
+                target = ROOTS.get(subject_key, canonical(subject_key))
+                for row in db.execute("SELECT subject_key FROM research_access_rules WHERE subject_type='department'"):
+                    existing = row["subject_key"]
+                    if ROOTS.get(existing, canonical(existing)) == target:
+                        raise ValueError("该部门已配置权限，请编辑已有规则")
             db.execute("""INSERT INTO research_access_rules VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                        name=excluded.name,access_group=excluded.access_group,updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
                        (expected_id, subject_type, subject_key, name, group, now(), actor))
@@ -113,21 +120,59 @@ class ResearchAccess:
             db.execute("DELETE FROM research_access_rules WHERE id=?", (rule_id,))
             self._audit(db, actor, "delete_rule", rule_id, dict(old), None)
 
-    def principal(self, identity, department_matches=None):
+    def legacy_principal(self, identity, department_matches=None):
+        """For inspecting historical group assignments only, never used to serve a request."""
         rules = self.rules()
         user_id = str(identity.get("user_id") or "")
         personal = [rule for rule in rules if rule["subject_type"] == "user" and rule["subject_key"] == user_id]
         matches = personal
         if not matches:
-            aliases = {"AI部": "流程与AI部"}
-            departments = {aliases.get(name, name) for name in identity.get("department_names", [])}
+            departments = identity.get("department_keys")
+            if departments is None:
+                departments = {canonical(name) for name in identity.get("department_names", [])}
             matches = [rule for rule in rules if rule["subject_type"] == "department" and
-                       (rule["subject_key"] in departments or (department_matches and department_matches(rule["subject_key"])))]
+                       (canonical(rule["subject_key"]) in departments or
+                        (department_matches and department_matches(rule["subject_key"])))]
         group = max((rule["access_group"] for rule in matches), key=RANK.get, default="COMMON")
         return {"user_id": user_id, "name": identity.get("name") or user_id, "group": group,
                 "label": LABELS[group], "reason": "个人指定" if personal else "部门规则" if matches else "未单独指定，使用普通组",
                 "matched_rules": [{"name": rule["name"], "group": rule["access_group"]} for rule in matches],
                 "department_names": identity.get("department_names", []), "revision": self.revision()}
+
+    def principal(self, identity, *, local=False):
+        departments = sorted({canonical(name) for name in identity.get("workbench_departments",
+                             identity.get("department_names", [])) if canonical(name) in IDS})
+        level = visibility(departments, local)
+        labels = {"FULL": "全部调研", "SHARED": "部门可见调研", "NONE": "尚未匹配部门"}
+        return {"user_id": identity["user_id"], "name": identity.get("name") or identity["user_id"],
+                "group": level, "label": labels[level], "reason": "本地管理员" if local else "飞书部门",
+                "department_names": departments, "revision": self.revision()}
+
+    @staticmethod
+    def write_owner(db, key, department, basis, actor, catalog_key=None):
+        if not isinstance(department, str) or (department and department not in IDS):
+            raise ValueError("请选择有效的用研提报部门")
+        old = db.execute("SELECT * FROM research_source_owners WHERE source_id=?", (key,)).fetchone()
+        if catalog_key is None:
+            catalog_key = old["catalog_key"] if old else ""
+        values = (IDS.get(department, ""), basis, catalog_key)
+        if old and (old["department_id"], old["basis"], old["catalog_key"]) == values:
+            return
+        db.execute("""INSERT INTO research_source_owners VALUES (?,?,?,?,?,?)
+                   ON CONFLICT(source_id) DO UPDATE SET department_id=excluded.department_id,
+                   basis=excluded.basis,catalog_key=excluded.catalog_key,
+                   updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
+                   (key, *values, now(), actor))
+        ResearchAccess._audit(db, actor, "assign_department", key,
+                              {"department": ROOTS.get(old["department_id"], "")} if old else None,
+                              {"department": department, "basis": basis})
+
+    def assign(self, key, department, actor):
+        with self.knowledge.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM sources WHERE id=?", (key,)).fetchone():
+                raise KeyError(key)
+            self.write_owner(db, key, department, "管理员确认" if department else "待确认", actor)
 
     def sync_groups(self, entries, actor="feishu-sync"):
         with self.knowledge.connect() as db:
@@ -142,6 +187,17 @@ class ResearchAccess:
                            updated_at=excluded.updated_at,updated_by=excluded.updated_by""", (key, group, now(), actor))
                 if not old or old["catalog_group"] != group:
                     self._audit(db, actor, "sync_source_group", key, dict(old) if old else None, {"catalog_group": group})
+                if "department" in entry:
+                    owner = db.execute("SELECT * FROM research_source_owners WHERE source_id=?", (key,)).fetchone()
+                    token = entry.get("catalog_key", entry["department"])
+                    if owner and owner["catalog_key"] == token and (
+                        owner["basis"] != "飞书目录" or ROOTS.get(owner["department_id"]) == entry["department"]
+                    ):
+                        continue  # Preserve the verified historical assignment on ordinary refreshes.
+                    department = entry["department"]
+                    if owner and ROOTS.get(owner["department_id"]) in RESTRICTED and department not in RESTRICTED:
+                        department = ""  # Automatic reassignment cannot publish old restricted snapshots.
+                    self.write_owner(db, key, department, "飞书目录" if department else "待确认", actor, token)
 
     def override_source(self, source_id, group, actor):
         if group is not None and (not isinstance(group, str) or group not in GROUPS):
@@ -162,6 +218,7 @@ class ResearchAccess:
             sources = {row["id"]: dict(row) for row in db.execute("""
                 SELECT id,url,origin,json_extract(metadata,'$.related_source_id') related FROM sources""")}
             stored = {row["source_id"]: dict(row) for row in db.execute("SELECT * FROM research_source_groups")}
+            owners = {row["source_id"]: dict(row) for row in db.execute("SELECT * FROM research_source_owners")}
         by_url = {}
         for source in sources.values():
             if source["origin"].startswith("catalog:"):
@@ -172,7 +229,7 @@ class ResearchAccess:
             if key in resolved:
                 return resolved[key]
             if key in trail:
-                return {"group": "UNCLASSIFIED", "inherited_from": []}
+                return {"group": "UNCLASSIFIED", "inherited_from": [], "departments": [""]}
             source, saved = sources.get(key, {}), stored.get(key, {})
             own = saved.get("override_group") or saved.get("catalog_group", "UNCLASSIFIED")
             parents = []
@@ -180,14 +237,25 @@ class ResearchAccess:
                 related = source.get("related")
                 parents = ([related] if related else []) + by_url.get(canonical_url(source.get("url")), [])
                 parents = sorted({parent for parent in parents if parent != key})
-            inherited = [resolve(parent, trail | {key})["group"] for parent in parents]
+            parent_rows = [resolve(parent, trail | {key}) for parent in parents]
+            inherited = [p["group"] for p in parent_rows]
+            owner = owners.get(key, {})
+            direct = ROOTS.get(owner.get("department_id"), "")
+            departments = {name for p in parent_rows for name in p["departments"]}
+            if owner or not parents:
+                departments.add(direct)
             groups = inherited + ([own] if own != "UNCLASSIFIED" or not inherited else [])
             if source.get("origin", "").startswith("catalog:"):
+                for peer in by_url.get(canonical_url(source.get("url")), []):
+                    departments.add(ROOTS.get(owners.get(peer, {}).get("department_id"), ""))
                 # Duplicate directory entries for the same resource cannot bypass its stricter classification.
                 groups += [stored.get(peer, {}).get("override_group") or stored.get(peer, {}).get("catalog_group", "UNCLASSIFIED")
                            for peer in by_url.get(canonical_url(source.get("url")), []) if peer != key]
             group = max(groups, key=lambda item: RANK.get(item, 2), default="UNCLASSIFIED")
             resolved[key] = {"group": group, "catalog_group": saved.get("catalog_group", "UNCLASSIFIED"),
+                             "department": direct, "departments": sorted(departments),
+                             "basis": owner.get("basis") or ("跟随原资料" if parents else "待确认"),
+                             "exists": bool(source),
                              "override_group": saved.get("override_group"), "inherited_from": parents}
             return resolved[key]
 
@@ -211,14 +279,16 @@ class ScopedResearchStore:
         self.groups = self.policy.source_groups()
 
     def can_read(self, source_id):
+        level = self.principal["group"]
         if isinstance(source_id, str) and source_id.startswith("wb:"):
-            from .research_insights import allowed
-            return allowed(source_id)
-        group = self.groups.get(source_id, {}).get("group", "UNCLASSIFIED")
-        return RANK[self.principal["group"]] >= RANK.get(group, 2)
+            return (level in ("FULL", "SHARED") and source_id.startswith("wb:shared:") or
+                    level == "FULL" and source_id.startswith("wb:full:"))
+        row = self.groups.get(source_id)
+        return bool(row and row["exists"] and row["departments"]
+                    and all(can_read(level, name) for name in row["departments"]))
 
     def sources(self):
-        visible = [dict(source, project_group=self.groups.get(source["id"], {}).get("group", "UNCLASSIFIED"))
+        visible = [dict(source, departments=self.groups[source["id"]]["departments"])
                    for source in self.knowledge.sources() if self.can_read(source["id"])]
         # Reuse the existing related-source / canonical URL mapping. Only inherit from
         # an unambiguous, visible catalog row, leaving the imported evidence untouched.
@@ -254,17 +324,24 @@ class ScopedResearchStore:
     def sanitize_answer(self, answer):
         if answer is None:
             return None
-        referenced = [item.get("source_id") for key in ("sources", "statistics") for item in answer.get(key, [])]
-        if any(not key or not self.can_read(key) for key in referenced):
+        referenced = []
+        for part in (answer, answer.get("expanded") or {}):
+            referenced.extend(item.get("source_id") for key in ("sources", "statistics") for item in part.get(key, []))
+            referenced.extend(part.get("access_sources", []))
+        if (any(not key or not self.can_read(key) for key in referenced)
+                or (self.principal["group"] == "NONE" and answer.get("mode") != "access_changed")):
             return {"mode": "access_changed", "sources": [], "statistics": [], "findings": [], "actions": [],
                     "gaps": ["此回答引用的资料权限已变化，当前账号无法查看；请按当前可见资料重新分析。"]}
-        visible = {k: v for k, v in answer.items() if k != "analysis_key"}
+        visible = {k: v for k, v in answer.items() if k not in ("analysis_key", "access_sources", "advice")}
+        if visible.get("expanded"):
+            visible["expanded"] = self.sanitize_answer(visible["expanded"])
         if "expanding" in visible:
             visible["expanding"] = visible["expanding"] > time()
         return visible
 
     def sanitize_detail(self, detail):
+        from .research_relevance import check_legacy_answer
         for turn in detail["turns"]:
-            turn["answer"] = self.sanitize_answer(turn["answer"])
+            turn["answer"] = check_legacy_answer(turn, self.sanitize_answer(turn["answer"]))
             # Preserve the explicit scope so a retry cannot silently expand it to all visible sources.
         return detail

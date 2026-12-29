@@ -1,121 +1,118 @@
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag } from 'antd';
-import { ReloadOutlined, SafetyCertificateOutlined, UserAddOutlined } from '@ant-design/icons';
-import { api, errorText, timeLabel, type AccessProfile } from './api';
+import { Alert, App, Button, Drawer, Input, Select, Space, Table, Tabs, Tag } from 'antd';
+import { ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { api, errorText, ownerLabel, ownerOptions, timeLabel, type AccessProfile, type ResearchDepartment } from './api';
 
-type Group = 'COMMON' | 'TK' | 'LKK';
-interface Rule { id: string; subject_type: 'user' | 'department'; subject_key: string; name: string; access_group: Group }
-interface Person { user_id: string; name: string }
-interface Source { id: string; title: string; group: string; catalog_group: string; override_group: Group | null; inherited_from: string[] }
-interface AuditValue { name?: string; access_group?: string; catalog_group?: string; override_group?: string | null }
-interface Audit { sequence: number; actor: string; action: string; target: string; created_at: string; before_value: AuditValue | null; after_value: AuditValue | null }
-interface Overview { rules: Rule[]; sources: Source[]; audit: Audit[]; access: AccessProfile }
-const labels: Record<string, string> = { COMMON: '普通组（空白）', TK: 'TK', LKK: 'LKK', UNCLASSIFIED: '待分组 · 仅 LKK' };
-const choices = (['LKK', 'TK', 'COMMON'] as const).map(value => ({ value, label: labels[value] }));
-const groupTag = (value: string) => <Tag color={value === 'LKK' ? 'purple' : value === 'TK' ? 'blue' : value === 'UNCLASSIFIED' ? 'orange' : 'default'}>{labels[value] || value}</Tag>;
-function describeChange(audit: Audit) {
-  const before = audit.before_value, after = audit.after_value;
-  if (audit.action === 'delete_rule') return `${labels[before?.access_group || ''] || '指定规则'} → 恢复部门或默认规则`;
-  if (audit.action === 'override_source_group') return `${labels[before?.override_group || ''] || '跟随飞书 / 关联资料'} → ${labels[after?.override_group || ''] || '跟随飞书 / 关联资料'}`;
-  const previous = before?.access_group || before?.catalog_group || '';
-  const next = after?.access_group || after?.catalog_group || '';
-  return `${labels[previous] || '未设置'} → ${labels[next] || '待分组'}`;
+interface Source {
+  id: string; title: string; kind: string; status: string; departments: string[];
+  department: string; basis: string; inherited_from: string[]; shared: boolean;
 }
+interface Audit { sequence: number; actor: string; action: string; target: string; before_value?: { department?: string }; after_value?: { department?: string; basis?: string }; created_at: string }
+interface Overview { sources: Source[]; audit: Audit[] }
+interface Person { user_id: string; name: string }
+interface Preview { access: AccessProfile; sources: Source[] }
+const study = (row: Source) => row.status === 'ready' && ['调研', '深访'].includes(row.kind);
+const pending = (row: Source) => row.departments.includes('');
+const scopeTag = (all: boolean) => <Tag color={all ? 'blue' : 'default'}>{all ? '全部调研' : '排除彩妆、新业务及待确认'}</Tag>;
 
 export default function AccessConsole({ open, onClose, onChanged }: { open: boolean; onClose: () => void; onChanged: () => Promise<unknown> }) {
   const { message } = App.useApp();
-  const [data, setData] = useState<Overview | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [data, setData] = useState<Overview>({ sources: [], audit: [] });
+  const [departments, setDepartments] = useState<ResearchDepartment[]>([]);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState<Rule | 'new' | null>(null);
-  const [form] = Form.useForm();
-  const subjectType = Form.useWatch('subject_type', form) || 'user';
   const [query, setQuery] = useState('');
-  const [people, setPeople] = useState<Person[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [sourceQuery, setSourceQuery] = useState('');
+  const [filter, setFilter] = useState('studies');
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [previewPeople, setPreviewPeople] = useState<Person[]>([]);
-  const [preview, setPreview] = useState<{ access: AccessProfile; sources: { id: string; title: string; project_group: string }[] } | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [preview, setPreview] = useState<Preview | null>(null);
 
-  async function load() {
-    setLoading(true); setError('');
-    try { setData(await api<Overview>('/access')); setDrafts({}); }
-    catch (caught) { setError(errorText(caught)); }
-    finally { setLoading(false); }
+  async function run(action: () => Promise<void>) {
+    setBusy(true); setError('');
+    try { await action(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
-  useEffect(() => { if (open) void load(); }, [open]);
-  async function change(action: () => Promise<unknown>) {
-    setSaving(true); setError('');
-    try { await action(); await onChanged(); await load(); void message.success('权限设置已保存'); return true; }
-    catch (caught) { setError(errorText(caught)); return false; }
-    finally { setSaving(false); }
+  async function reload() {
+    setPreview(null); setPeople([]); setDrafts({});
+    setData(await api<Overview>('/access'));
+    const result = await api<{ departments: ResearchDepartment[] }>('/access/departments');
+    setDepartments(result.departments);
   }
-  function edit(rule: Rule | 'new') {
-    setEditing(rule); setQuery(''); setPeople(rule === 'new' ? [] : [{ user_id: rule.subject_key, name: rule.name }]);
-    form.resetFields(); form.setFieldsValue(rule === 'new' ? { subject_type: 'user', access_group: 'COMMON' } : rule);
+  useEffect(() => { if (open) void run(reload); }, [open]);
+  function update(source?: Source) {
+    void run(async () => {
+      await api(source ? '/access/sources/' + encodeURIComponent(source.id) : '/access/sync', {
+        method: source ? 'PATCH' : 'POST', body: JSON.stringify(source ? { department: drafts[source.id] } : {}),
+      });
+      await Promise.all([reload(), onChanged()]);
+      void message.success(source ? '已更新资料归属' : '已核对飞书目录归属');
+    });
   }
-  async function findPeople(value: string, forPreview = false) {
-    setSearching(true);
-    try {
-      const found = await api<{ people: Person[] }>(`/access/people?q=${encodeURIComponent(value.trim())}`);
-      if (forPreview) setPreviewPeople(found.people); else setPeople(found.people);
-      if (!found.people.length) void message.info('未找到对应账号，请输入完整姓名或飞书账号 ID。');
-    } catch (caught) { setError(errorText(caught)); }
-    finally { setSearching(false); }
-  }
-  async function showPreview(userId: string) {
-    setSearching(true);
-    try { setPreview(await api(`/access/preview?user_id=${encodeURIComponent(userId)}`)); }
-    catch (caught) { setError(errorText(caught)); }
-    finally { setSearching(false); }
-  }
-  const ruleColumns = [
-    { title: '人员 / 部门', dataIndex: 'name', render: (value: string, rule: Rule) => <div>{value}<small className="access-secondary">{rule.subject_type === 'user' ? '个人指定 · 账号绑定' : '部门及其子部门'}</small></div> },
-    { title: '所属组', dataIndex: 'access_group', render: groupTag },
-    { title: '操作', render: (_: unknown, rule: Rule) => <Space><Button size="small" disabled={saving} onClick={() => edit(rule)}>编辑</Button><Popconfirm title="删除这条规则？" description="删除后将按其他部门规则或普通组计算权限。" onConfirm={() => change(() => api(`/access/rules/${rule.id}`, { method: 'DELETE' }))}><Button size="small" danger disabled={saving}>删除</Button></Popconfirm></Space> },
-  ];
+
+  const studies = data.sources.filter(study);
+  const filtered = data.sources.filter(row => (filter === 'all' || (study(row) && (filter === 'studies' || pending(row))))
+    && [row.title, row.id, ownerLabel(row.departments)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const options = ownerOptions(departments);
+  const shared = studies.filter(row => row.shared).length;
+  const title = (id: string) => data.sources.find(row => row.id === id)?.title || '已移除资料';
+
   return <Drawer title={<Space><SafetyCertificateOutlined />用研权限控制台</Space>} open={open} onClose={onClose} size={1020} className="access-console">
-    <Alert type="info" showIcon title="LKK：全部资料；TK：除 LKK 外的资料；普通组：仅项目组为空的资料。" description="个人指定优先于部门规则；多个部门同时命中时按 LKK、TK、普通组的顺序确定。权限控制台仅供 LKK 组资料管理员使用。" />
-    <div className="access-toolbar"><Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新控制台</Button><Button loading={saving} onClick={() => void change(() => api('/access/sync', { method: 'POST', body: '{}' }))}>同步飞书分组</Button><span>分组变更会应用于原文、检索、导出和历史回答。</span></div>
-    {error && <Alert type="error" showIcon title={error} className="form-error" />}
+    <Alert type="info" showIcon title="看板、原文和智能问答按提报部门统一授权"
+      description="限制查看的部门无法读取彩妆品类事业部、新业务拓展部和待确认资料。子部门继承其上级范围。多部门账号取可见范围的并集，关联资料沿用更严格的限制。" />
+    <Space wrap className="access-toolbar">
+      <Button icon={<ReloadOutlined />} loading={busy} onClick={() => void run(reload)}>刷新</Button>
+      <Button disabled={busy} onClick={() => update()}>核对飞书目录归属</Button>
+      <span>资料库调研 {studies.length} 项 · 待确认 {studies.filter(pending).length} 项</span>
+    </Space>
+    {error && <Alert type="error" title={error} showIcon />}
     <Tabs items={[
-      { key: 'members', label: '人员与部门', children: <><Button type="primary" icon={<UserAddOutlined />} disabled={saving} onClick={() => edit('new')}>添加授权规则</Button><Table className="access-table" size="small" rowKey="id" loading={loading} dataSource={data?.rules || []} columns={ruleColumns} pagination={{ pageSize: 12 }} scroll={{ x: 560 }} /></> },
-      { key: 'sources', label: '资料分组', children: <>
-        <p className="access-help">默认跟随飞书目录“项目组”列。可设置本地覆盖，恢复“跟随飞书 / 关联资料”后重新按目录计算。相同来源的副本及关联资料会继承较严格的分组。</p>
-        <Input.Search placeholder="搜索资料名称" aria-label="搜索权限资料" value={sourceQuery} onChange={event => setSourceQuery(event.target.value)} allowClear />
-        <Table className="access-table" size="small" rowKey="id" loading={loading} dataSource={(data?.sources || []).filter(source => source.title.toLowerCase().includes(sourceQuery.toLowerCase()))} pagination={{ pageSize: 10 }} scroll={{ x: 750 }} columns={[
-          { title: '研究资料', dataIndex: 'title', width: 280, render: (title: string, source: Source) => <div>{title}<small className="access-secondary">飞书：{labels[source.catalog_group] || '待分组'}{source.inherited_from.length ? ' · 继承关联资料' : ''}</small></div> },
-          { title: '当前生效', dataIndex: 'group', render: groupTag },
-          { title: '本地设置', render: (_: unknown, source: Source) => <Space><Select aria-label={`资料分组：${source.title}`} value={drafts[source.id] ?? source.override_group ?? 'FOLLOW'} style={{ width: 180 }} disabled={saving} options={[{ value: 'FOLLOW', label: '跟随飞书 / 关联资料' }, ...choices]} onChange={value => setDrafts({ ...drafts, [source.id]: value })} /><Button size="small" disabled={saving || drafts[source.id] === undefined} onClick={() => void change(() => api(`/access/sources/${source.id}`, { method: 'PATCH', body: JSON.stringify({ group: drafts[source.id] === 'FOLLOW' ? null : drafts[source.id] }) }))}>应用</Button></Space> },
+      { key: 'ownership', label: '资料归属', children: <>
+        <Space wrap className="access-toolbar">
+          <Input.Search aria-label="搜索研究资料" placeholder="搜索名称或提报部门" value={query} allowClear onChange={e => setQuery(e.target.value)} />
+          <Select aria-label="筛选资料" value={filter} onChange={setFilter} options={[
+            { value: 'studies', label: '看板调研' }, { value: 'pending', label: '待确认调研' }, { value: 'all', label: '全部资料及目录记录' },
+          ]} />
+        </Space>
+        <Table<Source> size="small" rowKey="id" loading={busy} dataSource={filtered} pagination={{ pageSize: 10 }} scroll={{ x: 780 }} columns={[
+          { title: '研究资料', dataIndex: 'title', render: (name, row) => <>{name}<small className="access-secondary">{row.kind} · {row.status === 'ready' ? '已保存' : '未获取正文'}</small></> },
+          { title: '当前归属', width: 184, render: (_, row) => <><Tag color={pending(row) ? 'orange' : 'blue'}>{ownerLabel(row.departments)}</Tag><small className="access-secondary">{row.basis}</small></> },
+          { title: '提报部门', width: 348, render: (_, row) => row.basis === '跟随原资料'
+            ? row.inherited_from.map(key => <Button key={key} type="link" onClick={() => {setFilter('all'); setQuery(key);}}>核对原资料 · {title(key).slice(0, 14)}</Button>)
+            : <Space><Select style={{ width: 245 }} aria-label={'提报部门 ' + row.title} disabled={busy || !departments.length}
+              showSearch={{ optionFilterProp: 'keywords' }} options={options} value={drafts[row.id] ?? row.department}
+              onChange={value => setDrafts(old => ({ ...old, [row.id]: value }))} />
+              <Button disabled={busy || drafts[row.id] === undefined || drafts[row.id] === row.department} onClick={() => update(row)}>保存</Button></Space> },
         ]} />
       </> },
+      { key: 'departments', label: '部门范围', children: <Table<ResearchDepartment> size="small" rowKey="id" loading={busy} dataSource={departments} pagination={false} columns={[
+        { title: '飞书部门', dataIndex: 'path' },
+        { title: '查看范围', render: (_, row) => row.level === 'NONE' ? <Tag>无查看权限</Tag> : scopeTag(row.level === 'FULL') },
+        { title: '提报需求', render: (_, row) => row.can_submit ? <Tag color="blue">可提报</Tag> : '不可提报' },
+        { title: '可见的资料库调研', render: (_, row) => (row.level === 'FULL' ? studies.length : row.level === 'SHARED' ? shared : 0) + ' 项' },
+      ]} /> },
       { key: 'preview', label: '验证人员权限', children: <>
-        <p className="access-help">查询指定账号的实际分组及可见资料，不切换当前登录身份。</p>
-        <Input.Search aria-label="查找权限验证人员" placeholder="输入完整姓名或飞书账号 ID" enterButton="查找人员" loading={searching} onSearch={value => void findPeople(value, true)} />
-        <Space className="access-toolbar" wrap>{previewPeople.map(person => <Button key={person.user_id} loading={searching} onClick={() => void showPreview(person.user_id)}>{person.name}<small className="access-secondary">{person.user_id}</small></Button>)}</Space>
-        {preview && <><Alert type="success" title={<>{preview.access.name} · {groupTag(preview.access.group)} · 可见 {preview.sources.length} 份资料</>} description={`${preview.access.reason}；部门：${preview.access.department_names.join('、') || '未返回部门'}`} /><Table className="access-table" size="small" rowKey="id" dataSource={preview.sources} columns={[{ title: '可见资料', dataIndex: 'title' }, { title: '项目组', dataIndex: 'project_group', render: groupTag }]} pagination={{ pageSize: 10 }} /></>}
+        <Input.Search aria-label="验证人员权限" placeholder="输入完整姓名或飞书账号 ID" enterButton="查找" loading={busy}
+          onSearch={value => void run(async () => {
+            setPreview(null); setPeople([]);
+            const result = await api<{ people: Person[] }>('/access/people?q=' + encodeURIComponent(value.trim()));
+            setPeople(result.people);
+            if (!result.people.length) void message.info('未找到匹配的飞书账号');
+          })} />
+        <Space wrap className="access-toolbar">{people.map(person => <Button key={person.user_id} disabled={busy} onClick={() => void run(async () => {
+          setPreview(null); setPreview(await api('/access/preview?user_id=' + encodeURIComponent(person.user_id)));
+        })}>{person.name} · {person.user_id}</Button>)}</Space>
+        {preview && <><Alert type="info" title={[preview.access.name, preview.access.label, preview.access.can_submit ? '可提报' : '不可提报', '可见调研 ' + preview.sources.filter(study).length + ' 项'].join(' · ')}
+          description={preview.access.department_names.join('、') || '未匹配已授权的飞书部门'} />
+          <Table<Source> size="small" rowKey="id" dataSource={preview.sources} columns={[
+            { title: '可见资料', dataIndex: 'title' }, { title: '提报部门', render: (_, row) => ownerLabel(row.departments) },
+          ]} /></>}
       </> },
-      { key: 'audit', label: '变更记录', children: <Table size="small" rowKey="sequence" dataSource={data?.audit || []} pagination={{ pageSize: 12 }} scroll={{ x: 700 }} columns={[
+      { key: 'audit', label: '归属变更记录', children: <Table<Audit> size="small" rowKey="sequence" dataSource={data.audit.filter(row => row.action === 'assign_department')} columns={[
         { title: '时间', dataIndex: 'created_at', render: timeLabel },
-        { title: '操作', dataIndex: 'action', render: (action: string) => ({ set_rule: '设置人员/部门规则', delete_rule: '删除规则', sync_source_group: '同步飞书分组', override_source_group: '调整资料分组' }[action] || action) },
-        { title: '对象 / 变更', render: (_: unknown, audit: Audit) => <div>{data?.sources.find(source => source.id === audit.target)?.title || audit.after_value?.name || audit.before_value?.name || audit.target}<small className="access-secondary">{describeChange(audit)}</small></div> },
-        { title: '操作人', dataIndex: 'actor', render: (actor: string) => ({ 'initial-policy': '初始化名单', 'initial-directory-policy': '初始化目录', 'feishu-sync': '飞书同步' }[actor] || (actor === data?.access.user_id ? data.access.name : data?.rules.find(rule => rule.subject_type === 'user' && rule.subject_key === actor)?.name) || actor) },
+        { title: '资料名称', render: (_, row) => title(row.target) },
+        { title: '归属变更', render: (_, row) => (row.before_value?.department || '待确认') + ' → ' + (row.after_value?.department || '待确认') },
+        { title: '依据', render: (_, row) => row.after_value?.basis },
+        { title: '操作人', render: (_, row) => ({ 'research-dept-migration': '历史归属核对', 'feishu-sync': '飞书同步' }[row.actor] || row.actor) },
       ]} /> },
     ]} />
-    <Modal title={editing === 'new' ? '添加权限规则' : '编辑权限规则'} open={!!editing} onCancel={() => !saving && setEditing(null)} okText="保存权限" cancelText="取消" confirmLoading={saving} onOk={() => form.submit()}>
-      <Form form={form} layout="vertical" onFinish={async values => {
-        const success = await change(() => api(editing === 'new' ? '/access/rules' : `/access/rules/${(editing as Rule).id}`, { method: editing === 'new' ? 'POST' : 'PATCH', body: JSON.stringify(values) }));
-        if (success) setEditing(null);
-      }}>
-        <Form.Item name="subject_type" label="授权对象"><Select disabled={editing !== 'new'} options={[{ value: 'user', label: '指定人员（优先于部门）' }, { value: 'department', label: '部门及其子部门' }]} onChange={() => form.setFieldValue('subject_key', undefined)} /></Form.Item>
-        {subjectType === 'user' && editing === 'new' && <Input.Search aria-label="查找授权人员" placeholder="完整姓名或飞书账号 ID" value={query} onChange={event => setQuery(event.target.value)} enterButton="查找" loading={searching} onSearch={value => void findPeople(value)} />}
-        <Form.Item name="subject_key" label={subjectType === 'user' ? '人员账号' : '部门名称'} rules={[{ required: true, message: '请指定授权对象' }]}>
-          {subjectType === 'user' ? <Select disabled={editing !== 'new'} options={people.map(person => ({ value: person.user_id, label: `${person.name} · ${person.user_id}` }))} placeholder="查找后选择账号" /> : <Input disabled={editing !== 'new'} maxLength={120} placeholder="请输入完整部门名称" />}
-        </Form.Item>
-        <Form.Item name="access_group" label="所属项目组" rules={[{ required: true }]}><Select options={choices} /></Form.Item>
-      </Form>
-    </Modal>
   </Drawer>;
 }

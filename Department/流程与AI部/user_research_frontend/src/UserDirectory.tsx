@@ -19,7 +19,9 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { api, errorText } from './api';
-import { ColumnSettings, CreateTag, useColumns, type Column, type DirectoryField } from './DirectorySettings';
+import { ColumnSettings, useColumns, type Column, type DirectoryField } from './DirectorySettings';
+import { TagManager } from './TagManager';
+import { UserConstellation, cloudDimensions } from './UserConstellation';
 import { dimensionLabels, numberLabel, stageTone, UserCharts, type DirectoryFilters, type UserDashboard } from './UserCharts';
 import './directory.css';
 
@@ -42,6 +44,12 @@ type Query = {
 };
 const initialQuery: Query = { q: '', code: 'BQ', value: '', filters: {}, coverage: '' };
 
+function directoryParams({filters, ...params}: Query) {
+  const missing = Object.keys(filters).filter((k) => filters[k] === null);
+  const selected = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+  return { ...params, filters: selected, missing };
+}
+
 // Tab memory only. Scope comes from the authenticated overview, never from browser storage.
 const pages = new Map<string, { until: number; result: Directory }>();
 export function clearDirectoryPages() {
@@ -50,7 +58,9 @@ export function clearDirectoryPages() {
 
 export function useDirectory(active: boolean, revision: number, scope?: string, tags: DirectoryField[] = []) {
   const layout = useColumns(tags);
-  const projection = layout.columns.map(c => c.code).join(',');
+  // The mini cards only need non-private, filterable fields, regardless of the table layout.
+  const cloudCodes = cloudDimensions.filter(code => tags.some(t => t.code === code && !t.is_private));
+  const projection = [...new Set([...layout.columns.map(c => c.code), ...cloudCodes])].join(',');
   const [query, setQuery] = useState(initialQuery);
   const [result, setResult] = useState<Directory>();
   const [loading, setLoading] = useState(true);
@@ -77,11 +87,8 @@ export function useDirectory(active: boolean, revision: number, scope?: string, 
       return;
     }
     const controller = new AbortController();
-    const { filters, ...params } = query;
     const columns = projection ? projection.split(',') : [];
-    const missing = Object.keys(filters).filter((k) => filters[k] === null);
-    const selected = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
-    const body = { ...params, filters: selected, missing, size: 30, columns };
+    const body = { ...directoryParams(query), size: 30, columns };
     const hasAccounts = columns.some(code => ['A', 'C', 'D', 'E', 'F'].includes(code));
     const key = scope && !hasAccounts && !query.q && !query.value ? scope + ':' + JSON.stringify(body) : '';
     const now = performance.now();
@@ -153,7 +160,32 @@ export function useDirectory(active: boolean, revision: number, scope?: string, 
       clearTimeout(timer);
     };
   }, [active, query, revision, retry, scope, projection]);
-  return { layout, query, result, loading, refreshing, appending, loadMore, error, filter, update, reload: () => setRetry((x) => x + 1) };
+  // Use the same ordering and visibility rules as the table. A cloud card's
+  // offset is local to its label, not the entire result set.
+  const resolveCard = async (offset: number, signal: AbortSignal, group?: { code: string; name: string; count: number }) => {
+    if (!result || loading) return;
+    if (!group && result.rows[offset]) return result.rows[offset].id;
+    const filters = group ? { ...query.filters, [group.code]: group.name } : query.filters;
+    const page = await api<Directory>('/workbench/people', {
+      method: 'POST',
+      signal,
+      body: JSON.stringify({ ...directoryParams({ ...query, filters }), columns: [], offset, size: 1 }),
+    });
+    if (signal.aborted) return;
+    if (scope && page.directory_scope !== scope) {
+      clearDirectoryPages();
+      setResult(undefined);
+      location.reload();
+      return;
+    }
+    if (page.total !== (group?.count ?? result.total) || !page.rows[0]?.id) {
+      clearDirectoryPages();
+      setRetry((x) => x + 1);
+      throw new Error('名单已更新，请重新选择用户卡片。');
+    }
+    return page.rows[0].id;
+  };
+  return { layout, query, result, loading, refreshing, appending, loadMore, error, filter, update, resolveCard, reload: () => setRetry((x) => x + 1) };
 }
 
 const metrics: { key: Scope; title: string; icon: ReactNode; hint: string }[] = [
@@ -297,7 +329,7 @@ export function UserDirectory({
 }) {
   const { layout, query, result, loading, refreshing, appending, loadMore, error, update, filter, reload } = directory;
   const [settings, setSettings] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [managingTags, setManagingTags] = useState(false);
   const { filters, coverage } = query;
   const [more, setMore] = useState(false);
   const [portrait, setPortrait] = useState('');
@@ -351,10 +383,10 @@ export function UserDirectory({
     <section className="ud">
       <div className="wb-title wb-row">
         <h2>用户看板</h2>
-        {(canImport || operator || canAddTags) && (
+        {(canImport || operator || canReadPrivate) && (
           <div className="wb-row">
-            {canAddTags && (
-              <Button aria-label="新增标签" icon={<TagOutlined />} onClick={() => setCreating(true)}>新增标签</Button>
+            {canReadPrivate && (
+              <Button aria-label="标签管理" icon={<TagOutlined />} onClick={() => setManagingTags(true)}>标签管理</Button>
             )}
             {canImport && (
               <Button type={operator ? 'default' : 'primary'} icon={<UploadOutlined />} onClick={upload}>
@@ -370,6 +402,19 @@ export function UserDirectory({
         )}
       </div>
       <div className="ud-dashboard" aria-busy={loading}>
+        {!error && (
+          <UserConstellation
+            directory={result}
+            loading={loading}
+            filters={filters}
+            filter={filter}
+            open={open}
+            resolveCard={directory.resolveCard}
+            fields={tags}
+            filtered={hasFilters}
+            showList={() => panel.current?.scrollIntoView({ block: 'start' })}
+          />
+        )}
         <div className="ud-metrics" aria-label="用户资料概览">
           {metrics.map(({ key, title, icon, hint }) => {
             const count = counts?.[key];
@@ -540,8 +585,8 @@ export function UserDirectory({
         )}
       </div>
       {settings && <ColumnSettings layout={layout} close={() => setSettings(false)} />}
-      {creating && canAddTags && <CreateTag close={() => setCreating(false)} offerColumn
-        created={async (code, show) => {
+      {managingTags && canReadPrivate && <TagManager tags={tags} canAdd={canAddTags} canEdit={operator}
+        close={() => setManagingTags(false)} saved={async (code, show) => {
           await refresh();
           if (show) layout.saveColumns([...layout.columns.map(t => t.code), code]);
         }} />}

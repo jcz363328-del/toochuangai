@@ -1,14 +1,14 @@
 """Assemble scoped, non-identifying evidence for the existing citation-checked LLM."""
 
 import hashlib
-from collections import Counter
 from datetime import datetime, timezone
 
 from flask import current_app
 
-from .research_people import DirectoryCache, dictionary, directory_scope, distributions, profiles
+from .research_people import DirectoryCache, dictionary, directory_scope, distributions
+from .research_decision import profile_index, profile_segments
+from .research_relevance import focus_for
 from .research_workbench import (
-    CONTACT,
     actor,
     ledger,
     pack,
@@ -20,7 +20,7 @@ from .research_workbench import (
 
 
 def tier(who):
-    return "full" if who.full else "shared" if who.departments else ""
+    return "full" if who.full else "shared" if who.can_view else ""
 
 
 def allowed(key):
@@ -30,34 +30,14 @@ def allowed(key):
     )
 
 
-def profile_summary(db, who, tags, choices):
-    """Reuse only public counts, never the underlying answers or contact details."""
-    cache = current_app.extensions.setdefault("research_public_summaries", DirectoryCache())
-    scope = (directory_scope(db, who, tags), tuple(choices))
-    version = db.one("""SELECT HASHBYTES('SHA2_256', (SELECT id,revision FROM dbo.research_users
-        WHERE merged_into IS NULL ORDER BY updated_at DESC,id FOR JSON PATH)) AS stamp""")["stamp"]
-    if scope[0]:
-        saved = cache.get(scope, version)
-        if saved is not None:
-            return saved
-    counts = {k: Counter() for k in choices}
-    total = 0
-    for _, fields in profiles(db, who, tags):
-        if not any(
-            not tags[k]["is_private"] and not CONTACT.search(v) and public(v) == v
-            for k, v in fields.items()
-        ):
-            continue
-        total += 1
-        for code in choices:
-            v = fields.get(code)
-            if v and len(v) <= 60 and not CONTACT.search(v) and public(v) == v:
-                counts[code][v] += 1
-    summary = [(code, total, sum(c.values()), {v: n for v, n in c.most_common(12) if n >= 5})
-               for code, c in counts.items()]
-    if scope[0]:
-        cache.put(scope, version, summary)
-    return summary
+def warm_profiles():
+    try:
+        who = actor()
+        if tier(who):
+            with transaction() as db:
+                profile_index(db, who, dictionary(db))
+    except Exception as exc:
+        current_app.logger.info("Research projection deferred (%s)", type(exc).__name__)
 
 
 def evidence(question, kind):
@@ -70,6 +50,27 @@ def evidence(question, kind):
     who = actor()
     if not tier(who) or kind == "搜集":
         return [], []
+    with transaction() as db:
+        return gather(db, who, question, kind)
+
+
+def archived_statistics(db, who, pid, tags):
+    """Cache only approved aggregates. Each review changes pending_count or match_status."""
+    cache = current_app.extensions.setdefault("research_project_stats", DirectoryCache())
+    scope = directory_scope(db, who, tags)
+    key = (scope, pid, hashlib.sha256(pack(tags).encode()).hexdigest())
+    version = db.one("""SELECT COUNT(*) n, SUM(pending_count) pending,
+        COUNT(CASE WHEN match_status='conflict' THEN 1 END) conflicts,
+        MAX(updated_at) last_update FROM dbo.research_responses WHERE project_id=%s""", pid)
+    saved = cache.get(key, version) if scope else None
+    if saved is None:
+        saved = distributions(db, pid, tags)
+        if scope:
+            cache.put(key, version, saved)
+    return version["n"], saved
+
+
+def gather(db, who, question, kind="", audience=""):
     docs, stats = [], []
     stamp = datetime.now(timezone.utc).isoformat()
 
@@ -87,15 +88,21 @@ def evidence(question, kind):
             "digest": hashlib.sha256(content.encode()).hexdigest(),
         }
 
-    def distribution(key, title, table, label, total, answered, values, url):
+    def distribution(key, title, table, label, total, answered, values, url, segment=None, confirmed=True):
         if not values or answered < 5:
             return
         caption = f"{label}，有值 {answered} 条，共 {total} 条。仅展示至少 5 条的选项，选项可能未列全。"
+        if segment:
+            caption += f"匹配档案：{segment['label']}，共 {segment['count']} 条，不能作为回答人数。"
+        if not confirmed:
+            caption += "导入数与核定有效量不一致，只可作为线索。"
         item = source(key, title, caption + pack(values), url, "调研", "汇总")
         stats.append(
             dict(
                 item,
                 table=table,
+                segment=segment,
+                confirmed=confirmed,
                 question=label,
                 total_records=total,
                 answered=answered,
@@ -109,63 +116,93 @@ def evidence(question, kind):
             )
         )
 
-    with transaction() as db:
-        tags = dictionary(db)
-        candidates = [
-            p
-            for p in ledger(db, who)
-            if p["status"] == "done" and (not kind or kind == ("调研" if p["kind"] == "问卷" else "深访"))
-        ]
-        for p in rank(candidates, question):
-            pid = p["id"]
-            url = "/ai/user-research?study=" + pid
-            docs.append(
-                source(
+    tags = dictionary(db)
+    candidates = [
+        p
+        for p in ledger(db, who)
+        if p["status"] == "done" and (not kind or kind == ("调研" if p["kind"] == "问卷" else "深访"))
+    ]
+    # Fixed memo headings and generic advice are not an answer to a later question.
+    indexed = [dict(p, conclusion=(p["conclusion"] or "").split("【适用人群】")[0]) for p in candidates]
+    projects = {p["id"]: p for p in candidates}
+    focus = focus_for(question)
+    if focus:
+        indexed = [p for p in indexed if focus.matches(p["title"] + " " + p["conclusion"] + " " + p["details"])]
+    for hit in rank(indexed, question):
+        p = projects[hit["id"]]
+        pid = p["id"]
+        url = "/ai/user-research?study=" + pid
+        docs.append(
+            source(
+                pid,
+                p["title"],
+                "目标人群：" + (p["audience"] or "未限定") + "。已归档结论：" + p["conclusion"][:1600],
+                url,
+                p["kind"],
+                "已完成",
+            )
+        )
+        docs[-1].update(archived=p["conclusion"][:1600], audience=p["audience"] or "", valid_count=p["valid_count"])
+        if p["kind"] in ("问卷", "深访"):
+            total, by_question = archived_statistics(db, who, pid, tags)
+            for label in sorted(by_question, key=lambda s: -len(terms(question) & terms(s)))[:2]:
+                row = by_question[label]
+                distribution(
                     pid,
                     p["title"],
-                    "目标人群：" + (p["audience"] or "未限定") + "。已归档结论：" + p["conclusion"][:1600],
+                    "已导入答卷（含匿名）",
+                    label,
+                    total,
+                    row["answered"],
+                    row["values"],
                     url,
-                    p["kind"],
-                    "已完成",
+                    confirmed=total == p["valid_count"],
                 )
-            )
-            if p["kind"] == "问卷":
-                total = db.one("SELECT COUNT(*) n FROM dbo.research_responses WHERE project_id=%s", pid)["n"]
-                by_question = distributions(db, pid, tags)
-                for label in sorted(by_question, key=lambda s: -len(terms(question) & terms(s)))[:2]:
-                    row = by_question[label]
-                    distribution(
-                        pid,
-                        p["title"],
-                        "已导入答卷（含匿名）",
-                        label,
-                        total,
-                        row["answered"],
-                        row["values"],
-                        url,
-                    )
-        if not kind:
-            labels = {"V": "风格 自然 浓密", "Y": "棕色 棕毛", "BQ": "品牌", "M": "年龄", "H": "地区 国家"}
-            scores = {
-                k: len(terms(question) & terms(t["label"] + " " + labels.get(k, "")))
-                for k, t in tags.items()
-                if not t["is_private"] and t["value_kind"] != "原文与标签"
-            }
-            choices = [k for k in sorted(scores, key=scores.get, reverse=True) if scores[k]][:2]
-            if choices:
-                # Even an operator's answer uses only the public projections.
-                for code, total, answered, values in profile_summary(db, who, tags, choices):
-                    distribution(
-                        "profiles",
-                        "用户画像 · " + tags[code]["label"],
-                        "可见档案（按人去重，按整项值统计）",
-                        tags[code]["label"],
-                        total,
-                        answered,
-                        values,
-                        "/ai/user-research?study=people",
-                    )
-    return docs, stats[:4]
+    if not kind:
+        for code, label, total, answered, values, segment in profile_segments(db, who, tags, question, audience):
+            distribution("profiles", "用户画像 · " + label, "可见档案（按人去重，按整项值统计）",
+                         label, total, answered, values, "/ai/user-research?study=people", segment)
+    if len(stats) > 6:
+        # Reserve space for profile comparisons even with three relevant projects.
+        profiles = [item for item in stats if item["segment"]]
+        stats = stats[:6 - len(profiles)] + profiles
+    return docs, stats
+
+
+def intake(db, who, data):
+    """Run even on direct submissions. Never pass an earlier client verdict through."""
+    import json
+    from .research_agent import scoped_store
+    from .research_knowledge import KINDS, analyze
+    from .research_workbench import Problem, text
+
+    details = public(text(data.get("details"), 4000, True))
+    title = public(text(data.get("title"), 160))
+    audience = public(text(data.get("audience"), 500))
+    question = " ".join(dict.fromkeys(filter(None, (title, details))))
+    scope = data.get("scope") or {}
+    if isinstance(scope, str):
+        try:
+            scope = json.loads(scope)
+        except ValueError:
+            raise Problem("资料范围无效") from None
+    if not isinstance(scope, dict):
+        raise Problem("资料范围无效")
+    kind, ids = scope.get("kind", ""), scope.get("source_ids", [])
+    if (not isinstance(kind, str) or kind and kind not in KINDS or not isinstance(ids, list)
+            or len(ids) > 100 or any(not isinstance(x, str) or len(x) > 64 for x in ids)):
+        raise Problem("资料范围无效")
+    scoped = scoped_store()
+    if ids and not set(ids) <= {row["id"] for row in scoped.sources()}:
+        raise Problem("所选资料权限已变化，请重新选择资料。", 403)
+    result = analyze(scoped, question, None, kind=kind, source_ids=ids, audience=audience, decision_only=True,
+                     supplement=lambda q, k: gather(db, who, q, k, audience) if k != "搜集" else ([], []))
+    by_id = {doc["evidence_id"]: doc for doc in result["sources"]}
+    decision = result["decision"]
+    for item in decision["basis"]:
+        doc = by_id[item["id"]]
+        item.update(title=doc["title"], url=doc["local_url"])
+    return decision
 
 
 def recommend(rows, question):
@@ -174,6 +211,9 @@ def recommend(rows, question):
 
     from .research_agent import scoped_store
 
+    focus = focus_for(question)
+    if focus:
+        rows = [p for p in rows if focus.matches(" ".join(p.get(k) or "" for k in ("title", "details", "conclusion")))]
     ranked = rank(rows, question, limit=30)
     known = {p["id"] for p in ranked}
     candidates = (ranked + [p for p in rows if p["id"] not in known])[:30]

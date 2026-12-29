@@ -5,7 +5,6 @@ from io import BytesIO
 from flask import current_app, jsonify, request, send_file
 
 from department_permissions import require_permission
-from secret_settings import env
 
 from . import research_images
 from . import research_people as people
@@ -13,6 +12,7 @@ from .research_workbench import (
     Problem,
     actor,
     advance,
+    integer,
     iso,
     ledger,
     project,
@@ -23,18 +23,20 @@ from .research_workbench import (
 
 
 def overview(db, who):
-    tags = people.dictionary(db)
+    tags = people.dictionary(db) if who.can_view else {}
     return {
-        "directory_scope": people.directory_scope(db, who, tags),
+        "directory_scope": people.directory_scope(db, who, tags) if who.can_view else "",
         "operator": who.operator,
         "workbench_admin": who.workbench_admin,
+        "local_full_access": who.local_full_access,
         "can_read_private": who.can_read_private,
         "can_view_portraits": who.can_view_portraits,
         "can_import_users": who.can_import_users,
         "can_add_tags": who.can_add_tags,
         "departments": sorted(who.departments),
         "full": who.full,
-        "notifications": bool(env("RESEARCH_NOTICE_CHAT_ID")),
+        "submit_departments": who.submit_departments,
+        "can_view": who.can_view,
         "projects": ledger(db, who),
         "tags": [v for v in tags.values() if not v["is_private"] or who.can_read_private],
     }
@@ -114,11 +116,39 @@ def parse_notes(db, who, data):
     return {"fields": fields, "unmapped": missing}
 
 
+def finish_with_results(who, data):
+    from .research_agent import reader
+    from .research_reports import linked_rows
+
+    who.require_operator()
+    with transaction() as db:
+        p = project(db, who, data.get("id"))
+        url = p["source_url"]
+        if p["status"] != "active" or not url or data.get("source_url", url) != url:
+            raise Problem("请先保存项目的结果表链接，刷新后再归档。", 409)
+    # Don't wait for the network while holding the profile/project write locks.
+    headers, rows = linked_rows(reader(), url)
+    if not rows:
+        raise Problem("结果表没有可导入的答卷，尚未归档。", 409)
+    with transaction() as db:
+        people.ingest_rows(db, who, p["id"], "feishu", headers, rows, True)
+        current = project(db, who, p["id"], True)
+        if current["source_url"] != url:
+            raise Problem("结果表已变化，请重新核对后归档。", 409)
+        if current["received_count"] < p["received_count"]:
+            raise Problem("回收数量已变化，请刷新核对。", 409)
+        return advance(db, who, {**data, "received_count": max(
+            current["received_count"], integer(data.get("received_count", 0)))})
+
+
 def execute(action, writing):
+    from .research_insights import intake
     try:
         who = actor()
-        if not who.departments and not who.admin:
-            raise Problem("未匹配到允许访问的飞书部门，请联系流程与AI部核对", 403)
+        if action == "submit" and not who.submit_departments:
+            raise Problem("当前账号没有调研提报权限", 403)
+        if not who.can_view and (not who.submit_departments or action not in ("overview", "submit")):
+            raise Problem("当前账号无权查看调研资料，请联系流程与AI部核对", 403)
         if writing and (request.content_length or 0) > 14 * 1024 * 1024:
             raise Problem("请求过大", 413)
         data = (
@@ -130,6 +160,7 @@ def execute(action, writing):
         reads = {
             "overview": lambda db: overview(db, who),
             "project": lambda db: study(db, who, pid),
+            "notice": lambda db: {"notice_status": project(db, who, pid)["notice_status"]},
             "file": lambda db: attachment(db, who, pid),
             "person": lambda db: people.detail(db, who, text(pid, 32, True)),
             "user-template": lambda db: user_template(db, who),
@@ -140,6 +171,7 @@ def execute(action, writing):
             "candidates": lambda db: people.recruitment(db, who, data),
         }
         writes = {
+            "assess": lambda db: intake(db, who, data),
             "people": lambda db: people.people(
                 db, who, data,
                 cache=current_app.extensions.setdefault("research_directory_cache", people.DirectoryCache()),
@@ -159,8 +191,16 @@ def execute(action, writing):
         handler = (writes if writing else reads).get(action)
         if not handler:
             raise Problem("操作不存在", 404)
-        with transaction() as db:
-            result = handler(db)
+        if action == "progress" and data.get("event") == "finish" and data.get("sync_results") in (True, "1"):
+            result = finish_with_results(who, data)
+        else:
+            with transaction() as db:
+                result = handler(db)
+        if action == "submit" and result.get("id") and not result.get("duplicate"):
+            # The pending row is durable before waking the delivery worker.
+            wake = current_app.extensions.get("research_notice_wake")
+            if wake:
+                wake.set()
         if action == "similar":
             from .research_insights import recommend
 

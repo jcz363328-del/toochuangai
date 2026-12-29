@@ -106,7 +106,7 @@ class ResearchHistory:
         answer = json.loads(row["answer"]) if row else None
         if answer and answer.get("expanded"):
             answer.update(answer["expanded"])
-        if answer and answer.get("mode") == "analysis" and answer.get("findings"):
+        if answer and answer.get("mode") == "analysis" and (answer.get("findings") or answer.get("overview") or answer.get("advice")):
             return answer
 
     def attach_detail(self, owner, turn_id, expanded, fingerprint):
@@ -136,9 +136,24 @@ class ResearchHistory:
     def stage(self, owner, turn_id, preview):
         # A preview contains retrieved sources and complete, citation-checked findings only.
         with self.knowledge.connect() as db:
-            db.execute("""UPDATE research_turns SET answer=?
+            result = db.execute("""UPDATE research_turns SET answer=?
                 WHERE owner_id=? AND id=? AND status='running'""",
                 (json.dumps(preview, ensure_ascii=False), owner, turn_id))
+            return result.rowcount == 1
+
+    def progress(self, owner, turn_id, seen):
+        with self.knowledge.connect() as db:
+            row = db.execute("""SELECT status, error, answer, created_at FROM research_turns
+                                WHERE owner_id=? AND id=?""", (owner, turn_id)).fetchone()
+            if not row:
+                raise KeyError(turn_id)
+            if row["status"] == "running" and row["created_at"] < (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat():
+                self._expire(db, owner)
+                return {"status": "failed", "error": "上次分析中断，请重新提交问题。", "answer": None}
+            answer = json.loads(row["answer"]) if row["answer"] else None
+            if row["status"] == "running" and answer and answer.get("revision") == seen:
+                answer = None
+            return {"status": row["status"], "error": row["error"], "answer": answer}
 
     def preview(self, owner, request_id):
         with self.knowledge.connect() as db:
@@ -155,7 +170,7 @@ class ResearchHistory:
             if not row:
                 return False
             timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-            db.execute("UPDATE research_turns SET answer=?,status=?,error=?,updated_at=? WHERE id=?",
+            db.execute("UPDATE research_turns SET answer=?,status=?,error=?,updated_at=? WHERE id=? AND status='running'",
                        (json.dumps(answer, ensure_ascii=False) if answer is not None else None,
                         "failed" if error else "complete", error, timestamp, turn_id))
             db.execute("UPDATE research_conversations SET updated_at=? WHERE id=?", (timestamp, row[0]))

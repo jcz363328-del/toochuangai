@@ -8,7 +8,7 @@ function savedModel(): AnalysisModel {
   catch { return 'default'; }
 }
 export function useWorkspace() {
-  const [answerMode, setAnswerMode] = useState<AnswerMode>('quick');
+  const [answerMode, setAnswerMode] = useState<AnswerMode>('detailed');
   const [model, setModel] = useState<AnalysisModel>(savedModel);
   const modelUnavailable = model === 'spark' && !config.sparkConfigured;
   function chooseModel(next: AnalysisModel) {
@@ -138,8 +138,22 @@ export function useWorkspace() {
     if (!running || busy || opening || !activeId) return;
     let disposed = false;
     const id = activeId, version = viewSequence.current;
+    const stage = turns.find(turn => turn.status === 'running' && turn.answer?.phase);
     const timer = setTimeout(async () => {
       try {
+        if (stage) {
+          const data = await api<Pick<Turn, 'status' | 'error' | 'answer'>>(
+            '/analysis-stage/' + encodeURIComponent(stage.id) + '?seen=' + (stage.answer?.revision ?? -1));
+          if (disposed || activeRef.current !== id || version !== viewSequence.current) return;
+          const viewport = scrollRef.current;
+          if (data.answer && viewport && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 100)
+            scrollToTurn.current = stage.id;
+          setTurns(previous => previous.map(turn => turn.id === stage.id ? {
+            ...turn, ...data, answer: data.status === 'failed' ? null : data.answer ?? turn.answer,
+          } : turn));
+          if (data.status !== 'running') void historyLoader.current();
+          return;
+        }
         const data = await api<Detail>(`/conversations/${encodeURIComponent(id)}`);
         if (disposed || activeRef.current !== id || version !== viewSequence.current) return;
         setTurns(previous => [...previous.filter(turn => !data.turns.some(next => next.id === turn.id)), ...data.turns]);
@@ -151,7 +165,7 @@ export function useWorkspace() {
         if (error instanceof ApiError && error.status === 404) newConversation();
         else setTurns(previous => [...previous]);
       }
-    }, 3000);
+    }, stage ? 450 : 3000);
     return () => { disposed = true; clearTimeout(timer); };
   }, [activeId, turns, running, busy, opening, newConversation]);
 
@@ -189,7 +203,6 @@ export function useWorkspace() {
     const text = (previousTurn?.question || question).trim();
     if (actionLock.current || running || modelUnavailable) return;
     if (text.length < 2 || text.length > 3000) { setNotice('请输入 2–3000 字的需求或问题。'); return; }
-    if (!library.sources.some(source => source.status === 'ready')) { setNotice('请先添加或同步可分析的研究资料。'); return; }
     actionLock.current = true; setBusy(true); setNotice('');
     const selectedScope = previousTurn?.scope || scope;
     const fast = mode === 'quick';
@@ -224,14 +237,14 @@ export function useWorkspace() {
     }
     try {
       const data = await api<Answer & { conversation_id: string; turn_id: string }>('/analyze', {
-        method: 'POST', body: JSON.stringify({ question: text, ...requestedScope, conversation_id: activeRef.current, request_id: requestId, preview: !fast }),
+        method: 'POST', body: JSON.stringify({ question: text, ...requestedScope, conversation_id: activeRef.current, request_id: requestId, preview: !fast, staged: true }),
       });
       const isNew = !activeRef.current;
       followIfAtEnd(data.turn_id);
       select(data.conversation_id);
       if (!previousTurn) setQuestion('');
       if (isNew) setTitle(Array.from(text.replace(/\s+/g, ' ')).slice(0, 60).join(''));
-      setTurns(previous => previous.map(turn => turn.id === requestId ? { ...turn, id: data.turn_id, status: 'complete', answer: data } : turn));
+      setTurns(previous => previous.map(turn => turn.id === requestId ? { ...turn, id: data.turn_id, status: data.processing ? 'running' : 'complete', answer: data } : turn));
       if (query) setQuery(''); else void loadHistory();
     } catch (error) {
       const description = errorText(error);

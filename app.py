@@ -181,6 +181,7 @@ from Department.内容生产工厂.daily_replenishment_tiktok import daily_reple
 from Department.运营部.walmart_replenishment import bp as walmart_replenishment_bp
 from Department.流程与AI部.ai_group_performance import ai_group_performance_bp
 from Department.流程与AI部.research_agent import research_agent_bp
+from Department.流程与AI部 import research_workbench_jobs
 from Department.运营部.historical_sales import historical_sales_bp
 from Department.流程与AI部.developer_product_sales import developer_product_sales_bp
 from Department.人力资源与行政部.value_evaluation import value_evaluation_bp
@@ -1675,6 +1676,7 @@ app.register_blueprint(daily_replenishment_tiktok_bp)
 app.register_blueprint(walmart_replenishment_bp)
 app.register_blueprint(ai_group_performance_bp)
 app.register_blueprint(research_agent_bp)
+research_workbench_jobs.install_notices(app)
 app.register_blueprint(historical_sales_bp)
 app.register_blueprint(developer_product_sales_bp)
 app.register_blueprint(value_evaluation_bp)
@@ -1893,6 +1895,9 @@ app.extensions['research_chat_complete'] = _research_chat_complete
 app.extensions['research_chat_quick'] = _research_chat_complete
 app.extensions['research_chat_deep'] = _research_chat_complete
 app.extensions['research_chat_stream'] = _research_chat_complete
+app.extensions['research_chat_staged'] = _research_chat_complete
+if OPENAI_API_KEY:
+    app.extensions['research_summary_engine'] = (_research_chat_complete, _OPENAI_TEXT_MODEL)
 
 # 脚本缓存
 script_cache = {}
@@ -6363,8 +6368,11 @@ if __name__ == '__main__':
         innovation_pending_reminder.start()
         tk_customer_service_tracking_reminder.start()
         lunch_push.start()
-        from Department.流程与AI部 import research_workbench_jobs
         research_workbench_jobs.start(app)
+    # Summarization is part of ingestion, independent of scheduled notifications.
+    if env("RESEARCH_SUMMARY_JOBS", "1") == "1":
+        from Department.流程与AI部 import research_summaries
+        research_summaries.start(app)
     from Department.运营部.replenishment_dispatch import resume_notifications
     resume_notifications(app)
     app.run(

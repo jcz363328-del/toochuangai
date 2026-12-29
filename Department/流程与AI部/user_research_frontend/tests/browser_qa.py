@@ -79,7 +79,7 @@ def run():
         app.extensions['research_chat_stream'] = complete
         app.extensions['research_chat_deep'] = complete
         app.extensions['research_access_identity'] = lambda owner: {'user_id': owner, 'name': owner,
-            'department_names': ['流程与AI部'] if owner == 'qa-research-user' else ['研发部']}
+            'department_names': ['流程与AI部'] if owner == 'qa-research-user' else ['供应链中心']}
         knowledge = KnowledgeStore(app.config['RESEARCH_KNOWLEDGE_PATH'])
         reader = FeishuResearchReader(lambda: 'test')
         reader.pages = Mock(side_effect=[
@@ -93,7 +93,7 @@ def run():
         sid = knowledge.save(title='棕毛用户调研（测试）', url='https://a.feishu.cn/docx/historyqa', kind='调研', content=content, metadata=metadata)
         knowledge.save(title='棕毛用户访谈（测试）', url='https://a.feishu.cn/docx/historyqa2', kind='深访',
                        content='棕毛用户访谈：喜欢自然的外观，关注佩戴的舒适度。')
-        ResearchAccess(knowledge).sync_groups([{'source_id': row['id'], 'project_group': 'COMMON'} for row in knowledge.sources()])
+        ResearchAccess(knowledge).sync_groups([{'source_id': row['id'], 'department': 'TK运营部'} for row in knowledge.sources()])
         server = make_server('127.0.0.1', 0, app, threaded=True, request_handler=QuietHandler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -136,7 +136,7 @@ def run():
                 quick = page.get_by_role('button', name='快速回答', exact=True)
                 deep = page.get_by_role('button', name='深入分析', exact=True)
                 detailed = page.get_by_role('button', name='详细模式', exact=True)
-                expect(quick).to_have_attribute('aria-pressed', 'true')
+                expect(detailed).to_have_attribute('aria-pressed', 'true')
                 deep.click()
                 expect(model).to_contain_text('系统默认模型')
                 model.click()
@@ -150,18 +150,22 @@ def run():
                 spark.assert_called_once()
                 expect(page.locator('.answer-author')).to_contain_text('DGX Spark')
                 expect(page.locator('.answer-lead')).to_contain_text('自然感与佩戴方便')
-                expect(page.locator('.statistics-card')).to_have_count(0)
+                expect(page.locator('.decision-check')).to_be_visible()
+                expect(page.locator('.decision-check')).to_contain_text('还缺什么')
+                inline_stats = page.locator('.statistics-grid .statistics-card')
+                expect(inline_stats).to_have_count(1)
+                expect(inline_stats).to_contain_text('本题有效回答')
                 page.locator('.statistics-jump').first.click()
-                expect(page.locator('.statistics-card')).to_have_count(1)
-                expect(page.locator('.statistics-sample')).to_contain_text('全表 5 条记录')
-                expect(page.locator('.statistics-sample')).to_contain_text('本题未回答 1 条')
-                expect(page.locator('.option-heading strong').first).to_have_text('75.0%')
-                expect(page.locator('.option-count').first).to_have_text('3 / 4 条回答记录')
-                page.get_by_role('button', name='查看全部 4 个选项').click()
-                expect(page.locator('.statistics-option')).to_have_count(4)
-                page.locator('.statistics-card').screenshot(path=str(output / 'research-statistics-card.png'), animations='disabled')
-                page.get_by_role('dialog', name='数据支撑').locator('.ant-drawer-close').click()
-                expect(page.locator('.statistics-card')).to_have_count(0)
+                stat_drawer = page.get_by_role('dialog', name='数据支撑')
+                expect(stat_drawer.locator('.statistics-card')).to_have_count(1)
+                stat_drawer.locator('.ant-drawer-close').click()
+                expect(inline_stats.locator('.statistics-sample')).to_contain_text('全表 5 条记录')
+                expect(inline_stats.locator('.statistics-sample')).to_contain_text('本题未回答 1 条')
+                expect(inline_stats.locator('.option-heading strong').first).to_have_text('75.0%')
+                expect(inline_stats.locator('.option-count').first).to_have_text('3 / 4 条回答记录')
+                inline_stats.get_by_role('button', name='查看全部 4 个选项').click()
+                expect(inline_stats.locator('.statistics-option')).to_have_count(4)
+                inline_stats.screenshot(path=str(output / 'research-statistics-card.png'), animations='disabled')
                 citation = page.locator('.citation').first.get_attribute('href')
                 assert page.locator('.citation').first.evaluate('(a)=>getComputedStyle(a).color') == 'rgb(36, 91, 219)'
                 page.locator('.citation').first.hover()
@@ -199,7 +203,7 @@ def run():
                 page.get_by_role('button', name='开始分析', exact=True).click()
                 expect(page.locator('.answer-content')).to_have_count(2)
                 expect(page.locator('.answer-tools').get_by_text('数据支撑', exact=False)).to_have_count(2)
-                expect(page.locator('.statistics-card')).to_have_count(0)
+                expect(inline_stats).to_have_count(2)
                 expect(page.locator('.history-label')).to_have_count(2)
                 knowledge.save(source_id=sid, title='棕毛新版本', url='https://a.feishu.cn/docx/historyqa', kind='调研', content='棕毛新版本反馈：新的款式。')
                 page.reload()
@@ -313,6 +317,7 @@ def run():
                 assert detail_elapsed < 5, detail_elapsed
                 expect(fallback.locator('.answer-author')).to_contain_text('详细模式 · 本地整理')
                 expect(fallback.locator('.answer-content')).to_contain_text('验证建议')
+                expect(fallback.locator('.decision-check')).to_be_visible()
                 expect(fallback.get_by_text('正在补充完整分析，可继续提问')).to_be_visible()
                 expect(page.locator('.ant-sender textarea')).to_have_value('继续保留这份草稿')
                 expect(page.locator('.ant-sender textarea')).to_be_enabled()

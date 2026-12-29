@@ -12,6 +12,7 @@
   <header class="archive-toolbar">
     <a href="{{ url_for('research_agent.page') }}">‹ 用研智能体</a>
     <span class="archive-badge">本地存档</span>
+    {% if has_summary %}<a href="{{ source.local_url }}&amp;summary=1">查看 AI 摘要</a>{% endif %}
     <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer" class="archive-origin">飞书 / 来源页面 ↗</a>
   </header>
   <main class="archive-document">

@@ -1,0 +1,498 @@
+.ud-sky {
+  container-type: inline-size;
+  margin: 0 0 16px;
+}
+.ud-sky .vl {
+  --ink: #050b18;
+  --ice: #eaf6ff;
+  --dim: #9caeca;
+  --ocean: #5ce4ff;
+  --line: #8bbfff38;
+  --shelf: #0d1e37;
+  --air: #164b8d41;
+  --deep: #081528;
+  --t0: #84f4ff;
+  --t1: #9aaeff;
+  --t2: #c1a7ff;
+  --t3: #6eebd4;
+  --t4: #ffb7dc;
+  --card-ink: #091326;
+  --shadow: #00041182;
+  background: var(--ink);
+  color: var(--ice);
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  border-radius: 15px;
+  font:
+    14px/1.5 'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  user-select: none;
+}
+.ud-sky * {
+  box-sizing: border-box;
+}
+.ud-sky [hidden] {
+  display: none !important;
+}
+.ud-sky button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  appearance: none;
+  padding: 0;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.ud-sky .vl-room {
+  position: relative;
+  height: clamp(374px, 43cqw, 466px);
+  isolation: isolate;
+  perspective: 960px;
+  background: radial-gradient(ellipse 68% 65% at 50% 48%, var(--air), transparent);
+}
+.ud-sky .vl-room {
+  background-color: var(--ink);
+}
+.ud-sky .vl-field,
+.ud-sky .vl-glow,
+.ud-sky .vl-people,
+.ud-sky .vl-names {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  pointer-events: none;
+}
+.ud-sky .vl-field {
+  pointer-events: auto;
+  touch-action: pan-y;
+  cursor: grab;
+  mix-blend-mode: screen;
+}
+.ud-sky .vl-field:active {
+  cursor: grabbing;
+}
+.ud-sky .vl-field:focus-visible {
+  outline: 2px solid var(--ocean);
+  outline-offset: -3px;
+}
+.ud-sky .vl-card-hint,
+.ud-sky .vl-locating {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background: #071529f5;
+  color: var(--ice);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 14px var(--shadow);
+  border-radius: 7px;
+  padding: 4px 9px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ud-sky .vl-locating {
+  left: 50%;
+  bottom: 66px;
+}
+.ud-sky .vl-glow {
+  background: linear-gradient(
+    var(--ink),
+    transparent 16%,
+    transparent 77%,
+    color-mix(in srgb, var(--ink) 76%, transparent) 94%,
+    var(--ink)
+  );
+  opacity: 0.93;
+}
+.ud-sky .vl-people {
+  perspective: 860px;
+}
+.ud-sky .vl-top {
+  position: absolute;
+  left: clamp(15px, 3.6cqw, 27px);
+  top: clamp(15px, 3cqw, 24px);
+  pointer-events: none;
+  text-shadow: 0 1px 8px var(--ink);
+}
+.ud-sky .vl-title,
+.ud-sky .vl-total,
+.ud-sky .vl-foot,
+.ud-sky .vl-tools,
+.ud-sky .vl-tools button,
+.ud-sky .vl-freeze {
+  display: flex;
+  align-items: center;
+}
+.ud-sky .vl-title {
+  gap: 10px;
+}
+.ud-sky .vl-title svg {
+  color: var(--ocean);
+}
+.ud-sky h3 {
+  font-size: 18px;
+  line-height: 1.35;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  margin: 0;
+  color: var(--ice);
+}
+.ud-sky .vl-total {
+  color: var(--dim);
+  gap: 5px;
+  font-size: 11px;
+  margin-top: 6px;
+}
+.ud-sky .vl-total strong {
+  color: var(--ice);
+  font:
+    500 13px/1.2 Consolas,
+    monospace;
+  letter-spacing: 0.06em;
+}
+.ud-sky .vl-links {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.ud-sky .vl-links button,
+.ud-sky .vl-dimension {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  background: #081528b3;
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 12px;
+}
+.ud-sky .vl-links button:first-child,
+.ud-sky .vl-dimension {
+  padding: 0 12px;
+}
+.ud-sky .vl-links button:hover,
+.ud-sky .vl-dimension:hover {
+  color: var(--ocean);
+  border-color: var(--ocean);
+}
+.ud-sky .vl-dimension {
+  margin-left: 6px;
+  color: var(--ice);
+  pointer-events: auto;
+  min-height: 26px;
+  padding: 0 9px;
+}
+.ud-sky .vl[data-compact='true'] {
+  min-height: 84px;
+}
+.ud-sky .vl[data-compact='true'] .vl-top {
+  top: 17px;
+}
+.ud-sky .vl-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--dim);
+  font-size: 13px;
+}
+.ud-sky .vl-tools button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ud-sky .vl-word,
+.ud-sky .vl-member {
+  top: 0;
+  left: 0;
+  opacity: 0;
+}
+.ud-sky .vl-word span,
+.ud-sky .vl-glass b {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ud-sky .vl-glass b {
+  max-width: 85px;
+}
+.ud-sky .vl-names .vl-word {
+  font-size: clamp(17px, 2.6cqw, 25px);
+  max-width: 36cqw;
+}
+.ud-sky .vl-names .vl-word span {
+  min-width: 0;
+}
+.ud-sky .vl-names .vl-word:first-child {
+  font-size: clamp(21px, 3.2cqw, 33px);
+}
+.ud-sky .vl-names .vl-word:only-child {
+  max-width: 60cqw;
+}
+.ud-sky button:focus-visible {
+  outline: 2px solid var(--ocean);
+  outline-offset: 3px;
+}
+.ud-sky .vl-foot {
+  position: absolute;
+  left: 50%;
+  bottom: 17px;
+  transform: translateX(-50%);
+  gap: 9px;
+}
+.ud-sky .vl-tools,
+.ud-sky .vl-freeze {
+  background: color-mix(in srgb, var(--shelf) 74%, transparent);
+  backdrop-filter: blur(19px);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 5px 22px var(--shadow),
+    inset 0 1px 0 var(--line);
+  border-radius: 30px;
+  padding: 4px;
+  gap: 2px;
+}
+.ud-sky .vl-tools button,
+.ud-sky .vl-freeze {
+  height: 34px;
+  gap: 7px;
+  justify-content: center;
+  white-space: nowrap;
+  border-radius: 28px;
+  color: var(--dim);
+  font-size: 13px;
+  transition:
+    color 0.22s,
+    background 0.28s;
+}
+.ud-sky .vl-tools button {
+  background: transparent;
+  padding: 0 clamp(10px, 2.6cqw, 20px);
+}
+.ud-sky .vl-tools button:hover,
+.ud-sky .vl-freeze:hover {
+  color: var(--ice);
+}
+.ud-sky .vl-tools button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--ice);
+  font-weight: 600;
+}
+.ud-sky .vl-freeze {
+  height: 44px;
+  width: 44px;
+  flex: none;
+}
+.ud-sky .vl-word {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  background: transparent;
+  border-radius: 20px;
+  gap: 5px;
+  letter-spacing: 0.01em;
+  color: var(--ice);
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 6px;
+  min-height: 44px;
+  text-shadow:
+    0 1px 7px var(--ink),
+    0 0 11px var(--ink),
+    0 0 28px var(--tint);
+}
+.ud-sky .vl-word small {
+  color: var(--tint);
+  font:
+    500 12px/1.2 Consolas,
+    monospace;
+  letter-spacing: 0.02em;
+  align-self: flex-start;
+  margin-top: 3px;
+}
+.ud-sky .vl-word:hover {
+  color: var(--tint);
+}
+.ud-sky .vl-word[aria-pressed='true']:after {
+  content: '×';
+  color: var(--tint);
+  font-weight: 400;
+  font-size: 0.78em;
+  margin-left: 2px;
+}
+.ud-sky .vl-member {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  background: transparent;
+  pointer-events: auto;
+  white-space: nowrap;
+  text-align: left;
+  border-radius: 9px;
+  will-change: transform;
+}
+.ud-sky .vl-glass {
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 45px;
+  border-radius: 9px;
+  padding: 6px 11px 6px 6px;
+  border: 1px solid color-mix(in srgb, var(--tint) 37%, transparent);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--tint) 15%, var(--card-ink)),
+    color-mix(in srgb, var(--card-ink) 88%, transparent)
+  );
+  box-shadow:
+    0 5px 23px var(--shadow),
+    inset 0 1px 0 color-mix(in srgb, var(--tint) 15%, transparent),
+    0 0 23px color-mix(in srgb, var(--tint) 8%, transparent);
+  transition:
+    transform 0.22s,
+    border-color 0.22s;
+}
+.ud-sky .vl-member:is(:hover, :focus-visible, [aria-expanded='true']) .vl-glass {
+  transform: scale(1.08);
+  border-color: var(--tint);
+}
+.ud-sky .vl-glass canvas {
+  width: 32px;
+  height: 34px;
+  flex: none;
+  border-radius: 5px;
+  display: block;
+  background: var(--ink);
+}
+.ud-sky .vl-glass b {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  font-weight: 500;
+}
+.ud-sky .vl-glass small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--tint);
+  font:
+    11px/1.4 Consolas,
+    monospace;
+  letter-spacing: 0.03em;
+}
+.ud-sky .vl-glass svg {
+  height: 10px;
+  width: 24px;
+}
+@container (max-width:520px) {
+  .ud-sky .vl-room {
+    height: 430px;
+  }
+  .ud-sky .vl-links {
+    top: 10px;
+    right: 10px;
+  }
+  .ud-sky .vl-links button:first-child {
+    font-size: 11px;
+    padding-inline: 9px;
+  }
+  .ud-sky .vl-glass b {
+    max-width: 69px;
+  }
+  .ud-sky .vl-member:nth-child(5) {
+    display: none;
+  }
+  .ud-sky .vl-names .vl-word {
+    max-width: 44cqw;
+    font-size: 15px;
+  }
+  .ud-sky .vl-names .vl-word:first-child {
+    font-size: 17px;
+  }
+  .ud-sky .vl-names .vl-word:only-child {
+    max-width: 83cqw;
+  }
+  .ud-sky .vl-glass {
+    gap: 5px;
+    min-height: 39px;
+    padding: 4px 8px 4px 4px;
+  }
+  .ud-sky .vl-glass canvas {
+    width: 25px;
+    height: 30px;
+  }
+  .ud-sky .vl-glass b {
+    font-size: 11px;
+  }
+  .ud-sky .vl-glass small {
+    font-size: 10px;
+  }
+  .ud-sky .vl-tools button {
+    gap: 4px;
+  }
+  .ud-sky .vl-word {
+    gap: 3px;
+  }
+  .ud-sky .vl-word small {
+    font-size: 11px;
+    align-self: center;
+    margin: 0;
+  }
+}
+@container (max-width:355px) {
+  .ud-sky .vl-member:first-child {
+    display: none;
+  }
+  .ud-sky .vl-member:only-child {
+    display: block;
+  }
+  .ud-sky .vl-links {
+    top: 8px;
+    right: 8px;
+  }
+  .ud-sky .vl-total {
+    font-size: 10px;
+  }
+  .ud-sky .vl-dimension {
+    font-size: 11px;
+  }
+  .ud-sky .vl-tools button {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .ud-sky .vl-foot {
+    gap: 6px;
+  }
+  .ud-sky .vl-tools button svg {
+    width: 14px;
+  }
+  .ud-sky .vl-glass svg {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .ud-sky .vl-tools button,
+  .ud-sky .vl-member,
+  .ud-sky .vl-links button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ud-sky * {
+    transition: none !important;
+  }
+}

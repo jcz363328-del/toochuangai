@@ -6,6 +6,7 @@ import math
 import re
 
 from .research_knowledge import passages, redact, snapshot_url, tokens
+from .research_relevance import focus_for
 
 
 def distribution(table, field, records, field_text):
@@ -116,9 +117,13 @@ def archived_statistics(snapshot):
 def select_statistics(store, question, evidence, limit=4):
     """Select related full-table questions from the exact versions used by retrieval."""
     query = set(tokens(question))
+    focus = focus_for(question)
+    if focus:
+        for term in focus.aliases:
+            query.update(tokens(term))
     expansions = {
         "棕毛": "brown ginger", "胶水": "glue bond seal adhesive", "自然": "natural", "持久": "lasting retention duration",
-        "佩戴": "application apply wear comfort comfortable", "新手": "beginner easy application",
+        "佩戴": "application apply wear comfort comfortable", "新手": "beginner beginners novice",
         "痛点": "problem concern challenge difficult", "刺激": "irritation sensitive burning",
         "关注": "important importance feature factor prefer priority look", "在意": "important feature factor prefer priority look",
         "特点": "feature attribute quality factor prefer", "需求": "need important want prefer feature",
@@ -139,6 +144,8 @@ def select_statistics(store, question, evidence, limit=4):
         if not snapshot:
             continue
         for stat in archived_statistics(snapshot):
+            if focus and not focus.accepts(snapshot["title"], stat["question"]):
+                continue
             if len(stat["options"]) > 100 or len(stat["text"]) > 12000:
                 continue
             if not demographic and re.search(r"country|gender|\bage\b|年龄|国家|性别", stat["question"], re.I):

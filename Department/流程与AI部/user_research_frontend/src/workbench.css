@@ -473,7 +473,8 @@
   gap: 8px;
   min-height: 28px;
 }
-.wb-charts button {
+.wb-charts button,
+.wb-view-switch button {
   cursor: pointer;
   color: inherit;
   border: none;
@@ -607,9 +608,34 @@
   margin: auto;
 }
 .wb-board-heading {
-  justify-content: flex-start;
-  flex-wrap: wrap;
   margin-bottom: 12px;
+}
+.wb-board-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 8px;
+}
+.wb-view-switch {
+  flex: none;
+  border: 1px solid #dce4f2;
+  background: #eaf0fa;
+}
+.wb-view-switch button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  font-size: 13px;
+}
+.wb-view-switch button:hover {
+  color: #2558ce;
+}
+.wb-view-switch button:focus-visible {
+  outline: 2px solid #3165e4;
+  outline-offset: 1px;
 }
 .wb-board-heading small {
   margin: 0 6px;
@@ -619,7 +645,7 @@
   color: #2558ce;
   font-weight: 600;
 }
-.wb-board-heading button {
+.wb-board-meta button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -632,10 +658,10 @@
   font-size: 12px;
   cursor: pointer;
 }
-.wb-board-heading button:hover {
+.wb-board-meta button:hover {
   border-color: #7c9beb;
 }
-.wb-board-heading .anticon {
+.wb-board-meta .anticon {
   font-size: 10px;
 }
 .wb-results {
@@ -819,6 +845,17 @@
   }
   .wb-board-page .wb-filters > .ant-input-search {
     flex-basis: 140px;
+  }
+  .wb-board-heading {
+    align-items: flex-start;
+  }
+  .wb-board-meta small {
+    display: block;
+    margin: 2px 0 0;
+  }
+  .wb-view-switch button {
+    padding-inline: 8px;
+    min-height: 32px;
   }
 }
 @media (max-width: 760px) {

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{{ source.title }} · AI 研究摘要</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/research_agent.css') }}?v=20261209-archive">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/research_summary.css') }}?v=1">
+</head>
+<body class="archive-page">
+<header class="archive-toolbar">
+  <a href="{{ url_for('research_agent.page') }}">‹ 用研智能体</a>
+  <span class="archive-badge">AI 研究摘要</span>
+  <a class="archive-origin" href="{{ source.local_url }}">核对本版原文 ↗</a>
+</header>
+<main class="archive-document study-brief">
+  <h1>{{ source.title }}</h1>
+  <div class="archive-meta"><span>{{ source.kind }}</span><span>原文存档于 {{ saved_at }}</span><span>摘要生成于 {{ generated }}（北京时间）</span></div>
+  {% if latest_url %}<p class="archive-note">这是历史版本的摘要。<a href="{{ latest_url }}">查看最新存档 ↗</a></p>{% endif %}
+  <p class="brief-lead">{{ brief.overview }}</p>
+  <section><h2>研究目的</h2><p>{{ brief.purpose }}</p></section>
+  <section><h2>样本与适用范围</h2>
+    <p>{{ brief.sample }}</p>
+    {% if brief.coverage.records %}<small>存档共 {{ brief.coverage.records }} 条记录，未按用户去重。各题有效回答单独计算。</small>{% endif %}
+  </section>
+  {% for key, heading in [('findings','主要发现'), ('needs','需求与痛点'), ('differences','人群差异与反例'), ('actions','产品与运营建议'), ('limits','证据局限'), ('answers','可以回答的业务问题')] %}
+    {% if brief[key] %}<section><h2>{{ heading }}</h2><ul>{% for item in brief[key] %}<li>{{ item }}</li>{% endfor %}</ul></section>{% endif %}
+    {% if key == 'findings' and brief.metrics %}
+      <section>
+        <h2>原题数据</h2>
+        <small>按各题有效回答计算，列出至多四个主要选项。多选比例之和可能超过 100%。</small>
+        {% for k, stat in brief.metrics.items() %}
+          <details class="brief-metric" {% if loop.first %}open{% endif %}>
+            <summary>{% if not stat.question.startswith(k + '.') %}{{ k }} · {% endif %}{{ stat.question }}</summary>
+            <small>{{ stat.table }} · {{ '多选' if stat.multiple else '单选' }} · 有效 {{ stat.answered }} 条 / 全表 {{ stat.total }} 条</small>
+            {% for opt in stat.options %}
+              <div class="brief-option">
+                <span>{{ opt.label }}</span><b>{{ opt.count }} 条 · {{ opt.percent }}%</b>
+                <progress aria-label="{{ opt.label }}" value="{{ opt.count }}" max="{{ stat.answered }}"></progress>
+              </div>
+            {% endfor %}
+          </details>
+        {% endfor %}
+      </section>
+    {% endif %}
+  {% endfor %}
+  <footer>由 {{ model }} 根据本版文字{% if brief.coverage.statistics %}和逐题统计{% endif %}生成，未识别附件图片。重要决策请<a href="{{ source.local_url }}">核对原文</a>。</footer>
+</main>
+</body>
+</html>

@@ -324,7 +324,8 @@ DIRECTORY_COLUMNS = frozenset(DIRECTORY_FIELDS + DIRECTORY_FILTERS)
 class DirectoryCache:
     """Short-lived, process-local projections. Never cache account data or profile histories."""
 
-    def __init__(self):
+    def __init__(self, ttl=180):
+        self.ttl = ttl
         self.entries = OrderedDict()
         self.lock = Lock()
 
@@ -341,7 +342,7 @@ class DirectoryCache:
         if len(rows) > 10000:
             return
         with self.lock:
-            self.entries[scope] = (monotonic() + 180, version, rows)
+            self.entries[scope] = (monotonic() + self.ttl, version, rows)
             self.entries.move_to_end(scope)
             while len(self.entries) > 6:
                 self.entries.popitem(last=False)
@@ -670,7 +671,7 @@ def apply_answers(profile, answers, tags, who, p, fields, bad):
         code = fields.get(norm(question))
         if norm(question) in RESERVED:
             continue
-        if code in PLATFORMS and code not in bad and code != "A":
+        if code in PLATFORMS and code not in bad:
             continue
         prev = profile.get(code, [])
         if (
@@ -839,13 +840,20 @@ def ingest(db, who, file, data, legacy=False):
     who.require_operator()
     digest, headers, rows = read_rows(file)
     write = data.get("confirm") == digest
+    return ingest_rows(db, who, data.get("id"), digest, headers, rows, write)
+
+
+def ingest_rows(db, who, pid, digest, headers, rows, write):
+    from .research_recruit import bind_headers
+
+    who.require_operator()
     if write:
         db.lock("profiles")
-    p = project(db, who, data.get("id"), write)
+    p = project(db, who, pid, write)
     if p["status"] != "active":
         raise Problem("请在进行中的项目导入结果")
     tags = dictionary(db)
-    mapping_by_name = mapping(tags)
+    mapping_by_name = bind_headers(tags, headers)
     columns = [mapping_by_name.get(norm(h)) for h in headers]
     if len(set(filter(None, columns))) != len(list(filter(None, columns))):
         raise Problem("多列指向同一字段，请先核对表头")
@@ -864,7 +872,9 @@ def ingest(db, who, file, data, legacy=False):
             counts["skipped"] += 1
             continue
         fields = {mapping_by_name[norm(k)]: v for k, v in answers.items() if norm(k) in mapping_by_name}
-        fields.pop("A", None)
+        # A legacy ID can link to an existing account, never create one from a survey.
+        if "A" in fields and db.token("legacy:" + account("A", fields["A"])) not in lookup:
+            fields.pop("A")
         keys, bad = identities(db, fields)
         hits = {lookup[k] for k in keys if k in lookup and keys[k][0] != "email"}
         if len(hits) > 1 or bad or any(lookup[k] not in hits for k in keys if k in lookup):
@@ -962,7 +972,8 @@ def confirm(db, who, data):
             if code not in tags or code in PLATFORMS:
                 raise Problem("请在用户资料页单独维护身份账号")
             value = text(data.get("value", answers[question]), 2000, True)
-            src = mapping(tags).get(norm(question))
+            from .research_recruit import bind_headers
+            src = bind_headers(tags, [question]).get(norm(question))
             if not tags[code]["is_private"] and (CONTACT.search(value) or (src and tags[src]["is_private"])):
                 raise Problem("受限资料不可写入公开字段")
             if tags[code]["options"] and value not in tags[code]["options"]:
@@ -971,6 +982,9 @@ def confirm(db, who, data):
             put(profile, code, value, who, p)
             store_user(db, who, uid, profile, rev)
             review["mapped"][question] = code
+            review.setdefault("values", {})[question] = value
+        else:
+            review.setdefault("ignored", []).append(question)
         review["pending"].remove(question)
     review["actions"].append(
         {
@@ -994,22 +1008,38 @@ def confirm(db, who, data):
 
 
 def distributions(db, pid, tags):
-    labels = mapping(tags)
+    from .research_decision import feedback_topics
+    from .research_recruit import _canonical, labels as known_labels
+
+    labels = known_labels(tags)
     stats = {}
     # Free text and unreviewed questions stay in the private review queue.
-    for row in db.all("SELECT answers_cipher FROM dbo.research_responses WHERE project_id=%s", pid):
+    for row in db.all("SELECT answers_cipher,review_cipher FROM dbo.research_responses WHERE project_id=%s", pid):
+        review = db.open(row["review_cipher"])
+        seen = set()
         for q, v in db.open(row["answers_cipher"]).items():
-            code = labels.get(norm(q))
+            if q in review.get("ignored", []) or q in review.get("pending", []):
+                continue
+            code = review.get("mapped", {}).get(q) or labels.get(norm(q)) or labels.get(_canonical(q))
+            v = review.get("values", {}).get(q, v)
+            if code in tags and code not in seen and not tags[code]["is_private"] and tags[code]["value_kind"] == "原文与标签":
+                v = "、".join(feedback_topics(v))
+                if v:
+                    stats.setdefault(code, Counter())[v] += 1
+                    seen.add(code)
+                continue
             if (
-                code
+                code in tags and code not in seen
                 and not tags[code]["is_private"]
+                and tags[code]["value_kind"] not in {"标识", "受限关联", "原文与标签"}
                 and not CONTACT.search(v)
                 and public(v) == v
                 and len(v) <= 60
             ):
                 stats.setdefault(code, Counter())[v] += 1
+                seen.add(code)
     return {
-        tags[k]["label"]: {
+        tags[k]["label"] + ("（提及主题组合）" if tags[k]["value_kind"] == "原文与标签" else ""): {
             "answered": sum(c.values()),
             "values": {v: n for v, n in c.most_common(12) if n >= 5},
         }
@@ -1038,18 +1068,13 @@ def recruitment(db, who, data, record=False):
     if value and (code not in tags or tags[code]["is_private"]):
         raise Problem("请选择非保密筛选字段")
     since = datetime.now(timezone.utc) - timedelta(days=30)
-    recent, same = set(), set()
-    for row in db.all("""SELECT DISTINCT r.user_id,p.id,p.title,p.details,r.created_at
-                FROM dbo.research_responses r JOIN dbo.research_projects p ON p.id=r.project_id
-                WHERE r.user_id IS NOT NULL"""):
-        if row["created_at"] >= since.replace(tzinfo=None):
-            recent.add(row["user_id"])
-        if (
-            row["id"] == p["id"]
-            or norm(row["title"]) == norm(p["title"])
-            or norm(row["details"]) == norm(p["details"])
-        ):
-            same.add(row["user_id"])
+    from . import research_recruit as recruit
+
+    names = recruit.labels(tags)
+    questions, warning = recruit.outline(db, p, tags, names)
+    recent, same, answered, interests = recruit.previous(db, who, p, tags, names, since)
+    target = norm(p["audience"] or p["title"] + " " + p["details"].split("【补充提纲】")[0])
+    groups = recruit.target_groups(target)
     excluded = Counter()
     pool = []
     wanted = terms(" ".join([p["title"], p["details"], p["audience"] or ""]))
@@ -1062,6 +1087,9 @@ def recruitment(db, who, data, record=False):
         profile = db.open(row["profile_cipher"])
         fields = visible(profile, who, tags)
         if value and value not in fields.get(code, "").casefold():
+            continue
+        if not recruit.fits_groups(groups, fields, tags):
+            excluded["目标人群特征不符或未记录"] += 1
             continue
         consent = [fields.get("CB", "")]
         if p["kind"] == "深访":
@@ -1084,19 +1112,22 @@ def recruitment(db, who, data, record=False):
         ):
             excluded["已邀请或近期参与"] += 1
             continue
+        ask, skip = recruit.plan(questions, answered.get(uid, set()), fields)
+        if not ask and not warning:
+            excluded["本轮问题均已有答案"] += 1
+            continue
         if record:
             profile.setdefault("_invites", []).append({"at": now(), "p": p["id"], "by": who.uid})
             store_user(db, who, uid, profile, row["revision"])
             return {"ok": True}
-        matched = {
-            tags[k]["label"]: v
-            for k, v in fields.items()
-            if not tags[k]["is_private"]
-            and not CONTACT.search(v)
-            and (k == code and value or wanted & terms(v))
-        }
-        pool.append({"id": uid, "matched": matched, "score": len(matched)})
+        matched, preferred = recruit.match(fields, tags, wanted, target, code, value)
+        past = len(wanted & interests.get(uid, set()))
+        score = 10 * len(preferred) + 2 * len(matched) + min(past, 5) + len(ask) / len(questions)
+        pool.append({"id": uid, "matched": matched, "score": round(score, 2), "preferred": preferred,
+                     "related_history": bool(past), "ask": ask, "skip": skip})
     if record:
         raise Problem("候选资格发生变化，请重新筛选", 409)
     pool.sort(key=lambda x: -x["score"])
-    return {"rows": pool[:50], "total": len(pool), "excluded": dict(excluded)}
+    return {"rows": pool[:50], "total": len(pool), "excluded": dict(excluded),
+            "questions": len(questions), "warning": warning,
+            "recommended": sum(bool(row["matched"] or row["related_history"]) for row in pool)}

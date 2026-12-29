@@ -16,12 +16,13 @@ def add_groups(store):
         store.save(source_id=group, title=f'{group}私有标题', url=f'https://a.feishu.cn/docx/{group}',
                    kind='调研', content=f'胶水研究：{group}秘密回答', origin='catalog:test')
     policy = ResearchAccess(store)
-    policy.sync_groups([{'source_id': group, 'project_group': group} for group in ('COMMON', 'TK', 'LKK')])
+    policy.sync_groups([{'source_id': group, 'project_group': group, 'department': department} for group, department in
+                        [('COMMON', '亚马逊运营部'), ('TK', '新业务拓展部'), ('LKK', '彩妆品类事业部')]])
     return policy
 
 
 def scoped(store, group):
-    return ScopedResearchStore(store, {'user_id': 'test', 'group': group})
+    return ScopedResearchStore(store, {'user_id': 'test', 'group': 'FULL' if group == 'LKK' else 'SHARED'})
 
 
 def test_research_login_directory_and_rule_rebind(knowledge):
@@ -50,8 +51,8 @@ def test_research_login_directory_and_rule_rebind(knowledge):
         assert len(plan) == 1
         migrate.apply_rebind(policy, plan)
         assert not migrate.plan_rebind(policy.rules(), cursor, reader)
-    assert policy.principal({'user_id': 'ou_old', 'name': '测试一'})['group'] == 'COMMON'
-    assert policy.principal({'user_id': 'ou_current'})['group'] == 'LKK'
+    assert policy.legacy_principal({'user_id': 'ou_old', 'name': '测试一'})['group'] == 'COMMON'
+    assert policy.legacy_principal({'user_id': 'ou_current'})['group'] == 'LKK'
     assert any(event['action'] == 'rebind_user' for event in policy.audit())
     with patch.object(migrate, 'directory_people', return_value=target + old), pytest.raises(ValueError):
         migrate.plan_rebind(policy.rules(), cursor, reader)
@@ -72,7 +73,7 @@ def test_rebinding_rolls_back_batch_if_access_changed(knowledge):
 
 
 def login_group(client, group):
-    departments = {'LKK': ['流程与AI部'], 'TK': ['TK运营部'], 'COMMON': ['研发部']}
+    departments = {'LKK': ['流程与AI部'], 'TK': ['TK运营部'], 'COMMON': ['供应链中心']}
     client.application.extensions['research_access_identity'] = lambda owner: {
         'user_id': owner, 'name': owner, 'department_names': departments[group]}
 
@@ -108,7 +109,7 @@ def test_local_admin_scope_is_temporary_and_never_inherited_by_preview_or_remote
         elif debug == 'legacy':
             session['permission_debug_user_open_id'] = 'other-member'
         scoped_store = routes.scoped_store(knowledge, user_id=preview)
-        assert scoped_store.principal['group'] == expected
+        assert scoped_store.principal['group'] == ('FULL' if expected == 'LKK' else 'SHARED')
         assert len(scoped_store.sources()) == (3 if expected == 'LKK' else 1)
         assert policy.rules() == original_rules
 
@@ -128,7 +129,9 @@ def test_local_admin_can_open_console_and_read_all_without_persisting_a_rule(web
         assert len(library['sources']) == 3
         overview = web_client.get('/api/ai/user-research/access')
         assert overview.status_code == 200
-        assert all(rule['subject_key'] != 'dev_admin_user_001' for rule in overview.json['rules'])
+        assert 'rules' not in overview.json
+        with app.app_context():
+            assert all(rule['subject_key'] != 'dev_admin_user_001' for rule in ResearchAccess(routes.store()).rules())
 
 
 @pytest.mark.parametrize('value,expected', [(None, 'COMMON'), ('', 'COMMON'), (' LKK项目 ', 'LKK'), ('TK', 'TK'), ('tk项目组', 'TK'), ('unrecognised', 'UNCLASSIFIED')])
@@ -136,21 +139,21 @@ def test_project_labels(value, expected):
     assert catalog_group(value) == expected
 
 
-def test_personal_account_rules_override_departments_and_default_is_common(knowledge):
+def test_legacy_rules_remain_readable_for_audit(knowledge):
     policy = ResearchAccess(knowledge)
     for name in ('董事会', '用户体验与运营部', '流程与AI部', 'AI部'):
-        assert policy.principal({'user_id': 'one', 'department_names': [name]})['group'] == 'LKK'
+        assert policy.legacy_principal({'user_id': 'one', 'department_names': [name]})['group'] == 'LKK'
     for name in ('新业务拓展部', '内容生产工厂', 'TK运营部'):
-        assert policy.principal({'user_id': 'one', 'department_names': [name]})['group'] == 'TK'
-    assert policy.principal({'user_id': 'unlisted', 'name': '孙洁', 'department_names': []})['group'] == 'COMMON'
-    assert policy.principal({'user_id': 'one', 'department_names': ['流程与AI部', 'TK运营部']})['group'] == 'LKK'
+        assert policy.legacy_principal({'user_id': 'one', 'department_names': [name]})['group'] == 'TK'
+    assert policy.legacy_principal({'user_id': 'unlisted', 'name': '孙洁', 'department_names': []})['group'] == 'COMMON'
+    assert policy.legacy_principal({'user_id': 'one', 'department_names': ['流程与AI部', 'TK运营部']})['group'] == 'LKK'
     key = policy.set_rule('user', 'one', '人员一', 'TK', 'admin')
-    assert policy.principal({'user_id': 'one', 'department_names': ['流程与AI部']})['group'] == 'TK'
+    assert policy.legacy_principal({'user_id': 'one', 'department_names': ['流程与AI部']})['group'] == 'TK'
     policy.set_rule('user', 'one', '人员一', 'COMMON', 'admin', rule_id=key)
-    assert policy.principal({'user_id': 'one', 'department_names': ['流程与AI部']})['group'] == 'COMMON'
+    assert policy.legacy_principal({'user_id': 'one', 'department_names': ['流程与AI部']})['group'] == 'COMMON'
     policy.delete_rule(key, 'admin')
-    assert policy.principal({'user_id': 'one', 'department_names': ['流程与AI部']})['group'] == 'LKK'
-    assert policy.principal({'user_id': 'child', 'department_names': ['子团队']}, lambda root: root == '内容生产工厂')['group'] == 'TK'
+    assert policy.legacy_principal({'user_id': 'one', 'department_names': ['流程与AI部']})['group'] == 'LKK'
+    assert policy.legacy_principal({'user_id': 'child', 'department_names': ['子团队']}, lambda root: root == '内容生产工厂')['group'] == 'TK'
 
 
 def test_deleted_default_department_rule_is_not_recreated(knowledge):
@@ -160,7 +163,7 @@ def test_deleted_default_department_rule_is_not_recreated(knowledge):
     assert all(rule['name'] != 'TK运营部' for rule in ResearchAccess(knowledge).rules())
 
 
-@pytest.mark.parametrize('group,visible', [('COMMON', {'COMMON'}), ('TK', {'COMMON', 'TK'}), ('LKK', {'COMMON', 'TK', 'LKK'})])
+@pytest.mark.parametrize('group,visible', [('COMMON', {'COMMON'}), ('TK', {'COMMON'}), ('LKK', {'COMMON', 'TK', 'LKK'})])
 def test_scoped_library_search_snapshots_and_export(knowledge, group, visible):
     add_groups(knowledge)
     store = scoped(knowledge, group)
@@ -190,6 +193,9 @@ def test_manual_upload_and_duplicate_urls_follow_stricter_parent(knowledge):
     policy.sync_groups([{'source_id': 'duplicate', 'project_group': 'COMMON'}])
     assert not scoped(knowledge, 'TK').can_read('duplicate')
     policy.sync_groups([{'source_id': 'LKK', 'project_group': 'COMMON'}])
+    assert not scoped(knowledge, 'COMMON').can_read('file')
+    policy.assign('LKK', 'TK运营部', 'admin')
+    policy.assign('duplicate', 'TK运营部', 'admin')
     assert scoped(knowledge, 'COMMON').can_read('file')
 
 
@@ -218,28 +224,30 @@ def test_group_change_applies_to_old_versions_and_history(knowledge):
     answer = {'mode': 'analysis', 'sources': [{'source_id': 'COMMON', 'content': '旧的秘密', 'digest': old['digest']}],
               'statistics': [], 'findings': [{'text': '旧的敏感结论'}], 'actions': [], 'gaps': []}
     assert scoped(knowledge, 'COMMON').sanitize_answer(answer) == answer
-    policy.sync_groups([{'source_id': 'COMMON', 'project_group': 'LKK'}])
+    policy.assign('COMMON', '彩妆品类事业部', 'admin')
     assert scoped(knowledge, 'COMMON').snapshot('COMMON', old['digest']) is None
     masked = scoped(knowledge, 'COMMON').sanitize_answer(answer)
     assert masked['mode'] == 'access_changed' and masked['sources'] == [] and masked['findings'] == []
     assert '秘密' not in json.dumps(masked, ensure_ascii=False)
     policy.override_source('COMMON', 'COMMON', 'admin')
+    assert not scoped(knowledge, 'COMMON').snapshot('COMMON', old['digest'])
+    policy.assign('COMMON', 'TK运营部', 'admin')
     policy.sync_groups([{'source_id': 'COMMON', 'project_group': 'LKK'}])
     assert scoped(knowledge, 'COMMON').snapshot('COMMON', old['digest'])
-    policy.override_source('COMMON', None, 'admin')
+    policy.assign('COMMON', '', 'admin')
     assert not scoped(knowledge, 'COMMON').snapshot('COMMON', old['digest'])
 
 
-def test_catalog_requires_group_column_and_classifies_even_when_body_read_fails(knowledge):
+def test_catalog_requires_owner_column_and_classifies_even_when_body_read_fails(knowledge):
     reader = FeishuResearchReader(lambda: 'test')
     reader.resolve = Mock(return_value=('bitable', 'base', '目录'))
     reader.pages = Mock(side_effect=[[{'table_id': 'one'}], [{'field_name': '用研主题'}]])
-    with pytest.raises(SourceError, match='项目组'):
+    with pytest.raises(SourceError, match='部门或需求方'):
         reader.catalog()
     policy = add_groups(knowledge)
     reader = Mock()
     reader.catalog.return_value = [{'source_id': 'COMMON', 'title': '目录', 'url': 'https://a.feishu.cn/docx/COMMON',
-                                   'linked': True, 'kind': '调研', 'project_group': 'LKK'}]
+                                   'linked': True, 'kind': '调研', 'department': '新业务拓展部', 'project_group': 'COMMON'}]
     reader.read.side_effect = SourceError('权限变化')
     job, _ = knowledge.start_job()
     sync_catalog(knowledge, reader, job)
@@ -247,7 +255,7 @@ def test_catalog_requires_group_column_and_classifies_even_when_body_read_fails(
     assert not scoped(knowledge, 'COMMON').snapshot('COMMON')
 
 
-@pytest.mark.parametrize('group,visible', [('COMMON', {'COMMON'}), ('TK', {'COMMON', 'TK'}), ('LKK', {'COMMON', 'TK', 'LKK'})])
+@pytest.mark.parametrize('group,visible', [('COMMON', {'COMMON'}), ('TK', {'COMMON'}), ('LKK', {'COMMON', 'TK', 'LKK'})])
 def test_http_enforces_list_direct_links_exports_and_model_input(web_client, group, visible):
     with web_client.application.app_context():
         knowledge = routes.store()
@@ -284,7 +292,7 @@ def test_history_retry_and_inflight_analysis_recheck_current_policy(web_client):
     def complete(messages):
         evidence = json.loads(messages[1]['content'])['evidence']
         ref = next(item['evidence_id'] for item in evidence if item['title'].startswith('LKK'))
-        policy.set_rule('user', 'research-user', '测试用户', 'COMMON', 'admin')
+        login_group(web_client, 'TK')
         return json.dumps({'findings': [{'text': 'LKK机密结论', 'evidence_ids': [ref]}]})
     web_client.application.extensions['research_chat_complete'] = complete
     with patch.object(routes.permission_manager, 'check_user_permission', return_value=(True, 'test')):
@@ -320,14 +328,15 @@ def test_console_writes_are_csrf_protected_audited_and_validate_identities(web_c
          patch.object(routes, 'lookup_people', side_effect=lambda q: [{'user_id': 'ou_test', 'name': '人员一'}] if q == 'ou_test' else []):
         data = {'subject_type': 'user', 'subject_key': 'ou_test', 'access_group': 'TK'}
         assert web_client.post('/api/ai/user-research/access/rules', json=data).status_code == 403
-        saved = web_client.post('/api/ai/user-research/access/rules', json=data, headers=headers)
-        assert saved.status_code == 200
-        assert web_client.post('/api/ai/user-research/access/rules', json=dict(data, subject_key='伪造姓名'), headers=headers).status_code == 400
-        assert web_client.patch('/api/ai/user-research/access/sources/LKK', json={'group': []}, headers=headers).status_code == 400
-        assert web_client.patch('/api/ai/user-research/access/sources/TK', json={'group': 'LKK'}, headers=headers).status_code == 200
-        assert web_client.delete('/api/ai/user-research/access/rules/' + saved.json['id'], headers=headers).status_code == 200
-        overview = web_client.get('/api/ai/user-research/access').json
-        assert any(item['action'] == 'override_source_group' for item in overview['audit'])
+        prefix = '/api/ai/user-research/access/'
+        assert web_client.post(prefix + 'rules', json=data, headers=headers).status_code == 410
+        target = prefix + 'sources/LKK'
+        assert web_client.patch(target, json={'department': '供应链中心'}).status_code == 403
+        for invalid in ({'group': 'COMMON'}, {'department': '线下运营部'}, {'department': []}):
+            assert web_client.patch(target, json=invalid, headers=headers).status_code == 400
+        assert web_client.patch(target, json={'department': '供应链中心'}, headers=headers).status_code == 200
+        audit = web_client.get('/api/ai/user-research/access').json['audit']
+        assert audit[0]['action'] == 'assign_department' and audit[0]['after_value']['department'] == '供应链中心'
 
 
 def test_common_entry_is_independent_from_ai_department():
@@ -343,7 +352,7 @@ def test_common_entry_is_independent_from_ai_department():
 @pytest.mark.parametrize('department,admin', [
     ('流程与AI部', True), ('AI部', True), ('用户体验与运营部', False), ('研发部', False),
 ])
-def test_research_management_requires_department_grant_and_lkk_access(web_client, department, admin):
+def test_research_management_requires_department_and_management_grant(web_client, department, admin):
     from core.permissions.department_permissions import PERMISSION_CONFIG
     from core.permissions.permission_seed_data import build_permission_seed_rows
 
@@ -358,10 +367,10 @@ def test_research_management_requires_department_grant_and_lkk_access(web_client
     with patch.dict('os.environ', TC_LOCAL_SUPERADMIN='0'), \
          patch.object(manager, 'get_permission_records', return_value=records), \
          patch.object(manager, 'get_user_permission_overrides', return_value={}), \
-         patch.object(manager, 'get_user_departments', return_value=[{'name': department, 'status': 'active'}]):
+         patch.object(manager, 'get_user_departments', return_value=[{'name': department, 'department_id': 'fixture', 'status': 'active'}]):
         library = web_client.get('/api/ai/user-research/library').get_json()
         assert library['can_admin_access'] is admin and library['can_manage'] is admin
-        assert len(library['sources']) == (1 if department == '研发部' else 3)
+        assert len(library['sources']) == (0 if department == '研发部' else 3)
         assert web_client.get('/api/ai/user-research/access').status_code == (200 if admin else 403)
         response = web_client.post('/api/ai/user-research/import', headers={'X-Research-CSRF': web_client.csrf_token},
                                    json={'title': '部门测试', 'url': 'https://a.feishu.cn/file/test', 'content': '问卷内容'})

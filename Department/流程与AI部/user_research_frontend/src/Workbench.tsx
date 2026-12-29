@@ -1,3 +1,4 @@
+import { config, ownerLabel } from './api';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, App, Button, Drawer, Empty, Image, Input, Modal, Progress, Grid, Spin, Table, Tag } from 'antd';
 import {
@@ -11,17 +12,17 @@ import {
   MenuOutlined,
   MenuUnfoldOutlined,
   PlusOutlined,
-  ProfileOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
-  TagsOutlined,
+  TableOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import { AvatarMark, clearDirectoryPages, StageLabel, useDirectory, UserDirectory } from './UserDirectory';
 import { numberLabel, stageTone } from './UserCharts';
 import { UserImport } from './UserImport';
-import { AssignTag, CreateTag } from './DirectorySettings';
-import { api, errorText, timeLabel, safeHref, type Source } from './api';
+import { AssignTag, type DirectoryField } from './DirectorySettings';
+import { api, errorText, timeLabel, safeHref, scopeLabel, type Source, type Decision, type Scope } from './api';
+import { DecisionView } from './DecisionView';
 import { matchesTopics, missingTopic, TopicFilters, TopicTags } from './Topics';
 import { BoardCharts } from './BoardCharts';
 import './workbench.css';
@@ -42,6 +43,7 @@ type Project = {
   due_date?: string;
   status: string;
   created_at: string;
+  completed_at?: string;
   updated_at: string;
   conclusion: string;
   alerts: string[];
@@ -50,31 +52,23 @@ type Project = {
   notice_status: string;
   overlaps?: string[];
 };
-type LibraryStudy = Pick<Project, 'id' | 'title' | 'kind' | 'status' | 'alerts'> & { source: Source };
+type LibraryStudy = Pick<Project, 'id' | 'title' | 'kind' | 'status' | 'alerts' | 'department'> & { source: Source };
 type ResearchItem = Project | LibraryStudy;
-type Field = {
-  code: string;
-  label: string;
-  section_name: string;
-  is_private: boolean;
-  is_builtin: boolean;
-  options: string[];
-  aliases: string[];
-  description: string;
-};
 type Overview = {
   directory_scope?: string;
   operator: boolean;
   workbench_admin: boolean;
+  local_full_access: boolean;
   can_read_private: boolean;
   can_view_portraits: boolean;
   can_import_users: boolean;
   can_add_tags: boolean;
   departments: string[];
   full: boolean;
-  notifications: boolean;
+  submit_departments: string[];
+  can_view: boolean;
   projects: Project[];
-  tags: Field[];
+  tags: DirectoryField[];
 };
 type User = {
   id: string;
@@ -93,7 +87,7 @@ type Study = {
 };
 type Pending = { id: string; match_status: string; answers: Dict; user_id: string };
 type Preview = { total: number; counts: Record<string, number>; digest: string; issues: number[]; saved: boolean };
-type Entry = { page: string; question?: string; id?: string };
+type Entry = { page: string; question?: string; id?: string; scope?: Scope };
 type Run = (fn: () => Promise<void>) => Promise<void>;
 const stages: Dict = { queued: '排队中', active: '进行中', done: '已完成', paused: '已暂停', unknown: '状态待确认' };
 const stageTones: Dict = { queued: 'amber', active: 'blue', done: 'green', paused: 'purple', unknown: 'slate' };
@@ -117,7 +111,7 @@ function libraryStudies(sources: Source[]): LibraryStudy[] {
       kind: source.kind === '调研' ? '问卷' : '深访',
       status: sourceStage(source.stage),
       alerts: source.submissions?.stale ? ['提交数待更新'] : [],
-      source,
+      source, department: ownerLabel(source.departments),
     }));
 }
 
@@ -130,7 +124,7 @@ function matches(item: ResearchItem, filters: Dict) {
   if (filters.kind && item.kind !== filters.kind) return false;
   if (filters.status && item.status !== filters.status) return false;
   if (filters.alert && !item.alerts.length) return false;
-  if (filters.department && ('source' in item || item.department !== filters.department)) return false;
+  if (filters.department && !item.department.split('、').includes(filters.department)) return false;
   if ((filters.topic || filters.subtopic) && (!('source' in item) || !matchesTopics(item.source, filters))) return false;
   if (filters.from && itemDate(item) < filters.from) return false;
   if (filters.to && itemDate(item) > filters.to) return false;
@@ -167,7 +161,7 @@ const events: Dict = {
   finish: '已归档',
 };
 const statuses: Dict = { created: '新建', matched: '补充', conflict: '待核对', anonymous: '匿名', skipped: '跳过重复' };
-const notices: Dict = { pending: '等待通知', sending: '通知中', sent: '已通知', failed: '通知待重试' };
+const notices: Dict = { pending: '等待飞书推送', sending: '飞书推送中', sent: '已通知用户体验与运营部', failed: '飞书通知未全部发出，将自动重试' };
 const read = <T,>(path: string, params: Dict = {}) => api<T>('/workbench/' + path + '?' + new URLSearchParams(params));
 const send = <T,>(path: string, data: unknown) =>
   api<T>('/workbench/' + path, { method: 'POST', body: data instanceof FormData ? data : JSON.stringify(data) });
@@ -207,7 +201,7 @@ function ReportHeader({ item }: { item: ResearchItem }) {
   const status = item.status === 'unknown' && 'source' in item ? item.source.stage : '';
   return (
     <small className="wb-report-head">
-      <span>{'source' in item ? '资料库' : item.department} · {item.kind}</span>
+      <span>{'source' in item ? '资料库 · ' : ''}{item.department} · {item.kind}</span>
       <span className={'wb-stage tone-' + stageTones[item.status]}>
         <i className="wb-dot" />
         {status || stages[item.status]}
@@ -268,10 +262,12 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
   const { message } = App.useApp();
   const [data, setData] = useState<Overview>();
   const [page, setPage] = useState(entry.page);
+  const [boardView, setBoardView] = useState<'cards' | 'table'>('cards');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [overviewError, setOverviewError] = useState('');
   const [pid, setPid] = useState(entry.id || '');
+  const [receipt, setReceipt] = useState('');
   const [revision, bump] = useState(0);
   const [upload, setUpload] = useState<string>();
   const [filters, setFilters] = useState<Dict>({});
@@ -285,11 +281,10 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
   const board = useRef<HTMLElement>(null);
   const peopleActive = page === '用户管理';
   const boardActive = page === '调研看板';
-  const researchActive = boardActive || page === '调研台账';
   const directory = useDirectory(peopleActive && !!data, revision, data?.directory_scope, data?.tags);
   useEffect(() => {
-    if (researchActive && !libraryLoading) void reloadLibrary();
-  }, [researchActive, libraryLoading, reloadLibrary]);
+    if (boardActive && !libraryLoading) void reloadLibrary();
+  }, [boardActive, libraryLoading, reloadLibrary]);
   useEffect(() => {
     content.current?.scrollTo(0, 0);
   }, [page]);
@@ -343,11 +338,13 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
           (data.directory_scope !== latest.directory_scope ||
             data.operator !== latest.operator ||
             data.workbench_admin !== latest.workbench_admin ||
+            data.local_full_access !== latest.local_full_access ||
             data.can_read_private !== latest.can_read_private ||
             data.can_view_portraits !== latest.can_view_portraits ||
             data.can_import_users !== latest.can_import_users ||
             data.can_add_tags !== latest.can_add_tags ||
             data.full !== latest.full ||
+            String(data.submit_departments) !== String(latest.submit_departments) ||
             String(data.departments) !== String(latest.departments))
         ) {
           clearDirectoryPages();
@@ -356,7 +353,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
         } else {
           setData(latest);
           setOverviewError('');
-          if (researchActive) void reloadLibrary();
+          if (boardActive) void reloadLibrary();
         }
       } catch (error) {
         if (!live) return;
@@ -372,13 +369,12 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
       clearInterval(t);
       window.removeEventListener('focus', check);
     };
-  }, [data, onClose, researchActive, reloadLibrary]);
+  }, [data, onClose, boardActive, reloadLibrary]);
   const projects = data?.projects || [];
   const libraryItems = libraryError ? [] : libraryStudies(sources);
   const studies: ResearchItem[] = [...projects, ...libraryItems];
   const filtered = studies.filter((item) => matches(item, filters));
-  const summaryItems = boardActive ? studies : filtered;
-  const attentionCount = summaryItems.filter((p) => p.alerts.length).length;
+  const attentionCount = studies.filter((p) => p.alerts.length).length;
   const activeFilters = Object.entries(filters).filter(([key, value]) => key !== 'q' && value);
   const isFiltered = activeFilters.length > 0 || !!filters.q?.trim();
   const stageOptions = Object.entries(stages).filter(
@@ -395,12 +391,14 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
   const topicItems = boardActive ? libraryItems.filter((item) => matches(item, { ...filters, topic: '', subtopic: '' })) : [];
   const update = (k: string, v: string) => setFilters((x) => ({ ...x, [k]: v }));
   const [draft, setDraft] = useState(entry.question || '');
+  const reports = projects.filter(p => p.status === 'done' && p.conclusion)
+    .sort((a, b) => (b.completed_at || b.updated_at).localeCompare(a.completed_at || a.updated_at));
+  const canSubmit = !!data?.submit_departments.length;
   const modules = [
     { title: '调研看板', icon: <AppstoreOutlined /> },
-    { title: '调研台账', icon: <ProfileOutlined /> },
-    { title: '提报需求', icon: <FormOutlined /> },
+    ...(canSubmit ? [{ title: '提报需求', icon: <FormOutlined /> }] : []),
+    { title: '决策报告', icon: <SafetyCertificateOutlined /> },
     { title: '用户管理', icon: <TeamOutlined /> },
-    ...(data?.can_read_private ? [{ title: '标签库', icon: <TagsOutlined /> }] : []),
   ];
   const phase = directory.query.filters.BT;
   const statusRows = peopleActive
@@ -421,14 +419,14 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
           count: studies.filter((p) => p.status === key).length,
           tone: stageTones[key],
         })),
-        { name: '异常预警', key: 'alert', count: studies.filter((p) => p.alerts.length).length, tone: 'red' },
+        { name: '异常预警', key: 'alert', count: attentionCount, tone: 'red' },
       ];
   const currentStatus = peopleActive ? (phase === undefined ? '' : phase) : filters.alert ? 'alert' : filters.status || '';
   const scopeLabel = data && (
     <span className="wb-scope">
       <SafetyCertificateOutlined />
-      {data.workbench_admin
-        ? '用研管理员 · 全部权限'
+      {data.local_full_access ? '本地开发管理员 · 全部权限' : data.workbench_admin
+        ? canSubmit ? '用研管理员 · 可提报' : '用研管理员 · 无提报权限'
         : data.operator
           ? '用户部经办人'
           : data.can_read_private
@@ -440,6 +438,30 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                 : '按部门授权'}
     </span>
   );
+  if ((data && !data.can_view) || (!data && config.access.group === 'NONE' && config.access.can_submit)) {
+    return <main className="wb-layout" style={{ height: '100dvh' }}>
+      <div className="wb-main">
+        <header className="wb-toolbar">
+          <Button type="text" icon={<ArrowLeftOutlined />} onClick={onClose}>返回工作台</Button>
+          <span className="wb-current">调研需求</span>
+        </header>
+        <div className="wb-scroll">
+          <div className="wb wb-content wb-stack" style={{ maxWidth: 824 }}>
+            {(overviewError || err) && <Alert type="error" title={overviewError || err} showIcon
+              action={overviewError && <Button onClick={() => void run(refresh)}>重试</Button>} />}
+            {!data ? (busy && <Spin />) : receipt ? <div className="wb-box wb-stack">
+              <Alert type="success" showIcon title={'提报成功 · ' + identity(receipt)}
+                description="需求已进入用户体验与运营部的待办，飞书通知已排队。请保留编号以便跟进。" />
+              <div><Button type="primary" onClick={() => setReceipt('')}>继续提报</Button></div>
+            </div> : <Spin spinning={busy}>
+              <RequestForm data={data} initial="" run={run} open={setPid}
+                submitted={async id => setReceipt(id)} />
+            </Spin>}
+          </div>
+        </div>
+      </div>
+    </main>;
+  }
   const sidebar = (
     <aside className={'wb-side' + (folded && !mobile ? ' is-folded' : '')}>
       <div className="wb-logo">
@@ -462,6 +484,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
             >
               {icon}
               <span>{title}</span>
+              {title === '决策报告' && !!reports.length && <small>{reports.length}</small>}
             </button>
           ))}
         </nav>
@@ -473,7 +496,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                 key={key}
                 className={'tone-' + tone}
                 title={name}
-                aria-pressed={(peopleActive || researchActive) && currentStatus === key}
+                aria-pressed={(peopleActive || boardActive) && currentStatus === key}
                 onClick={() => {
                   if (peopleActive) directory.filter('BT', key || undefined);
                   else if (boardActive) {
@@ -484,7 +507,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                     } : {});
                   } else {
                     setFilters(key === 'alert' ? { alert: '1' } : { status: key });
-                    setPage('调研台账');
+                    setPage('调研看板');
                   }
                   content.current?.scrollTo(0, 0);
                   setMenu(false);
@@ -568,22 +591,22 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
           <div className="wb-scroll" ref={content}>
             <div className={'wb wb-content' + (boardActive ? ' wb-board-page' : '')}>
               {(overviewError || err) && <Alert type="error" title={overviewError || err} showIcon />}
-              {researchActive && libraryError && (
+              {boardActive && libraryError && (
                 <Alert type="warning" title="研究资料加载失败，当前仅显示工作台项目。请点击刷新重试。" showIcon />
               )}
-              <Spin spinning={busy || (researchActive && libraryLoading)}>
-                {data && researchActive && !libraryLoading && (
+              <Spin spinning={busy || (boardActive && libraryLoading)}>
+                {data && boardActive && !libraryLoading && (
                   <>
                     <div className="wb-row wb-title">
                       <div>
                         <h2>{page}</h2>
                         <small>
-                          共 {summaryItems.length} 项调研 · 问卷 {summaryItems.filter((p) => p.kind === '问卷').length} · 深访{' '}
-                          {summaryItems.filter((p) => p.kind === '深访').length}
+                          共 {studies.length} 项调研 · 问卷 {studies.filter((p) => p.kind === '问卷').length} · 深访{' '}
+                          {studies.filter((p) => p.kind === '深访').length}
                           {attentionCount > 0 && <span> · {attentionCount} 项需要关注</span>}
                         </small>
                       </div>
-                      <Button
+                      {canSubmit && <Button
                         type="primary"
                         icon={<PlusOutlined />}
                         onClick={() => {
@@ -592,27 +615,25 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                         }}
                       >
                         提报调研
-                      </Button>
+                      </Button>}
                     </div>
-                    {boardActive && (
-                      <BoardCharts
-                        stages={stageOptions.map(([key, name]) => ({
-                          key, name, tone: stageTones[key], count: stageItems.filter((p) => p.status === key).length,
-                        }))}
-                        sources={topicItems.map((p) => p.source)}
-                        filters={filters}
-                        onStatus={(key) => update('status', key)}
-                        onTopics={topicControls.onChange}
-                      />
-                    )}
-                    <div ref={filterBar} className={'wb-filters' + (boardActive && mobile && !filtersOpen ? ' is-compact' : '')}>
+                    <BoardCharts
+                      stages={stageOptions.map(([key, name]) => ({
+                        key, name, tone: stageTones[key], count: stageItems.filter((p) => p.status === key).length,
+                      }))}
+                      sources={topicItems.map((p) => p.source)}
+                      filters={filters}
+                      onStatus={(key) => update('status', key)}
+                      onTopics={topicControls.onChange}
+                    />
+                    <div ref={filterBar} className={'wb-filters' + (mobile && !filtersOpen ? ' is-compact' : '')}>
                       <Input.Search
                         allowClear
                         placeholder="搜索主题、需求或结论"
                         value={filters.q || ''}
                         onChange={(e) => update('q', e.target.value)}
                       />
-                      {boardActive && mobile && (
+                      {mobile && (
                         <Button className="wb-filter-toggle" icon={<FilterOutlined />} aria-expanded={filtersOpen}
                           aria-label={filtersOpen ? '收起筛选' : '展开筛选'}
                           onClick={() => setFiltersOpen(!filtersOpen)}>
@@ -623,7 +644,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                       {(
                         [
                           ['kind', '全部形式', ['问卷', '深访']],
-                          ['department', '全部部门', [...new Set(projects.map((p) => p.department))]],
+                          ['department', '全部部门', [...new Set(studies.flatMap((p) => p.department.split('、')))]],
                         ] as [string, string, string[]][]
                       ).map(([k, label, opts]) => (opts.length > 0 || filters[k]) && (
                         <select
@@ -674,9 +695,9 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                         </Button>
                       </div>
                     </div>
-                    {boardActive ? (
-                      <section ref={board} className="wb-board" aria-label="调研明细">
-                        <div className="wb-board-heading">
+                    <section ref={board} className="wb-board" aria-label="调研明细">
+                      <div className="wb-board-heading">
+                        <div className="wb-board-meta">
                           <h3>调研明细 <small aria-live="polite">
                             {isFiltered && <b>匹配 {filtered.length} 项 · </b>}共 {studies.length} 项
                           </small></h3>
@@ -690,59 +711,67 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                             );
                           })}
                         </div>
-                        {filtered.length ? (
-                          <div className="wb-results">
-                            {filtered.map((p) => 'source' in p ? (
-                              <LibraryReport key={p.id} item={p}>
-                                <TopicTags source={p.source} {...topicControls} />
-                              </LibraryReport>
-                            ) : <Report key={p.id} p={p} open={setPid} />)}
-                          </div>
-                        ) : (
-                          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={studies.length ? '没有符合筛选条件的调研' : '暂无调研'}>
-                            {!!studies.length && <Button onClick={() => setFilters({})}>清空筛选</Button>}
-                          </Empty>
-                        )}
-                      </section>
-                    ) : (
-                      <Table<ResearchItem>
-                        size="small"
-                        rowKey="id"
-                        dataSource={filtered}
-                        scroll={{ x: showTopics && projects.length ? 990 : 815 }}
-                        columns={[
-                          {
-                            title: '调研名称',
-                            render: (_, p) => 'source' in p ? (
-                              <a href={safeHref(p.source.local_url || p.source.url)} target="_blank" rel="noopener noreferrer">
-                                <Tag>资料库</Tag>{p.title}
-                              </a>
-                            ) : (
-                              <Button type="link" onClick={() => setPid(p.id)}>
-                                {p.title}
-                              </Button>
-                            ),
-                          },
-                          { title: '主题标签', hidden: !showTopics, width: 185, render: (_, p) =>
-                            'source' in p ? <TopicTags source={p.source} {...topicControls} /> : '—' },
-                          { title: '提报部门', hidden: !projects.length, render: (_, p) => 'source' in p ? '—' : p.department },
-                          { title: '形式', dataIndex: 'kind' },
-                          { title: '状态', render: (_, p) => 'source' in p ? p.source.stage || '未标注' : stages[p.status] },
-                          { title: '进度', render: (_, p) => 'source' in p
-                            ? <span title={p.source.submissions?.note}>{submissionLabel(p.source)}{p.alerts.length ? '（待更新）' : ''}</span>
-                            : <Meter p={p} /> },
-                          { title: dateLabel, render: (_, p) => itemDate(p) },
-                          { title: '交付日', hidden: !projects.length, render: (_, p) => 'source' in p ? '—' : p.due_date },
-                        ]}
-                      />
-                    )}
+                        <div className="wb-chart-toggle wb-view-switch" role="group" aria-label="调研视图">
+                          <button type="button" aria-label="卡片视图" aria-pressed={boardView === 'cards'}
+                            onClick={() => setBoardView('cards')}><AppstoreOutlined />卡片</button>
+                          <button type="button" aria-label="表格视图" aria-pressed={boardView === 'table'}
+                            onClick={() => setBoardView('table')}><TableOutlined />表格</button>
+                        </div>
+                      </div>
+                      {!filtered.length ? (
+                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description={studies.length ? '没有符合筛选条件的调研' : '暂无调研'}>
+                          {!!studies.length && <Button onClick={() => setFilters({})}>清空筛选</Button>}
+                        </Empty>
+                      ) : boardView === 'cards' ? (
+                        <div className="wb-results">
+                          {filtered.map((p) => 'source' in p ? (
+                            <LibraryReport key={p.id} item={p}>
+                              <TopicTags source={p.source} {...topicControls} />
+                            </LibraryReport>
+                          ) : <Report key={p.id} p={p} open={setPid} />)}
+                        </div>
+                      ) : (
+                        <Table<ResearchItem>
+                          size="small"
+                          rowKey="id"
+                          dataSource={filtered}
+                          scroll={{ x: showTopics ? 990 : 815 }}
+                          columns={[
+                            {
+                              title: '调研名称',
+                              render: (_, p) => 'source' in p ? (
+                                <a href={safeHref(p.source.local_url || p.source.url)} target="_blank" rel="noopener noreferrer">
+                                  <Tag>资料库</Tag>{p.title}
+                                </a>
+                              ) : (
+                                <Button type="link" onClick={() => setPid(p.id)}>
+                                  {p.title}
+                                </Button>
+                              ),
+                            },
+                            { title: '主题标签', hidden: !showTopics, width: 185, render: (_, p) =>
+                              'source' in p ? <TopicTags source={p.source} {...topicControls} /> : '—' },
+                            { title: '提报部门', dataIndex: 'department', width: 148 },
+                            { title: '形式', dataIndex: 'kind' },
+                            { title: '状态', render: (_, p) => 'source' in p ? p.source.stage || '未标注' : stages[p.status] },
+                            { title: '进度', render: (_, p) => 'source' in p
+                              ? <span title={p.source.submissions?.note}>{submissionLabel(p.source)}{p.alerts.length ? '（待更新）' : ''}</span>
+                              : <Meter p={p} /> },
+                            { title: dateLabel, render: (_, p) => itemDate(p) },
+                            { title: '交付日', hidden: !projects.length, render: (_, p) => 'source' in p ? '—' : p.due_date },
+                          ]}
+                        />
+                      )}
+                    </section>
                   </>
                 )}
-                {data && page === '提报需求' && (
+                {data && page === '决策报告' && <Reports reports={reports} open={setPid} />}
+                {data && canSubmit && page === '提报需求' && (
                   <RequestForm
                     data={data}
                     initial={draft}
+                    scope={draft ? entry.scope : undefined}
                     run={run}
                     open={setPid}
                     submitted={async (id) => {
@@ -765,7 +794,6 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                     upload={() => setUpload('users')}
                   />
                 )}
-                {data?.can_read_private && page === '标签库' && <Tags data={data} run={run} refresh={refresh} />}
               </Spin>
             </div>
           </div>
@@ -813,20 +841,58 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
   );
 }
 
+function Reports({ reports, open }: { reports: Project[]; open: (id: string) => void }) {
+  const [query, setQuery] = useState('');
+  const visible = reports.filter(p => [p.title, p.department, p.conclusion, p.audience]
+    .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  return <section className="wb-stack">
+    <h2>团队决策报告</h2>
+    <small>项目归档后，提报部门与有权限的协作团队可以在这里查看业务结论和依据。</small>
+    <Input.Search allowClear placeholder="搜索结论、项目、部门或人群" value={query} onChange={e => setQuery(e.target.value)} />
+    {!visible.length && <Empty description={query ? '没有匹配的报告' : '暂无已归档报告'} />}
+    {visible.map(p => <article key={p.id} className="wb-box wb-stack">
+      <small>{p.department} · {p.kind} · {timeLabel(p.completed_at || p.updated_at)} 归档</small>
+      <h3>{p.title}</h3>
+      <p className="wb-memo">{p.conclusion}</p>
+      <div className="wb-row">
+        <Button onClick={() => open(p.id)}>查看项目依据</Button>
+        <Button onClick={() => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([p.title, '\n', p.department, '\n\n', p.conclusion], { type: 'text/plain;charset=utf-8' }));
+          a.download = '决策报告-' + identity(p.id) + '.txt';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        }}>下载报告</Button>
+      </div>
+    </article>)}
+  </section>;
+}
+
 function RequestForm({
   data,
   initial,
+  scope,
   run,
   open,
   submitted,
 }: {
   data: Overview;
   initial: string;
+  scope?: Scope;
   run: Run;
   open: (id: string) => void;
   submitted: (id: string) => Promise<void>;
 }) {
   const [kind, setKind] = useState('问卷');
+  const [title, setTitle] = useState(initial.slice(0, 80));
+  const [details, setDetails] = useState(initial);
+  const [audience, setAudience] = useState('');
+  const [decision, setDecision] = useState<Decision>();
+  const [problem, setProblem] = useState('');
+  const [force, setForce] = useState(false);
+  const [followups, setFollowups] = useState('');
+  const scoped = !!(scope?.kind || scope?.source_ids.length);
+  const resolved = decision?.status === 'sufficient' && !force;
   const [matched, setMatched] = useState<{
     rows: Project[];
     method: string;
@@ -834,23 +900,43 @@ function RequestForm({
     library_error?: boolean;
   }>();
   const [requestId] = useState(() => Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'));
+  useEffect(() => {
+    setProblem('');
+    setDecision(undefined);
+    setMatched(undefined);
+    setForce(false);
+    if (!data.can_view || !details.trim()) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      void api<Decision>('/workbench/assess', {
+        method: 'POST', body: JSON.stringify({ title, details, audience, scope }), signal: abort.signal,
+      }).then(d => { if (!abort.signal.aborted) setDecision(d); })
+        .catch(e => { if (!abort.signal.aborted) setProblem(errorText(e)); });
+    }, 420);
+    return () => { abort.abort(); clearTimeout(timer); };
+  }, [title, details, audience, scope, data.can_view]);
   return (
-    <div className="wb-grid">
+    <div className={data.can_view ? "wb-grid" : undefined}>
       <form
         className="wb-box wb-stack"
         onSubmit={(e) => {
           e.preventDefault();
           const form = new FormData(e.currentTarget);
+          if (resolved) return;
           form.set('request_id', requestId);
+          if (scoped) form.set('scope', JSON.stringify(scope));
+          if (force) form.set('new_research', '1');
+          if (followups.trim()) form.set('followups', followups);
           void run(async () => {
-            const result = await send<{ id: string }>('submit', form);
-            await submitted(result.id);
+            const result = await send<{ id: string } | { resolved: true; decision: Decision }>('submit', form);
+            if ('resolved' in result) setDecision(result.decision);
+            else await submitted(result.id);
           });
         }}
       >
         <h2>提报调研需求</h2>
         <Label name="需求名称">
-          <input name="title" required maxLength={160} defaultValue={initial.slice(0, 80)} />
+          <input name="title" required maxLength={160} value={title} onChange={e => setTitle(e.target.value)} />
         </Label>
         <Label name="需求内容">
           <textarea
@@ -858,14 +944,28 @@ function RequestForm({
             rows={4}
             required
             maxLength={4000}
-            defaultValue={initial}
+            value={details}
+            onChange={e => setDetails(e.target.value)}
             placeholder="需要支持什么判断？请勿填写联系方式。"
           />
         </Label>
+        <Label name="目标用户（选填）">
+          <input name="audience" maxLength={500} value={audience} onChange={e => setAudience(e.target.value)} />
+        </Label>
+        {scoped && scope && <small>沿用问答范围 · {scopeLabel(scope)}</small>}
+        {decision?.status === 'sufficient' && <label className="wb-row">
+          <input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} />
+          仍需开展新调研
+        </label>}
+        {resolved ? <Alert type="success" title="已给出判断，未创建新项目。可直接使用右侧结论与依据。" /> : <>
+        {followups && <Label name="补充提纲（可编辑或清空）">
+          <textarea value={followups} onChange={e => setFollowups(e.target.value)} rows={3} maxLength={1500} />
+        </Label>}
         <div className="wb-pair">
           <Label name="提报部门">
-            <select name="department" required>
-              {data.departments.length ? options(data.departments) : <option value="">请绑定飞书部门</option>}
+            <select name="department" required defaultValue={data.local_full_access ? '' : undefined}>
+              {data.local_full_access && <option value="" disabled>请选择实际提报部门</option>}
+              {options(data.submit_departments)}
             </select>
           </Label>
           <Label name="调研形式">
@@ -889,15 +989,12 @@ function RequestForm({
           </Label>
         </div>
         <div className="wb-pair">
-          <Label name="目标用户（选填）">
-            <input name="audience" maxLength={500} />
-          </Label>
           <Label name="期望交付日（选填）">
             <input type="date" name="due_date" />
           </Label>
         </div>
         <div className="wb-row">
-          <Button
+          {data.can_view && !scoped && <Button
             onClick={(e) => {
               const f = values(e.currentTarget.closest('form')!);
               void run(async () =>
@@ -906,14 +1003,26 @@ function RequestForm({
             }}
           >
             智能查重
-          </Button>
+          </Button>}
           <Button type="primary" htmlType="submit">
             提交需求
           </Button>
         </div>
-        <small>{data.notifications ? '提交成功后通知用户部' : '提交后进入用户部待办，飞书接收群尚未配置。'}</small>
+        <small>提交后，系统会通过飞书通知用户体验与运营部。</small>
+        </>}
       </form>
-      <aside className="wb-stack">
+      {data.can_view && <aside className="wb-stack">
+        <h3>现有资料能回答吗？</h3>
+        {decision ? <>
+          <DecisionView decision={decision} />
+          {!resolved && <div className="wb-row">
+            {!audience && decision.audience && <Button onClick={() => setAudience(decision.audience)}>采用建议人群</Button>}
+            {!!decision.questions.length && !followups &&
+              <Button onClick={() => setFollowups(decision.questions.join('\n'))}>补问写入提纲</Button>}
+          </div>}
+        </> : problem ? <Alert type="warning" title={problem} /> : details.trim() ?
+          <span><Spin size="small" /> 正在核对已有证据…</span> : <small>输入需求内容后自动核对历史反馈、调研和可见画像。</small>}
+        {!scoped && !resolved && <>
         <h3>可复用的研究</h3>
         {matched === undefined ? (
           <p>填写业务问题后点击智能查重，按主题、目标人群和历史结论匹配可见项目。</p>
@@ -935,7 +1044,8 @@ function RequestForm({
             {!matched.rows.length && !matched.sources.length && <Empty description="暂未找到相似调研，可以继续提报" />}
           </>
         )}
-      </aside>
+        </>}
+      </aside>}
     </div>
   );
 }
@@ -968,6 +1078,23 @@ function ProjectPanel({
     });
   }, [run, id, revision, data.can_read_private]);
   const p = detail?.project;
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    setNotice('');
+    if (!p || !['pending', 'sending', 'failed'].includes(p.notice_status)) return;
+    let stopped = false;
+    let timer: number;
+    async function check() {
+      try {
+        const { notice_status } = await read<{ notice_status: string }>('notice', { id });
+        if (stopped) return;
+        setNotice(notice_status);
+        if (notice_status !== 'sent') timer = window.setTimeout(check, notice_status === 'failed' ? 60000 : 8000);
+      } catch { /* Reopening the panel reloads project permissions and delivery status. */ }
+    }
+    timer = window.setTimeout(check, 3000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [id, p?.notice_status]);
   const [finish, setFinish] = useState(false);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -986,7 +1113,7 @@ function ProjectPanel({
         <div className="wb wb-stack">
           <div className="wb-row">
             <Tag color="blue">{stages[p.status]}</Tag>
-            {p.department} · {p.kind} · {identity(p.id)} <small>{notices[p.notice_status]}</small>
+            {p.department} · {p.kind} · {identity(p.id)} <small>{notices[notice || p.notice_status]}</small>
           </div>
           <h2>{p.title}</h2>
           <p>{p.details}</p>
@@ -1010,7 +1137,8 @@ function ProjectPanel({
           {p.conclusion && (
             <div className="wb-box">
               <h3>归档结论</h3>
-              <p>{p.conclusion}</p>
+              <p className="wb-memo">{p.conclusion}</p>
+              <small>已交付至「决策报告」 · {p.department} 及授权协作团队可见</small>
             </div>
           )}
           {Object.entries(detail.stats).map(([label, stat]) => (
@@ -1051,9 +1179,18 @@ function ProjectPanel({
                     <input name="note" maxLength={500} />
                   </Label>
                   {finish && (
-                    <Label name="归档结论（必填，请注明证据、适用人群和局限）">
-                      <textarea name="conclusion" rows={4} required maxLength={8000} />
-                    </Label>
+                    <>
+                      {p.source_url && <label className="wb-row">
+                        <input name="sync_results" type="checkbox" value="1" defaultChecked={!detail.metrics.imported} />
+                        归档时导入已绑定的飞书结果表并更新画像
+                      </label>}
+                      {p.source_url && !!detail.metrics.imported &&
+                        <small>已有导入记录。跨渠道追加前请核对答卷编号，避免重复。</small>}
+                      <Label name="业务结论（有答卷可留空，由系统生成）">
+                        <textarea name="conclusion" rows={4} maxLength={8000} placeholder="请注明具体决策。系统将补充依据、人群、建议和局限。" />
+                      </Label>
+                      <small>归档后报告自动交付到提报部门的「决策报告」。身份冲突和待复核内容不会自动写入画像。</small>
+                    </>
                   )}
                 </>
               )}
@@ -1559,104 +1696,40 @@ function UserPanel({
     </Drawer>
   );
 }
-function Tags({ data, run, refresh }: { data: Overview; run: Run; refresh: () => Promise<void> }) {
-  const [selected, choose] = useState('');
-  const [creating, setCreating] = useState(false);
-  const t = data.tags.find((x) => x.code === selected);
-  if (!data.operator) {
-    const field = t || data.tags[0];
-    if (!field) return <Empty description="暂无标签" />;
-    return (
-      <section className="wb-box wb-stack">
-        <div className="wb-row wb-title">
-          <h2>标签库 · {data.tags.length} 个字段</h2>
-          {data.can_add_tags && <Button aria-label="新增标签" onClick={() => setCreating(true)} icon={<PlusOutlined />}>新增标签</Button>}
-        </div>
-        {creating && data.can_add_tags && <CreateTag close={() => setCreating(false)}
-          created={async code => { await refresh(); choose(code); }} />}
-        <select aria-label="查看字段" value={field.code} onChange={(e) => choose(e.target.value)}>
-          {data.tags.map((item) => (
-            <option key={item.code} value={item.code}>{item.section_name} · {item.label}</option>
-          ))}
-        </select>
-        <h3>{field.label} {field.is_private && <Tag color="orange">保密</Tag>}</h3>
-        <p>{field.description}</p>
-        {!!field.options.length && <p>标签选项　{field.options.join('、')}</p>}
-        {!!field.aliases.length && <p>同义问法　{field.aliases.join('、')}</p>}
-      </section>
-    );
-  }
-  return (
-    <div className="wb-grid">
-      <form
-        className="wb-stack wb-box"
-        key={selected}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const f = values(e.currentTarget);
-          void run(async () => {
-            const r = await send<{ code: string }>('tag', {
-              code: selected,
-              label: f.label,
-              options: f.options.split('\n').filter(Boolean),
-              aliases: f.aliases.split('\n').filter(Boolean),
-            });
-            await refresh();
-            choose(r.code);
-          });
-        }}
-      >
-        <h2>{t ? '维护字段' : '新增自定义标签'}</h2>
-        <select value={selected} aria-label="维护字段" onChange={(e) => choose(e.target.value)}>
-          <option value="">＋ 新增标签</option>
-          {data.tags
-            .filter((x) => !x.is_private)
-            .map((x) => (
-              <option key={x.code} value={x.code}>
-                {x.label}
-              </option>
-            ))}
-        </select>
-        <Label name="字段名称">
-          <input name="label" readOnly={!!t?.is_builtin} required defaultValue={t?.label} />
-        </Label>
-        <Label name="标签选项，每行一项">
-          <textarea name="options" rows={5} defaultValue={t?.options.join('\n')} />
-        </Label>
-        <Label name="确认过的同义问法，每行一项">
-          <textarea name="aliases" rows={4} defaultValue={t?.aliases.join('\n')} />
-        </Label>
-        <Button type="primary" htmlType="submit">
-          保存字段
-        </Button>
-      </form>
-      <aside>
-        <h3>字段使用规则</h3>
-        <p>{t?.description || '保存后可在档案里添加、修改和移除该标签。'}</p>
-        <p>新问卷按确认过的题目和选项匹配，遇到冲突或未知回答时进入待复核。修改选项不会覆盖历史值。</p>
-      </aside>
-    </div>
-  );
-}
-
 function Recruit({ data, id, run }: { data: Overview; id: string; run: Run }) {
   const [pool, setPool] = useState<{
     total: number;
+    recommended: number;
+    questions: number;
+    warning: string;
     excluded: Record<string, number>;
-    rows: { id: string; matched: Dict }[];
+    rows: { id: string; matched: Dict; preferred: string[]; related_history: boolean; ask: string[]; skip: string[] }[];
   }>();
   const [code, setCode] = useState('V');
   const [value, setValue] = useState('');
   const [profile, setProfile] = useState<User>();
   const { modal } = App.useApp();
+  const request = useRef(0);
+  const [failed, setFailed] = useState('');
+  useEffect(() => {
+    const ticket = ++request.current;
+    void read<NonNullable<typeof pool>>('candidates', { id })
+      .then(items => { if (ticket === request.current) setPool(items); })
+      .catch(e => { if (ticket === request.current) setFailed(errorText(e)); });
+    return () => { ++request.current; };
+  }, [id]);
   async function find() {
+    const ticket = ++request.current;
     setProfile(undefined);
-    setPool(await read('candidates', { id, code, value }));
+    setFailed('');
+    const items = await read<NonNullable<typeof pool>>('candidates', { id, code, value });
+    if (ticket === request.current) setPool(items);
   }
   return (
     <details className="wb-box">
-      <summary>筛选调研对象</summary>
+      <summary>筛选调研对象{pool && ' · 推荐 ' + pool.recommended + ' 人'}</summary>
       <div className="wb-stack">
+        {failed && <Alert type="warning" title={failed} />}
         <small>
           仅列有联系方式的档案。排除拒访、已参与相同主题、本项目已邀请或近 30 天受邀及参与者。联系前请核实意愿。
         </small>
@@ -1664,6 +1737,7 @@ function Recruit({ data, id, run }: { data: Overview; id: string; run: Run }) {
           <select
             value={code}
             onChange={(e) => {
+              ++request.current;
               setCode(e.target.value);
               setPool(undefined);
             }}
@@ -1679,6 +1753,7 @@ function Recruit({ data, id, run }: { data: Overview; id: string; run: Run }) {
           <input
             value={value}
             onChange={(e) => {
+              ++request.current;
               setValue(e.target.value);
               setPool(undefined);
             }}
@@ -1689,11 +1764,12 @@ function Recruit({ data, id, run }: { data: Overview; id: string; run: Run }) {
         {pool && (
           <>
             <small>
-              候选 {pool.total} 人，按匹配程度展示前 50 人。
+              比对 {pool.questions} 道题，候选 {pool.total} 人，按匹配程度展示前 50 人。
               {Object.entries(pool.excluded)
                 .map(([k, n]) => k + ' ' + n + ' 人')
                 .join(' · ')}
             </small>
+            {pool.warning && <Alert type="warning" title={pool.warning} />}
             {pool.rows.map((r) => (
               <div key={r.id}>
                 <div className="wb-row">
@@ -1703,7 +1779,9 @@ function Recruit({ data, id, run }: { data: Overview; id: string; run: Run }) {
                   >
                     {identity(r.id)}
                   </Button>
-                  <span>{Object.values(r.matched).slice(0, 3).join(' · ') || '待人工核对'}</span>
+                  <span>{Object.entries(r.matched).slice(0, 3).map(([k,v]) => k + ' · ' + v).join('，') || '待人工核对'}</span>
+                  {!!r.preferred.length && <Tag color="green">符合目标特征</Tag>}
+                  {r.related_history && <Tag>有相关历史反馈</Tag>}
                   {data.operator && (
                     <Button
                       size="small"
@@ -1724,6 +1802,11 @@ function Recruit({ data, id, run }: { data: Overview; id: string; run: Run }) {
                   )}
                 </div>
                 {profile?.id === r.id && <p>{profile.accounts?.map((a) => a.platform + ' ' + a.value).join(' / ')}</p>}
+                <details className="wb-prompts">
+                  <summary>建议询问 {r.ask.length} 题 · 跳过 {r.skip.length} 题</summary>
+                  <ol>{r.ask.map(q => <li key={q}>{q}</li>)}</ol>
+                  {!!r.skip.length && <small>画像或以往回答已覆盖　{r.skip.join(' / ')}</small>}
+                </details>
               </div>
             ))}
           </>

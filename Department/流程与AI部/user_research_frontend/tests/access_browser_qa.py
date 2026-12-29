@@ -30,7 +30,7 @@ def run():
         app.register_blueprint(routes.research_agent_bp)
         app.add_url_rule('/login', 'feishu_auth', lambda: 'login')
         app.extensions['research_access_identity'] = lambda owner: {'user_id': owner, 'name': owner,
-            'department_names': ['流程与AI部'] if owner == 'admin' else ['TK运营部'] if owner == 'bob' else ['研发部']}
+            'department_names': ['流程与AI部'] if owner == 'admin' else ['TK运营部'] if owner == 'bob' else ['供应链中心']}
         @app.get('/_login')
         def login():
             session['feishu_user_id'] = request.args.get('user', 'admin')
@@ -40,7 +40,8 @@ def run():
             knowledge.save(source_id=group, title=f'{group}研究资料', url=f'https://a.feishu.cn/docx/{group}',
                            content=f'{group} 专属回答内容', kind='深访', origin='catalog:test')
         policy = ResearchAccess(knowledge)
-        policy.sync_groups([{'source_id': group, 'project_group': group} for group in ('COMMON', 'TK', 'LKK')])
+        policy.sync_groups([{'source_id': group, 'department': name} for group, name in
+                            [('COMMON', 'TK运营部'), ('TK', '供应链中心'), ('LKK', '彩妆品类事业部')]])
         server = make_server('127.0.0.1', 0, app, threaded=True, request_handler=QuietHandler)
         thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
         base = f'http://127.0.0.1:{server.server_port}'
@@ -48,7 +49,10 @@ def run():
             return [{'user_id': 'carol', 'name': '测试普通成员'}] if query in ('carol', '测试普通成员') else []
         try:
             with patch.object(routes.permission_manager, 'check_user_permission', side_effect=lambda uid, key: (key == 'user_research' or uid == 'admin', 'test')), \
-                 patch.object(routes, 'lookup_people', side_effect=people), sync_playwright() as p:
+                 patch.object(routes, 'lookup_people', side_effect=people), \
+                 patch.object(routes.research_departments, 'directory_choices', return_value=[
+                     {'id': k, 'path': name, 'aliases': []} for k, name in routes.research_departments.ROOTS.items()
+                 ]), sync_playwright() as p:
                 browser = p.chromium.launch(headless=True, channel='chrome')
                 page = browser.new_page(viewport={'width':1440, 'height':1000})
                 page.set_default_timeout(12000)
@@ -57,40 +61,31 @@ def run():
                 page.get_by_role('button', name='权限控制台').click()
                 console = page.locator('.access-console')
                 expect(console).to_be_in_viewport(ratio=1)
-                expect(console.get_by_role('cell').filter(has_text='用户体验与运营部')).to_be_visible()
-                console.get_by_role('button', name='添加授权规则').click()
-                dialog = page.get_by_role('dialog', name='添加权限规则')
-                expect(dialog).to_be_visible()
-                dialog.get_by_role('searchbox', name='查找授权人员').fill('测试普通成员')
-                dialog.get_by_role('button', name=re.compile(r'^查\s*找$')).click()
-                dialog.get_by_label('人员账号').click()
-                page.get_by_text('测试普通成员 · carol', exact=True).click()
-                dialog.get_by_label('所属项目组').click()
-                page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter(has_text=re.compile(r'^TK$')).click()
-                dialog.get_by_role('button', name='保存权限').click()
-                expect(dialog).not_to_be_visible()
-                expect(console.get_by_role('cell').filter(has_text='测试普通成员')).to_be_visible()
-                assert policy.principal({'user_id': 'carol', 'department_names': ['研发部']})['group'] == 'TK'
+                console.get_by_role('tab', name='部门范围').click()
+                expect(console.get_by_role('cell', name='董事会', exact=True)).to_be_visible()
+                expect(console.get_by_role('row').filter(has_text='董事会').get_by_text('可提报', exact=True)).to_be_visible()
+                expect(console.get_by_role('row').filter(has_text='总经办')).to_contain_text('无查看权限')
+                expect(console.get_by_role('row').filter(has_text='总经办')).to_contain_text('可提报')
+                expect(console.get_by_text('可提报', exact=True)).to_have_count(15)
+                expect(console.get_by_role('row').filter(has_text='供应链中心')).to_contain_text('2 项')
                 console.get_by_role('tab', name='验证人员权限').click()
-                console.get_by_role('searchbox', name='查找权限验证人员').fill('测试普通成员')
-                console.get_by_role('button', name='查找人员').click()
-                console.get_by_role('button', name=re.compile(r'测试普通成员\s*carol')).click()
-                expect(console.get_by_text('可见 2 份资料', exact=False)).to_be_visible()
-                console.get_by_role('tab', name='资料分组').click()
-                row = console.get_by_role('row').filter(has_text='TK研究资料').first
+                console.get_by_role('searchbox', name='验证人员权限').fill('测试普通成员')
+                console.get_by_role('button', name=re.compile(r'^查\s*找$')).click()
+                console.get_by_role('button', name=re.compile('测试普通成员.*carol')).click()
+                expect(console.get_by_text('可见调研 2 项', exact=False)).to_be_visible()
+                console.get_by_role('tab', name='资料归属').click()
+                row = console.locator('tr.ant-table-row:visible').filter(has_text='TK研究资料').first
                 row.locator('.ant-select').click()
-                page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter(has_text=re.compile(r'^LKK$')).click()
+                page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter(has_text='新业务拓展部').click()
                 with page.expect_response(lambda response: response.url.endswith('/access/sources/TK') and response.request.method == 'PATCH') as saved:
-                    row.get_by_role('button', name=re.compile(r'^应\s*用$')).click()
-                assert saved.value.ok
-                expect(row.get_by_text('LKK', exact=True).first).to_be_visible()
-                assert policy.source_groups()['TK']['group'] == 'LKK'
-                console.get_by_role('tab', name='变更记录').click()
-                expect(console.get_by_text('调整资料分组', exact=True)).to_be_visible()
-                page.screenshot(path=str(ROOT / 'outputs/research-access-console.png'), animations='disabled')
+                    row.get_by_role('button', name=re.compile(r'^保\s*存$')).click()
+                assert saved.value.status == 200
+                assert policy.source_groups()['TK']['department'] == '新业务拓展部'
+                console.get_by_role('tab', name='归属变更记录').click()
+                expect(console.get_by_text('供应链中心 → 新业务拓展部', exact=True)).to_be_visible()
                 page.set_viewport_size({'width':390, 'height':844})
-                assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
-                page.screenshot(path=str(ROOT / 'outputs/research-access-console-mobile.png'), animations='disabled')
+                page.wait_for_function('document.documentElement.scrollWidth <= innerWidth', timeout=3000)
+                page.screenshot(path=str(Path(directory) / 'research-access-console-mobile.png'), animations='disabled')
                 console.locator('.ant-drawer-close').click()
                 expect(console).not_to_be_visible()
                 expect(page.get_by_role('button', name='权限控制台')).to_be_in_viewport(ratio=1)
@@ -109,7 +104,7 @@ def run():
                 expect(page.get_by_role('button', name='权限控制台')).to_have_count(0)
                 expect(page.get_by_role('button', name='更多操作')).to_have_count(0)
                 assert not errors, errors
-                print(json.dumps({'console_user_rule': True, 'preview': True, 'source_override': True,
+                print(json.dumps({'department_scope': True, 'preview': True, 'source_override': True,
                                   'audit': True, 'reader_isolation': True, 'desktop_mobile': True, 'browser_errors': errors}))
                 browser.close()
         finally:

@@ -20,30 +20,10 @@ from flask import current_app, session
 from department_permissions import is_local_superadmin, permission_manager
 from secret_settings import env, sql_server_config
 
+from .research_departments import AI, IDS, SUBMITTERS, TEAM, can_read, canonical, resolve, visibility
 from .research_feishu import feishu_location
 from .research_knowledge import redact
 
-TEAM = "用户体验与运营部"
-AI = "流程与AI部"
-RESTRICTED = {"彩妆品类事业部", "新业务拓展部"}
-FULL = RESTRICTED | {TEAM, AI, "品牌中心", "总经办", "财经管理部", "人力资源与行政部"}
-LIMITED = {
-    "睫毛品类事业部",
-    "内容生产工厂",
-    "供应链中心",
-    "TK运营部",
-    "亚马逊运营部",
-    "沃尔玛运营部",
-    "独立站运营部",
-    "线下运营部",
-}
-ALIASES = {
-    "AI部": AI,
-    "新品类拓展部": "新业务拓展部",
-    "彩妆事业部": "彩妆品类事业部",
-    "睫毛事业部": "睫毛品类事业部",
-    "供应链": "供应链中心",
-}
 CONTACT = re.compile(
     r"@|(?:\d[\s()+.-]*){8}|https?://|(?:微信|手机|邮箱|地址|instagram|tiktok|whatsapp)\s*[:：]", re.I
 )
@@ -63,11 +43,14 @@ class Actor:
     preview: bool = False
 
     @property
+    def local_full_access(self):
+        # admin is verified on every request, independently of role previews.
+        return (self.admin and self.uid == "dev_admin_user_001" and not self.preview
+                and env("TC_CONTAINER_MODE") == "0" and env("RESEARCH_LOCAL_FULL_ACCESS") == "1")
+
+    @property
     def workbench_admin(self):
-        # The local identity is verified by actor() on each request. Partial
-        # read/import switches must never grant unrestricted writes.
-        local_write = self.admin and env("TC_CONTAINER_MODE") == "0" and env("RESEARCH_LOCAL_FULL_ACCESS") == "1"
-        return not self.preview and (AI in self.departments or local_write)
+        return not self.preview and (AI in self.departments or self.local_full_access)
 
     @property
     def operator(self):
@@ -114,53 +97,56 @@ class Actor:
 
     @property
     def full(self):
-        return self.admin or bool(FULL.intersection(self.departments))
+        return visibility(self.departments, self.admin) == "FULL"
+
+    @property
+    def can_view(self):
+        return visibility(self.departments, self.admin) != "NONE"
+
+    @property
+    def submission_targets(self):
+        if self.local_full_access:
+            # Attribute the project to the chosen business root, retaining the actual creator.
+            return {name: IDS[name] for name in SUBMITTERS}
+        if self.preview or self.uid.startswith("dev_"):
+            return {}
+        return {name: key for name, key in self.departments.items()
+                if name in SUBMITTERS and key.startswith("od-")}
+
+    @property
+    def submit_departments(self):
+        return sorted(self.submission_targets)
 
     def sees(self, department):
-        return department in FULL | LIMITED and (
-            self.full or (bool(self.departments) and department not in RESTRICTED)
-        )
+        return department in IDS and can_read(visibility(self.departments, self.admin), department)
 
     def require_operator(self):
         if not self.operator:
             raise Problem("仅用研管理员或授权用户部经办人可操作", 403)
 
 
-def actor():
-    uid = str(session["feishu_user_id"])
+def research_identity(uid=None):
+    current = uid is None
+    uid = str(session["feishu_user_id"] if current else uid)
     debug = (permission_manager._get_debug_user_from_session().get("open_id")
              or permission_manager._get_debug_departments_from_session())
-    local = uid == "dev_admin_user_001" and is_local_superadmin() and not debug
-    preview = bool(debug) or (uid.startswith("dev_") and not local)
+    local = (current and uid == "dev_admin_user_001" and is_local_superadmin()
+             and not debug and not session.get("local_dev_identity_override"))
+    preview = (current and bool(debug)) or (uid.startswith("dev_") and not local)
     resolver = current_app.extensions.get("research_access_identity")
     if resolver:
-        names = resolver(uid).get("department_names", [])
-        return Actor(uid, {ALIASES.get(n, n): n for n in names if ALIASES.get(n, n) in FULL | LIMITED},
-                     local, preview)
-    ctx = permission_manager._permission_context(uid)
-    departments = {}
-    for row in ctx["user_departments"]:
-        if row.get("status") in ("invalid", "unmapped") or row.get("source") == "session_fallback":
-            continue
-        name = row.get("name", "")
-        dept = ALIASES.get(name, name)
-        if row.get("source") == "local_dev_session" and dept in (AI, TEAM):
-            continue
-        identifier = str(row.get("open_department_id") or row.get("department_id") or row.get("id") or "")
-        if not identifier or identifier.startswith("session:"):
-            continue
-        if dept not in FULL | LIMITED:
-            dept = next(
-                (
-                    root
-                    for root in [TEAM, *sorted((FULL | LIMITED) - {TEAM})]
-                    if permission_manager._user_in_department_tree([row], root, include_excluded=True)
-                ),
-                None,
-            )
-        if dept:
-            departments[dept] = identifier
-    return Actor(uid, departments, local, preview)
+        identity = resolver(uid)
+        names = identity.get("department_names", [])
+        departments = {canonical(n): IDS[canonical(n)] for n in names if canonical(n) in IDS}
+    else:
+        ctx = permission_manager._permission_context(uid)
+        departments = resolve(ctx["user_departments"]).workbench
+        identity = {"user_id": uid, "name": session.get("feishu_user_name", uid) if current else uid}
+    return Actor(uid, departments, local, preview), {**identity, "workbench_departments": departments}
+
+
+def actor():
+    return research_identity()[0]
 
 
 def ident():
@@ -285,14 +271,19 @@ def project(db, who, pid, lock=False):
 
 def submit(db, who, form, attachment):
     department = text(form.get("department"), 80, True)
-    if department not in who.departments:
-        raise Problem("请选择本人所属部门", 403)
+    department_id = who.submission_targets.get(department)
+    if not department_id:
+        raise Problem("请选择当前账号有权提报的飞书部门", 403)
     req = text(form.get("request_id"), 80, True)
     key = hashlib.sha256(pack([who.uid, req]).encode()).hexdigest()
     db.lock("submit:" + key)
     old = db.one("SELECT id FROM dbo.research_projects WHERE request_key=%s", key)
     if old:
         return {"id": old["id"], "duplicate": True}
+    from .research_insights import intake
+    decision = intake(db, who, form) if who.can_view else None
+    if decision and decision["status"] == "sufficient" and form.get("new_research") not in (True, "1"):
+        return {"resolved": True, "decision": decision}
     kind = form.get("kind")
     if kind not in ("问卷", "深访") or (kind == "问卷" and not attachment):
         raise Problem("请选择问卷或深访，问卷必须上传题目文件")
@@ -316,6 +307,10 @@ def submit(db, who, form, attachment):
         ):
             raise Problem("题目文件须为非空 XLSX、DOCX、PDF、TXT、CSV 或 MD，最大 12 MB")
         blob = db.seal(data)
+    details = public(text(form.get("details"), 4000, True))
+    followups = public(text(form.get("followups"), 1500))
+    if followups:
+        details = text(details + "\n【补充提纲】\n" + followups, 4000, True)
     pid = ident()
     db.run(
         """INSERT dbo.research_projects(id,request_key,title,details,kind,department,department_id,
@@ -324,10 +319,10 @@ def submit(db, who, form, attachment):
         pid,
         key,
         public(text(form.get("title"), 160, True)),
-        public(text(form.get("details"), 4000, True)),
+        details,
         kind,
         department,
-        who.departments[department],
+        department_id,
         who.uid,
         budget,
         currency,
@@ -337,7 +332,7 @@ def submit(db, who, form, attachment):
         filename,
         blob,
     )
-    return {"id": pid, "duplicate": False}
+    return {"id": pid, "duplicate": False, "decision": decision}
 
 
 def set_progress(db, p, uid, event, received, valid, note="", conclusion=None, source=None):
@@ -393,11 +388,23 @@ def advance(db, who, form):
     url = text(form.get("source_url", p["source_url"]), 1000)
     if url:
         table_id(url)
-    conclusion = public(text(form.get("conclusion"), 8000, True)) if event == "finish" else None
+    conclusion = None
+    result = {"id": p["id"]}
+    if event == "finish":
+        from .research_reports import report
+
+        manual = public(text(form.get("conclusion"), 8000))
+        memo = report(db, who, p, received, valid, manual)
+        if received < memo["imported"]:
+            raise Problem("回收数不能少于已导入的记录数，请核对后再归档。")
+        if not manual and not memo["imported"]:
+            raise Problem("尚无导入结果，请先导入答卷或填写业务结论。")
+        conclusion = memo["report"]
+        result["delivery"] = {"department": p["department"], "linked": memo["linked"], "pending": memo["pending"]}
     set_progress(
         db, p, who.uid, event, received, valid, public(text(form.get("note"), 500)), conclusion, url or ""
     )
-    return {"id": p["id"]}
+    return result
 
 
 def warnings(p, history, now):
@@ -450,9 +457,9 @@ def iso(row):
 
 
 def ledger(db, who):
-    if not who.full and not who.departments:
+    allowed = sorted(x for x in IDS if who.sees(x))
+    if not allowed:
         return []
-    allowed = sorted(x for x in FULL | LIMITED if who.sees(x))
     where = "department IN (" + ",".join(["%s"] * len(allowed)) + ")"
     rows = db.all(
         f"SELECT {PROJECT_COLUMNS} FROM dbo.research_projects WHERE {where} ORDER BY created_at DESC",

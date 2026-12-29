@@ -17,6 +17,7 @@ from urllib.parse import quote, urlsplit
 import uuid
 
 from .research_media import image_info, presentation_image_ids
+from .research_relevance import clarify_gap, contextual_source, focus_for
 
 DEFAULT_CATALOG = "https://b27g3ey2lx.feishu.cn/wiki/SqkwwGJS5i7SqokFFiGcg6onnzF"
 KINDS = {"调研", "深访", "搜集"}
@@ -145,6 +146,10 @@ class KnowledgeStore:
                 content TEXT NOT NULL DEFAULT '', digest TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '{}'
             );
+            CREATE TABLE IF NOT EXISTS research_source_owners (
+                source_id TEXT PRIMARY KEY, department_id TEXT NOT NULL, basis TEXT NOT NULL,
+                catalog_key TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS chunks (
                 source_id TEXT NOT NULL, position INTEGER NOT NULL, content TEXT NOT NULL,
                 PRIMARY KEY (source_id, position)
@@ -190,6 +195,16 @@ class KnowledgeStore:
             );
             CREATE INDEX IF NOT EXISTS research_turns_conversation
                 ON research_turns(conversation_id, sequence);
+            CREATE TABLE IF NOT EXISTS research_summaries (
+                source_id TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+                attempts INTEGER NOT NULL DEFAULT 0, lease TEXT NOT NULL DEFAULT '', retry_at REAL NOT NULL DEFAULT 0,
+                error TEXT NOT NULL DEFAULT '', payload TEXT, model TEXT, completed_at TEXT,
+                PRIMARY KEY (source_id,digest)
+            );
+            CREATE TABLE IF NOT EXISTS research_summary_parts (
+                source_id TEXT NOT NULL, digest TEXT NOT NULL, part_key TEXT NOT NULL, payload TEXT NOT NULL,
+                PRIMARY KEY (source_id,digest,part_key)
+            );
             """)
             # Upgrade previously saved documents without another Feishu request.
             db.execute("BEGIN IMMEDIATE")
@@ -208,6 +223,10 @@ class KnowledgeStore:
                 # Directory tags follow the current catalog, independently of cited versions.
                 db.execute("ALTER TABLE sources ADD COLUMN subtopic TEXT NOT NULL DEFAULT ''")
                 db.execute("PRAGMA user_version=3")
+            if db.execute("PRAGMA user_version").fetchone()[0] < 4:
+                db.execute("""INSERT OR IGNORE INTO research_summaries(source_id,digest)
+                    SELECT id,digest FROM sources WHERE status='ready' AND digest<>''""")
+                db.execute("PRAGMA user_version=4")
 
     @contextmanager
     def connect(self):
@@ -220,7 +239,10 @@ class KnowledgeStore:
             db.close()
 
     def save(self, *, title, url, content="", kind="搜集", topic="", subtopic="", stage="", origin="manual",
-             status="ready", detail="", metadata=None, source_id=None):
+             status="ready", detail="", metadata=None, source_id=None, ownership=None):
+        if ownership is not None:
+            from .research_access import ResearchAccess
+            policy = ResearchAccess(self)
         url = safe_url(url)
         source_id = source_id or hashlib.sha256(url.encode()).hexdigest()[:24]
         content = redact(content).strip()
@@ -280,6 +302,10 @@ class KnowledgeStore:
                 updated_at=excluded.updated_at,metadata=excluded.metadata""",
                 (source_id, str(title)[:250], url, kind if kind in KINDS else "搜集", topic, subtopic, stage,
                  origin, status, detail, content, digest, now(), json.dumps(metadata, ensure_ascii=False)))
+            if ownership is not None:
+                # A replacement must never be searchable under the previous owner's permissions.
+                department, actor = ownership
+                policy.write_owner(db, source_id, department, "手动导入" if department else "待确认", actor)
             db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
             if status == "ready":
                 db.execute("""INSERT OR IGNORE INTO source_snapshots
@@ -289,6 +315,10 @@ class KnowledgeStore:
                                [(source_id, i + 1, part) for i, part in enumerate(passages(content))])
                 db.executemany("INSERT OR IGNORE INTO research_snapshot_images VALUES (?,?,?)",
                                [(source_id, digest, image_id) for image_id in image_ids])
+                db.execute("INSERT OR IGNORE INTO research_summaries(source_id,digest) VALUES (?,?)", (source_id, digest))
+                db.execute("""UPDATE research_summaries SET state='pending',lease='',retry_at=0
+                              WHERE source_id=? AND digest<>? AND state='running'""", (source_id, digest))
+                db.execute("DELETE FROM research_summary_parts WHERE source_id=? AND digest<>?", (source_id,digest))
         return source_id
 
     def prepare_catalog(self, entries, origin):
@@ -347,8 +377,10 @@ class KnowledgeStore:
         with self.connect() as db:
             rows = db.execute("""SELECT s.id,s.title,s.url,s.kind,s.topic,s.subtopic,s.stage,s.origin,s.status,s.detail,
                 s.updated_at,json_remove(s.metadata,'$.presentation.nodes') metadata,s.digest,length(s.content) chars,a.saved_at,
-                t.status sync_status,t.detail sync_detail,t.checked_at,t.live_counts
+                t.status sync_status,t.detail sync_detail,t.checked_at,t.live_counts,
+                b.state AS summary_state,b.completed_at AS summary_at
                 FROM sources s LEFT JOIN source_snapshots a ON a.source_id=s.id AND a.digest=s.digest
+                LEFT JOIN research_summaries b ON b.source_id=s.id AND b.digest=s.digest
                 LEFT JOIN source_sync_state t ON t.source_id=s.id ORDER BY s.title,s.id""").fetchall()
         result = [dict(row) for row in rows]
         for row in result:
@@ -416,7 +448,10 @@ class KnowledgeStore:
                            [(image_id, image_id) for image_id in image_ids])
             db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
             db.execute("DELETE FROM source_snapshots WHERE source_id=?", (source_id,))
+            db.execute("DELETE FROM research_summary_parts WHERE source_id=?", (source_id,))
+            db.execute("DELETE FROM research_summaries WHERE source_id=?", (source_id,))
             db.execute("DELETE FROM source_sync_state WHERE source_id=?", (source_id,))
+            db.execute("DELETE FROM research_source_owners WHERE source_id=?", (source_id,))
             db.execute("DELETE FROM sources WHERE id=?", (source_id,))
 
     def retire_missing(self, origin, current_ids):
@@ -464,12 +499,16 @@ class KnowledgeStore:
             "棕毛": "brown ginger lashes", "胶水": "glue bond seal adhesive", "刺激": "irritation sensitive burning",
             "持久": "lasting retention duration", "弯梗": "curved band curvature", "弯弧梗": "curved band",
             "自然": "natural", "浓密": "volume thick dense", "卸除": "remover removal", "价格": "price cost premium",
-            "新手": "beginner easy application", "男性": "male men", "腮红": "blush", "睫毛": "lash lashes",
+            "新手": "beginner beginners novice", "男性": "male men", "腮红": "blush", "睫毛": "lash lashes",
         }
         query = set(tokens(question))
         for term, english in expansions.items():
             if term in question:
                 query.update(tokens(english))
+        focus = focus_for(question)
+        if focus:
+            for alias in focus.aliases:
+                query.update(tokens(alias))
         return query
 
     def retrieve(self, question, *, kind="", source_ids=None, limit=14):
@@ -487,6 +526,16 @@ class KnowledgeStore:
             rows = [dict(row) for row in db.execute(sql, args)]
         if not rows:
             return []
+        focus = focus_for(question)
+        if focus:
+            # Filter before top-k so generic matches cannot displace the right product.
+            aliases = focus.aliases
+            def on_topic(row):
+                text = (row["title"] + " " + row["topic"] + " " + row["content"]).lower()
+                return any(alias in text for alias in aliases)
+            rows = [row for row in rows if on_topic(row)]
+            if not rows:
+                return []
         counts = [_term_counts(row) for row in rows]
         subject_terms = {
             "棕毛": ("棕毛", "brown", "ginger"), "弯梗": ("弯梗", "弯弧梗", "curved"),
@@ -503,6 +552,8 @@ class KnowledgeStore:
             norm = 1.2 * (.25 + .75 * length / max(average, 1))
             score = sum(weight * count[t] * 2.2 / (count[t] + norm)
                         for t, weight in weights.items() if t in count)
+            if focus and focus.shopping and focus.relevant(row):
+                score *= 8
             if anchors and any(term in (row["title"] + " " + row["topic"]).lower() for term in anchors):
                 score *= 3
             if score > 0:
@@ -576,7 +627,7 @@ def _checked_point(point, field, allowed, allowed_stats):
     }
 
 
-def _partial_findings(text):
+def _partial_findings(text, *, limit=5):
     """Only accept complete JSON objects in the leading findings array."""
     match = re.match(r'^\s*\{\s*"findings"\s*:\s*\[\s*', text)
     if not match:
@@ -587,14 +638,15 @@ def _partial_findings(text):
     # A runaway model may continue emitting findings instead of moving on
     # to actions. We can display five at most, allow headroom for providers
     # that enumerate one finding per interview, then preserve the checked ones.
-    for index in range(11):
+    maximum = max(10, limit)
+    for index in range(maximum + 1):
         try:
             point, pos = decoder.raw_decode(text, pos)
         except ValueError:
             break
-        if index == 10:
+        if index == maximum:
             raise ValueError("Excess research findings")
-        if index < 5:
+        if index < limit:
             rows.append(point)
         comma = re.match(r"\s*,\s*", text[pos:])
         if not comma:
@@ -650,7 +702,9 @@ def _recent(messages, evidence, lookup):
 
 
 def analyze(store, question, complete, *, kind="", source_ids=None, supplement=None, on_ready=None, lookup=None,
-            stream_complete=None, quick_deadline=None, deep_deadline=None, detail_deadline=None, on_deferred=None):
+            stream_complete=None, quick_deadline=None, deep_deadline=None, detail_deadline=None, on_deferred=None,
+            decision_only=False, audience=""):
+    from .research_decision import assess
     from . import research_deep, research_quick
     from .research_spark import SparkUnavailable
     from .research_statistics import select_statistics, verified_numeric_claim
@@ -670,7 +724,12 @@ def analyze(store, question, complete, *, kind="", source_ids=None, supplement=N
             workbench = research_quick.submit(cutoff, supplement, question, kind)
         except TimeoutError:
             unavailable = True
+    focus = focus_for(question)
     evidence = store.retrieve(question, kind=kind, source_ids=source_ids)
+    background = contextual_source(focus, evidence)
+    if focus:
+        evidence = [dict(doc, evidence_id=f"E{i}", content=focus.passage(doc)) for i, doc in
+                    enumerate((d for d in evidence if focus.relevant(d)), 1)]
     statistics = [] if kind == "深访" else select_statistics(store, question, evidence)
     if supplement and not source_ids and not unavailable:
         try:
@@ -681,10 +740,20 @@ def analyze(store, question, complete, *, kind="", source_ids=None, supplement=N
         except Exception as exc:
             logging.getLogger(__name__).warning("Research workbench unavailable: %s", type(exc).__name__)
             unavailable = True
+    if focus:
+        extra = [dict(doc, content=focus.passage(doc)) for doc in extra if focus.relevant(doc)]
+        numbers = [stat for stat in numbers if focus.relevant(stat)]
     if not evidence and not extra and not numbers:
-        return {"mode": "no_evidence", "findings": [], "actions": [], "sources": [], "statistics": [],
+        decision = assess(question, [], [], audience=audience, unavailable=unavailable)
+        clarify_gap(decision, focus, background, audience)
+        sources = []
+        if background:
+            # Keep its version and access checks but never cite it as support or send it to a model.
+            sources.append(dict(background, evidence_id="E1", content=decision["gaps"][0], context_only=True))
+        return {"mode": "no_evidence", "findings": [], "actions": [], "sources": sources, "statistics": [],
+                "decision": decision, "retrieval_ms": round((monotonic() - started) * 1000),
                 "coverage": {"sources": 0, "passages": 0},
-                "gaps": ["工作台数据暂不可用，现有资料未找到相关原文。" if unavailable else
+                "gaps": [] if background else ["工作台数据暂不可用，现有资料未找到相关原文。" if unavailable else
                          "当前资料没有检索到足够相关的原文。请补充资料，或换成更具体的产品、用户和使用场景。"]}
     for item in extra:
         evidence.append(dict(item, evidence_id=f"E{len(evidence)+1}"))
@@ -702,6 +771,9 @@ def analyze(store, question, complete, *, kind="", source_ids=None, supplement=N
                 "passages": len({(e["source_id"], e["position"]) for e in evidence})}}
     if kind == "深访":
         base["focus"] = kind
+    base["decision"] = assess(question, passages_for_model, statistics, audience=audience, unavailable=unavailable)
+    if decision_only:
+        return base
     if deep_deadline is not None:
         if unavailable:
             base["gaps"].append("工作台数据未及时返回，本次仅使用资料库。")

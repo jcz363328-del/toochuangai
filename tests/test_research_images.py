@@ -169,6 +169,7 @@ def test_private_read_never_follows_a_preview_or_forwarded_request(monkeypatch, 
         assert not wb.Actor("member", {"品牌中心": "qa"}).can_read_private
         monkeypatch.setenv("RESEARCH_LOCAL_FULL_ACCESS", "1")
         assert wb.actor().operator == (variant in ("local", "disabled"))
+        assert bool(wb.actor().submit_departments) == (variant in ("local", "disabled"))
         assert wb.actor().can_read_private == (variant in ("local", "disabled"))
 
 
