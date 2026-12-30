@@ -54,6 +54,7 @@ def test_people_reports_deployment_error_without_data(web_client, monkeypatch, c
     db.one = lambda *args: {"stamp": b"1"}
     monkeypatch.setattr(people, "dictionary", lambda _: {})
     monkeypatch.setattr(people.research_images, "installed", lambda _: False)
+    monkeypatch.setattr(people.research_images, "avatars_installed", lambda _: False)
 
     @contextmanager
     def factory():
@@ -235,6 +236,7 @@ def test_directory_filters_visible_profiles_before_pagination(monkeypatch):
 def test_directory_prioritizes_portraits_and_complete_visible_fields_before_paging(monkeypatch):
     monkeypatch.delenv("RESEARCH_OPERATOR_IDS", raising=False)
     monkeypatch.setattr(people.research_images, "installed", lambda _: True)
+    monkeypatch.setattr(people.research_images, "avatars_installed", lambda _: False)
     tags = {k: {"is_private": k in ("B", "N")} for k in ("B", "M", "N", "O", "G", "H", "BQ")}
     monkeypatch.setattr(people, "dictionary", lambda _: tags)
     full = {"M": "25–34", "N": "自报样例", "O": "测试色号", "G": "测试职业", "H": "测试地区", "BQ": "甲"}
@@ -329,7 +331,9 @@ class LocalDB(wb.DB):
         return super().lock(f"qa:{os.getpid()}:{id(self.cursor)}:{resource}")
 
     def run(self, sql, *args):
-        return super().run(sql.replace("dbo.research_", "#research_"), *args)
+        sql = sql.replace("dbo.research_", "#research_")
+        sql = sql.replace("OBJECT_ID(N'#research_", "OBJECT_ID(N'tempdb..#research_")
+        return super().run(sql.replace(" REFERENCES #research_users(id)", ""), *args)
 
 
 @contextmanager

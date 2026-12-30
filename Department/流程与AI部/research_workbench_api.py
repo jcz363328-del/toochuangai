@@ -1,5 +1,6 @@
 """Authenticated workbench endpoints. Never accept a client-supplied identity or data scope."""
 
+import json
 from io import BytesIO
 import re
 from urllib.parse import parse_qs, urlsplit
@@ -35,6 +36,7 @@ def overview(db, who):
         "can_read_private": who.can_read_private,
         "can_read_private_columns": who.can_read_private_columns,
         "can_view_portraits": who.can_view_portraits,
+        "can_edit_avatar": who.operator and who.can_view_portraits,
         "can_import_users": who.can_import_users,
         "can_add_tags": who.can_add_tags,
         "departments": sorted(who.departments),
@@ -165,6 +167,19 @@ def execute(action, writing):
         )
         if not hasattr(data, "get"):
             raise Problem("请求格式无效")
+        avatar = None
+        if writing and action == "save" and not request.is_json:
+            who.require_operator()
+            if not who.can_view_portraits:
+                raise Problem("当前账号无权编辑头像", 403)
+            files = request.files.getlist("avatar")
+            if len(files) != 1 or data.get("avatar_action") != "upload":
+                raise Problem("请选择一张头像图片")
+            try:
+                data = {**data, "fields": json.loads(data.get("fields", "{}"))}
+            except ValueError:
+                raise Problem("档案字段格式无效") from None
+            avatar = research_images.prepare_avatar(files[0])
         pid = data.get("id")
         reads = {
             "overview": lambda db: overview(db, who),
@@ -190,7 +205,7 @@ def execute(action, writing):
             "progress": lambda db: advance(db, who, data),
             "tag": lambda db: people.save_tag(db, who, data),
             "parse": lambda db: parse_notes(db, who, data),
-            "save": lambda db: people.save_user(db, who, data),
+            "save": lambda db: people.save_user(db, who, data, avatar=avatar),
             "merge": lambda db: people.merge(db, who, data),
             "import-users": lambda db: people.ingest(db, who, request.files.get("file"), data, True),
             "import-results": lambda db: people.ingest(db, who, request.files.get("file"), data),

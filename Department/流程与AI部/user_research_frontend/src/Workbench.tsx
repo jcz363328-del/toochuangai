@@ -68,6 +68,7 @@ type Overview = {
   can_read_private: boolean;
   can_read_private_columns: boolean;
   can_view_portraits: boolean;
+  can_edit_avatar?: boolean;
   can_import_users: boolean;
   can_add_tags: boolean;
   departments: string[];
@@ -81,6 +82,7 @@ type User = {
   id: string;
   fields: Dict;
   revision?: number;
+  portrait_id?: string | null;
   accounts?: { platform: string; value: string }[];
   images?: { id: string; kind: 'portrait' | 'product' }[];
   studies: Project[];
@@ -374,6 +376,7 @@ export default function Workbench({ entry, onNavigate, renderHistory, conversati
             data.can_read_private !== latest.can_read_private ||
             data.can_read_private_columns !== latest.can_read_private_columns ||
             data.can_view_portraits !== latest.can_view_portraits ||
+            data.can_edit_avatar !== latest.can_edit_avatar ||
             data.can_import_users !== latest.can_import_users ||
             data.can_add_tags !== latest.can_add_tags ||
             data.full !== latest.full ||
@@ -1440,6 +1443,75 @@ function ProfileGallery({ images }: { images: NonNullable<User['images']> }) {
   });
 }
 
+type AvatarChange = File | 'remove' | 'default' | null;
+
+function ProfileHeader({ person, editing, change, onChange, disabled }: {
+  person?: User;
+  editing: boolean;
+  change: AvatarChange;
+  onChange: (change: AvatarChange) => void;
+  disabled: boolean;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState('');
+  const [failed, setFailed] = useState('');
+  const [error, setError] = useState('');
+  const imported = person?.images?.find(image => image.kind === 'portrait')?.id;
+  const current = person?.portrait_id === undefined ? imported : person.portrait_id;
+  const shown = change === 'remove' ? null : change === 'default' ? imported : current;
+  const src = preview || (shown ? '/api/ai/user-research/workbench/image?id=' + encodeURIComponent(shown) : '');
+  useEffect(() => {
+    if (!(change instanceof File)) { setPreview(''); return; }
+    const url = URL.createObjectURL(change);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [change]);
+  const update = (value: AvatarChange) => { setError(''); onChange(value); };
+  return (
+    <div className={'wb-profile-head' + (editing ? ' wb-avatar-edit' : '')}>
+      {src && src !== failed ? <Image key={src} alt="用户头像" width={64} height={64} src={src} className="wb-profile-avatar"
+        preview={editing ? false : { mask: false }}
+        onError={() => {
+          if (src.startsWith('blob:')) { onChange(null); setError('无法读取图片，请重新选择'); }
+          else setFailed(src);
+        }} /> : <AvatarMark id={person?.id || '00'} />}
+      <div className="wb-avatar-info">
+        {person ? <>
+          <div className="wb-row">
+            <h2>{person.fields.B || identity(person.id)}</h2>
+            {person.fields.BT && <StageLabel stage={person.fields.BT} />}
+          </div>
+          <small>档案编号　<span className="wb-avatar-id">{person.id}</span></small>
+        </> : <h3>用户头像</h3>}
+        {editing && <>
+          <input type="file" hidden ref={input} aria-label="选择头像图片" accept="image/jpeg,image/png,image/webp"
+            disabled={disabled} onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (!file) return;
+              if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return setError('请选择 JPG、PNG 或 WebP 图片');
+              if (file.size > 5 * 1024 * 1024) return setError('头像不能超过 5 MB');
+              update(file);
+            }} />
+          <div className="wb-row wb-avatar-actions">
+            <Button icon={<UploadOutlined />} disabled={disabled} onClick={() => input.current?.click()}>
+              {src ? '更换头像' : '上传头像'}
+            </Button>
+            {change ? <Button type="link" disabled={disabled} onClick={() => update(null)}>撤销更改</Button> : <>
+              {current && <Button type="text" danger disabled={disabled} onClick={() => update('remove')}>移除头像</Button>}
+              {imported && imported !== current &&
+                <Button type="link" disabled={disabled} onClick={() => update('default')}>使用客户照片</Button>}
+            </>}
+          </div>
+          {error ? <small role="alert">{error}</small> :
+            <small>{change === 'remove' ? '保存后移除头像，原客户照片保留。' :
+              change ? '点击「保存资料」后生效。' : '选填 · JPG、PNG、WebP · 最大 5 MB'}</small>}
+        </>}
+      </div>
+    </div>
+  );
+}
+
 function UserPanel({
   uid,
   data,
@@ -1459,6 +1531,9 @@ function UserPanel({
   const [assigning, setAssigning] = useState(false);
   const { message } = App.useApp();
   const [editing, edit] = useState(uid === 'new');
+  const [avatar, setAvatar] = useState<AvatarChange>(null);
+  const [saving, setSaving] = useState(false);
+  const canEditAvatar = !!data.can_edit_avatar && data.operator && data.can_view_portraits;
   const [patch, setPatch] = useState<Dict>({});
   const [notes, setNotes] = useState('');
   const [fields, setFields] = useState<string[]>(uid === 'new' ? ['B', 'C', 'D', 'E', 'F', 'H', 'BQ', 'V'] : []);
@@ -1480,8 +1555,26 @@ function UserPanel({
   const available = data.tags.filter((t) => t.code !== 'A' && !fields.includes(t.code));
   const save = () =>
     void run(async () => {
+      if (saving) return;
+      setSaving(true);
       try {
-        const saved = await send<{ id: string }>('save', { id: person?.id, revision: person?.revision, fields: patch });
+        const profile = { id: person?.id, revision: person?.revision, fields: patch };
+        let body: unknown = profile;
+        if (avatar instanceof File) {
+          const form = new FormData();
+          if (person) {
+            form.set('id', person.id);
+            form.set('revision', String(person.revision));
+          }
+          form.set('fields', JSON.stringify(patch));
+          form.set('avatar_action', 'upload');
+          form.set('avatar', avatar);
+          body = form;
+        } else if (avatar) {
+          body = { ...profile, avatar_action: avatar };
+        }
+        const saved = await send<{ id: string }>('save', body);
+        setAvatar(null);
         if (uid === 'new') open(saved.id);
         else await load();
         edit(false);
@@ -1493,6 +1586,8 @@ function UserPanel({
         if (!duplicates.length) throw e;
         // Keep the duplicate warning and its links inside the registration drawer.
         requestAnimationFrame(() => duplicateNotice.current?.scrollIntoView({ block: 'nearest' }));
+      } finally {
+        setSaving(false);
       }
     });
   return (
@@ -1506,7 +1601,8 @@ function UserPanel({
         data.operator && (
           <Button
             type="primary"
-            disabled={editing ? !Object.keys(patch).length : !person}
+            loading={saving}
+            disabled={editing ? !Object.keys(patch).length && !(person && avatar && canEditAvatar) : !person}
             onClick={() => (editing ? save() : edit(true))}
           >
             {editing ? '保存资料' : '补充 / 修改'}
@@ -1515,18 +1611,11 @@ function UserPanel({
       }
     >
       <div className="wb wb-stack">
+        {(person || (uid === 'new' && canEditAvatar)) &&
+          <ProfileHeader person={person} editing={editing && canEditAvatar} disabled={saving}
+            change={avatar} onChange={setAvatar} />}
         {person && (
           <>
-            <div className="wb-profile-head">
-              <AvatarMark id={person.id} />
-              <div>
-                <div className="wb-row">
-                  <h2>{person.fields.B || identity(person.id)}</h2>
-                  {person.fields.BT && <StageLabel stage={person.fields.BT} />}
-                </div>
-                <small>档案编号　{person.id}</small>
-              </div>
-            </div>
             {!editing && data.can_add_tags && (
               <div className="wb-row">
                 <Button aria-label="添加标签" icon={<PlusOutlined />} onClick={() => setAssigning(true)}>添加标签</Button>

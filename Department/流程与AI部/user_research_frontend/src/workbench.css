@@ -429,9 +429,38 @@
   object-fit: cover;
 }
 .wb-profile-head .ud-avatar {
-  width: 52px;
-  height: 52px;
-  font-size: 25px;
+  width: 64px;
+  height: 64px;
+  font-size: 28px;
+  border-radius: 50%;
+}
+.wb-profile-head .ant-image,
+.wb-profile-head .ud-avatar {
+  flex: 0 0 64px;
+}
+.wb-profile-head .wb-profile-avatar {
+  object-fit: cover;
+  border-radius: 50%;
+}
+.wb-profile-head.wb-avatar-edit {
+  padding: 14px;
+  border: 1px solid #dfe8f8;
+  border-radius: 12px;
+  background: #f7faff;
+}
+.wb-avatar-info {
+  min-width: 0;
+}
+.wb-avatar-id {
+  display: inline-block;
+  max-width: 100%;
+}
+.wb-avatar-actions {
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.wb-avatar-actions + small[role='alert'] {
+  color: #bd3131;
 }
 .wb-profile-head small {
   display: block;
@@ -552,7 +581,7 @@
   justify-content: space-between;
   margin: 0 0 20px;
 }
-.wb input:not([type='checkbox']):not(.ant-input):not(.ant-select *),
+.wb input:not([type='checkbox']):not([hidden]):not(.ant-input):not(.ant-select *),
 .wb textarea,
 .wb select {
   display: block;

@@ -12,6 +12,7 @@ import pytest
 from flask import Flask, session
 from PIL import Image
 from test_research_workbench import isolated, people, wb
+from test_research_agent import web_client  # noqa: F401
 
 from Department.流程与AI部 import research_images as media
 from docker.check_research_images import verify
@@ -270,3 +271,90 @@ def test_private_image_sql_and_merge(tmp_path, monkeypatch):
             monkeypatch.setenv("RESEARCH_LOCAL_FULL_READ", "1")
             assert media.serve(db, local, product["id"]).mimetype == "image/jpeg"
             assert people.detail(db, local, target) == people.detail(db, owner, target)
+        # Manual choices override the imported portrait, without changing the gallery.
+        original = people.detail(db, owner, target)
+        revision = original["revision"]
+        manual = media.prepare_avatar(photo())
+        for action in ("upload", "remove", "default"):
+            people.save_user(db, owner, {"id": target, "fields": {}, "revision": revision, "avatar_action": action},
+                             avatar=manual if action == "upload" else None)
+            revision += 1
+            detail = people.detail(db, owner, target)
+            listed = people.people(db, owner, {}, cache=cache)["rows"][0]
+            assert listed.get("portrait_id") == detail["portrait_id"]
+            assert detail["images"] == original["images"]
+            if action == "upload":
+                assert detail["portrait_id"] and detail["portrait_id"] != images[0]["id"]
+            elif action == "remove":
+                assert detail["portrait_id"] is None
+            else:
+                assert detail["portrait_id"] == images[0]["id"]
+
+
+def photo(color="red"):
+    buffer = BytesIO()
+    Image.new("RGB", (800, 400), color).save(buffer, "PNG")
+    buffer.seek(0)
+    return buffer
+
+
+def test_avatar_decode_and_limits():
+    image = Image.open(BytesIO(media.prepare_avatar(photo())))
+    assert image.format == "JPEG" and image.size == (640, 320) and not image.getexif()
+    for data in (b"", b"<svg />", b"a" * (media.AVATAR_LIMIT + 1)):
+        with pytest.raises(wb.Problem):
+            media.prepare_avatar(BytesIO(data))
+
+
+@pytest.mark.skipif(os.getenv("RESEARCH_TEST_SQL") != "1", reason="SQL temp tables opt-in")
+def test_avatar_save_and_permissions(web_client, monkeypatch):
+    monkeypatch.delenv("RESEARCH_OPERATOR_IDS", raising=False)
+    app = web_client.application
+    prefix = "/api/ai/user-research/workbench/"
+    headers = {"X-Research-CSRF": web_client.csrf_token}
+    names = [wb.TEAM]
+    app.extensions["research_access_identity"] = lambda uid: {"user_id": uid, "department_names": names}
+
+    def upload(blob, **data):
+        return web_client.post(prefix + "save", headers=headers, data={
+            "avatar_action": "upload", "avatar": (blob, "picture.png"), "fields": "{}", **data,
+        })
+
+    def detail():
+        return web_client.get(prefix + "person", query_string={"id": uid}).get_json()
+
+    def directory():
+        return web_client.post(prefix + "people", headers=headers, json={}).get_json()["rows"][0]
+
+    with isolated() as factory, patch.object(wb.permission_manager, "check_user_permission", return_value=(True, "qa")):
+        app.extensions["research_workbench_db"] = factory
+        assert upload(photo()).status_code == 400
+        created = upload(photo(), fields='{"H":"测试地区"}')
+        assert created.status_code == 200, created.get_json()
+        uid = created.get_json()["id"]
+        first = detail()["portrait_id"]
+        assert directory()["portrait_id"] == first
+        image_url = prefix + "image?id=" + first
+        thumb = web_client.get(image_url + "&size=thumb")
+        assert "no-store" in thumb.headers["Cache-Control"]
+        assert Image.open(BytesIO(thumb.data)).size == (160, 80)
+        with factory() as db:
+            row = db.one("SELECT image_cipher FROM dbo.research_user_avatars WHERE user_id=%s", uid)
+            assert bytes(row["image_cipher"]) != web_client.get(image_url).data
+        assert upload(BytesIO(b"bad"), id=uid, revision=1, fields='{"H":"未保存"}').status_code == 400
+        assert upload(photo(), id=uid, revision=0).status_code == 409
+        assert detail()["revision"] == 1 and detail()["fields"]["H"] == "测试地区"
+        names[:] = ["品牌中心"]
+        assert upload(photo(), id=uid, revision=1).status_code == 403
+        assert web_client.get(image_url).status_code == 403
+        assert "portrait_id" not in directory()
+        names[:] = [wb.TEAM]
+        assert upload(photo("blue"), id=uid, revision=1).status_code == 200
+        second = detail()["portrait_id"]
+        assert first != second == directory()["portrait_id"]
+        assert web_client.get(image_url).status_code == 404
+        assert web_client.post(prefix + "save", headers=headers, json={
+            "id": uid, "revision": 2, "fields": {}, "avatar_action": "remove",
+        }).status_code == 200
+        assert detail()["portrait_id"] is None and "portrait_id" not in directory()
+        assert web_client.get(prefix + "image?id=" + second).status_code == 404

@@ -236,11 +236,18 @@ def index(db):
     }
 
 
-def save_user(db, who, data):
+def save_user(db, who, data, *, avatar=None):
     if not who.can_add_tags or not data.get("id"):
         who.require_operator()
+    action = data.get("avatar_action", "")
+    if action or avatar is not None:
+        who.require_operator()
+        if not who.can_view_portraits:
+            raise Problem("当前账号无权编辑头像", 403)
+        if action not in ("upload", "remove", "default") or (action == "upload") != bool(avatar):
+            raise Problem("头像操作无效")
     fields = data.get("fields")
-    if not isinstance(fields, dict) or not fields:
+    if not isinstance(fields, dict) or not fields and not (action and data.get("id")):
         raise Problem("请填写至少一项资料")
     db.lock("profiles")
     tags = dictionary(db)
@@ -272,6 +279,8 @@ def save_user(db, who, data):
                 raise Problem(tags[code]["label"] + "不在标签选项中")
             put(profile, code, val, who)
     store_user(db, who, uid, profile, rev, {k: v for k, v in keys.items() if k not in known})
+    if action:
+        research_images.save_avatar(db, who, uid, action, avatar)
     return {"id": uid}
 
 
@@ -292,6 +301,11 @@ def merge(db, who, data):
     db.run("UPDATE dbo.research_user_accounts SET user_id=%s WHERE user_id=%s", target, source)
     if research_images.installed(db):
         db.run("UPDATE dbo.research_user_images SET user_id=%s WHERE user_id=%s", target, source)
+    if research_images.avatars_installed(db):
+        # Keep the target's explicit choice, including an intentionally hidden photo.
+        db.run("""UPDATE dbo.research_user_avatars SET user_id=%s WHERE user_id=%s
+                  AND NOT EXISTS (SELECT 1 FROM dbo.research_user_avatars WHERE user_id=%s)""",
+               target, source, target)
     db.run(
         "UPDATE dbo.research_responses SET user_id=%s,updated_at=SYSUTCDATETIME() WHERE user_id=%s",
         target,
@@ -368,10 +382,17 @@ def directory_scope(db, who, tags):
 
 def _directory_profiles(db, who, tags, cache, scope):
     portraits = who.can_view_portraits and research_images.installed(db)
+    avatars = who.can_view_portraits and research_images.avatars_installed(db)
     # Recheck active IDs, revisions, ordering and image associations even on hits.
     # An import, edit or merge on another worker must be visible on the next request.
-    select = "SELECT u.id,u.revision" + (",p.portrait_id" if portraits else "")
+    select = "SELECT u.id,u.revision"
     source = " FROM dbo.research_users u"
+    if avatars:
+        fallback = "p.portrait_id" if portraits else "NULL"
+        select += f",CASE WHEN a.user_id IS NULL THEN {fallback} ELSE a.image_id END AS portrait_id"
+        source += " LEFT JOIN dbo.research_user_avatars a ON a.user_id=u.id"
+    elif portraits:
+        select += ",p.portrait_id"
     if portraits:
         source += """ LEFT JOIN (
             SELECT user_id, MIN(id) AS portrait_id FROM dbo.research_user_images
@@ -555,6 +576,7 @@ def detail(db, who, uid):
     response = {"id": uid, "fields": fields}
     if who.can_view_portraits:
         response["images"] = research_images.profile_images(db, who, uid)
+        response["portrait_id"] = research_images.current_avatar(db, uid, response["images"])
     platforms = {v for k, v in PLATFORMS.items() if k in tags and who.sees_field(k, tags[k])}
     if platforms:
         accounts = db.all(

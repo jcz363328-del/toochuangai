@@ -391,6 +391,14 @@ def run():
                 expect(board.locator(".wb-source")).to_have_count(5)
                 tab("用户管理")
                 page.get_by_text("登记用户", exact=True).click()
+                portrait_input = page.get_by_label("选择头像图片")
+                avatar = page.get_by_alt_text("用户头像", exact=True)
+                expect(portrait_input).to_be_hidden()
+                with page.expect_file_chooser() as chooser:
+                    page.get_by_text("上传头像", exact=True).click()
+                chooser.value.set_files(ROOT / "static/branding/research-owl.png")
+                expect(avatar).to_be_visible()
+                expect(button("保存资料")).to_be_disabled()
                 page.get_by_placeholder("每行一项", exact=False).fill(
                     "IG：case_two\n国家：测试地区\n来源品牌：测试品牌\n用户生命周期阶段：潜在用户\n"
                     "年龄段：25–34\n族裔：自报样例\n肤色：测试色号\n职业与用户角色：测试职业"
@@ -398,6 +406,27 @@ def run():
                 button("识别并预填").click()
                 button("保存资料").click()
                 expect(page.get_by_text("instagram　case_two")).to_be_visible()
+                avatar.evaluate("img => img.decode()")
+                first_url = avatar.get_attribute("src")
+                assert "/workbench/image?id=" in first_url
+                button("补充 / 修改").click()
+                portrait_input.set_input_files({"name": "test.txt", "mimeType": "text/plain", "buffer": b"data"})
+                expect(page.get_by_text("请选择 JPG、PNG 或 WebP 图片")).to_be_visible()
+                portrait_input.set_input_files(ROOT / "static/branding/research-owl.png")
+                button("保存资料").click()
+                expect(button("补充 / 修改")).to_be_visible()
+                avatar.evaluate("img => img.decode()")
+                second_url = avatar.get_attribute("src")
+                assert first_url != second_url and "/workbench/image?id=" in second_url
+                button("补充 / 修改").click()
+                button("移除头像").click()
+                expect(avatar).to_have_count(0)
+                button("撤销更改").click()
+                expect(avatar).to_be_visible()
+                button("移除头像").click()
+                button("保存资料").click()
+                expect(button("补充 / 修改")).to_be_visible()
+                expect(avatar).to_have_count(0)
                 page.keyboard.press("Escape")
                 # The whole welcome scene enters the directory, with no profile or mode controls.
                 page.goto(f"http://127.0.0.1:{server.server_port}/ai/user-research")
