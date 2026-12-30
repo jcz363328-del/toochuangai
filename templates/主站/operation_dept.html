@@ -348,6 +348,16 @@
                 <span class="panel-sub">按权限显示可用入口</span>
             </div>
         <div class="feature-grid">
+            {% if dept_name == '品牌中心' %}
+            <div class="dept-feature-card" data-permission="user_research">
+                <img class="dept-feature-icon" src="{{ url_for('static', filename='branding/research-owl.png') }}" alt="">
+                <h3 class="text-center mb-3">用研智能体</h3>
+                <p class="text-muted text-center mb-4">查看用户档案、调研看板，使用用研助手分析问卷和深访资料</p>
+                <div class="text-center">
+                    <a href="{{ url_for('research_agent.page') }}" class="dept-feature-btn">进入用研智能体</a>
+                </div>
+            </div>
+            {% endif %}
             {% if dept_id == 'procurement_dept' %}
             <div class="dept-feature-card">
                 <div class="dept-feature-icon">

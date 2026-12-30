@@ -12,6 +12,7 @@ import pytds
 from flask import current_app, g, jsonify, make_response, request, session, has_app_context
 
 from core.permissions.department_permissions import FeishuPermissionManager, is_local_superadmin
+from core.workspace_layout import placement_groups
 from secret_settings import sql_server_config
 
 SCOPE = '图创AI'
@@ -221,8 +222,8 @@ def build_catalog(workspace, rules, placements):
         collect(item)
     for href, card in cards.items():
         saved = placements.get(href, [])
-        card.update(groups=[key for key in saved if key in groups] or card['defaults'],
-                    custom=bool(saved), version=_version(saved))
+        selected = placement_groups(saved, groups)
+        card.update(groups=selected or card['defaults'], custom=bool(selected), version=_version(saved))
     return {'groups': [{'key': key, 'name': name} for key, name in groups.items()],
             'cards': list(cards.values())}
 

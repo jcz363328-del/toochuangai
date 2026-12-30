@@ -94,16 +94,24 @@ class Membership:
     workbench: dict[str, str] = field(default_factory=dict)
     library_keys: set[str] = field(default_factory=set)
     names: list[str] = field(default_factory=list)
+    primary_department: str = ""
 
 
 def resolve(rows):
     result = Membership()
+    # Use the first active membership until Feishu explicitly marks a primary one.
+    first = True
     for row in rows:
         if not isinstance(row, dict) or not _active(row) or row.get("source") == "session_fallback":
             continue
         key = str(row.get("open_department_id") or row.get("department_id") or row.get("id") or "").strip()
         if key.startswith("session:"):
             continue
+        primary = first or row.get("is_primary_dept") is True
+        first = False
+        if primary:
+            # An unmapped primary department must not fall back to a secondary one.
+            result.primary_department = ""
         name = ROOTS.get(key) or str(row.get("name") or "").strip()
         if name and name not in result.names:
             result.names.append(name)
@@ -115,6 +123,8 @@ def resolve(rows):
                 row.get("source") == "local_dev_session" and root in (AI, TEAM)
             ):
                 result.workbench[root] = key
+                if primary:
+                    result.primary_department = root
             continue
         assigned = False
         for ancestor, root in _lineage(key, row):
@@ -123,6 +133,8 @@ def resolve(rows):
                 result.library_keys.add(root)
                 if not assigned and root in IDS:
                     result.workbench.setdefault(root, key)
+                    if primary:
+                        result.primary_department = root
                     assigned = True
     return result
 

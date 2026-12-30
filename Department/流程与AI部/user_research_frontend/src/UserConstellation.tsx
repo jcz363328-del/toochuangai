@@ -3,6 +3,7 @@ import { App, Dropdown } from 'antd';
 import { errorText } from './api';
 import {
   ArrowDownOutlined,
+  ArrowRightOutlined,
   CloudOutlined,
   DownOutlined,
   PauseOutlined,
@@ -28,11 +29,8 @@ type DirectoryData = {
   facets: Record<string, [string, number][]>;
   rows: Row[];
 };
-type Props = {
-  directory?: DirectoryData;
-  loading: boolean;
+type DashboardActions = {
   filtered: boolean;
-  fields: DirectoryField[];
   filters: DirectoryFilters;
   filter: (code: string, value?: string | null) => void;
   open: (id: string) => void;
@@ -43,6 +41,11 @@ type Props = {
   ) => Promise<string | undefined>;
   showList: () => void;
 };
+type Props = {
+  directory?: DirectoryData;
+  loading: boolean;
+  fields: DirectoryField[];
+} & (DashboardActions | { onEnter: () => void });
 
 // Restrict labels to options already sanitized and counted by the directory.
 // IDs, contact data and unstructured text never serve as inferred user quotes.
@@ -69,17 +72,11 @@ function examples(data: DirectoryData, codes: string[], selected: DirectoryFilte
 
 const tint = (i: number) => ({ '--tint': 'var(--t' + i + ')' }) as CSSProperties;
 
-export function UserConstellation({
-  directory,
-  loading,
-  filtered,
-  fields,
-  filters,
-  filter,
-  open,
-  resolveCard,
-  showList,
-}: Props) {
+export function UserConstellation(props: Props) {
+  const { directory, loading, fields } = props;
+  const intro = 'onEnter' in props;
+  const Member = intro ? 'span' : 'button';
+  const filters: DirectoryFilters = intro ? {} : props.filters;
   const { message } = App.useApp();
   const lookup = useRef<AbortController | null>(null);
   const [locating, setLocating] = useState(false);
@@ -92,7 +89,8 @@ export function UserConstellation({
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ReturnType<typeof mountConstellation> | null>(null);
   const total = directory?.dashboard.summary.all;
-  const active = !!total && !folded && !failed;
+  // The anonymous portrait can start while the permission-scoped directory loads.
+  const active = (intro || !!total) && !folded && !failed;
   const dimensions = directory?.dashboard.dimensions;
   const codes = cloudDimensions.filter(
     (k) => fields.some((t) => t.code === k && !t.is_private) && dimensions?.[k]?.values.length,
@@ -104,7 +102,7 @@ export function UserConstellation({
   const focused = current === 'cloud' && !!selected;
   const words: [string, number][] = focused ? [[selected!, total!]] : dimensions?.[code]?.values.slice(0, 5) || [];
   const cards =
-    directory && (current !== 'cloud' || focused)
+    directory && !!total && (current !== 'cloud' || focused)
       ? examples(directory, [code, ...codes.filter((k) => k !== code)].filter(Boolean), filters)
       : [];
 
@@ -114,18 +112,19 @@ export function UserConstellation({
     setLocating(false);
   }
   async function openCard(offset: number, cluster: number) {
+    if (intro) return;
     lookup.current?.abort();
     const controller = new AbortController();
     lookup.current = controller;
     const word = current === 'cloud' && !focused ? words[cluster] : undefined;
     setLocating(true);
     try {
-      const id = await resolveCard(
+      const id = await props.resolveCard(
         offset,
         controller.signal,
         word ? { code, name: word[0], count: word[1] } : undefined,
       );
-      if (id && !controller.signal.aborted) open(id);
+      if (id && !controller.signal.aborted) props.open(id);
     } catch (error) {
       if (!controller.signal.aborted) void message.warning(errorText(error));
     } finally {
@@ -151,7 +150,7 @@ export function UserConstellation({
     const load = async () => {
       const [module, response] = await Promise.all([
         import('./constellation'),
-        fetch(new URL('./portrait-points.bin', import.meta.url), { signal: controller.signal }),
+        fetch(new URL('./portrait-points.bin', import.meta.url), { signal: controller.signal, cache: 'force-cache' }),
       ]);
       if (!response.ok) throw new Error('人像资源不可用');
       const mesh = await response.arrayBuffer();
@@ -174,10 +173,10 @@ export function UserConstellation({
   // and the canvas are animated, without a React update per animation frame.
   useLayoutEffect(() => {
     cancelLookup();
-    if (active && ready && !loading)
+    if (active && ready && (intro || !loading))
       engine.current?.update({
         mode: current,
-        total: total!,
+        total: loading ? 0 : total ?? 0,
         playing,
         focused,
         weights: words.map(([, n]) => n),
@@ -185,7 +184,7 @@ export function UserConstellation({
       });
     else engine.current?.suspend();
     return () => lookup.current?.abort();
-  }, [active, ready, loading, directory, current, playing, focused, code, selected]);
+  }, [active, ready, loading, directory, current, playing, focused, code, selected, intro]);
 
   const toggle = () => {
     if (failed) setFailed(false);
@@ -193,9 +192,9 @@ export function UserConstellation({
   };
   return (
     <section className="ud-sky" aria-label="用户沉淀">
-      <div className="vl" data-compact={folded || failed || total === 0}>
-        {!folded && !failed && total !== 0 && (
-          <div className="vl-room" data-ready={ready && !loading} data-mode={current}>
+      <div className="vl" data-compact={!intro && (folded || failed || total === 0)}>
+        {!folded && !failed && (intro || total !== 0) && (
+          <div className="vl-room" inert={intro} data-ready={ready && !loading} data-mode={current}>
             <canvas
               className="vl-field"
               ref={canvas}
@@ -213,7 +212,7 @@ export function UserConstellation({
             )}
             {ready && !loading ? (
               <>
-                {current === 'cloud' && (
+                {!intro && current === 'cloud' && (
                   <div className="vl-names">
                     {words.map(([name, n], i) => {
                       const pressed = selected === name;
@@ -229,7 +228,7 @@ export function UserConstellation({
                           aria-pressed={pressed}
                           onClick={() => {
                             setChoice(code);
-                            filter(code, pressed ? undefined : name);
+                            props.filter(code, pressed ? undefined : name);
                           }}
                         >
                           <span>{name}</span>
@@ -244,16 +243,16 @@ export function UserConstellation({
                     const shortId = id.slice(0, 8).toUpperCase();
                     const label = code ? dimensionLabels[code] + ' · ' + value : value;
                     return (
-                      <button
+                      <Member
                         className="vl-member"
                         key={id}
-                        type="button"
+                        type={intro ? undefined : 'button'}
                         style={tint(i)}
-                        title={label}
-                        aria-label={'打开用户档案 ' + shortId + ' · ' + label}
-                        onClick={() => {
+                        title={intro ? undefined : label}
+                        aria-label={intro ? undefined : '打开用户档案 ' + shortId + ' · ' + label}
+                        onClick={intro ? undefined : () => {
                           cancelLookup();
-                          open(id);
+                          props.open(id);
                         }}
                       >
                         <span className="vl-glass">
@@ -263,12 +262,12 @@ export function UserConstellation({
                             <b>{value}</b>
                           </span>
                         </span>
-                      </button>
+                      </Member>
                     );
                   })}
                 </div>
               </>
-            ) : (
+            ) : !intro && (
               <div className="vl-loading" role="status">
                 {loading ? '正在读取用户档案…' : '正在加载用户沉淀…'}
               </div>
@@ -288,9 +287,13 @@ export function UserConstellation({
             <h3>用户沉淀</h3>
           </div>
           <div className="vl-total">
-            <strong>{loading || total === undefined ? '—' : numberLabel(total)}</strong>
-            {filtered ? '份匹配档案' : '份可见档案'}
-            {current === 'cloud' && ready && code && !loading && (
+            {intro && total === undefined ? (loading ? '正在读取用户档案…' : '用户档案暂时不可用') : (
+              <>
+                <strong>{loading || total === undefined ? '—' : numberLabel(total)}</strong>
+                {!intro && props.filtered ? '份匹配档案' : '份可见档案'}
+              </>
+            )}
+            {!intro && current === 'cloud' && ready && code && !loading && (
               <Dropdown
                 trigger={['click']}
                 menu={{
@@ -306,28 +309,35 @@ export function UserConstellation({
             )}
           </div>
         </div>
-        <div className="vl-links">
-          <button type="button" onClick={showList} aria-label="查看明细">
-            查看明细 <ArrowDownOutlined />
+        {intro && failed && <div className="vl-loading" role="status">人像暂时无法显示，仍可进入工作台</div>}
+        {intro ? (
+          <button type="button" className="vl-enter" onClick={props.onEnter}>
+            <span>进入工作台 <ArrowRightOutlined aria-hidden="true" /></span>
           </button>
-          {failed ? (
-            <button type="button" onClick={toggle}>
-              重试动效
+        ) : (
+          <div className="vl-links">
+            <button type="button" onClick={props.showList} aria-label="查看明细">
+              查看明细 <ArrowDownOutlined />
             </button>
-          ) : (
-            total !== 0 && (
-              <button
-                type="button"
-                onClick={toggle}
-                aria-expanded={!folded}
-                aria-label={folded ? '展开用户沉淀' : '收起用户沉淀'}
-              >
-                {folded ? <DownOutlined /> : <UpOutlined />}
+            {failed ? (
+              <button type="button" onClick={toggle}>
+                重试动效
               </button>
-            )
-          )}
-        </div>
-        {active && ready && !loading && (
+            ) : (
+              total !== 0 && (
+                <button
+                  type="button"
+                  onClick={toggle}
+                  aria-expanded={!folded}
+                  aria-label={folded ? '展开用户沉淀' : '收起用户沉淀'}
+                >
+                  {folded ? <DownOutlined /> : <UpOutlined />}
+                </button>
+              )
+            )}
+          </div>
+        )}
+        {!intro && active && ready && !loading && (
           <div className="vl-foot">
             <div className="vl-tools" role="group" aria-label="卡片形态">
               {views.map(({ key, icon, name }) => (

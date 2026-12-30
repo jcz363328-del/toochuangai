@@ -60,12 +60,17 @@
   overflow-y: auto;
   flex: 1;
 }
+/* Only the list scrolls in the assistant, including when focus moves to a later item. */
+.wb-side-scroll:has(> .wb-history) {
+  overflow: clip;
+}
 .wb-nav,
 .wb-status {
   flex-shrink: 0;
   gap: 5px;
 }
-.wb-side button:not(.ant-btn),
+.wb-side :is(.wb-nav, .wb-status) > button,
+.wb-side > .wb-return,
 .ud-person,
 .ud-metric,
 .ud-clear-filter {
@@ -78,7 +83,8 @@
   align-items: center;
   text-align: left;
 }
-.wb-side button:not(.ant-btn) {
+.wb-side :is(.wb-nav, .wb-status) > button,
+.wb-side > .wb-return {
   border-radius: 9px;
   gap: 12px;
   padding: 0 14px;
@@ -91,7 +97,8 @@
 .wb-side .anticon {
   font-size: 18px;
 }
-.wb-side button:not(.ant-btn):hover {
+.wb-side :is(.wb-nav, .wb-status) > button:hover,
+.wb-side > .wb-return:hover {
   background: #f3f6fc;
   color: #275ed7;
 }
@@ -99,6 +106,63 @@
   background: #eaf1ff;
   color: #265fe1;
   font-weight: 600;
+}
+.wb-history {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #edf0f5;
+}
+.wb-history .sidebar-new {
+  margin: 0 0 10px;
+}
+.wb-history .sidebar-new button {
+  min-height: 36px;
+  font-size: 13px;
+}
+.wb-history .anticon {
+  font-size: 14px;
+}
+.wb-history .history-search {
+  margin: 0;
+  width: 100%;
+  min-height: 34px;
+  background: #f5f7fb;
+}
+.wb-history .history-caption {
+  margin: 14px 6px 4px 10px;
+  color: #76859f;
+  font-size: 12px;
+}
+.wb-history .history-scroll {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.wb-history .research-conversations {
+  overflow: visible;
+}
+.wb-history .research-conversations .ant-conversations-item {
+  min-height: 56px;
+  padding-inline: 10px 4px;
+  gap: 4px;
+}
+.wb-history .history-label strong {
+  max-width: none;
+  font-size: 13px;
+  color: #33445f;
+}
+.wb-history .history-label span {
+  margin-top: 3px;
+}
+.wb-history .ant-conversations-item-active {
+  background: #f1f5ff;
+}
+.wb-history .ant-conversations-item-active strong {
+  color: #265fe1;
 }
 .wb-status {
   padding: 22px 0;
@@ -170,6 +234,7 @@
 .wb-side.is-folded .wb-nav > button > span:last-child,
 .wb-side.is-folded .wb-return span:last-child,
 .wb-side.is-folded .wb-logo strong,
+.wb-side.is-folded .wb-history,
 .wb-side.is-folded .wb-status {
   display: none;
 }
@@ -177,8 +242,41 @@
   justify-content: center;
   padding: 0;
 }
+@media (max-height: 660px) {
+  .wb-logo { height: 52px; }
+  .wb-nav { gap: 2px; }
+  .wb-side .wb-nav > button,
+  .wb-side > .wb-return { min-height: 34px; }
+  .wb-return { margin: 6px 0; }
+  .wb-history { margin-top: 10px; padding-top: 10px; }
+  .wb-history .history-caption { margin-block: 6px 2px; }
+  .wb-history .sidebar-new { margin-bottom: 6px; }
+}
+@media (max-height: 500px) {
+  .wb-logo { height: 42px; }
+  .wb-return { margin: 2px 0; }
+  .wb-history { margin-top: 4px; padding-top: 4px; }
+  .wb-side:not(.is-folded) .wb-nav { flex-direction: row; }
+  .wb-side:not(.is-folded) .wb-nav > button { flex: 1; justify-content: center; padding: 0; }
+  .wb-side:not(.is-folded) .wb-nav > button > span:last-child { display: none; }
+}
 .wb-main {
   flex: 1;
+}
+.wb-main > .chat-workspace {
+  min-height: 0;
+}
+.wb-main > .chat-workspace[hidden] {
+  display: none;
+}
+.wb-conversation-title {
+  min-width: 0;
+  color: #637590;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 12px;
 }
 .wb-toolbar {
   background: white;
@@ -201,10 +299,16 @@
 }
 .wb-current {
   font-weight: 600;
+  white-space: nowrap;
 }
 .wb-actions {
+  min-width: 0;
   margin-left: auto;
   gap: 6px;
+}
+.wb-actions > .ant-btn,
+.wb-crumb {
+  flex: none;
 }
 .wb-scope {
   gap: 6px;
@@ -228,6 +332,86 @@
   max-width: 1680px;
   margin: 0 auto;
   padding: 26px clamp(20px, 2.3vw, 44px) 36px;
+}
+.wb-directory-page {
+  max-width: none;
+  padding-inline: clamp(20px, 2.3vw, 24px);
+}
+.research-management {
+  container-type: inline-size;
+}
+.research-management > .ant-tabs {
+  margin-top: 8px;
+}
+.managed-library .library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.managed-library .library-status {
+  color: #576985;
+  font-size: 13px;
+}
+.managed-library .library-filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) 260px minmax(320px, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.managed-library .kind-filter {
+  margin: 0;
+}
+.managed-library .source-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  gap: 14px;
+}
+.managed-library .source-card {
+  display: flex;
+  background: white;
+  padding: 18px;
+  border: 1px solid #e5eaf3;
+  border-radius: 12px;
+}
+.managed-library .source-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+}
+.managed-library .source-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+.managed-library .source-meta, .managed-library .source-actions,
+.managed-library .source-actions button, .managed-library .source-project-group {
+  font-size: 12px;
+}
+.managed-library .source-submissions, .managed-library .source-actions {
+  width: 100%;
+}
+.managed-library .source-actions {
+  margin-top: auto;
+  padding-top: 14px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.managed-library .ant-empty {
+  grid-column: 1 / -1;
+}
+@container (max-width: 850px) {
+  .managed-library .library-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .managed-library .library-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .managed-library .library-actions .ant-btn {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
 }
 .wb-profile .ant-drawer-body {
   background: #f6f8fc;
@@ -736,6 +920,22 @@
 .wb-source-date {
   margin-left: auto;
 }
+.wb-source .study-manage {
+  position: relative;
+  z-index: 1;
+  padding-inline: 4px;
+}
+.study-controls summary {
+  cursor: pointer;
+  color: #335aca;
+}
+.study-log {
+  display: grid;
+  gap: 3px;
+  padding: 9px 0;
+  border-bottom: 1px solid #eef1f6;
+  overflow-wrap: anywhere;
+}
 .wb-source .wb-row .anticon {
   margin-left: 0;
 }
@@ -836,7 +1036,6 @@
     width: 39%;
   }
   .wb-board-page .wb-title {
-    flex-wrap: nowrap;
     margin-bottom: 14px;
   }
   .wb-board-page .wb-filters {

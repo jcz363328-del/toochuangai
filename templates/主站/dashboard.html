@@ -238,32 +238,8 @@
     <div class="dashboard-layout">
     <div class="nav-backdrop" hidden></div>
     <aside class="side-nav" id="workspaceNav" aria-label="部门导航">
-        {% if dashboard_deferred %}
         <button class="side-nav-item" type="button" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-overview"/></svg>总览</button>
         <button class="side-nav-item active" type="button" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-favorites"/></svg>我的收藏</button>
-        {% else %}
-        <div class="side-nav-title">功能导航</div>
-        <button class="side-nav-item active" type="button" data-department="all"><i class="fa-solid fa-table-columns"></i><span>总览</span></button>
-        <button class="side-nav-item" type="button" data-department="favorites"><i class="fa-regular fa-star"></i><span>我的收藏</span></button>
-        <div class="side-nav-divider"></div>
-        <button class="side-nav-item" type="button" data-department="all"><i class="fa-regular fa-folder"></i><span>全部部门</span></button>
-        <button class="side-nav-item" type="button" data-department="business"><i class="fa-solid fa-briefcase"></i><span>业务管理</span></button>
-        <button class="side-nav-item" type="button" data-department="tk_project_group"><i class="fa-solid fa-diagram-project"></i><span>内容生产工厂</span></button>
-        <button class="side-nav-item" type="button" data-department="operation_dept_1"><i class="fa-solid fa-list-check"></i><span>运营一部</span></button>
-        <button class="side-nav-item" type="button" data-department="operation_dept_2"><i class="fa-solid fa-list-check"></i><span>运营二部</span></button>
-        <button class="side-nav-item" type="button" data-department="operation_dept_3"><i class="fa-solid fa-list-check"></i><span>运营三部</span></button>
-        <button class="side-nav-item" type="button" data-department="operation_dept_6"><i class="fa-solid fa-list-check"></i><span>运营六部</span></button>
-        <button class="side-nav-item" type="button" data-department="operation_dept_7"><i class="fa-solid fa-list-check"></i><span>运营七部</span></button>
-        <button class="side-nav-item" type="button" data-department="operation_fba_shipping"><i class="fa-solid fa-ship"></i><span>FBA货件运输</span></button>
-        <button class="side-nav-item" type="button" data-department="amazon_reply_agent"><i class="fa-solid fa-headset"></i><span>客服</span></button>
-        <button class="side-nav-item" type="button" data-department="tech_dept"><i class="fa-solid fa-code"></i><span>技术部</span></button>
-        <button class="side-nav-item" type="button" data-department="visual_design_dept"><i class="fa-solid fa-palette"></i><span>视觉设计部</span></button>
-        <button class="side-nav-item" type="button" data-department="photography_dept"><i class="fa-solid fa-camera"></i><span>摄影部</span></button>
-        {% if can_access_ai_workspace %}
-        <button class="side-nav-item" type="button" data-department="ai_dept"><i class="fa-solid fa-robot"></i><span>AI部</span></button>
-        {% endif %}
-        <button class="side-nav-item" type="button" data-department="support"><i class="fa-regular fa-user"></i><span>支持职能</span></button>
-        {% endif %}
     </aside>
     <main class="dashboard-content" id="dashboard-overview">
     <div class="workspace-welcome">
@@ -362,7 +338,7 @@
                     {% for func in accessible_functions %}
                         {% if func.function_name == key %}
                             {% set href = resolve_href(func.function_name)|trim %}
-                            <div class="nav-item {{ 'available' if href else '' }}" data-department="{{ func.function_name }}" data-allowed="{{ 'true' if func.is_allowed else 'false' }}" data-menu="{{ func.name }}" data-href="{{ href }}" data-search="{{ (func.name ~ ' ' ~ (func.description or ''))|lower }}">
+                            <div class="nav-item {{ 'available' if href else '' }}"{% if key not in ['operation_fba_shipping', 'amazon_reply_agent'] %} data-department-page{% endif %} data-department="{{ func.function_name }}" data-allowed="{{ 'true' if func.is_allowed else 'false' }}" data-menu="{{ func.name }}" data-href="{{ href }}" data-search="{{ (func.name ~ ' ' ~ (func.description or ''))|lower }}">
                                 <div class="nav-left"><i class="{{ resolve_icon(func.function_name) }}"></i><span class="nav-name">{{ func.name }}</span></div>
                                 <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                             </div>
@@ -382,7 +358,7 @@
                     {% for func in accessible_functions %}
                         {% if func.function_name == key %}
                             {% set href = resolve_href(func.function_name)|trim %}
-                            <div class="nav-item {{ 'available' if href else '' }}" data-department="{{ func.function_name }}" data-allowed="{{ 'true' if func.is_allowed else 'false' }}" data-menu="{{ func.name }}" data-href="{{ href }}" data-search="{{ (func.name ~ ' ' ~ (func.description or ''))|lower }}">
+                            <div class="nav-item {{ 'available' if href else '' }}" data-department-page data-department="{{ func.function_name }}" data-allowed="{{ 'true' if func.is_allowed else 'false' }}" data-menu="{{ func.name }}" data-href="{{ href }}" data-search="{{ (func.name ~ ' ' ~ (func.description or ''))|lower }}">
                                 <div class="nav-left"><i class="{{ resolve_icon(func.function_name) }}"></i><span class="nav-name">{{ func.name }}</span></div>
                                 <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                             </div>
@@ -434,7 +410,7 @@
                     {% for func in accessible_functions %}
                         {% if func.function_name == key %}
                             {% set href = resolve_href(func.function_name)|trim %}
-                            <div class="nav-item {{ 'available' if href else '' }}" data-department="{{ func.function_name }}" data-allowed="{{ 'true' if func.is_allowed else 'false' }}" data-menu="{{ func.name }}" data-href="{{ href }}" data-search="{{ (func.name ~ ' ' ~ (func.description or ''))|lower }}">
+                            <div class="nav-item {{ 'available' if href else '' }}" data-department-page data-department="{{ func.function_name }}" data-allowed="{{ 'true' if func.is_allowed else 'false' }}" data-menu="{{ func.name }}" data-href="{{ href }}" data-search="{{ (func.name ~ ' ' ~ (func.description or ''))|lower }}">
                                 <div class="nav-left"><i class="{{ resolve_icon(func.function_name) }}"></i><span class="nav-name">{{ func.name }}</span></div>
                                 <div class="nav-right"><i class="fas fa-angle-right"></i></div>
                             </div>
@@ -595,39 +571,6 @@ window.dashboardControllerReady = (async function () {
                 } else {
                     el.classList.add('hidden-by-search');
                 }
-            });
-        });
-    }
-
-    function bindSideNavigation() {
-        const businessKeys = new Set(['innovation_proposals', 'xiaotu_qa', 'business_analysis', 'tk_customer_service']);
-        const labelDepartments = {
-            '创新提案管理': 'business', '报告智能体': 'business', '经营分析': 'business', '客服': 'business', '360价值评价': 'business',
-            '内容生产工厂': 'tk_project_group', '运营一部功能': 'operation_dept_1', '运营二部功能': 'operation_dept_2',
-            '运营三部功能': 'operation_dept_3', '运营六部功能': 'operation_dept_6', '运营七部功能': 'operation_dept_7',
-            'FBA追踪码/IEN查询': 'operation_fba_shipping', '亚马逊站内信回复智能体': 'amazon_reply_agent',
-            '技术部功能': 'tech_dept', '视觉设计部功能': 'visual_design_dept', '摄影部功能': 'photography_dept', 'AI部功能': 'ai_dept',
-            '仓储部组功能': 'support', '采购部功能': 'support', '总经办功能': 'support', '研发部功能': 'support', '财务部功能': 'support',
-            '人力资源与行政部功能': 'support', '新人组功能': 'support', '深圳功能模块': 'support'
-        };
-        document.querySelectorAll('.nav-item[data-menu]').forEach(function(item) {
-            const key = item.dataset.department || '';
-            item.dataset.department = businessKeys.has(key) ? 'business' : (labelDepartments[item.dataset.menu] || key || 'all');
-        });
-        document.querySelectorAll('.side-nav-item[data-department]').forEach(function(button) {
-            button.addEventListener('click', function() {
-                document.querySelectorAll('.side-nav-item').forEach(function(item) { item.classList.remove('active'); });
-                button.classList.add('active');
-                const department = button.dataset.department;
-                if (department === 'favorites') {
-                    document.querySelectorAll('.nav-item[data-menu]').forEach(function(item) { item.classList.remove('department-hidden'); });
-                    document.getElementById('quickFavorites').scrollIntoView({behavior: 'smooth', block: 'start'});
-                    return;
-                }
-                document.querySelectorAll('.nav-item[data-menu]').forEach(function(item) {
-                    item.classList.toggle('department-hidden', department !== 'all' && item.dataset.department !== department);
-                });
-                document.querySelector('.dashboard-content').scrollIntoView({behavior: 'smooth', block: 'start'});
             });
         });
     }
@@ -1039,7 +982,6 @@ window.dashboardControllerReady = (async function () {
     window.dashboardFavoritesReady = initFavorites();
     bindClickableElements();
     bindSearch();
-    bindSideNavigation();
     bindIdentitySwitcher();
 })();
 </script>
@@ -1058,6 +1000,6 @@ window.dashboardControllerReady = (async function () {
         {% endwith %}
     </div>
 </dialog>
-<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261228-replenishment-ship"></script>
+<script defer src="{{ url_for('static', filename='js/dashboard_workspace.js') }}?v=20261230-departments"></script>
 </body>
 </html>

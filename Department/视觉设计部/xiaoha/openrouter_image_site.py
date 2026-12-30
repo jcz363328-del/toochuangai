@@ -6703,7 +6703,11 @@ def main() -> None:
 
 
 
-if __name__ == "__main__":
+if __name__ == "openrouter_image_site" and hasattr(st, "App"):
+    # Streamlit CLI imports this module to discover the ASGI entry, then runs
+    # the workbench as __main__ for each session.
+    app = st.App(__file__, routes=_workbench_assets.launch_routes(st))
+elif __name__ == "__main__":
     if is_running_in_streamlit():
         main()
     else:

@@ -5,6 +5,7 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+from core.organization import BUSINESS_DEPARTMENTS
 from secret_settings import env, get_feishu_company_configs, relocate_storage_path
 
 
@@ -35,9 +36,9 @@ APP_CONFIG = {
 
 # 旧名称仍用于匹配历史提案、飞书会话和联系人数据。
 PREVIOUS_HR_DEPARTMENT = '人力行政部'
-HR_DEPARTMENT = '人力资源与行政部'
+HR_DEPARTMENT = BUSINESS_DEPARTMENTS['hr_admin_dept']
 RENAMED_DEPARTMENTS = {
-    'AI部': '流程与AI部',
+    'AI部': BUSINESS_DEPARTMENTS['ai_dept'],
     PREVIOUS_HR_DEPARTMENT: HR_DEPARTMENT,
 }
 
@@ -49,23 +50,7 @@ def department_display_names(value, separator):
 
 
 # 承接部门使用飞书组织架构中的现行名称。
-DEPARTMENTS = [
-    '董事会',
-    '总经办',
-    '财经管理部',
-    HR_DEPARTMENT,
-    '流程与AI部',
-    '品牌中心',
-    '供应链中心',
-    '睫毛品类事业部',
-    '彩妆品类事业部',
-    '新业务拓展部',
-    '内容生产工厂',
-    'TK运营部',
-    '亚马逊运营部',
-    '沃尔玛运营部',
-    '独立站运营部',
-]
+DEPARTMENTS = list(BUSINESS_DEPARTMENTS.values())
 
 # 状态配置
 STATUS_OPTIONS = [

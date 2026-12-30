@@ -37,6 +37,13 @@ def run():
             "user_id": uid,
             "department_names": [wb.TEAM, "品牌中心"],
         }
+        with app.app_context():
+            history = routes.ResearchHistory(routes.store())
+            for title in [f"用户反馈第 {i} 期" for i in range(10)] + ["新手佩戴痛点", "弯弧梗睫毛的佩戴体验和用户偏好"]:
+                turn, _ = history.begin("qa", title, {"kind": "", "source_ids": []})
+                history.finish("qa", turn["id"], answer={
+                    "mode": "no_evidence", "findings": [], "actions": [], "gaps": [], "sources": [],
+                })
 
         @app.get("/login-qa")
         def login():
@@ -61,13 +68,27 @@ def run():
                     ),
                 )
                 page.set_default_timeout(5500)
-                page.goto(f"http://127.0.0.1:{server.server_port}/login-qa")
+                people_url = f"http://127.0.0.1:{server.server_port}/ai/user-research?study=people"
 
                 def button(name):
                     return page.get_by_role("button", name=name, exact=True)
 
                 def tab(name):
                     page.locator(".wb-nav").get_by_text(name, exact=True).click()
+
+                def check_history_scroll(side):
+                    history_list = side.locator(".history-scroll")
+                    expect(history_list.locator(".history-label").last).not_to_be_in_viewport()
+                    history_list.hover()
+                    fixed = side.locator(".wb-logo, .wb-nav, .sidebar-new, .history-search, .history-caption, .wb-return")
+                    bounds = [item.bounding_box() for item in fixed.all()]
+                    page.mouse.wheel(0, 2000)
+                    expect(history_list.locator(".history-label").last).to_be_in_viewport()
+                    expect(history_list.locator(".history-label").first).not_to_be_in_viewport()
+                    assert history_list.evaluate("el => el.scrollTop > 0 && el.clientHeight >= 56")
+                    assert side.locator(".wb-side-scroll").evaluate("el => el.scrollTop === 0 && el.scrollHeight <= el.clientHeight + 1")
+                    assert bounds == [item.bounding_box() for item in fixed.all()]
+                    history_list.evaluate("el => el.scrollTop = 0")
 
                 def fill(name, value):
                     page.locator(f'.wb [name="{name}"]').fill(value)
@@ -80,14 +101,85 @@ def run():
                     ),
                     times=1,
                 )
-                button("用户洞察工作台").click()
+                page.goto(f"http://127.0.0.1:{server.server_port}/login-qa")
                 panel = page.locator(".wb-shell")
+                intro = page.locator(".research-intro")
+                expect(intro).to_contain_text("用户档案暂时不可用")
+                expect(panel).to_have_count(0)
+                button("进入工作台").press("Enter")
                 expect(panel.get_by_text("未找到工作台接口", exact=False)).to_be_visible()
                 expect(page.get_by_text("登录状态失效", exact=False)).to_have_count(0)
                 panel.get_by_role("button", name="刷新").click()
+                expect(panel.get_by_role("heading", name="用户看板")).to_be_visible()
+                nav = panel.locator(".wb-nav button")
+                expect(nav.first).to_have_attribute("aria-label", "用户管理")
+                expect(nav.first).to_have_attribute("aria-current", "page")
+                expect(nav.nth(1)).to_have_attribute("aria-label", "用研助手")
+                expect(page.locator(".ant-sender")).to_have_count(0)
+                sidebar = panel.locator(".wb-side")
+                status = sidebar.locator(".wb-status")
+                expect(status.get_by_text("全部阶段", exact=True)).to_be_visible()
+                expect(status.locator("b").first).not_to_have_text("—")
+                original_side = sidebar.element_handle()
+                initial_bounds = sidebar.bounding_box()
+                menu_bounds = [item.bounding_box() for item in nav.all()]
+                initial_status = status.inner_text()
+                tab("用研助手")
+                sender = page.locator(".ant-sender textarea")
+                expect(sender).to_be_visible()
+                expect(nav.nth(1)).to_have_attribute("aria-current", "page")
+                assert original_side.evaluate("s => s === document.querySelector('.wb-side')")
+                assert sidebar.bounding_box() == initial_bounds
+                assert [item.bounding_box() for item in nav.all()] == menu_bounds
+                expect(status).to_have_count(0)
+                expect(page.locator(".history-sidebar")).to_have_count(0)
+                conversations = sidebar.locator(".wb-history")
+                expect(conversations.get_by_text("历史会话", exact=True)).to_be_visible()
+                expect(conversations.locator(".history-label")).to_have_count(12)
+                expect(panel.locator(".wb-toolbar")).not_to_contain_text("新会话")
+                assert conversations.bounding_box()["y"] >= menu_bounds[-1]["y"] + menu_bounds[-1]["height"]
+                check_history_scroll(sidebar)
+                page.set_viewport_size({"width": 1360, "height": 568})
+                check_history_scroll(sidebar)
+                page.set_viewport_size({"width": 1360, "height": 870})
+                output = ROOT / "outputs" / "research-board-upload-qa"
+                output.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(output / "assistant-sidebar.png"), animations="disabled")
+                search = conversations.get_by_role("textbox", name="搜索历史会话")
+                search.fill("新手佩戴")
+                expect(conversations.locator(".history-label")).to_have_count(1)
+                conversations.locator(".history-label").click()
+                expect(panel.locator(".question-bubble")).to_contain_text("新手佩戴痛点")
+                search.fill("")
+                expect(conversations.locator(".history-label")).to_have_count(12)
+                conversations.get_by_role("button", name="新会话").click()
+                expect(panel.locator(".question-bubble")).to_have_count(0)
+                expect(conversations.locator(".ant-conversations-item-active")).to_have_count(0)
+                sender.fill("未发送的助手草稿")
+                tab("用户管理")
+                expect(sender).not_to_be_visible()
+                expect(nav.first).to_have_attribute("aria-current", "page")
+                assert status.inner_text() == initial_status
+                expect(conversations).to_have_count(0)
+                button("收起导航").click()
+                panel.locator('.wb-nav [aria-label="用研助手"]').click()
+                expect(sender).to_have_value("未发送的助手草稿")
+                expect(sidebar).to_have_class("wb-side is-folded")
+                expect(conversations).not_to_be_visible()
+                button("展开导航").click()
+                expect(conversations).to_be_visible()
+                page.reload()
+                expect(sender).to_be_visible()
+                expect(nav.nth(1)).to_have_attribute("aria-current", "page")
+                expect(button("用户调研工作台")).to_have_count(0)
+                expect(page.locator(".research-shortcuts")).to_have_count(0)
+                page.goto(people_url)
+                expect(panel.get_by_role("heading", name="用户看板")).to_be_visible()
+                tab("调研看板")
                 expect(panel.locator(".wb-board")).to_be_visible()
                 expect(panel.locator(".wb-nav")).not_to_contain_text("调研台账")
                 expect(panel.locator(".wb-nav")).not_to_contain_text("标签库")
+                expect(panel.locator(".wb-nav")).not_to_contain_text("决策报告")
                 cards_view = button("卡片视图")
                 table_view = button("表格视图")
                 expect(cards_view).to_have_attribute("aria-pressed", "true")
@@ -128,11 +220,6 @@ def run():
                 expect(page.get_by_text("归档结论", exact=True)).to_be_visible()
                 expect(page.locator(".wb-memo")).to_contain_text("有效样本较少")
                 page.keyboard.press("Escape")
-                tab("决策报告")
-                expect(panel.locator(".wb-memo")).to_contain_text("两种风格均有反馈")
-                with page.expect_download() as download:
-                    button("下载报告").click()
-                assert "【适用人群】" in download.value.path().read_text(encoding="utf8")
                 tab("调研看板")
                 sidebar = panel.locator(".wb-side")
                 assert sidebar.bounding_box()["x"] < 2
@@ -140,8 +227,18 @@ def run():
                 expect(sidebar).to_have_class("wb-side is-folded")
                 button("展开导航").click()
                 sidebar.get_by_text("已完成", exact=True).click()
+                tab("用研助手")
+                expect(sender).to_be_visible()
+                expect(sidebar.get_by_text("调研状态", exact=True)).not_to_be_visible()
+                expect(conversations).to_be_visible()
+                tab("调研看板")
+                expect(sidebar.locator(".wb-status [aria-pressed=true]")).to_contain_text("已完成")
                 expect(panel.locator(".wb-charts")).to_be_visible()
                 expect(panel.locator(".wb-board .wb-report")).to_have_count(1)
+                panel.locator(".wb-board .wb-report").click()
+                expect(page.locator(".wb-memo")).to_contain_text("两种风格均有反馈")
+                expect(page.locator(".wb-memo")).to_contain_text("【适用人群】")
+                page.keyboard.press("Escape")
                 table_view.click()
                 expect(table_view).to_have_attribute("aria-pressed", "true")
                 expect(panel.locator(".wb-charts")).to_be_visible()
@@ -149,8 +246,7 @@ def run():
                 expect(panel.get_by_label("状态", exact=True)).to_have_value("done")
                 expect(page.locator(".ant-table").get_by_text("新手偏好测试")).to_be_visible()
 
-                # Saved sources have their own access scope, stages and counts. Never turn them
-                # into editable projects or count other materials and unavailable records.
+                # Include historical studies without a readable snapshot, but not other material.
                 with app.app_context():
                     store = routes.store()
                     policy = routes.ResearchAccess(store)
@@ -177,7 +273,7 @@ def run():
                 expect(table.locator("tbody a")).to_contain_text("资料样例-complete")
                 expect(table.get_by_text("新手偏好测试")).to_be_visible()
                 sidebar.get_by_text("全部调研", exact=True).click()
-                expect(table.locator("tbody a")).to_have_count(4)
+                expect(table.locator("tbody a")).to_have_count(5)
                 table.get_by_role("button", name="子主题 棕毛").click()
                 expect(table.locator("tbody a")).to_have_count(1)
                 expect(table.locator("tbody a")).to_contain_text("资料样例-collecting")
@@ -193,13 +289,23 @@ def run():
                 charts = panel.locator(".wb-charts")
                 expect(charts).to_be_visible()
                 assert charts.bounding_box()["y"] < panel.locator(".wb-filters").bounding_box()["y"] < board.bounding_box()["y"]
-                expect(board.locator(".wb-report")).to_have_count(5)
+                expect(board.locator(".wb-report")).to_have_count(6)
                 expect(board.locator('[data-stage="done"]')).to_have_count(2)
                 active_card = board.locator('[data-stage="active"]')
                 expect(active_card).to_contain_text("已提交 3 条")
+                active_card.get_by_role("button", name="管理调研").click()
+                button("设为已完成").click()
+                page.locator(".ant-popconfirm .ant-btn-primary").click()
+                expect(button("重新开启")).to_be_visible()
+                expect(board.locator('[data-stage="done"]')).to_have_count(3)
+                button("重新开启").click()
+                page.locator(".ant-popconfirm .ant-btn-primary").click()
+                expect(button("设为已完成")).to_be_visible()
+                expect(active_card).to_be_visible()
+                page.keyboard.press("Escape")
                 expect(board.locator('[data-stage="paused"]')).to_contain_text("资料样例-paused")
                 expect(board.locator('[data-stage="unknown"]')).to_contain_text("资料样例-interview")
-                expect(charts.locator(".wb-donut strong")).to_have_text("5")
+                expect(charts.locator(".wb-donut strong")).to_have_text("6")
                 charts.get_by_role("button", name="筛选状态 已完成").click()
                 expect(board.locator(".wb-report")).to_have_count(2)
                 expect(charts.locator(".wb-bars b")).to_have_text("1")
@@ -231,7 +337,7 @@ def run():
                 dates.last.fill("2099-12-31")
                 table_view.click()
                 expect(table.locator("tbody a")).to_contain_text("资料样例-collecting")
-                expect(panel.locator(".wb-board-heading")).to_contain_text("匹配 1 项 · 共 5 项")
+                expect(panel.locator(".wb-board-heading")).to_contain_text("匹配 1 项 · 共 6 项")
                 expect(main_topic).to_have_value("簇毛")
                 expect(subtopic).to_have_value("棕毛")
                 expect(search).to_have_value("资料样例")
@@ -258,7 +364,9 @@ def run():
                 expect(board.locator(".wb-report")).to_contain_text("资料样例-interview")
                 main_topic.select_option("")
                 subtopic.select_option(label="未填子主题")
-                expect(board.locator(".wb-report")).to_contain_text("资料样例-paused")
+                expect(board.locator(".wb-report")).to_have_count(2)
+                expect(board.locator('[data-stage="paused"]')).to_contain_text("资料样例-paused")
+                expect(board.locator('[data-stage="queued"]')).to_contain_text("资料样例-empty")
                 panel.get_by_role("button", name="清空").click()
                 panel.get_by_placeholder("搜索主题、需求或结论").fill("棕毛")
                 expect(board.locator(".wb-report")).to_have_count(1)
@@ -271,7 +379,7 @@ def run():
                 expect(board.locator(".wb-report")).to_have_count(1)
                 expect(board.locator(".wb-report")).to_contain_text("资料样例-interview")
                 panel.get_by_role("button", name="清空").click()
-                expect(board.locator(".wb-source")).to_have_count(4)
+                expect(board.locator(".wb-source")).to_have_count(5)
 
                 # A library failure should preserve real projects and explain the incomplete count.
                 page.route("**/library?compact=1", lambda route: route.fulfill(status=403, json={}), times=1)
@@ -280,7 +388,7 @@ def run():
                 expect(board.locator(".wb-report")).to_have_count(1)
                 expect(board.get_by_text("新手偏好测试")).to_be_visible()
                 panel.get_by_role("button", name="刷新").click()
-                expect(board.locator(".wb-source")).to_have_count(4)
+                expect(board.locator(".wb-source")).to_have_count(5)
                 tab("用户管理")
                 page.get_by_text("登记用户", exact=True).click()
                 page.get_by_placeholder("每行一项", exact=False).fill(
@@ -291,6 +399,18 @@ def run():
                 button("保存资料").click()
                 expect(page.get_by_text("instagram　case_two")).to_be_visible()
                 page.keyboard.press("Escape")
+                # The whole welcome scene enters the directory, with no profile or mode controls.
+                page.goto(f"http://127.0.0.1:{server.server_port}/ai/user-research")
+                expect(intro.locator(".vl-room")).to_have_attribute("data-ready", "true")
+                expect(intro.locator(".vl-total strong")).to_have_text("2")
+                expect(intro.locator(".vl-room")).to_have_css("height", "870px")
+                expect(intro.locator(".vl-foot, .vl-links")).to_have_count(0)
+                expect(intro.get_by_role("button")).to_have_count(1)
+                expect(panel).to_have_count(0)
+                page.mouse.click(680, 435)
+                expect(intro).to_have_count(0)
+                expect(panel.get_by_role("heading", name="用户看板")).to_be_visible()
+                expect(page.locator(".wb-profile-head")).to_have_count(0)
                 directory = panel.locator(".ud")
                 users = directory.locator(".ud-person")
                 expect(users).to_have_count(2)
@@ -305,6 +425,18 @@ def run():
                 expect(sky).not_to_contain_text("case_two")
                 expect(sky).not_to_contain_text("自报样例")
                 sky.get_by_role("button", name="暂停动效").click()
+                page.set_viewport_size({"width": 2376, "height": 1139})
+                expect(panel.locator(".wb-layout")).to_have_css("width", "2376px")
+                for toggle in ("收起导航", "展开导航"):
+                    assert directory.evaluate("""el => {
+                        const area = el.closest('.wb-scroll');
+                        const gap = el.getBoundingClientRect().left - area.getBoundingClientRect().left;
+                        return gap > 0 && gap <= 32 && Math.abs(area.clientWidth - el.clientWidth - 2 * gap) <= 1
+                            && area.scrollWidth <= area.clientWidth + 1;
+                    }""")
+                    button(toggle).click()
+                page.set_viewport_size({"width": 1360, "height": 870})
+                expect(panel.locator(".wb-layout")).to_have_css("width", "1360px")
                 sky.get_by_role("button", name="散开", exact=True).click()
                 expect(sky.locator(".vl-room")).to_have_attribute("data-mode", "scatter")
                 sky.get_by_role("button", name="词云", exact=True).click()
@@ -442,7 +574,7 @@ def run():
                 expect(panel.locator(".wb-layout")).to_have_css("width", "375px")
                 expect(page.locator(".wb-menu .wb-scope")).to_contain_text("用户部经办人")
                 tab("调研看板")
-                expect(board.locator(".wb-report")).to_have_count(5)
+                expect(board.locator(".wb-report")).to_have_count(6)
                 expect(board.locator(".wb-source").first).to_be_visible()
                 charts.locator(".wb-chart-picker").get_by_text("主题分布").click()
                 expect(charts.locator(".wb-topic-chart")).to_be_visible()
@@ -456,7 +588,7 @@ def run():
                 button("关闭工作台").click()
                 expect(panel).not_to_be_visible()
                 page.set_viewport_size({"width": 1360, "height": 870})
-                page.locator(".research-shortcuts").get_by_text("用户管理").click()
+                page.goto(people_url)
                 expect(users).to_have_count(2)
                 page.locator(".wb-title").get_by_text("上传用户信息", exact=True).click()
                 modal = page.locator(".ant-modal").filter(has=page.locator(".ud-import"))
@@ -581,7 +713,7 @@ def run():
                 expect(page.locator(".wb-profile")).to_contain_text("体验意愿 · 愿意")
                 page.keyboard.press("Escape")
                 expect(directory.locator(".ud-tag-value")).to_have_text("愿意")
-                page.goto(f"http://127.0.0.1:{server.server_port}/ai/user-research?study=people")
+                page.goto(people_url)
                 expect(directory.locator(".ud-table th")).to_have_text(labels[:-1] + ["体验意愿", "操作"])
                 expect(directory.locator(".ud-tag-value")).to_have_text("愿意")
                 button("列设置").click()
@@ -604,7 +736,7 @@ def run():
 
                 page.route("**/workbench/people", check_new_scope, times=1)
                 with page.expect_response("**/workbench/people"):
-                    page.locator(".research-shortcuts").get_by_text("用户管理").click()
+                    page.goto(people_url)
                 expect(directory.locator(".ud-table")).to_be_visible()
                 expect(directory.locator(".ud-table")).not_to_contain_text("自报样例")
                 expect(dashboard.get_by_role("button", name="按族裔查看")).to_have_count(0)
@@ -612,16 +744,26 @@ def run():
                 expect(directory.locator(".ud-restricted").first).to_be_visible()
                 expect(directory.get_by_text("标签管理", exact=True)).not_to_be_visible()
                 tab("调研看板")
-                expect(board.locator(".wb-source")).to_have_count(3)
+                expect(board.locator(".wb-source")).to_have_count(4)
+                expect(board.get_by_role("button", name="管理调研")).to_have_count(0)
                 expect(board).not_to_contain_text("资料样例-paused")
                 expect(main_topic).not_to_contain_text("授权主题")
                 button("关闭工作台").click()
                 expect(panel).not_to_be_visible()
+                with patch.object(wb.Actor, "_personal_column_grant", True):
+                    page.goto(people_url)
+                    expect(panel.locator(".wb-scope")).to_contain_text("用户保密列只读")
+                    expect(directory.locator(".ud-table")).to_contain_text("自报样例")
+                    expect(button("标签管理")).to_have_count(0)
+                    expect(button("登记用户")).to_have_count(0)
+                    expect(button("权限管理")).to_have_count(0)
+                    button("关闭工作台").click()
+                    expect(panel).not_to_be_visible()
                 app.extensions["research_access_identity"] = lambda uid: {
                     "user_id": uid, "department_names": [wb.AI],
                 }
                 with page.expect_response("**/workbench/people"):
-                    page.locator(".research-shortcuts").get_by_text("用户管理").click()
+                    page.goto(people_url)
                 expect(panel.locator(".wb-toolbar .wb-scope")).to_contain_text("用研管理员")
                 expect(directory.locator(".ud-table")).to_contain_text("自报样例")
                 expect(directory.get_by_text("标签管理", exact=True)).to_be_visible()
@@ -670,18 +812,18 @@ def run():
                                kind="深访", topic="连续展示", stage="已完成", content="测试正文")
                 tab("调研看板")
                 reports = board.locator(".wb-report")
-                expect(reports).to_have_count(21)
+                expect(reports).to_have_count(22)
                 expect(board.locator(".ant-pagination")).to_have_count(0)
                 main_topic.select_option("连续展示")
                 expect(reports).to_have_count(16)
-                expect(board.locator(".wb-board-heading")).to_contain_text("匹配 16 项 · 共 21 项")
+                expect(board.locator(".wb-board-heading")).to_contain_text("匹配 16 项 · 共 22 项")
                 page.set_viewport_size({"width": 375, "height": 800})
                 expect(panel.get_by_role("button", name="展开筛选")).to_be_visible()
                 expect(reports).to_have_count(16)
                 table_view.click()
                 expect(table.locator("tbody a")).to_have_count(10)
                 expect(board.locator(".ant-pagination")).to_be_visible()
-                expect(board.locator(".wb-board-heading")).to_contain_text("匹配 16 项 · 共 21 项")
+                expect(board.locator(".wb-board-heading")).to_contain_text("匹配 16 项 · 共 22 项")
                 assert panel.locator(".wb-scroll").evaluate("x=>x.scrollWidth<=x.clientWidth+1")
                 cards_view.click()
                 expect(reports).to_have_count(16)
@@ -693,7 +835,7 @@ def run():
                 expect(reports.first).to_be_in_viewport()
                 panel.get_by_placeholder("搜索主题、需求或结论").fill("")
                 board.get_by_role("button", name="取消筛选 主主题 · 连续展示").click()
-                expect(reports).to_have_count(21)
+                expect(reports).to_have_count(22)
                 expect(board.locator(".ant-pagination")).to_have_count(0)
                 # A private read grant on its own allows lookup, never creation or editing.
                 def readonly_tags(route):
@@ -703,7 +845,7 @@ def run():
                     route.fulfill(response=response, json=overview)
 
                 page.route("**/workbench/overview*", readonly_tags)
-                page.goto(f"http://127.0.0.1:{server.server_port}/ai/user-research?study=people")
+                page.goto(people_url)
                 button("标签管理").click()
                 search.fill("体验意愿")
                 button("体验意愿").click()
@@ -716,13 +858,40 @@ def run():
                         "user_id": uid, "department_names": [dept],
                     }
                     page.goto(f"http://127.0.0.1:{server.server_port}/ai/user-research")
-                    button("用户洞察工作台").click()
-                    expect(panel.locator(".wb-board")).to_be_visible()
+                    expect(intro.locator(".vl-links, .vl-foot")).to_have_count(0)
+                    button("进入工作台").locator("span").first.click()
+                    expect(panel.get_by_role("heading", name="用户看板")).to_be_visible()
                     button("打开导航").click()
                     expect(button("关闭导航")).to_be_visible()
+                    expect(button("决策报告")).to_have_count(0)
                     expect(button("提报需求")).to_have_count(1 if dept == "董事会" else 0)
-                    button("关闭导航").click()
+                    expect(button("权限管理")).to_have_count(1 if dept == wb.TEAM else 0)
+                    if dept == wb.TEAM:
+                        tab("权限管理")
+                        expect(panel.locator(".managed-library")).to_be_visible()
+                        expect(panel.get_by_role("tab", name="权限控制台")).to_be_visible()
+                        button("打开导航").click()
+                    tab("用研助手")
+                    expect(sender).to_be_visible()
                     expect(button("关闭导航")).not_to_be_visible()
+                    expect(button("打开导航")).to_be_visible()
+                    assert panel.locator(".wb-toolbar").evaluate("t => t.scrollWidth <= t.clientWidth + 1")
+                    expect(button("用户调研工作台")).to_have_count(0)
+                    button("打开导航").click()
+                    history_menu = page.locator(".wb-menu .wb-history")
+                    expect(history_menu.get_by_text("历史会话", exact=True)).to_be_visible()
+                    check_history_scroll(page.locator(".wb-menu .wb-side"))
+                    history_menu.locator(".history-label").first.click()
+                    expect(button("关闭导航")).not_to_be_visible()
+                    expect(panel.locator(".question-bubble")).to_contain_text("弯弧梗睫毛")
+                    button("打开导航").click()
+                    history_menu.get_by_role("button", name="新会话").click()
+                    expect(button("关闭导航")).not_to_be_visible()
+                    expect(panel.locator(".question-bubble")).to_have_count(0)
+                    button("打开导航").click()
+                    tab("调研看板")
+                    expect(button("关闭导航")).not_to_be_visible()
+                    expect(panel.locator(".wb-board")).to_be_visible()
                     if dept == "董事会":
                         panel.get_by_text("提报调研", exact=True).click()
                         expect(panel.locator("select[name=department] option")).to_have_text(["董事会"])
@@ -732,7 +901,7 @@ def run():
                 app.extensions["research_access_identity"] = lambda uid: {
                     "user_id": uid, "department_names": ["总经办"],
                 }
-                page.goto(f"http://127.0.0.1:{server.server_port}/ai/user-research?study=people")
+                page.goto(people_url)
                 expect(page.locator("select[name=department] option")).to_have_text(["总经办"])
                 expect(button("智能查重")).to_have_count(0)
                 expect(page.locator(".wb-nav, .ud-table, .wb-board, .research-shortcuts")).to_have_count(0)

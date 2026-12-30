@@ -62,7 +62,8 @@ class RdReviewAnalysisPermissionTests(unittest.TestCase):
             site.session['feishu_user_id'] = 'rd-user'
             self.assertEqual(site.url_for('rd_dept'), '/rd_dept')
             catalog = site.dashboard_workspace_catalog([{'function_name': 'review_analysis'}]).get_json()
-            group = next(item for item in catalog['groups'] if item['key'] == 'rd_dept')
+            group, = [item for item in catalog['groups'] if 'rd_dept' in item['legacy_keys']]
+            self.assertEqual(group['key'], 'lash_division')
             card = next(item for item in group['items'] if item['href'] == site.url_for('review_analysis.review_analysis'))
             self.assertTrue(card['allowed'])
             self.assertIn('review_analysis', card['required_permissions'])

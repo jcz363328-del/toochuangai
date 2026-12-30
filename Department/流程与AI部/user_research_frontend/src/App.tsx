@@ -2,18 +2,19 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, App as AntApp, Avatar, Button, Drawer, Dropdown, Empty, Grid, Input, Modal, Space, Spin, Tag, Tooltip } from 'antd';
 import { Bubble, Conversations, Prompts, Sender, Welcome } from '@ant-design/x';
 import type { SenderRef } from '@ant-design/x/es/sender';
-import { AppstoreOutlined, TeamOutlined, ArrowLeftOutlined, BookOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, BulbOutlined, CheckCircleFilled, DeleteOutlined, EditOutlined, ExperimentOutlined, FileSearchOutlined, FolderOpenOutlined, HistoryOutlined, LinkOutlined, MenuOutlined, MessageOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { CheckOutlined, DownOutlined, RobotOutlined } from '@ant-design/icons';
 import { api, config, errorText, modelLabels, scopeLabel, timeLabel, type AccessProfile, type Conversation, type Evidence, type Turn } from './api';
 import { useWorkspace } from './useWorkspace';
 import { AnswerView, EvidenceDrawer } from './AnswerView';
 import { CopyButton } from './CopyButton';
+import type { Entry } from './Workbench';
 
 const KnowledgePanel = lazy(() => import('./KnowledgePanel').then(module => ({ default: module.KnowledgePanel })));
 const ImportModal = lazy(() => import('./KnowledgePanel').then(module => ({ default: module.ImportModal })));
-const AccessConsole = lazy(() => import('./AccessConsole'));
+const AccessConsole = lazy(() => import('./AccessConsole').then(module => ({ default: module.AccessConsole })));
+const PermissionManagement = lazy(() => import('./AccessConsole'));
 const Workbench = lazy(() => import('./Workbench'));
-type Entry = { page:string; id?:string; question?:string; scope?:Turn['scope'] };
 
 const answerModes = [
   { key: 'quick', label: '快速回答', short: '快速', hint: '优先给出简短结论。模型未及时返回时直接展示可核对的资料。' },
@@ -40,17 +41,46 @@ const prompts = [
   { key: 'validate', icon: <ExperimentOutlined />, label: '验证优化方向', description: '胶水产品应该优先优化什么？', question: '如果要优化睫毛胶水，现有调研支持优先解决哪些需求？请给出依据、建议与证据局限。' },
 ];
 export default function ResearchApp() {
+  const [permissions, showPermissions] = useState(false);
+  if (config.access.group === 'NONE' && (!config.access.can_submit || permissions)) {
+    return <main style={{ height: '100dvh', overflow: 'auto', padding: '24px' }}>
+      <Space wrap style={{ marginBottom: 20 }}>
+        <Button onClick={() => location.assign(config.backUrl)}>返回工作台</Button>
+        {config.access.can_submit && <Button onClick={() => showPermissions(false)}>提报需求</Button>}
+        <span>当前部门没有调研查看权限</span>
+      </Space>
+      {config.canAdminAccess && <Suspense fallback={<Spin />}>
+        <AccessConsole onChanged={async () => {
+          const result = await api<{ access: AccessProfile }>('/access/me');
+          if (result.access.group !== 'NONE' || config.access.can_submit !== result.access.can_submit) location.reload();
+        }} />
+      </Suspense>}
+    </main>;
+  }
   if (config.access.group === 'NONE' && config.access.can_submit) {
     return <Suspense fallback={<Spin fullscreen />}>
       <Workbench entry={{ page: '提报需求' }} onClose={() => location.assign(config.backUrl)}
+        management={config.canAdminAccess && <Button onClick={() => showPermissions(true)}>权限管理</Button>}
         sources={[]} libraryLoading={false} libraryError={false} reloadLibrary={async () => {}} />
     </Suspense>;
   }
   return <ResearchWorkspace />;
 }
 
+function initialEntry(): Entry | null {
+  const params = new URLSearchParams(location.search);
+  const study = params.get('study');
+  if (study && /^[a-f0-9]{32}$/.test(study)) return { page: '调研看板', id: study };
+  const assistant = !!params.get('conversation') || params.get('view') === 'assistant';
+  if (study === 'people' || study === 'board') return { page: study === 'board' ? '调研看板' : '用户管理', assistant };
+  if (assistant) return null;
+  return { page: '用户管理', intro: true };
+}
+
 function ResearchWorkspace() {
-  const workspace = useWorkspace();
+  const [entry, setEntry] = useState<Entry | null>(initialEntry);
+  const [assistantOpened, setAssistantOpened] = useState(!entry || !!entry.assistant);
+  const workspace = useWorkspace(assistantOpened);
   const { modal, message } = AntApp.useApp();
   const senderRef = useRef<SenderRef>(null);
   const canSend = !workspace.locked && !workspace.running && !workspace.modelUnavailable && workspace.question.trim().length >= 2;
@@ -62,12 +92,9 @@ function ResearchWorkspace() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [accessOpen, setAccessOpen] = useState(false);
-  const [entry, setEntry] = useState<Entry | null>(() => {
-    const study = new URLSearchParams(location.search).get('study');
-    if (study === 'people') return {page:'用户管理'};
-    return study && /^[a-f0-9]{32}$/.test(study) ? {page:'调研看板', id:study} : null;
-  });
+  const canManage = config.canAdminAccess && workspace.library.can_admin_access !== false;
+  // Older servers only accept imports from library administrators.
+  const canImport = (workspace.library.access ?? config.access).can_import_sources ?? canManage;
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [rename, setRename] = useState<Conversation | null>(null);
   const [name, setName] = useState('');
@@ -78,14 +105,17 @@ function ResearchWorkspace() {
     const check = async () => {
       try {
         const { access, can_admin_access } = await api<{ access: AccessProfile; can_admin_access: boolean }>('/access/me');
-        if (access.can_submit !== config.access.can_submit || access.group !== config.access.group || can_admin_access !== config.canAdminAccess || String(access.department_names) !== String(config.access.department_names) || (access.group !== 'FULL' && access.revision !== config.access.revision)) location.reload();
+        if (access.can_submit !== config.access.can_submit || access.group !== config.access.group || can_admin_access !== config.canAdminAccess ||
+            access.can_import_sources !== config.access.can_import_sources ||
+            access.primary_department !== config.access.primary_department || String(access.department_names) !== String(config.access.department_names) ||
+            (access.group !== 'FULL' && access.revision !== config.access.revision)) location.reload();
       } catch { /* Data endpoints still enforce the current policy on every request. */ }
     };
     const timer = setInterval(() => void check(), 30000);
     window.addEventListener('focus', check);
     return () => { clearInterval(timer); window.removeEventListener('focus', check); };
   }, []);
-  function fresh() { workspace.newConversation(); setHistoryOpen(false); senderRef.current?.focus(); }
+  function fresh() { workspace.newConversation(); senderRef.current?.focus(); }
   function renameDialog(row: Conversation) { setRename(row); setName(row.title); setRenameError(''); }
   function deleteDialog(row: Conversation) {
     modal.confirm({ title: '删除这个会话？', content: `“${row.title}”及其中的分析记录将被删除，研究资料不受影响。`,
@@ -93,18 +123,45 @@ function ResearchWorkspace() {
       onOk: async () => { try { await workspace.remove(row.id); } catch (error) { void message.error(errorText(error)); throw error; } },
     });
   }
-  const sidebar = <div className="sidebar-inner">
-    <a className="brand" href={config.backUrl} title="返回工作台"><img className="brand-mark" src="/static/branding/replenishment-mark.png" alt="" width={44} height={44} /><span><strong>用研智能体</strong><small>图创 · 用户研究</small></span></a>
-    <div className="sidebar-new"><Conversations items={[]} creation={{ label: '新会话', icon: <PlusOutlined />, onClick: fresh, disabled: workspace.locked }} /></div>
-    <nav className="research-shortcuts" aria-label="洞察工作台快捷入口">
-      <Button type="text" icon={<AppstoreOutlined />} onClick={() => { setHistoryOpen(false); setEntry({page:'调研看板'}); }}>调研看板</Button>
-      <Button type="text" icon={<TeamOutlined />} onClick={() => { setHistoryOpen(false); setEntry({page:'用户管理'}); }}>用户管理</Button>
-    </nav>
+  function navigate(next: Entry) {
+    if (next.assistant || entry?.assistant) {
+      const url = new URL(location.href);
+      url.searchParams.set('study', next.page === '调研看板' ? 'board' : 'people');
+      url.searchParams.delete('conversation');
+      url.searchParams.delete('view');
+      if (next.assistant) {
+        setAssistantOpened(true);
+        if (workspace.activeId) url.searchParams.set('conversation', workspace.activeId);
+        else url.searchParams.set('view', 'assistant');
+      }
+      history.replaceState(history.state, '', url);
+    }
+    setEntry(next);
+  }
+  function closeWorkbench() {
+    const url = new URL(location.href);
+    url.searchParams.delete('study');
+    if (workspace.activeId) url.searchParams.set('conversation', workspace.activeId);
+    else url.searchParams.set('view', 'assistant');
+    history.replaceState(history.state, '', url);
+    setAssistantOpened(true);
+    setEntry(null);
+  }
+  const openImport = () => setImportOpen(true);
+  const importDialog = canImport && importOpen && <Suspense fallback={<Spin fullscreen />}>
+    <ImportModal open onClose={() => setImportOpen(false)} onSaved={async () => {
+      await workspace.loadLibrary();
+      void message.success(entry ? '资料已加入共享研究库。' : '资料已加入研究库，可以开始分析。');
+    }} />
+  </Suspense>;
+  const renderHistory = (onSelect: () => void) => <div className={entry ? 'wb-history' : 'sidebar-inner'}>
+    {!entry && <a className="brand" href={config.backUrl} title="返回工作台"><img className="brand-mark" src="/static/branding/replenishment-mark.png" alt="" width={44} height={44} /><span><strong>用研智能体</strong><small>图创 · 用户研究</small></span></a>}
+    <div className="sidebar-new"><Button icon={<PlusOutlined />} onClick={() => { onSelect(); fresh(); }} disabled={workspace.locked}>新会话</Button></div>
     <Input className="history-search" aria-label="搜索历史会话" prefix={<SearchOutlined />} value={workspace.query} onChange={event => workspace.setQuery(event.target.value)} placeholder="搜索会话" allowClear maxLength={100} />
     <div className="history-caption"><span>历史会话</span><Tooltip title="刷新历史记录"><Button aria-label="刷新历史记录" type="text" size="small" loading={workspace.historyLoading} icon={<ReloadOutlined />} onClick={() => void workspace.loadHistory()} /></Tooltip></div>
     <div className="history-scroll">
-      <Conversations rootClassName="research-conversations" activeKey={workspace.activeId || undefined} onActiveChange={id => { setHistoryOpen(false); void workspace.openConversation(id); }}
-        items={workspace.conversations.map(row => ({ key: row.id, disabled: workspace.locked, icon: <MessageOutlined />,
+      <Conversations rootClassName="research-conversations" activeKey={workspace.activeId || ''} onActiveChange={id => { onSelect(); void workspace.openConversation(id); }}
+        items={workspace.conversations.map(row => ({ key: row.id, disabled: workspace.locked, icon: entry ? undefined : <MessageOutlined />,
           label: <div className="history-label" data-conversation-id={row.id}><strong title={row.title}>{row.title}</strong><span>{timeLabel(row.updated_at)} · {row.running ? '分析中' : `${row.turn_count} 次分析`}</span></div> }))}
         menu={item => ({ trigger: <Button aria-label={`会话操作：${workspace.conversations.find(row => row.id === item.key)?.title || ''}`} type="text" size="small" icon={<MoreOutlined />} disabled={workspace.locked} />,
           items: [{ key: 'rename', label: '重命名', icon: <EditOutlined />, disabled: workspace.locked }, { key: 'delete', label: '删除会话', icon: <DeleteOutlined />, danger: true, disabled: workspace.locked }],
@@ -113,26 +170,16 @@ function ResearchWorkspace() {
       {!workspace.conversations.length && (workspace.historyLoading ? <div className="sidebar-loading"><Spin size="small" /></div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={workspace.query ? '没有匹配的会话' : <span>还没有历史会话<br />开始提问后会自动保存</span>} />)}
       {workspace.historyMore && <Button block type="text" loading={workspace.historyLoading} onClick={() => void workspace.loadHistory(true)}>加载更多会话</Button>}
     </div>
-    <div className="sidebar-bottom"><span><CheckCircleFilled /> 自动保存 · 仅自己可见</span><a href={config.backUrl}><ArrowLeftOutlined /> 返回工作台</a></div>
+    {!entry && <div className="sidebar-bottom"><span><CheckCircleFilled /> 自动保存 · 仅自己可见</span><a href={config.backUrl}><ArrowLeftOutlined /> 返回工作台</a></div>}
   </div>;
 
-  return <div className="research-app">
-    {!mobile && <aside className="history-sidebar" aria-label="历史会话">{sidebar}</aside>}
-    {mobile && <Drawer placement="left" title="历史会话" open={historyOpen} onClose={() => setHistoryOpen(false)} size="min(340px, 90vw)" className="history-drawer" styles={{ body: { padding: 0 } }}>{sidebar}</Drawer>}
-    <main className="chat-workspace">
-      <header className="workspace-header">
+  const sidebar = !entry && renderHistory(() => setHistoryOpen(false));
+  // Keep chat drafts and the conversation scroll position when switching workbench tabs.
+  const chat = assistantOpened && <main className="chat-workspace" hidden={!!entry && !entry.assistant}>
+      {!entry && <header className="workspace-header">
         <div className="workspace-heading">{mobile && <Button type="text" icon={<MenuOutlined />} aria-label="打开历史会话" onClick={() => setHistoryOpen(true)} />}<div><h1>{workspace.activeId ? workspace.title : '用研智能体'}</h1><span>{workspace.activeId ? '问题与分析已保存到当前会话' : '每一个洞察，都有据可查'}</span></div><Tag className="pilot-tag" bordered={false}>试运行</Tag></div>
-        <div className="header-tools">
-          <Button type="primary" aria-label="用户洞察工作台" size={mobile?'small':'middle'} icon={<ExperimentOutlined/>} onClick={()=>setEntry({page:'调研看板'})}>{!mobile&&'洞察工作台'}</Button>
-          <Button className="knowledge-button" icon={<BookOutlined />} onClick={() => setKnowledgeOpen(true)}>研究资料 <span className="source-total">{ready}</span></Button>
-          {config.canAdminAccess && <Tooltip title="核对部门权限及资料归属"><Button className="access-console-button" icon={<SafetyCertificateOutlined />} aria-label="权限控制台" onClick={() => setAccessOpen(true)}><span className="access-console-label">权限控制台</span></Button></Tooltip>}
-          {mobile && <Button type="text" icon={<PlusOutlined />} aria-label="新会话" disabled={workspace.locked} onClick={fresh} />}
-          {(config.catalogUrl || config.canManage) && <Dropdown trigger={['click']} menu={{ items: [
-            ...(config.catalogUrl ? [{ key: 'source', label: <a href={config.catalogUrl} target="_blank" rel="noopener noreferrer">飞书资料目录</a>, icon: <LinkOutlined /> }] : []),
-            ...(config.canManage ? [{ key: 'export', label: <a href="/api/ai/user-research/export">导出资料 JSON</a>, icon: <DownloadOutlined /> }] : []),
-          ] }}><Button type="text" icon={<MoreOutlined />} aria-label="更多操作" title="更多操作" /></Dropdown>}
-        </div>
-      </header>
+        {mobile && <Button type="text" icon={<PlusOutlined />} aria-label="新会话" disabled={workspace.locked} onClick={fresh} />}
+      </header>}
       <div className="chat-scroll" ref={workspace.scrollRef} aria-busy={workspace.opening}>
         <div className={`chat-content${workspace.turns.length ? '' : ' is-welcome'}`}>
           {workspace.opening && <div className="opening-indicator"><Spin size="small" />正在读取历史记录…</div>}
@@ -174,7 +221,7 @@ function ResearchWorkspace() {
                     ? () => void workspace.send(turn, 'detailed') : undefined}
                   disabled={workspace.locked || workspace.running || workspace.modelUnavailable}
                   onRequest={config.access.can_submit && turn.status === 'complete' && turn.answer.mode !== 'access_changed'
-                    ? () => setEntry({ page: '提报需求', question: turn.question, scope: turn.scope }) : undefined} />
+                    ? () => navigate({ page: '提报需求', question: turn.question, scope: turn.scope }) : undefined} />
                   : turn.status === 'failed' ? <div className="failed-answer"><Alert type="warning" showIcon title={turn.error || '分析未完成，请重新提交问题。'} /><Button type="link" disabled={workspace.locked} onClick={() => { workspace.setQuestion(turn.question); senderRef.current?.focus(); }}>重新填写此问题</Button></div> : null} />
             </article>)}
           </div>
@@ -184,7 +231,7 @@ function ResearchWorkspace() {
         {workspace.notice && <Alert type="warning" showIcon closable onClose={() => workspace.setNotice('')} title={workspace.notice} className="page-notice" />}
         {workspace.modelUnavailable && <Alert className="page-notice" type="warning" showIcon title="当前服务未配置 DGX Spark，请切回系统默认模型或联系管理员。" />}
         <div className="composer-scope">
-          <Button type="text" size="small" title={scopeLabel(workspace.scope)} icon={<FolderOpenOutlined />} onClick={() => setKnowledgeOpen(true)}>
+          <Button className="knowledge-button" type="text" size="small" title={scopeLabel(workspace.scope)} icon={<FolderOpenOutlined />} onClick={() => setKnowledgeOpen(true)}>
             {mobile && !workspace.scope.kind && !workspace.scope.source_ids.length ? '全部资料' : scopeLabel(workspace.scope)}
           </Button>
           <div className="research-speed" role="group" aria-label="回答模式">
@@ -224,7 +271,7 @@ function ResearchWorkspace() {
               return false;
             }
           }}
-          prefix={config.canManage ? <Tooltip title="添加资料到共享研究库"><Button aria-label="添加研究资料" type="text" icon={<PaperClipOutlined />} onClick={() => setImportOpen(true)} /></Tooltip> : <FileSearchOutlined className="sender-prefix" />}
+          prefix={canImport ? <Tooltip title="添加资料到共享研究库"><Button aria-label="添加研究资料" type="text" icon={<PaperClipOutlined />} onClick={openImport} /></Tooltip> : <FileSearchOutlined className="sender-prefix" />}
           suffix={(_, { components: { SendButton } }) =>
             <SendButton aria-label="开始分析" title="发送问题（Enter）" loading={workspace.busy} disabled={!canSend} />}
           footer={<div className="sender-footer"><span><CheckCircleFilled /> 自动保存到当前会话</span>
@@ -232,17 +279,31 @@ function ResearchWorkspace() {
           </div>} />
         <p className="composer-note">结论仅适用于当前研究样本；点击蓝色出处查看已保存原文。</p>
       </div>
-    </main>
-    <Suspense fallback={null}>{knowledgeOpen && <KnowledgePanel open={knowledgeOpen} onClose={() => setKnowledgeOpen(false)} library={workspace.library} loading={workspace.libraryLoading}
-      scope={workspace.scope} setScope={workspace.setScope} locked={workspace.locked} reload={workspace.loadLibrary} onImport={() => setImportOpen(true)} onNotice={text => void message.warning(text)} />}
-    {config.canManage && importOpen && <ImportModal open={importOpen} onClose={() => setImportOpen(false)} onSaved={async () => { await workspace.loadLibrary(); void message.success('资料已加入研究库，可以开始分析。'); }} />}
-    {config.canAdminAccess && accessOpen && <AccessConsole open={accessOpen} onClose={() => setAccessOpen(false)} onChanged={workspace.loadLibrary} />}</Suspense>
-    <EvidenceDrawer sources={evidence} onClose={() => setEvidence(null)} />
-    {entry && <Suspense fallback={<Spin fullscreen/>}>
-      <Workbench entry={entry} onClose={() => setEntry(null)}
+    </main>;
+  return <div className={entry ? undefined : 'research-app'}>
+    {entry ? <Suspense fallback={entry.intro ? <div className="research-intro" aria-busy="true" /> : <Spin fullscreen/>}>
+      <Workbench entry={entry} onClose={closeWorkbench} onNavigate={navigate}
+        renderHistory={renderHistory} conversationTitle={workspace.activeId ? workspace.title : undefined}
+        onImport={canImport ? openImport : undefined}
+        management={canManage && <Suspense fallback={<Spin />}>
+          <PermissionManagement library={workspace.library} loading={workspace.libraryLoading}
+            locked={workspace.locked || workspace.running} reload={workspace.loadLibrary}
+            onRemoved={id => workspace.setScope(prev => ({ ...prev, source_ids: prev.source_ids.filter(key => key !== id) }))} />
+        </Suspense>}
         sources={workspace.library.sources} libraryLoading={workspace.libraryLoading}
-        libraryError={workspace.libraryError} reloadLibrary={workspace.loadLibrary} />
-    </Suspense>}
+        libraryError={workspace.libraryError} reloadLibrary={workspace.loadLibrary}>
+        {chat}
+      </Workbench>
+    </Suspense> : <>
+      {!mobile && <aside className="history-sidebar" aria-label="历史会话">{sidebar}</aside>}
+      {chat}
+    </>}
+    {!entry && mobile && <Drawer placement="left" title="历史会话" open={historyOpen} onClose={() => setHistoryOpen(false)} size="min(340px, 90vw)" className="history-drawer" styles={{ body: { padding: 0 } }}>{sidebar}</Drawer>}
+    <Suspense fallback={null}>{knowledgeOpen && <KnowledgePanel open={knowledgeOpen} onClose={() => setKnowledgeOpen(false)} library={workspace.library} loading={workspace.libraryLoading}
+      scope={workspace.scope} setScope={workspace.setScope} locked={workspace.locked} reload={workspace.loadLibrary} onNotice={text => void message.warning(text)} />}
+    </Suspense>
+    <EvidenceDrawer sources={evidence} onClose={() => setEvidence(null)} />
+    {importDialog}
     <Modal title="重命名会话" open={!!rename} onCancel={() => !renaming && setRename(null)} okText="保存名称" cancelText="取消" confirmLoading={renaming} okButtonProps={{ disabled: !name.trim() }}
       onOk={async () => { if (!rename || !name.trim()) return; setRenaming(true); try { await workspace.rename(rename.id, name.trim()); setRename(null); } catch (error) { setRenameError(errorText(error)); } finally { setRenaming(false); } }}>
       <label className="rename-label" htmlFor="conversation-name">会话名称</label><Input id="conversation-name" value={name} maxLength={80} onChange={event => setName(event.target.value)} disabled={renaming} />

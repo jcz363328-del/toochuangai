@@ -1,0 +1,32 @@
+.permission-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.permission-bar .ant-input-affix-wrapper { width: min(260px, 100%); }
+.permission-field-tools {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fff;
+  padding: 10px 0;
+  margin: -8px 0 4px;
+}
+.permission-form { display: flex; flex-direction: column; gap: 14px; margin: 20px 0; }
+.permission-form .permission-options { display: grid; grid-template-columns: 1fr 1.35fr; gap: 12px; }
+.permission-form .ant-select { width: 100%; }
+.permission-loading { padding: 36px; text-align: center; color: #667894; }
+.permission-group { padding: 16px 0; border-top: 1px solid #e6ecf5; }
+.permission-group > div { display: grid; gap: 8px 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); margin-top: 10px; }
+.permission-group .ant-checkbox-wrapper { padding: 6px 8px; border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.permission-group .ant-checkbox-wrapper:hover,
+.permission-group .ant-checkbox-wrapper-checked { background: #f2f6ff; }
+.permission-code { display: inline-block; color: #627694; min-width: 29px; font-size: 12px; }
+.access-console .ant-tag, .permission-group .ant-tag { margin-inline-start: 4px; }
+@media (max-width: 560px) {
+  .permission-form .permission-options { grid-template-columns: 1fr; }
+  .permission-form .ant-btn { height: auto; white-space: normal; overflow-wrap: anywhere; }
+}

@@ -247,8 +247,10 @@
         const returning = navigation === 'back_forward' || document.referrer.startsWith(location.origin + '/');
         const lastLaunch = launch();
         const recentLaunch = lastLaunch?.owner === owner && !lastLaunch.arrived && Date.now() - lastLaunch.at < 15000;
-        const group = !explicit && (groups.has(previous?.group) || previous?.group === 'recent')
-            ? previous.group : 'favorites';
+        const savedGroup = previous?.group;
+        const group = explicit ? 'favorites'
+            : groups.has(savedGroup) || savedGroup === 'recent' ? savedGroup
+            : [...groups.values()].find(entry => entry.legacy_keys?.includes(savedGroup))?.key || 'favorites';
         let leaving = false;
         let scroll;
         const snapshot = y => ({

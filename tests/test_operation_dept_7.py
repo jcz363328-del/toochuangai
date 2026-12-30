@@ -9,7 +9,6 @@ from department_permissions import FeishuPermissionManager, PERMISSION_CONFIG
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_SOURCE = (ROOT / "app.py").read_text(encoding="utf-8")
-DASHBOARD_SOURCE = (ROOT / "templates" / "主站/dashboard.html").read_text(encoding="utf-8")
 
 
 class OperationDeptSevenTests(unittest.TestCase):
@@ -71,10 +70,16 @@ class OperationDeptSevenTests(unittest.TestCase):
         ast.parse(APP_SOURCE)
         self.assertIn("@app.route('/operation_dept_7')", APP_SOURCE)
         self.assertIn("@require_permission('operation_dept_7')", APP_SOURCE)
-        workspace_source = (ROOT / "core" / "workspace_routes.py").read_text(encoding="utf-8")
-        self.assertIn("url_for('operation_dept_7')", workspace_source)
-        self.assertIn("fname == 'operation_dept_7'", DASHBOARD_SOURCE)
-        self.assertIn('data-department="operation_dept_7"', DASHBOARD_SOURCE)
+        from app import _OPERATION_DEPT_FUNCTIONS
+        self.assertIn("operation_dept_7", _OPERATION_DEPT_FUNCTIONS)
+        environment = Environment(loader=FileSystemLoader(ROOT / "templates"))
+        environment.globals.update(url_for=lambda endpoint, **kwargs: f"/{endpoint}",
+                                   get_flashed_messages=lambda **kwargs: [])
+        function = dict(function_name="operation_dept_7", name="运营七部功能", is_allowed=True)
+        html = environment.get_template("主站/dashboard.html").render(
+            user_id="dev_seven", accessible_functions=[function])
+        self.assertIn('data-department-page data-department="operation_dept_7"', html)
+        self.assertIn('data-href="/operation_dept_7"', html)
 
     def test_operation_seven_page_reuses_common_operation_features(self):
         environment = Environment(

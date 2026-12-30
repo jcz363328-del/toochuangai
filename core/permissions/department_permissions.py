@@ -257,8 +257,8 @@ PERMISSION_CONFIG = {
     },
     'user_research_manage': {
         'name': '用研资料管理',
-        'allowed_departments': ['AI部', '流程与AI部'],
-        'description': '管理用研资料和导出，LKK 管理员还可同步、导入和配置用研权限'
+        'allowed_departments': ['AI部', '流程与AI部', '用户体验与运营部'],
+        'description': '用户体验与运营部和流程与AI部管理研究资料、导出和资料权限'
     },
     'video_claw': {
         'name': 'VideoClaw AI视频创作',
@@ -1018,6 +1018,14 @@ class FeishuPermissionManager:
                                 'error': '部门未在映射表中，已跳过API调用'
                             }
                             departments.append(unmapped_dept)
+
+                # 保留飞书标记的主部门，不改变成员所属部门列表和顺序。
+                primary_id = next((item.get('department_id') for item in user_data.get('orders') or []
+                                   if isinstance(item, dict) and item.get('is_primary_dept') is True), None)
+                if primary_id:
+                    for department in departments:
+                        if department.get('department_id') == primary_id:
+                            department['is_primary_dept'] = True
 
                 # 缓存用户部门信息
                 self._user_departments_cache[cache_key] = {

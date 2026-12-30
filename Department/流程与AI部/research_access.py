@@ -6,7 +6,8 @@ import json
 from time import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from .research_departments import IDS, ROOTS, RESTRICTED, canonical, visibility, can_read
+from .research_departments import IDS, ROOTS, RESTRICTED, canonical, can_read
+from . import research_controls as controls
 from .research_knowledge import now
 
 GROUPS = {"COMMON", "TK", "LKK"}
@@ -139,13 +140,19 @@ class ResearchAccess:
                 "matched_rules": [{"name": rule["name"], "group": rule["access_group"]} for rule in matches],
                 "department_names": identity.get("department_names", []), "revision": self.revision()}
 
-    def principal(self, identity, *, local=False):
+    def controls(self):
+        with self.knowledge.connect() as db:
+            return controls.read(db)
+
+    def principal(self, identity, *, local=False, rules=None):
         departments = sorted({canonical(name) for name in identity.get("workbench_departments",
                              identity.get("department_names", [])) if canonical(name) in IDS})
-        level = visibility(departments, local)
-        labels = {"FULL": "全部调研", "SHARED": "部门可见调研", "NONE": "尚未匹配部门"}
+        rules = self.controls() if rules is None else rules
+        level, owners = controls.scope(departments, rules, local)
+        labels = {"FULL": "全部调研", "SHARED": "部门可见调研", "CUSTOM": "自定义范围", "NONE": "无查看权限"}
         return {"user_id": identity["user_id"], "name": identity.get("name") or identity["user_id"],
                 "group": level, "label": labels[level], "reason": "本地管理员" if local else "飞书部门",
+                "owners": owners, "field_revision": rules["field_revision"],
                 "department_names": departments, "revision": self.revision()}
 
     @staticmethod
@@ -170,7 +177,7 @@ class ResearchAccess:
     def assign(self, key, department, actor):
         with self.knowledge.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM sources WHERE id=?", (key,)).fetchone():
+            if not db.execute("SELECT 1 FROM sources WHERE id=? AND origin NOT LIKE 'project:%'", (key,)).fetchone():
                 raise KeyError(key)
             self.write_owner(db, key, department, "管理员确认" if department else "待确认", actor)
 
@@ -280,12 +287,13 @@ class ScopedResearchStore:
 
     def can_read(self, source_id):
         level = self.principal["group"]
+        owners = self.principal.get("owners", [])
         if isinstance(source_id, str) and source_id.startswith("wb:"):
-            return (level in ("FULL", "SHARED") and source_id.startswith("wb:shared:") or
-                    level == "FULL" and source_id.startswith("wb:full:"))
+            return controls.permits(source_id, controls.tier(level, owners, self.principal.get("field_revision", 0)))
         row = self.groups.get(source_id)
         return bool(row and row["exists"] and row["departments"]
-                    and all(can_read(level, name) for name in row["departments"]))
+                    and all(name in owners if level == "CUSTOM" else can_read(level, name)
+                            for name in row["departments"]))
 
     def sources(self):
         visible = [dict(source, departments=self.groups[source["id"]]["departments"])

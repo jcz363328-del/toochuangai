@@ -87,7 +87,7 @@ class WorkspaceCatalogTests(unittest.TestCase):
                 self.assertFalse(groups['operations']['/lunch_push_page']['allowed'])
                 self.assertFalse(groups['operations']['/listing_agent_v2.index']['allowed'])
                 self.assertEqual(groups['finance_dept']['/value_evaluation.page']['allowed'], bool(permissions))
-                self.assertFalse(groups['warehouse_group']['/innovation_proposals.innovation_proposals']['allowed'])
+                self.assertFalse(groups['supply_chain']['/innovation_proposals.innovation_proposals']['allowed'])
                 for key in ('finance_dept', 'operations'):
                     self.assertEqual(groups[key]['/daily_replenishment.page']['allowed'], bool(permissions))
 
@@ -147,9 +147,10 @@ class WorkspaceCatalogTests(unittest.TestCase):
             self.assertTrue(body['success'])
             self.assertIn('newcomer_group', self.rendered)
             self.assertEqual(len(self.rendered), 3)
-            self.assertIn('items', body['groups'][0])
-            self.assertNotIn('pages', body['groups'][0])
-            self.assertEqual(body['groups'][0]['key'], 'operations')
+            operations = next(group for group in body['groups'] if group['key'] == 'operations')
+            self.assertIn('items', operations)
+            self.assertNotIn('pages', operations)
+            self.assertEqual(operations['name'], '亚马逊运营部')
 
     def test_extracts_all_links(self):
         html = '<div class="module-card"><h3>Listing</h3><a href="/listing">Open</a><a href="/rank">Rank</a></div>'
@@ -194,11 +195,13 @@ class WorkspaceCatalogTests(unittest.TestCase):
         self.configure_full_catalog()
         with self.app.test_request_context():
             session['feishu_user_id'] = 'member'
-            body = self.catalog().get_json()
+            body = self.catalog(management=True).get_json()
+        self.assertEqual({g['name'] for g in body['groups'] if not g['items']},
+                         {'总经办', '彩妆品类事业部', '新业务拓展部', '独立站运营部'})
         for group in body['groups']:
             self.assertEqual(group['errors'], [], group['key'])
-            if group['key'] != 'warehouse_group':
-                self.assertTrue(group['items'], group['key'])
+            ids = [item['id'] for item in group['items']]
+            self.assertEqual(len(ids), len(set(ids)), group['key'])
 
     def test_complete_catalog_independent_of_user_permissions(self):
         self.configure_full_catalog()
@@ -220,34 +223,32 @@ class WorkspaceCatalogTests(unittest.TestCase):
         self.assertTrue(flags['can_future_tool'])
         self.assertIn('future_tool', permissions)
 
-    def test_general_office_contains_business_analysis_with_its_own_permission(self):
-        self.configure_full_catalog()
-        with self.app.test_request_context():
-            session['feishu_user_id'] = 'member'
-            body = self.catalog([]).get_json()
-            allowed_body = self.catalog([{'function_name': 'business_analysis'}]).get_json()
-        group = next(g for g in body['groups'] if g['key'] == 'general_office')
-        names = {i['menu'] for i in group['items']}
-        self.assertIn('经营分析', names)
-        self.assertNotIn('TK整体看板', names)
-        self.assertNotIn('深圳看板', names)
-        item = next(i for i in group['items'] if i['menu'] == '经营分析')
-        self.assertEqual(item['required_permissions'], ['business_analysis'])
-        self.assertFalse(item['allowed'])
-        allowed_group = next(g for g in allowed_body['groups'] if g['key'] == 'general_office')
-        self.assertTrue(next(i for i in allowed_group['items'] if i['menu'] == '经营分析')['allowed'])
-
-    def test_business_analysis_is_in_operations_and_follows_its_own_permission(self):
+    def test_business_analysis_is_only_in_board_and_keeps_its_own_permission(self):
         self.configure_full_catalog()
         with self.app.test_request_context():
             session['feishu_user_id'] = 'member'
             for grants in ([], [{'function_name': 'business_analysis'}]):
-                body = self.catalog(grants).get_json()
-                operations = next(group for group in body['groups'] if group['key'] == 'operations')
-                matches = [item for item in operations['items'] if item['menu'] == '经营分析']
-                self.assertEqual(len(matches), 1)
-                self.assertEqual(matches[0]['required_permissions'], ['business_analysis'])
-                self.assertEqual(matches[0]['allowed'], bool(grants))
+                groups = self.catalog(grants).get_json()['groups']
+                self.assertNotIn('general_office', {g['key'] for g in groups})
+                (group, item), = [(g, i) for g in groups for i in g['items'] if i['href'] == '/business_analysis']
+                self.assertEqual(group['name'], '董事会')
+                self.assertEqual(group['items'], [item])
+                self.assertEqual(item['required_permissions'], ['business_analysis'])
+                self.assertEqual(item['allowed'], bool(grants))
+
+    def test_departments_appear_and_disappear_after_placing_their_only_card(self):
+        self.configure_full_catalog()
+        with self.app.test_request_context():
+            session['feishu_user_id'] = 'member'
+            for targets in ([], ['independent_site'], []):
+                self.placements.return_value = {'/walmart_replenishment.page': targets}
+                groups = {g['key']: g['items'] for g in self.catalog([]).get_json()['groups']}
+                self.assertTrue(all(groups.values()))
+                self.assertEqual('independent_site' in groups, bool(targets))
+                self.assertEqual('walmart_operations' in groups, not targets)
+                destination = 'independent_site' if targets else 'walmart_operations'
+                self.assertEqual([item['href'] for item in groups[destination]], ['/walmart_replenishment.page'])
+                self.assertFalse(groups[destination][0]['allowed'])
 
     def test_operations_detail_pages_show_business_analysis_only_when_granted(self):
         self.configure_full_catalog()
@@ -258,15 +259,15 @@ class WorkspaceCatalogTests(unittest.TestCase):
                     html = template.render(dept_id=dept, dept_name=dept, can_business_analysis=granted)
                     self.assertEqual('<h3 class="text-center mb-3">经营分析</h3>' in html, granted)
 
-    def test_dashboards_belong_to_tk_and_shenzhen_with_original_permissions(self):
+    def test_tk_and_finance_dashboards_keep_original_permissions(self):
         self.configure_full_catalog()
         with self.app.test_request_context():
             session['feishu_user_id'] = 'member'
             denied = self.catalog([]).get_json()
             permitted = self.catalog([{'function_name': p} for p in ['tk_total_dashboard', 'tk_dashboard_full']]).get_json()
         self.assertFalse({'tk_overall_dashboard', 'shenzhen_dashboard'} & {g['key'] for g in denied['groups']})
-        for key, name, permission in [('tk_project_group', 'TK整体看板', 'tk_dashboard_full'),
-                                      ('shenzhen_dept', '深圳看板', 'tk_total_dashboard')]:
+        for key, name, permission in [('tk_operations', 'TK整体看板', 'tk_dashboard_full'),
+                                      ('finance_dept', '深圳看板', 'tk_total_dashboard')]:
             group = next(g for g in denied['groups'] if g['key'] == key)
             item = next(i for i in group['items'] if i['menu'] == name)
             self.assertFalse(item['allowed'])

@@ -31,6 +31,8 @@ from .research_workbench import (
     text,
 )
 
+from . import research_controls as controls
+
 PLATFORMS = {"A": "legacy", "C": "instagram", "D": "tiktok", "E": "whatsapp", "F": "email"}
 RESERVED = {"id", "recordid", "答卷编号", "提交时间", "提交编号"}
 
@@ -41,8 +43,10 @@ def norm(value):
 
 def dictionary(db):
     tags = {}
+    privacy = controls.current()["fields"]
     for t in db.all("""SELECT code,label,section_name,value_kind,is_private,is_builtin,options_json,
              aliases_json,description FROM dbo.research_tags ORDER BY sort_order,code"""):
+        t["is_private"] = privacy.get(t["code"], t["is_private"])
         t["options"] = json.loads(t.pop("options_json"))
         t["aliases"] = json.loads(t.pop("aliases_json"))
         tags[t["code"]] = t
@@ -171,13 +175,13 @@ def visible(profile, who, tags):
     private = who.can_read_private
     values = {}
     for code, history in profile.items():
-        if code not in tags or (tags[code]["is_private"] and not private):
+        if code not in tags or not who.sees_field(code, tags[code]):
             continue
         last = next((r for r in reversed(history) if not r["d"] or who.sees(r["d"])), None)
         if (
             last
             and last["v"]
-            and (private or (not CONTACT.search(last["v"]) and public(last["v"]) == last["v"]))
+            and (private or tags[code]["is_private"] or (not CONTACT.search(last["v"]) and public(last["v"]) == last["v"]))
         ):
             values[code] = last["v"]
     return values
@@ -247,6 +251,8 @@ def save_user(db, who, data):
     )):
         raise Problem("只能为已有档案设置自定义标签", 403)
     fields = {k: text(v, 2000) for k, v in fields.items()}
+    if any(k in tags and not who.sees_field(k, tags[k]) for k in fields):
+        raise Problem("无权修改保密字段", 403)
     if not fields.keys() <= tags.keys() or "A" in fields or not uid and not any(fields.values()):
         raise Problem("请检查档案字段")
     keys, bad = identities(db, fields)
@@ -271,6 +277,7 @@ def save_user(db, who, data):
 
 def merge(db, who, data):
     who.require_operator()
+    who.require_private_read()
     db.lock("profiles")
     target, source = (text(data.get(k), 32, True) for k in ("id", "source"))
     if source == target:
@@ -353,8 +360,8 @@ def directory_scope(db, who, tags):
     if not db.key:
         return ""
     return db.token(pack([
-        "directory-v1", who.uid, sorted(who.departments.items()), who.admin, who.full,
-        who.operator, who.can_read_private, who.can_view_portraits,
+        "directory-v2", who.uid, sorted(who.departments.items()), who.admin, who.scope, who.reader,
+        who.operator, who.can_read_private, who.can_read_private_columns, who.can_view_portraits,
         sorted((code, bool(tag["is_private"])) for code, tag in tags.items()),
     ]))
 
@@ -382,7 +389,8 @@ def _directory_profiles(db, who, tags, cache, scope):
             return
 
     snapshot = []
-    include_empty = who.can_read_private
+    include_empty = who.can_read_private_columns or any(
+        k in tags and not tags[k]["is_private"] for k in PLATFORMS)
     for row in db.all(select + ",u.profile_cipher" + source):
         fields = visible(db.open(row["profile_cipher"]), who, tags)
         if not fields and not include_empty:
@@ -411,7 +419,7 @@ def _page_columns(db, who, tags, rows, columns):
             fields = visible(db.open(row["profile_cipher"]), who, tags)
             profiles_by_id[row["id"]].update({k: fields[k] for k in extra if k in fields})
     accounts = {platform: code for code, platform in PLATFORMS.items() if code in columns}
-    if accounts and who.can_read_private:
+    if accounts:
         for row in db.all(
             f"""SELECT user_id,platform,value_cipher FROM dbo.research_user_accounts
                 WHERE user_id IN ({params}) ORDER BY created_at,id""",
@@ -446,8 +454,8 @@ def people(db, who, query, *, cache=None):
     requested = query.get("columns", list(DIRECTORY_DETAILS))
     if not isinstance(requested, list) or any(not isinstance(k, str) for k in requested):
         raise Problem("展示列格式无效")
-    private = who.can_read_private
-    columns = {k for k in {*requested, "B"} if k in tags and (private or not tags[k]["is_private"])}
+    allowed = {k for k in tags if who.sees_field(k, tags[k])}
+    columns = {*requested, "B"} & allowed
     q = text(query.get("q"), 100).casefold()
     key, value = text(query.get("code"), 40), text(query.get("value"), 100).casefold()
     offset = integer(query.get("offset", 0))
@@ -455,7 +463,7 @@ def people(db, who, query, *, cache=None):
     coverage = text(query.get("coverage"), 20)
     filters = query.get("filters", {})
     missing = query.get("missing", [])
-    dimensions = [k for k in DIRECTORY_FILTERS if k in tags and (private or not tags[k]["is_private"])]
+    dimensions = [k for k in DIRECTORY_FILTERS if k in allowed]
     if size > 60 or (coverage and coverage not in DIRECTORY_COVERAGE):
         raise Problem("无效的分页或资料范围")
     if not isinstance(filters, dict) or any(k not in dimensions for k in filters):
@@ -471,8 +479,8 @@ def people(db, who, query, *, cache=None):
     recorded = Counter()
     coverage_counts = Counter()
     matched = set()
-    if who.can_read_private and q:
-        keys, _ = identities(db, {c: q for c in PLATFORMS})
+    if q and allowed.intersection(PLATFORMS):
+        keys, _ = identities(db, {c: q for c in PLATFORMS if c in allowed})
         lookup = index(db)
         matched = {lookup[k] for k in keys if k in lookup}
     # Full-text search needs fields outside the list projection. Never cache search terms.
@@ -544,20 +552,23 @@ def detail(db, who, uid):
     tags = dictionary(db)
     profile, revision = user(db, uid)
     fields = visible(profile, who, tags)
-    if not fields and not who.can_read_private:
-        raise Problem("用户不存在", 404)
     response = {"id": uid, "fields": fields}
     if who.can_view_portraits:
         response["images"] = research_images.profile_images(db, who, uid)
-    if who.can_read_private:
+    platforms = {v for k, v in PLATFORMS.items() if k in tags and who.sees_field(k, tags[k])}
+    if platforms:
         accounts = db.all(
             "SELECT platform,value_cipher FROM dbo.research_user_accounts WHERE user_id=%s", uid
         )
-        response.update(
-            revision=revision,
-            history={k: v for k, v in profile.items() if k in tags},
-            accounts=[{"platform": a["platform"], "value": db.open(a["value_cipher"])} for a in accounts],
-        )
+        response["accounts"] = [{"platform": a["platform"], "value": db.open(a["value_cipher"])}
+                                for a in accounts if a["platform"] in platforms]
+    if not fields and not who.can_read_private_columns and not response.get("accounts"):
+        raise Problem("用户不存在", 404)
+    if who.can_read_private or who.operator:
+        response["revision"] = revision
+    if who.can_read_private:
+        response["history"] = {k: [item for item in v if not item["d"] or who.sees(item["d"])]
+                               for k, v in profile.items() if k in tags and who.sees_field(k, tags[k])}
     response["studies"] = [
         iso(p)
         for p in db.all(
@@ -943,6 +954,7 @@ def pending(db, who, pid):
 
 def confirm(db, who, data):
     who.require_operator()
+    who.require_private_read()
     db.lock("profiles")
     p = project(db, who, data.get("id"), True)
     row = db.one(
@@ -1054,11 +1066,10 @@ def recruitment(db, who, data, record=False):
 
     from .research_workbench import terms
 
+    who.require_private_read()
     if record:
         who.require_operator()
         db.lock("profiles")
-    else:
-        who.require_private_read()
     p = project(db, who, data.get("id"), record)
     if p["status"] != "active":
         raise Problem("只可在进行中的项目筛选招募对象")

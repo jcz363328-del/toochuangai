@@ -35,7 +35,7 @@ def run():
         @app.get('/_test_login')
         def login():
             session['feishu_user_id'] = request.args.get('user', 'qa-research-user')
-            return redirect('/ai/user-research')
+            return redirect('/ai/user-research?view=assistant')
 
         gate, started = threading.Event(), threading.Event()
         gate.set()
@@ -84,7 +84,8 @@ def run():
         reader = FeishuResearchReader(lambda: 'test')
         reader.pages = Mock(side_effect=[
             [{'table_id': 't1', 'name': '问卷'}],
-            [{'field_name': '棕毛特点重要性', 'type': 4}, {'field_name': '用户原话', 'type': 1}],
+            [{'field_name': '棕毛特点重要性', 'type': 4}, {'field_name': '用户原话', 'type': 1},
+             {'field_name': '其他说明', 'type': 1}],
             [{'fields': {'棕毛特点重要性': ['自然', '柔软'], '用户原话': '希望自然，佩戴方便'}},
              {'fields': {'棕毛特点重要性': ['自然', '持久']}}, {'fields': {'棕毛特点重要性': ['自然', '佩戴方便']}},
              {'fields': {'棕毛特点重要性': ['柔软']}}, {'fields': {}}],
@@ -103,6 +104,7 @@ def run():
         try:
             with (
                 patch.object(routes.permission_manager, 'check_user_permission', side_effect=lambda uid, key: (key != 'user_research_manage' or uid == 'qa-research-user', 'test')),
+                patch.object(routes.research_departments, 'directory_choices', return_value=[]),
                 patch.object(routes.research_spark, 'configured', return_value=True),
                 patch.object(routes.research_spark, 'complete', side_effect=complete) as spark,
                 sync_playwright() as p,
@@ -112,9 +114,16 @@ def run():
                 page.set_default_timeout(10000)
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
+
+                def check_chat_navigation():
+                    expect(page.get_by_role('textbox', name='搜索历史会话')).to_be_visible()
+                    for name in ('用户管理', '调研看板', '用户调研工作台'):
+                        expect(page.get_by_role('button', name=name, exact=True)).to_have_count(0)
+
                 page.goto(base + '/_test_login')
                 expect(page.locator('.ant-sender')).to_be_visible()
                 expect(page.locator('.research-conversations')).to_have_count(1)
+                check_chat_navigation()
                 expect(page.get_by_text('还没有历史会话', exact=False)).to_be_visible()
                 page.screenshot(animations='disabled', path=str(output / 'research-antx-welcome.png'))
                 page.locator('.ant-prompts-item').first.click()
@@ -194,6 +203,21 @@ def run():
                 expect(page.locator('.request-from-answer')).to_have_count(0)
                 finish.set()
                 expect(page.locator('.answer-content .request-from-answer')).to_be_visible()
+                # The answer action still opens the workbench without losing the chat draft.
+                page.route('**/workbench/overview*', lambda route: route.fulfill(json={
+                    'projects': [], 'tags': [], 'submit_departments': ['品牌中心'], 'can_view': True, 'departments': [],
+                }))
+                page.route('**/workbench/assess', lambda route: route.fulfill(json={
+                    'status': 'insufficient', 'scope': '全部资料', 'conclusion': '需要补充调研',
+                    'basis': [], 'segments': [], 'gaps': [], 'questions': [],
+                }))
+                sender = page.locator('.ant-sender textarea')
+                sender.fill('待继续的用研问题')
+                page.locator('.answer-content .request-from-answer').click()
+                expect(page.locator('.wb [name="details"]')).to_have_value('棕毛新手如何佩戴？')
+                expect(page.locator('.wb .decision-check')).to_contain_text('需要补充调研')
+                page.get_by_role('button', name='关闭工作台').click()
+                expect(sender).to_have_value('待继续的用研问题')
                 expect(page.locator('.history-label')).to_have_count(2)
                 page.get_by_role('textbox', name='搜索历史会话').fill('需求研究')
                 expect(page.locator('.history-label')).to_have_count(1)
@@ -212,6 +236,26 @@ def run():
                     page.locator('.citation').first.click()
                 source_page = popup.value
                 expect(source_page.locator('body')).to_contain_text('希望自然，佩戴方便')
+                # Read a historical questionnaire from its citation, including columns outside the mobile viewport.
+                expect(source_page.locator('.archive-passage:target')).to_be_in_viewport()
+                source_page.set_viewport_size({'width': 320, 'height': 640})
+                sheet = source_page.locator('.record-sheet')
+                expect(sheet.get_by_text('其他说明')).to_be_hidden()
+                sheet.get_by_role('checkbox').check()
+                expect(sheet.get_by_text('其他说明')).to_be_visible()
+                sheet.get_by_role('button', name='向右查看其他列').click()
+                expect(sheet.get_by_text('其他说明')).to_be_in_viewport()
+                sheet.get_by_role('button', name='查看记录 1 明细').click()
+                record = source_page.get_by_role('dialog')
+                expect(record.locator('dd')).to_have_text(['自然；柔软', '希望自然，佩戴方便'])
+                expect(record.get_by_text('上一条')).to_be_disabled()
+                record.get_by_text('下一条').click()
+                expect(record.locator('dd')).to_have_text(['自然；持久'])
+                record.get_by_role('checkbox').check()
+                expect(record.locator('dd')).to_have_text(['自然；持久', '未填写', '未填写'])
+                assert not source_page.evaluate('document.documentElement.scrollWidth > innerWidth')
+                source_page.keyboard.press('Escape')
+                expect(record).not_to_be_visible()
                 source_page.close()
                 page.screenshot(animations='disabled', path=str(output / 'research-antx-answer.png'))
                 page.locator('.evidence-trigger').first.click()
@@ -225,6 +269,8 @@ def run():
                 drawer.locator('.ant-drawer-close').click()
                 # Upload through the real Attachments component and authenticated import endpoint.
                 page.get_by_role('button', name='添加研究资料').click()
+                expect(page.get_by_label('提报部门', exact=True)).to_have_value('流程与AI部')
+                expect(page.get_by_label('提报部门', exact=True)).not_to_be_editable()
                 page.get_by_label('资料名称', exact=True).fill('上传的研究（测试）')
                 page.get_by_label('添加方式').click()
                 page.get_by_text('上传文件', exact=True).click()
@@ -368,6 +414,7 @@ def run():
                 expect(page.locator('.welcome-panel')).to_be_visible()
                 page.set_viewport_size({'width':390, 'height':844})
                 expect(page.get_by_role('button', name='打开历史会话')).to_be_visible()
+                expect(page.get_by_role('button', name='新会话', exact=True)).to_be_visible()
                 model.click()
                 page.locator('.model-option').filter(has_text='DGX Spark').click()
                 expect(model).to_contain_text('DGX Spark')
@@ -375,16 +422,17 @@ def run():
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
                 page.get_by_role('button', name='打开历史会话').click()
                 expect(page.locator('.history-drawer .history-label')).to_have_count(2)
+                check_chat_navigation()
                 page.locator('.history-drawer .history-label').filter(has_text='棕毛需求研究').click()
                 expect(page.locator('.answer-content')).to_have_count(2)
                 expect(page.locator('.history-drawer')).not_to_be_visible()
                 page.screenshot(animations='disabled', path=str(output / 'research-antx-mobile-answer.png'))
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
-                # A reader can use shared evidence but gets no import/export controls or other users' history.
+                # A viewer can add sources without access to admin controls or other users' history.
                 page.goto(base + '/_test_login?user=qa-viewer')
                 expect(page.locator('.ant-sender')).to_be_visible()
                 expect(model).to_contain_text('系统默认模型')
-                expect(page.get_by_role('button', name='添加研究资料')).to_have_count(0)
+                expect(page.get_by_role('button', name='添加研究资料')).to_be_visible()
                 expect(page.get_by_role('button', name='更多操作')).to_have_count(0)
                 page.get_by_role('button', name='打开历史会话').click()
                 expect(page.get_by_text('还没有历史会话', exact=False)).to_be_visible()

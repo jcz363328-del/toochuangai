@@ -1,7 +1,8 @@
-export interface AccessProfile { can_submit: boolean; user_id: string; name: string; group: 'FULL' | 'SHARED' | 'NONE'; label: string; reason: string; department_names: string[]; revision: number }
-export interface Config { csrf: string; canManage: boolean; canAdminAccess: boolean; access: AccessProfile; catalogUrl: string; backUrl: string; sparkConfigured: boolean }
+export interface AccessProfile { can_submit: boolean; user_id: string; name: string; group: 'FULL' | 'SHARED' | 'CUSTOM' | 'NONE'; private_label?: string; label: string; reason: string; department_names: string[]; revision: number }
+export interface AccessProfile { can_manage_studies?: boolean; can_import_sources?: boolean; primary_department?: string }
+export interface Config { csrf: string; canManage: boolean; canAdminAccess: boolean; access: AccessProfile; backUrl: string; sparkConfigured: boolean }
 export const config: Config = JSON.parse(document.getElementById('research-config')!.textContent!);
-export interface ResearchDepartment { id: string; name: string; path: string; aliases: string[]; level: 'FULL' | 'SHARED' | 'NONE'; can_submit: boolean }
+export interface ResearchDepartment { id: string; name: string; path: string; aliases: string[]; level: AccessProfile['group']; owners: string[]; can_submit: boolean }
 export function ownerOptions(rows: ResearchDepartment[]) {
   return [{ value: '', label: '待确认（仅全部可见部门）', keywords: '待确认' },
     ...rows.map(r => ({value: r.name, label: r.path, keywords: [r.path, ...r.aliases].join(' ')}))];
@@ -12,7 +13,7 @@ export function ownerLabel(rows?: string[]) {
 export interface Source {
   id: string; title: string; url: string; local_url?: string; kind: string; topic: string; subtopic?: string;
   stage: string; origin: string; status: string; detail: string; updated_at: string;
-  departments?: string[];
+  departments?: string[]; sync_error?: string;
   summary_state?: 'pending' | 'running' | 'ready' | 'failed'; summary_at?: string;
   submissions?: { count: number | null; tables: { name: string; records: number }[];
     as_of: string | null; stale: boolean; live?: boolean; note: string } | null;

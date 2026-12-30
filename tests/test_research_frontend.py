@@ -26,9 +26,12 @@ def test_react_bootstrap_uses_hashed_local_assets_and_user_permissions(web_clien
 def test_build_manifest_includes_all_loadable_resources():
     assets = Path(__file__).resolve().parents[1] / "static/user-research"
     manifest = json.loads((assets / ".vite/manifest.json").read_text(encoding="utf-8"))
-    assert "src/main.tsx" in manifest and "src/KnowledgePanel.tsx" in manifest
+    # Shared lazy modules can be keyed by their hashed chunk instead of their source path.
+    lazy = {manifest[key]["name"] for key in manifest["src/main.tsx"]["dynamicImports"]}
+    assert {"KnowledgePanel", "Workbench"} <= lazy
+    assert "src/constellation.ts" in manifest["src/Workbench.tsx"]["dynamicImports"]
     for entry in manifest.values():
-        for filename in [entry["file"], *entry.get("css", [])]:
+        for filename in [entry["file"], *entry.get("css", []), *entry.get("assets", [])]:
             resolved = (assets / filename).resolve()
             assert resolved.is_relative_to(assets.resolve()) and resolved.is_file()
         for key in entry.get("imports", []) + entry.get("dynamicImports", []):

@@ -1,4 +1,4 @@
-"""Read only the supplied research directory and its explicitly linked sources."""
+"""Direct Feishu research sources and the legacy one-time catalog import."""
 from __future__ import annotations
 
 import hashlib
@@ -8,7 +8,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, parse_qsl, urlencode
 
 import requests
 
@@ -257,6 +257,37 @@ class FeishuResearchReader:
             raise SourceError("没有找到可读取的数据表")
         return base, tables
 
+    def survey_table(self, url):
+        """Never download unrelated tables from a base-level historical URL."""
+        kind, token, _ = self.resolve(url)
+        if kind not in ("base", "bitable"):
+            raise SourceError("请绑定飞书问卷结果表")
+        _, tables = self._tables(token, url)
+        explicit = bool(parse_qs(urlsplit(url).query).get("table"))
+        if not explicit:
+            tables = [t for t in tables if result_table(t.get("name", ""))]
+        if len(tables) != 1:
+            raise SourceError("无法唯一确定问卷结果表，请在调研详情绑定含 table 参数的链接")
+        table = tables[0]
+        if re.search(r"中奖|抽奖|寄送|发奖|联系信息|评论|模板|统计|汇总|shipping|winner|review|template|summary",
+                     table.get("name", ""), re.I):
+            raise SourceError("请选择问卷结果表，不能使用联系、抽奖或汇总表")
+        return token, table
+
+    def bind_survey(self, url):
+        _, table = self.survey_table(url)
+        parsed = urlsplit(url)
+        query = [(k, v) for k, v in parse_qsl(parsed.query) if k != "table"]
+        return parsed._replace(query=urlencode(query + [("table", table["table_id"])])).geturl()
+
+    def read_survey(self, url):
+        token, table = self.survey_table(url)
+        content, metadata = self.read_base(token, url, selected=[table])
+        if len(metadata["tables"]) != 1 or metadata["presentation"].get("missing_images"):
+            raise SourceError("结果表或图片读取不完整，请核对权限后重试")
+        metadata["survey_table"] = table["table_id"]
+        return content, metadata
+
     def submission_counts(self, url):
         """Read one small page per result table. Never fetch fields, full pages or media."""
         self._local.counting = True
@@ -279,8 +310,8 @@ class FeishuResearchReader:
         finally:
             self._local.counting = False
 
-    def read_base(self, token, url):
-        base, tables = self._tables(token, url)
+    def read_base(self, token, url, *, selected=None):
+        base, tables = self._tables(token, url) if selected is None else (f"/bitable/v1/apps/{token}", selected)
         presentation, view_tables = Presentation(self), []
         sections, metadata = [], {"format": "bitable", "tables": [], "skipped_tables": [], "statistics_version": 1,
                                   "statistics": [], "note": "已保留结果表行列及图片附件；联系方式与人员字段已排除，图片仅展示、不做识别。"}
@@ -291,6 +322,8 @@ class FeishuResearchReader:
             path = base + f"/tables/{table['table_id']}"
             fields = self.pages(path + "/fields", limit=300)
             view_fields = [f for f in fields if not PRIVATE_FIELD.search(f["field_name"])
+                           and not re.search(r"微信|联系方式|社交账号|\big\b|whats?app|\btiktok\b.*(?:id|account|username)|^(?:tiktok|name|username)$",
+                                             f["field_name"].strip(), re.I)
                            and f.get("type") not in {11, 13, 18, 21, 22, 23, 1001, 1002, 1003, 1004, 1005}]
             fields = [f for f in view_fields if f.get("type") != 17]
             records = self.pages(path + "/records")

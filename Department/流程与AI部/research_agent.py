@@ -19,11 +19,13 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from department_permissions import permission_manager, require_permission
 from secret_settings import relocate_storage_path
-from . import research_deep, research_departments, research_quick, research_spark
-from .research_feishu import FeishuResearchReader, SourceError, sync_catalog
+from . import research_controls as controls, research_deep, research_departments, research_quick, research_spark
+from .research_feishu import FeishuResearchReader, SourceError
+from . import research_studies as studies
+from .research_workbench import Problem, actor
 from .research_history import HistoryConflict, ResearchHistory
 from .research_access import ResearchAccess, ScopedResearchStore, directory_people
-from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, analyze, passages, safe_url
+from .research_knowledge import DEFAULT_CATALOG, KINDS, KnowledgeStore, SourceConflict, analyze, passages, safe_url
 from .research_media import BROWSER_MIMES
 from .research_workbench_api import register as register_workbench
 
@@ -72,20 +74,31 @@ def scoped_store(knowledge=None, *, user_id=None):
     policy = ResearchAccess(knowledge)
     from .research_workbench import research_identity
 
-    viewer, identity = research_identity(user_id)
-    principal = policy.principal(identity, local=viewer.admin)
+    rules = policy.controls()
+    viewer, identity = research_identity(user_id, rules=rules)
+    principal = policy.principal(identity, local=viewer.admin, rules=rules)
+    principal["primary_department"] = viewer.primary_department
     principal["can_submit"] = bool(viewer.submit_departments)
+    principal["can_import_sources"] = viewer.can_import_sources
+    principal["can_manage_studies"] = viewer.can_manage_studies
     if principal["can_submit"] and not viewer.can_view:
         principal["label"] = "仅可提报需求"
     return ScopedResearchStore(knowledge, principal, policy)
 
 
-def can_admin_access(scoped=None):
+def can_admin_access():
     if not can_manage():
         return False
-    from .research_workbench import actor
-    viewer = actor()
-    return not viewer.preview and (viewer.admin or viewer.workbench_admin)
+    return actor().can_manage_library
+
+
+def access_admin_required(fn):
+    @wraps(fn)
+    def decorated(*args, **kwargs):
+        if not can_admin_access():
+            return jsonify(message="当前账号无权管理用研资料和权限。"), 403
+        return fn(*args, **kwargs)
+    return decorated
 
 
 @research_agent_bp.get("/ai/user-research")
@@ -104,10 +117,10 @@ def page():
     if not manifest_path.is_file():
         abort(503, description="用研页面资源暂不可用，请联系管理员完成前端构建。")
     frontend = json.loads(manifest_path.read_text(encoding="utf-8"))["src/main.tsx"]
-    manage = can_admin_access(scoped)
+    manage = can_admin_access()
     response = Response(render_template("流程与AI部/research_agent.html", can_manage=manage,
                         csrf_token=csrf_signer().dumps(str(session["feishu_user_id"])),
-                        catalog_url=DEFAULT_CATALOG if manage else "", frontend=frontend,
+                        frontend=frontend,
                         access=scoped.principal, can_admin_access=manage,
                         spark_configured=research_spark.configured()))
     response.headers["Cache-Control"] = "private, no-store"
@@ -119,10 +132,20 @@ def page():
 def library():
     knowledge = store()
     scoped = scoped_store(knowledge)
-    admin = can_admin_access(scoped)
+    admin = can_admin_access()
     # Read progress first so the final poll always includes the last saved source.
     job = knowledge.latest_job() if admin else None
     sources = scoped.sources()
+    with knowledge.connect() as db:
+        settings = {row["id"]: row for row in db.execute("SELECT id,error,binding FROM research_studies")}
+    for source in sources:
+        state = settings.get(source["id"])
+        if state and state["error"]:
+            source["sync_error"] = state["error"] if admin else "同步异常"
+            if source["submissions"]:
+                source["submissions"]["stale"] = True
+        if source["url"].split("?")[0] == DEFAULT_CATALOG:
+            source["url"] = (state["binding"] or "") if state else ""
     if request.args.get("compact") == "1":
         for source in sources:
             source.pop("metadata", None)
@@ -184,6 +207,7 @@ def saved_image(source_id, digest, image_id):
 
 @research_agent_bp.get("/api/ai/user-research/export")
 @require_permission("user_research_manage")
+@access_admin_required
 def export_archive():
     response = Response(json.dumps(scoped_store().export_archive(), ensure_ascii=False, indent=2),
                         content_type="application/json; charset=utf-8")
@@ -472,13 +496,14 @@ def ask():
 @research_agent_bp.post("/api/ai/user-research/sync")
 @require_permission("user_research_manage")
 @csrf_protected
+@access_admin_required
 def sync():
-    if not can_admin_access():
-        return jsonify(message="仅用研资料管理员可以同步目录。"), 403
+    if not actor().can_manage_studies:
+        return jsonify(message="当前账号无权更新问卷"), 403
     knowledge = store()
     job_id, created = knowledge.start_job()
     if created:
-        _executor.submit(sync_catalog, knowledge, reader(), job_id)
+        _executor.submit(studies.run_sources, knowledge, reader(), job_id=job_id, actor=str(session["feishu_user_id"]))
     return jsonify(job_id=job_id, started=created), 202
 
 
@@ -525,11 +550,13 @@ def file_text(file):
 
 
 @research_agent_bp.post("/api/ai/user-research/import")
-@require_permission("user_research_manage")
+@require_permission("user_research")
 @csrf_protected
 def import_source():
-    if not can_admin_access():
-        return jsonify(message="仅用研资料管理员可以导入资料。"), 403
+    who = actor()
+    if not who.can_import_sources:
+        return jsonify(message="当前账号无权向共享研究库添加资料。"), 403
+    admin = who.can_manage_library and can_manage()
     if request.content_length and request.content_length > 13 * 1024 * 1024:
         return jsonify(message="上传内容过大，文件不能超过 12 MB"), 413
     data = request.form if request.files else request.get_json(silent=True) or {}
@@ -539,25 +566,40 @@ def import_source():
         url = safe_url(data.get("url"))
         title = str(data.get("title") or "").strip()
         kind = data.get("kind", "搜集")
-        department = data.get("department", "")
-        if not isinstance(department, str) or (department and department not in research_departments.IDS):
-            raise ValueError("请选择有效的用研提报部门")
         if not title or len(title) > 250 or not isinstance(kind, str) or kind not in KINDS:
             raise ValueError("请填写资料标题并选择资料类型")
         metadata = {}
+        origin = "manual"
         if request.files:
             content = file_text(request.files["file"])
             metadata["note"] = "已导入文件文字；图片和音视频未转写"
         elif data.get("mode") == "feishu":
-            content, metadata = reader().read(url)
+            if admin:
+                source_reader = reader()
+            else:
+                # A board viewer may share a snapshot using only their own Feishu permissions.
+                get_token = current_app.extensions.get("research_user_token")
+                token = get_token() if get_token else ""
+                if not token:
+                    raise SourceError("无法验证飞书阅读权限，请重新登录，或改用上传文件、粘贴正文。")
+                source_reader = FeishuResearchReader(lambda: token)
+                origin = "user_snapshot"
+            content, metadata = (source_reader.read_survey(url) if kind == "调研" and studies.direct_url(url)
+                                 else source_reader.read(url))
         else:
             content = str(data.get("content") or "").strip()
-        if not content.strip():
+        empty_survey = metadata.get("survey_table") and metadata["tables"][0]["records"] == 0
+        if not content.strip() and not empty_survey:
             raise ValueError("没有可读取的文字，请补充访谈正文或问卷结果；扫描件需要先转成文字")
         knowledge = store()
-        source_id = knowledge.save(title=title, url=url, kind=kind, content=content, metadata=metadata,
-                                   ownership=(department, str(session["feishu_user_id"])))
+        stage = data.get("stage", "进行中" if metadata.get("survey_table") else "")
+        if stage not in ("", "排队中", "进行中", "已暂停", "已完成"):
+            raise ValueError("请选择调研状态")
+        source_id = knowledge.save(title=title, url=url, kind=kind, content=content, metadata=metadata, stage=stage,
+                                   ownership=(who.primary_department, who.uid), origin=origin, create_only=not admin)
         return jsonify(source_id=source_id), 201
+    except SourceConflict as exc:
+        return jsonify(message=str(exc)), 409
     except (ValueError, SourceError) as exc:
         return jsonify(message=str(exc)), 400
     except Exception:
@@ -568,22 +610,14 @@ def import_source():
 @research_agent_bp.delete("/api/ai/user-research/sources/<source_id>")
 @require_permission("user_research_manage")
 @csrf_protected
+@access_admin_required
 def delete_source(source_id):
-    if not can_admin_access():
-        return jsonify(message="仅用研资料管理员可移除资料。"), 403
+    if source_id.startswith("project:"):
+        return jsonify(message="项目快照由调研看板统一管理"), 409
     if not scoped_store().can_read(source_id):
         return jsonify(message="资料不存在或当前账号无权访问"), 404
     store().delete(source_id)
     return jsonify(success=True)
-
-
-def access_admin_required(fn):
-    @wraps(fn)
-    def decorated(*args, **kwargs):
-        if not can_admin_access():
-            return jsonify(message="仅用研资料管理员可使用权限控制台。"), 403
-        return fn(*args, **kwargs)
-    return decorated
 
 
 def lookup_people(query):
@@ -601,7 +635,7 @@ def lookup_people(query):
 @require_permission("user_research")
 def access_me():
     scoped = scoped_store()
-    return private_json(access=scoped.principal, can_admin_access=can_admin_access(scoped))
+    return private_json(access=scoped.principal, can_admin_access=can_admin_access())
 
 
 @research_agent_bp.get("/api/ai/user-research/access")
@@ -615,7 +649,7 @@ def access_overview():
         sources.append({**{k: row[k] for k in ("id", "title", "kind", "status")},
                         **{k: owner[k] for k in ("department", "departments", "basis", "inherited_from")},
                         "shared": all(research_departments.can_read("SHARED", name) for name in owner["departments"])})
-    return private_json(access=scoped.principal, audit=scoped.policy.audit(),
+    return private_json(access=scoped.principal, audit=scoped.policy.audit(), version=scoped.policy.controls()["version"],
                         sources=sources)
 
 
@@ -623,13 +657,85 @@ def access_overview():
 @require_permission("user_research_manage")
 @access_admin_required
 def access_departments():
+    rules = controls.current()
     try:
-        return private_json(departments=[dict(item, name=research_departments.ROOTS[item["id"]],
-                            level=research_departments.visibility([research_departments.ROOTS[item["id"]]]),
-                            can_submit=research_departments.ROOTS[item["id"]] in research_departments.SUBMITTERS)
-                            for item in research_departments.directory_choices() if item["id"] in research_departments.ROOTS])
+        choices = {row["id"]: row for row in research_departments.directory_choices()}
+    except Exception:
+        choices = {}
+    rows = []
+    for key, name in research_departments.ROOTS.items():
+        row = choices.get(key, {"id": key, "path": name, "aliases": []})
+        rows.append(dict(row, name=name, **controls.department(name, rules)))
+    return private_json(departments=sorted(rows, key=lambda r: r["path"]), version=rules["version"],
+                        directory_unavailable=not choices)
+
+
+def control_fields():
+    from .research_people import dictionary
+    from .research_workbench import transaction
+    if current_app.config.get("RESEARCH_KNOWLEDGE_PATH") and "research_workbench_db" not in current_app.extensions:
+        raise ValueError("未连接用户工作台，无法设置保密字段")
+    with transaction() as db:
+        return dictionary(db)
+
+
+@research_agent_bp.get("/api/ai/user-research/access/privacy")
+@require_permission("user_research_manage")
+@access_admin_required
+def access_privacy():
+    rules = controls.current()
+    try:
+        fields = [{k: t[k] for k in ("code", "label", "section_name", "is_private")} for t in control_fields().values()]
+    except Exception:
+        return jsonify(message="用户字段读取失败，请检查工作台连接后重试。"), 503
+    return private_json(fields=fields, version=rules["version"])
+
+
+@research_agent_bp.get("/api/ai/user-research/access/readers")
+@require_permission("user_research_manage")
+@access_admin_required
+def access_readers():
+    rules = controls.current()
+    rows, warnings = controls.readers(rules)
+    return private_json(readers=rows, warnings=warnings, version=rules["version"])
+
+
+@research_agent_bp.patch("/api/ai/user-research/access/controls")
+@require_permission("user_research_manage")
+@csrf_protected
+@access_admin_required
+def access_controls_save():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(message="请检查权限设置"), 400
+    action = data.get("action")
+    try:
+        policy = ResearchAccess(store())
+        existing = policy.controls()
+        if data.get("version") != existing["version"]:
+            raise controls.Conflict("权限设置已更新，请刷新后重新核对")
+        fields = control_fields() if action == "fields" or (action == "reader" and data.get("mode") == "selected") else {}
+        accounts = []
+        if action == "reader" and data.get("mode") != "default":
+            uid = data.get("user_id")
+            accounts = lookup_people(uid)
+            # A departing colleague can still be blocked even after leaving the login directory.
+            if not accounts and isinstance(uid, str) and data.get("mode") == "none":
+                known = existing["readers"].get(uid) or controls.default_readers()[0].get(uid)
+                if known:
+                    accounts = [{"user_id": uid, "name": known.get("name") or uid}]
+        change = controls.validate(action, data, fields, accounts)
+        if action == "fields" and not all(change[2].values()) and data.get("confirm_public") is not True:
+            raise ValueError("取消保密会扩大可见范围，请确认后保存")
+        saved = controls.save(policy, str(session["feishu_user_id"]), data.get("version"), change)
+        return private_json(ok=True, version=saved["version"])
+    except controls.Conflict as exc:
+        return jsonify(message=str(exc)), 409
     except ValueError as exc:
-        return jsonify(message=str(exc)), 503
+        return jsonify(message=str(exc)), 400
+    except Exception:
+        current_app.logger.exception("Unable to update research access controls")
+        return jsonify(message="权限未保存，请核对通讯录及工作台连接后重试。"), 503
 
 
 @research_agent_bp.get("/api/ai/user-research/access/people")
@@ -659,7 +765,19 @@ def access_preview():
     if len(people) != 1:
         return jsonify(message="请先查找并选择一个明确的人员账号。"), 400
     scoped = scoped_store(user_id=people[0]["user_id"])
-    return private_json(access=dict(scoped.principal, name=people[0]["name"]),
+    from .research_workbench import research_identity, PRIVATE_COLUMNS_PERMISSION
+    subject, _ = research_identity(people[0]["user_id"])
+    private = "无保密字段权限"
+    if subject.can_view:
+        if subject.reader.get("mode") == "selected":
+            private = "指定保密字段 " + str(len(subject.reader["codes"])) + " 项"
+        elif subject.can_read_private_columns:
+            private = "全部保密字段"
+        elif not subject.reader and subject.uid.startswith(("ou_", "ou-")):
+            if (permission_manager.is_permission_enabled(PRIVATE_COLUMNS_PERMISSION) and permission_manager
+                    .get_user_permission_overrides(subject.uid).get(PRIVATE_COLUMNS_PERMISSION, {}).get("is_allowed")):
+                private = "全部保密字段"
+    return private_json(access=dict(scoped.principal, name=people[0]["name"], private_label=private),
                         sources=[{"id": row["id"], "title": row["title"], "departments": row["departments"], "status": row["status"], "kind": row["kind"]} for row in scoped.sources()])
 
 
@@ -695,9 +813,40 @@ def access_source_save(source_id):
 @csrf_protected
 @access_admin_required
 def access_sync():
+    return jsonify(message="已改为系统管理，请直接维护提报部门"), 410
+
+
+@research_agent_bp.get("/api/ai/user-research/studies/<source_id>")
+@require_permission("user_research")
+def study_detail(source_id):
+    if not actor().can_manage_studies:
+        return jsonify(message="当前账号无权管理调研"), 403
+    scoped = scoped_store()
+    if not scoped.can_read(source_id):
+        return jsonify(message="调研不存在或无权查看"), 404
     try:
-        entries = reader().catalog()
-        ResearchAccess(store()).sync_groups(entries, str(session["feishu_user_id"]))
-        return private_json(updated=len(entries))
-    except (ValueError, SourceError) as exc:
+        return private_json(**studies.describe(scoped.knowledge, source_id))
+    except Problem as exc:
+        return jsonify(message=str(exc)), exc.status
+
+
+@research_agent_bp.post("/api/ai/user-research/studies/<source_id>")
+@require_permission("user_research")
+@csrf_protected
+def study_update(source_id):
+    who = actor()
+    if not who.can_manage_studies:
+        return jsonify(message="当前账号无权管理调研"), 403
+    scoped = scoped_store()
+    if not scoped.can_read(source_id):
+        return jsonify(message="调研不存在或无权查看"), 404
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("event"), str):
+        return jsonify(message="请选择调研操作"), 400
+    try:
+        studies.change_source(scoped.knowledge, reader(), source_id, data, who.uid)
+        return private_json(**studies.describe(scoped.knowledge, source_id))
+    except Problem as exc:
+        return jsonify(message=str(exc)), exc.status
+    except ValueError as exc:
         return jsonify(message=str(exc)), 400

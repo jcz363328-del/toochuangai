@@ -310,6 +310,7 @@ export function UserDirectory({
   directory,
   operator,
   canReadPrivate,
+  canReadPrivateColumns,
   canImport,
   canAddTags,
   refresh,
@@ -320,6 +321,7 @@ export function UserDirectory({
   directory: ReturnType<typeof useDirectory>;
   operator: boolean;
   canReadPrivate: boolean;
+  canReadPrivateColumns: boolean;
   canImport: boolean;
   canAddTags: boolean;
   refresh: () => Promise<void>;
@@ -448,7 +450,7 @@ export function UserDirectory({
           <div className="ud-search">
             <Input
               prefix={<SearchOutlined />}
-              placeholder={canReadPrivate ? '搜索编号、资料或完整账号' : '搜索编号或资料关键词'}
+              placeholder={tags.some(t => ['A', 'C', 'D', 'E', 'F'].includes(t.code)) ? '搜索编号、资料或完整账号' : '搜索编号或资料关键词'}
               allowClear
               maxLength={100}
               value={query.q}
@@ -474,7 +476,7 @@ export function UserDirectory({
                 value={query.code}
                 onChange={(code) => update({ code })}
                 options={tags
-                  .filter((t) => !t.is_private || (canReadPrivate && !['A', 'C', 'D', 'E', 'F'].includes(t.code)))
+                  .filter((t) => !['A', 'C', 'D', 'E', 'F'].includes(t.code) && (!t.is_private || canReadPrivateColumns))
                   .map((t) => ({ value: t.code, label: t.label }))}
               />
               <Input

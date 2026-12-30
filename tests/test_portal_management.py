@@ -169,9 +169,12 @@ class PortalManagementTests(unittest.TestCase):
                 'required_permissions': ['review_analysis'], 'iconClass': 'fas fa-chart-line',
                 'allowed': True, 'id': '差评分析系统::/review_analysis'}
         workspace = {'groups': [
-            group('operations', '运营部', [card]),
-            group('rd_dept', '研发部', [dict(card)]),
-            group('ai_dept', 'AI部', []),
+            group('operations', '亚马逊运营部', [card]),
+            group('lash_division', '睫毛品类事业部', [dict(card)]),
+            group('ai_dept', '流程与AI部', []),
+            group('brand_center', '品牌中心', []),
+            group('supply_chain', '供应链中心', []),
+            group('independent_site', '独立站运营部', []),
         ], 'available_items': []}
         rules = {'review_analysis': {
             'id': 26, 'name': '差评分析系统', 'function_name': 'review_analysis', 'enabled': True,
@@ -198,7 +201,7 @@ class PortalManagementTests(unittest.TestCase):
     def test_custom_placement_merges_duplicate_sources_and_restores_defaults(self):
         catalog = self.catalog()
         card, = catalog['cards']
-        self.assertEqual(card['defaults'], ['operations', 'rd_dept'])
+        self.assertEqual(card['defaults'], ['operations', 'lash_division'])
         self.cursor.fetchone.return_value = None
         saved = portal.save_placement(dict(card, groups=['ai_dept', 'ai_dept']), catalog)
         self.assertEqual(saved['groups'], ['ai_dept'])
@@ -214,6 +217,19 @@ class PortalManagementTests(unittest.TestCase):
         self.assertFalse(restored['custom'])
         self.assertIn('DELETE FROM dbo.PortalCardPlacements', self.cursor.execute.call_args.args[0])
         self.assertFalse(any('quanxian' in call.args[0] for call in self.cursor.execute.call_args_list))
+
+    def test_old_placements_merge_on_read_and_keep_the_saved_version_until_edited(self):
+        href = '/review_analysis'
+        old = ['tech_dept', 'photography_dept', 'procurement_dept', 'warehouse_group']
+        catalog = self.catalog({href: old})
+        card, = catalog['cards']
+        self.assertEqual(card['groups'], ['brand_center', 'supply_chain'])
+        self.assertTrue(card['custom'])
+        self.cursor.execute.assert_not_called()
+        self.cursor.fetchone.return_value = (json.dumps(old),)
+        saved = portal.save_placement(dict(card, groups=['independent_site']), catalog)
+        self.assertEqual(saved['groups'], ['independent_site'])
+        self.assertEqual(json.loads(self.cursor.execute.call_args.args[1][2]), ['independent_site'])
 
     def test_concurrent_layout_change_is_not_overwritten(self):
         catalog = self.catalog()

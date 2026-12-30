@@ -104,7 +104,7 @@ export function mountConstellation(canvas: HTMLCanvasElement, mesh: ArrayBuffer)
   let total = 0,
     coords: number[][] = [],
     weights: number[] = [];
-  let members: HTMLButtonElement[] = [],
+  let members: HTMLElement[] = [],
     words: HTMLButtonElement[] = [];
   const cards = Array.from({ length: limit }, (_, i) => {
     let j;
@@ -141,10 +141,11 @@ export function mountConstellation(canvas: HTMLCanvasElement, mesh: ArrayBuffer)
     W = room.clientWidth;
     H = room.clientHeight;
     if (!W || !H) return;
-    D = clamp(1.5, devicePixelRatio || 1, 1.85);
     CX = W * 0.5;
     CY = H * 0.473;
     S = Math.min(H * 0.283, W * 0.33);
+    // Bound full-screen buffers and keep the fixed point mesh dense on large displays.
+    D = Math.min(clamp(1.5, devicePixelRatio || 1, 1.85), 315 / S, Math.sqrt(3_000_000 / (W * H)));
     canvas.width = Math.ceil(W * D);
     canvas.height = Math.ceil(H * D);
     portrait.resize(S, D);
@@ -158,8 +159,8 @@ export function mountConstellation(canvas: HTMLCanvasElement, mesh: ArrayBuffer)
   // rare tags. A multi-select profile may legitimately occur in two groups.
   function update(scene: Scene) {
     resetPointer();
+    const first = !total && !openCard;
     openCard = scene.openCard;
-    const first = !total;
     const moving = scene.mode !== mode || focused !== scene.focused;
     const wasPlaying = playing;
     playing = scene.playing;
@@ -169,7 +170,7 @@ export function mountConstellation(canvas: HTMLCanvasElement, mesh: ArrayBuffer)
     weights = scene.weights;
     coords = groups(weights.length, W < 505);
     words = Array.from(room.querySelectorAll<HTMLButtonElement>('.vl-word'));
-    members = Array.from(room.querySelectorAll<HTMLButtonElement>('.vl-member'));
+    members = Array.from(room.querySelectorAll<HTMLElement>('.vl-member'));
     for (const thumb of room.querySelectorAll<HTMLCanvasElement>('.vl-member canvas')) {
       const i = Number(thumb.dataset.tone);
       const ctx = thumb.getContext('2d');
@@ -230,7 +231,7 @@ export function mountConstellation(canvas: HTMLCanvasElement, mesh: ArrayBuffer)
   }
   function render(tm: number) {
     raf = 0;
-    if (!visible || !W || !total || document.hidden) return;
+    if (!visible || !W || !openCard || document.hidden) return;
     if (playing && prev && tm - prev < 31) {
       request();
       return;

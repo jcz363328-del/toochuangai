@@ -2,6 +2,36 @@
 
 from __future__ import annotations
 
+from core.organization import BUSINESS_DEPARTMENTS
+
+
+# 原模板、已保存的卡片位置和旧工作台会话仍使用这些分组键。
+LEGACY_GROUPS = {
+    'tech_dept': 'brand_center',
+    'visual_design_dept': 'brand_center',
+    'photography_dept': 'brand_center',
+    'warehouse_group': 'supply_chain',
+    'procurement_dept': 'supply_chain',
+    'rd_dept': 'lash_division',
+    'shenzhen_dept': 'finance_dept',
+}
+
+
+def department_groups():
+    return {
+        key: dict(key=key, name=name, items=[], errors=[], unavailable_reason='',
+                  legacy_keys=[old for old, current in LEGACY_GROUPS.items() if current == key])
+        for key, name in BUSINESS_DEPARTMENTS.items()
+    }
+
+
+def placement_groups(keys, destinations):
+    """Resolve historical placements without rewriting their stored version."""
+    if not isinstance(keys, (list, tuple)):
+        return []
+    selected = {LEGACY_GROUPS.get(key, key) for key in keys if isinstance(key, str)}
+    return [key for key in destinations if key in selected]
+
 
 def load_placements():
     # Imported lazily because the management page also builds the default catalog.
@@ -19,10 +49,9 @@ def apply_placements(groups, placements, available_items=()):
     destinations = {group['key'] for group in groups}
     targets = {}
     for href, keys in placements.items():
-        if isinstance(keys, (list, tuple)):
-            valid = [key for key in keys if isinstance(key, str) and key in destinations]
-            if valid:
-                targets[href] = set(valid)
+        valid = placement_groups(keys, destinations)
+        if valid:
+            targets[href] = set(valid)
 
     moved = {}
     result = []

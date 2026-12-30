@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>正在启动小哈 - 图创AI系统</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='branding/xiaoha.png') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/xiaoha-waiting.css') }}?v=20261226">
+    <link rel="preload" as="image" href="{{ url_for('static', filename='branding/xiaoha-intro-v6.webp') }}" fetchpriority="high">
     <style>
         * { box-sizing: border-box; }
         body {
@@ -15,13 +15,14 @@
             align-items: center;
             justify-content: center;
             font-family: 'Microsoft YaHei', Arial, sans-serif;
-            background: #f7f9fc;
+            background: #130f2e url("{{ url_for('static', filename='branding/xiaoha-intro-v6.webp') }}") center / contain no-repeat;
             color: #111827;
         }
         .launch-panel {
             width: min(420px, calc(100vw - 32px));
-            background: #fff;
-            border: 1px solid #edf1f7;
+            background: #130f2ef2;
+            color: #fff;
+            border: 1px solid #615680;
             border-radius: 8px;
             padding: 24px;
             text-align: center;
@@ -36,7 +37,7 @@
         .status {
             min-height: 22px;
             margin: 0 0 18px;
-            color: #64748b;
+            color: #d5cfe8;
             font-size: 14px;
             line-height: 1.5;
         }
@@ -65,8 +66,7 @@
     </style>
 </head>
 <body>
-    <main class="launch-panel">
-        <div class="xiaoha-waiting-animation xiaoha-waiting-animation--brand" id="spinner" aria-hidden="true" style="margin:0 auto"><div class="xiaoha-waiting-spinner"><div class="xiaoha-waiting-spinner-core"></div></div></div>
+    <main class="launch-panel" hidden>
         <h1>正在启动小哈</h1>
         <p class="status" id="status">首次打开可能需要几十秒，准备好后会自动进入。</p>
         <div class="actions">
@@ -81,6 +81,8 @@
             const retryBtn = document.getElementById('retry-btn');
             let attempts = 0;
             let stopped = false;
+            const panel = document.querySelector('.launch-panel');
+            const slowStart = setTimeout(() => { panel.hidden = false; }, 3000);
 
             function setStatus(text) {
                 if (statusEl) statusEl.textContent = text;
@@ -96,7 +98,8 @@
                     });
                     const data = await response.json();
                     if (data && data.ready) {
-                        setStatus('小哈已就绪，正在进入...');
+                        clearTimeout(slowStart);
+                        panel.hidden = true;
                         stopped = true;
                         window.location.replace(targetUrl);
                         return;

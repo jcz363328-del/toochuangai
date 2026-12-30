@@ -16,7 +16,7 @@ from test_research_agent import web_client  # noqa: F401
 from Department.流程与AI部 import research_agent as routes
 from Department.流程与AI部 import research_people as people
 from Department.流程与AI部 import research_workbench as wb
-from Department.流程与AI部.research_workbench_jobs import sync
+from Department.流程与AI部.research_studies import change_project
 from secret_settings import sql_server_config
 
 SQL = (Path(__file__).resolve().parents[1] / "migrations/20261219_research_workbench.sql").read_text(
@@ -100,6 +100,44 @@ def test_source_and_field_scope():
     assert people.account("D", "https://www.tiktok.com/@Sample") == "sample"
     assert people.account("C", "https://www.tiktok.com/@Sample") == ""
     assert people.account("F", "not an email") == ""
+
+
+def test_private_columns_are_personal_and_read_only(web_client, monkeypatch):
+    from flask import session
+
+    app = web_client.application
+    app.extensions["research_access_identity"] = lambda uid: {"department_names": ["睫毛品类事业部"]}
+    key = wb.PRIVATE_COLUMNS_PERMISSION
+    grants = {"ou_reader": {key: {"is_allowed": True}}}
+    manager = wb.permission_manager
+    monkeypatch.setattr(manager, "is_permission_enabled", lambda k: k == key)
+    monkeypatch.setattr(manager, "get_user_permission_overrides", lambda uid: grants.get(uid, {}))
+    tags = {"B": {"is_private": True}, "H": {"is_private": False}}
+    data = {"B": [{"v": "demo", "d": ""}, {"v": "restricted", "d": "彩妆品类事业部"}],
+            "H": [{"v": "demo@example.com", "d": ""}]}
+    db = wb.DB(None, Fernet.generate_key())
+    with app.test_request_context("/"):
+        session.update(feishu_user_id="ou_reader", feishu_user_name="同名")
+        reader = wb.actor()
+        assert reader.can_read_private_columns and not reader.can_read_private
+        assert people.visible(data, reader, tags) == {"B": "demo"}
+        assert not reader.can_manage_library and not reader.can_view_portraits
+        assert not reader.can_add_tags and not reader.can_import_users and not reader.operator
+        assert not reader.full and not reader.sees("彩妆品类事业部")
+        scope = people.directory_scope(db, reader, tags)
+        session["permission_debug_user_open_id"] = "ou_reader"
+        assert not wb.actor().can_read_private_columns
+        session.pop("permission_debug_user_open_id")
+        session["feishu_user_id"] = "ou_peer"
+        assert not wb.actor().can_read_private_columns
+        session["feishu_user_id"] = "ou_reader"
+        grants["ou_reader"][key]["is_allowed"] = False
+        revoked = wb.actor()
+        assert not revoked.can_read_private_columns and people.visible(data, revoked, tags) == {}
+        assert people.directory_scope(db, revoked, tags) != scope
+        grants["ou_reader"][key]["is_allowed"] = True
+        monkeypatch.setattr(manager, "is_permission_enabled", lambda k: False)
+        assert not wb.actor().can_read_private_columns
 
 
 @pytest.mark.parametrize("name", [wb.AI, "AI部"])
@@ -382,9 +420,12 @@ def test_end_to_end(web_client, monkeypatch, handling_department):  # noqa: F811
             from unittest.mock import Mock
 
             reader = Mock()
-            reader.resolve.return_value = ("base", "Test", "")
-            reader.get.return_value = {"total": 12}
-            sync({"id": pid, "source_url": "https://test.feishu.cn/base/Test?table=tblTest"}, reader)
+            reader.read_survey.return_value = ("匿名答卷测试", {"format": "bitable",
+                "tables": [{"name": "问卷", "records": 12}]})
+            monkeypatch.setattr(routes, "reader", lambda: reader)
+            change_project(routes.store(), reader, pid, {"event": "sync"}, day="2026-12-30")
+            change_project(routes.store(), reader, pid, {"event": "sync"}, day="2026-12-30")
+            assert reader.read_survey.call_count == 1
         assert get("project", id=pid)["project"]["received_count"] == 12
         uid = call("save", fields={"B": "demo-private", "C": "@qa_fake", "H": "测试地区"})["id"]
         assert call("save", 409, fields={"C": "QA_FAKE"})["matches"] == [uid]
@@ -438,6 +479,14 @@ def test_end_to_end(web_client, monkeypatch, handling_department):  # noqa: F811
         assert dr["counts"] == {"created": 1, "conflict": 1}
         assert upload(dr["digest"], legacy, "import-users")["saved"]
         call("progress", id=pid, event="finish", valid_count=5, conclusion="自然款测试结果")
+        assert get("project", id=pid)["project"]["status"] == "done"
+        call("progress", 409, id=pid, event="sync")
+        call("progress", id=pid, event="reopen")
+        assert get("project", id=pid)["project"]["completed_at"] is None
+        call("progress", id=pid, event="pause")
+        assert get("project", id=pid)["project"]["status"] == "paused"
+        call("progress", id=pid, event="resume")
+        call("progress", id=pid, event="finish", valid_count=5, conclusion="自然款测试结果")
         call("progress", 409, id=pid, event="manual")
         answer = client.post(
             "/api/ai/user-research/analyze", json={"question": "自然睫毛测试"}, headers=headers
@@ -448,6 +497,21 @@ def test_end_to_end(web_client, monkeypatch, handling_department):  # noqa: F811
         assert client.get(prefix + "file", query_string={"id": pid}).data == b"qa"
         names[:] = ["品牌中心"]
         assert "demo-private" not in str(get("person", id=uid))
+        with patch.object(wb.Actor, "_personal_column_grant", True):
+            view = get("overview")
+            assert view["can_read_private_columns"] and not view["can_read_private"]
+            assert any(t["code"] == "N" for t in view["tags"])
+            result = call("people", columns=["B", "C"], q="qa_fake")
+            assert result["rows"][0]["fields"]["B"] == "demo-private"
+            assert "qa_fake" in result["rows"][0]["fields"]["C"]
+            record = get("person", id=uid)
+            assert record["fields"]["B"] == "demo-private" and record["accounts"]
+            assert not {"history", "revision", "images"}.intersection(record)
+            for action in ("file", "pending", "candidates"):
+                get(action, status=403, id=pid)
+            for action in ("tag", "save", "merge", "invited", "confirm"):
+                call(action, 403, id=pid)
+        assert "demo-private" not in str(call("people", columns=["B", "C"]))
         get("file", status=403, id=pid)
         assert len(get("overview")["projects"]) == 1
         names[:] = ["睫毛品类事业部"]

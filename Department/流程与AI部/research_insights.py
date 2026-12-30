@@ -4,6 +4,7 @@ import hashlib
 from datetime import datetime, timezone
 
 from flask import current_app
+from . import research_controls as controls
 
 from .research_people import DirectoryCache, dictionary, directory_scope, distributions
 from .research_decision import profile_index, profile_segments
@@ -20,14 +21,12 @@ from .research_workbench import (
 
 
 def tier(who):
-    return "full" if who.full else "shared" if who.can_view else ""
+    return controls.tier(*who.scope, who.rules["field_revision"])
 
 
 def allowed(key):
     current = tier(actor())
-    return bool(
-        current and (key.startswith("wb:shared:") or current == "full" and key.startswith("wb:full:"))
-    )
+    return controls.permits(key, current)
 
 
 def warm_profiles():

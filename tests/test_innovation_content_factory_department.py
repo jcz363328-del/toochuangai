@@ -12,7 +12,6 @@ from innovation.config import DEPARTMENTS, RENAMED_DEPARTMENTS
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_APP_SOURCE = (ROOT / "innovation" / "web_app.py").read_text(encoding="utf-8")
-CONFIG_SOURCE = (ROOT / "innovation" / "config.py").read_text(encoding="utf-8")
 MANAGE_SOURCE = (ROOT / "innovation" / "templates" / "manage.html").read_text(encoding="utf-8")
 MANAGE_DEMO_SOURCE = (ROOT / "innovation" / "templates" / "manage_demo.html").read_text(encoding="utf-8")
 HR_ROUTES_SOURCE = (ROOT / "Department" / "人力资源与行政部" / "routes.py").read_text(encoding="utf-8")
@@ -41,9 +40,8 @@ def _load_department_helpers():
 
 class InnovationContentFactoryDepartmentTests(unittest.TestCase):
     def test_submit_department_and_management_filters_use_content_factory(self):
-        departments_source = CONFIG_SOURCE.split("DEPARTMENT_FEISHU_MAPPING", 1)[0]
-        self.assertIn("'内容生产工厂'", departments_source)
-        self.assertNotIn("'TK项目'", departments_source)
+        self.assertIn("内容生产工厂", DEPARTMENTS)
+        self.assertNotIn("TK项目", DEPARTMENTS)
         for source, field in (
             (MANAGE_SOURCE, "departmentFilter"),
             (MANAGE_SOURCE, "initiatorDepartmentFilter"),

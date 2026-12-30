@@ -1,7 +1,7 @@
 """Periodic progress capture and durable Feishu reminders. No network calls during imports or tests."""
 
 import threading
-import time
+from datetime import datetime, timezone
 import uuid
 from urllib.parse import urlsplit
 
@@ -12,8 +12,9 @@ from department_permissions import permission_manager
 from secret_settings import env
 
 from .research_departments import IDS, TEAM
-from .research_feishu import API, FeishuResearchReader
-from .research_workbench import pack, set_progress, table_id, transaction
+from .research_feishu import API
+from .research_studies import change_project, due_day, run_sources
+from .research_workbench import pack, transaction
 
 
 _DUE = """(notice_status='pending' OR (notice_status IN ('failed','sending')
@@ -140,67 +141,47 @@ def install_notices(app):
                         app.logger.info("Research notice worker started")
 
 
-def sync(row, reader):
-    url = row["source_url"]
-    try:
-        table = table_id(url)
-        kind, token, _ = reader.resolve(url)
-        if kind not in ("base", "bitable"):
-            raise ValueError
-        count = reader.get(f"/bitable/v1/apps/{token}/tables/{table}/records", {"page_size": 1})["total"]
-        if not isinstance(count, int) or count < 0:
-            raise ValueError
-    except Exception:
-        count = None
-    with transaction() as db:
-        p = db.one(
-            """SELECT id,source_url,received_count,valid_count FROM dbo.research_projects WITH (UPDLOCK)
-                   WHERE id=%s AND status='active' AND source_url=%s AND NOT EXISTS
-                   (SELECT 1 FROM dbo.research_progress WHERE project_id=%s AND event_type IN ('sync','sync_error')
-                    AND recorded_at>DATEADD(minute,-30,SYSUTCDATETIME()))""",
-            row["id"],
-            url,
-            row["id"],
-        )
-        if p:
-            if count is None or count < p["valid_count"]:
-                set_progress(
-                    db,
-                    p,
-                    "scheduler",
-                    "sync_error",
-                    p["received_count"],
-                    p["valid_count"],
-                    "未取得有效回收量，请核对权限与有效数",
-                )
-            else:
-                set_progress(
-                    db, p, "scheduler", "sync", count, p["valid_count"], "飞书回收总数，有效数沿用人工核定"
-                )
+def tick(app, clock=None):
+    from .research_agent import reader, store
 
-
-def tick(app):
+    day = due_day(clock or datetime.now(timezone.utc))
+    if not day:
+        return None
+    knowledge, feishu = store(), reader()
+    run_sources(knowledge, feishu, day=day)
     with transaction() as db:
-        targets = db.all("""SELECT id,source_url FROM dbo.research_projects p WHERE status='active'
-               AND source_url<>N'' AND NOT EXISTS(SELECT 1 FROM dbo.research_progress r
-               WHERE r.project_id=p.id AND r.event_type IN ('sync','sync_error')
-               AND r.recorded_at>DATEADD(minute,-30,SYSUTCDATETIME()))""")
-    reader = FeishuResearchReader(permission_manager.get_access_token)
-    for item in targets:
+        targets = db.all("""SELECT id FROM dbo.research_projects WHERE status='active'
+                            AND kind=N'问卷' AND source_url<>N''""")
+    for target in targets:
         try:
-            sync(item, reader)
+            change_project(knowledge, feishu, target["id"], {"event": "sync"}, day=day)
         except Exception as exc:
-            app.logger.warning("Research scheduled operation failed: %s", type(exc).__name__)
+            app.logger.warning("Research project sync %s: %s", target["id"][:8], type(exc).__name__)
+    return day
 
 
 def start(app):
-    def worker():
-        while True:
-            try:
-                with app.app_context():
-                    tick(app)
-            except Exception as exc:
-                app.logger.warning("Research workbench poll failed: %s", type(exc).__name__)
-            time.sleep(60)
+    """Dedicated switch. Do not turn on unrelated notifications for daily research sync."""
+    if app.testing or env("RESEARCH_DAILY_SYNC", "1") != "1" or app.extensions.get("research_daily_worker"):
+        return
+    shutdown = threading.Event()
 
-    threading.Thread(target=worker, name="research-workbench-jobs", daemon=True).start()
+    def worker():
+        completed = None
+        while not shutdown.is_set():
+            clock = datetime.now(timezone.utc)
+            day = due_day(clock)
+            if day and day != completed:
+                try:
+                    with app.app_context():
+                        completed = tick(app, clock)
+                except Exception as exc:
+                    app.logger.warning("Research daily refresh failed: %s", type(exc).__name__)
+                    shutdown.wait(300)
+                    continue
+            shutdown.wait(60 - datetime.now(timezone.utc).second)
+
+    thread = threading.Thread(target=worker, name="research-daily", daemon=True)
+    app.extensions["research_daily_worker"] = thread
+    app.extensions["research_daily_stop"] = shutdown
+    thread.start()

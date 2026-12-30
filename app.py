@@ -1675,6 +1675,7 @@ app.register_blueprint(daily_replenishment_operation_bp)
 app.register_blueprint(daily_replenishment_tiktok_bp)
 app.register_blueprint(walmart_replenishment_bp)
 app.register_blueprint(ai_group_performance_bp)
+app.extensions['research_user_token'] = _get_feishu_user_access_token
 app.register_blueprint(research_agent_bp)
 research_workbench_jobs.install_notices(app)
 app.register_blueprint(historical_sales_bp)
@@ -6368,7 +6369,7 @@ if __name__ == '__main__':
         innovation_pending_reminder.start()
         tk_customer_service_tracking_reminder.start()
         lunch_push.start()
-        research_workbench_jobs.start(app)
+    research_workbench_jobs.start(app)
     # Summarization is part of ingestion, independent of scheduled notifications.
     if env("RESEARCH_SUMMARY_JOBS", "1") == "1":
         from Department.流程与AI部 import research_summaries

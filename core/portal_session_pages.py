@@ -39,7 +39,7 @@ def attach_workspace_resume(response, *, request, session, identity):
     if head < 0:
         return response
     scope = hashlib.sha256(str(user).encode()).hexdigest()[:32]
-    script = (f'<script defer src="/static/js/workspace_resume.js?v=20261228-webview" '
+    script = (f'<script defer src="/static/js/workspace_resume.js?v=20261230-departments" '
               f'data-owner="{scope}"></script>\n').encode()
     response.set_data(body[:head] + script + body[head:])
     response.headers.pop('ETag', None)

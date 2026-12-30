@@ -32,7 +32,7 @@ def run():
         @app.get("/qa")
         def login():
             session["feishu_user_id"] = "qa"
-            return redirect("/ai/user-research")
+            return redirect("/ai/user-research?view=assistant")
 
         def provider(messages, progress, *, budget):
             data = json.loads(messages[1]["content"])

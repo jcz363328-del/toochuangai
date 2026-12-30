@@ -38,7 +38,10 @@ def run(browser):
             return intercept.fulfill(json={'success': True, 'state': {}})
         if path == '/api/dashboard/bootstrap':
             items = [dict(menu=f'工具{i}', href=f'/tool{i}', allowed=allowed, id=str(i)) for i in range(70)]
-            catalog = dict(success=True, user_key=account, groups=[dict(key='operations', name='运营部', items=items)])
+            catalog = dict(success=True, user_key=account, groups=[
+                dict(key='operations', name='亚马逊运营部', items=items),
+                dict(key='brand_center', name='品牌中心', items=[], legacy_keys=['tech_dept', 'visual_design_dept']),
+            ])
             with site.app.test_request_context('/dashboard'):
                 html = site.render_template('主站/dashboard.html', user_id=account, user_name='demo',
                                             accessible_functions=[], dashboard_allowed_functions=[], workspace_catalog=catalog)
@@ -106,6 +109,10 @@ def run(browser):
 
     p = enter()
     home(p)
+    change_saved_state(p, group='visual_design_dept')
+    p.goto(ORIGIN)
+    home(p, 'brand_center')
+    assert p.locator('.workspace-title').inner_text() == '品牌中心'
     p.get_by_role('button', name='总览', exact=True).click()
     p.evaluate('scrollTo(0,520)')
     p.wait_for_timeout(300)

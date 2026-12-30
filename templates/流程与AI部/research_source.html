@@ -5,8 +5,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>{{ source.title }} · 已保存原文</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/research_agent.css') }}?v=20261209-archive">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/research_source.css') }}?v=20261210-original">
-  <script src="{{ url_for('static', filename='js/research_source.js') }}?v=20261210-original" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/research_source.css') }}?v=20261230-records">
+  <script src="{{ url_for('static', filename='js/research_source.js') }}?v=20261230-records" defer></script>
 </head>
 <body class="archive-page">
   <header class="archive-toolbar">
@@ -15,11 +15,16 @@
     {% if has_summary %}<a href="{{ source.local_url }}&amp;summary=1">查看 AI 摘要</a>{% endif %}
     <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer" class="archive-origin">飞书 / 来源页面 ↗</a>
   </header>
-  <main class="archive-document">
+  {% set presentation = source.metadata.presentation %}
+  {% set has_records = presentation and presentation.kind == 'bitable' and presentation.nodes %}
+  <main class="archive-document{% if has_records %} archive-records{% endif %}">
     <h1>{{ source.title }}</h1>
     <div class="archive-meta"><span>{{ source.kind }}</span>{% if source.stage %}<span>{{ source.stage }}</span>{% endif %}<span>保存于 {{ saved_at }}</span></div>
-    {% set presentation = source.metadata.presentation %}
+    {% if has_records %}
+    <p class="archive-description"><strong class="record-hint" hidden>点击任意一行查看完整明细，可逐条切换。</strong>这里展示保存时的原文，无需飞书文档权限。点击图片可查看原图。</p>
+    {% else %}
     <p class="archive-description">这里是保存时的原文版本，查看无需飞书文档权限。{% if presentation %}图片按原位置展示，点击可查看原图；未进行图片内容识别。{% else %}本版本保存了文字原文，引用片段会高亮定位。{% endif %}</p>
+    {% endif %}
     {% if source.metadata.note %}<p class="archive-note">{{ source.metadata.note }}</p>{% endif %}
     {% if latest_url %}<p class="archive-note">当前为引用时的历史版本。<a href="{{ latest_url }}">查看最新存档 ↗</a></p>{% endif %}
     {% if presentation and presentation.nodes %}
@@ -35,5 +40,22 @@
     {% if presentation and presentation.nodes %}</details>{% endif %}
     <footer class="archive-note">资料按保存时的版本展示。{% if presentation %}不支持的嵌入组件和非图片附件请通过来源页面查看。{% else %}此历史版本不含图片，可从研究资料打开最新图文存档。{% endif %}</footer>
   </main>
+  {% if has_records %}
+  <dialog class="record-dialog" aria-labelledby="record-title">
+    <header>
+      <div>
+        <p class="record-sheet-name"></p>
+        <h2 id="record-title" aria-live="polite">记录 <span></span> <small></small></h2>
+      </div>
+      <button type="button" class="close-button" aria-label="关闭明细" autofocus>×</button>
+    </header>
+    <dl tabindex="0" aria-label="记录明细"></dl>
+    <footer>
+      <label><input type="checkbox">显示空项（<span></span>）</label>
+      <button type="button" class="secondary record-prev">上一条</button>
+      <button type="button" class="secondary record-next">下一条</button>
+    </footer>
+  </dialog>
+  {% endif %}
 </body>
 </html>

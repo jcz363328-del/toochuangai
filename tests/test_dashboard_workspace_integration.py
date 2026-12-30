@@ -7,18 +7,20 @@ from unittest.mock import patch
 import app as site
 from core.utils.dashboard_workspace import template_catalog_context
 from department_permissions import PERMISSION_CONFIG
+from innovation.config import DEPARTMENTS
 
 
 class WorkspaceIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.placements = self.enterContext(patch('core.workspace_layout.load_placements', return_value={}))
 
-    def catalog(self, permissions, ai_member=True):
+    def catalog(self, permissions, ai_member=True, *, management=False):
         with site.app.test_request_context('/dashboard'):
             site.session['feishu_user_id'] = 'dev_workspace_audit'
             site.session['feishu_user_name'] = 'Workspace audit'
             with patch.object(site.permission_manager, 'get_permission_records', return_value=PERMISSION_CONFIG), patch.object(site, '_can_access_ai_workspace', return_value=ai_member):
-                return site.dashboard_workspace_catalog([{'function_name': permission} for permission in permissions]).get_json()
+                return site.dashboard_workspace_catalog([{'function_name': permission} for permission in permissions],
+                                                        management=management).get_json()
 
     def test_every_ai_source_card_has_a_catalog_entry(self):
         body = self.catalog([])
@@ -33,26 +35,50 @@ class WorkspaceIntegrationTests(unittest.TestCase):
         self.assertGreaterEqual(len(expected), 20)
         self.assertEqual(expected, {item['menu'] for item in group['items']})
 
-    def test_every_content_factory_source_card_has_a_catalog_entry(self):
+    def test_content_and_store_tools_are_split_without_losing_any_source_card(self):
         body = self.catalog([])
-        group = next(group for group in body['groups'] if group['key'] == 'tk_project_group')
+        groups = {g['key']: {item['menu'] for item in g['items']} for g in body['groups']}
         with site.app.test_request_context():
             source = site.app.jinja_env.loader.get_source(site.app.jinja_env, '内容生产工厂/tk_project.html')[0]
             flags, names = template_catalog_context(source)
             rendered = site.render_template('内容生产工厂/tk_project.html', accessible_functions=[{'function_name': name} for name in names], **flags)
         expected = {html.unescape(title) for title in re.findall(r'data-menu="([^"]+)"', rendered)}
-        self.assertEqual(group['errors'], [])
-        self.assertEqual(expected, {item['menu'] for item in group['items']})
+        factory, stores = groups['tk_project_group'], groups['tk_operations']
+        self.assertFalse(factory & stores)
+        self.assertEqual(expected | {'88号店看板', '90号店看板'}, factory | stores)
+        self.assertTrue({'BD指标', '实时视频数据', '脚本生成器'} <= factory)
+        self.assertTrue({'TK整体看板', '联营店铺看板', '深圳数据看板', '82号店看板'} <= stores)
 
     def test_every_catalog_target_is_registered_and_all_departments_render(self):
-        body = self.catalog([])
+        body = self.catalog([], management=True)
         adapter = site.app.url_map.bind('localhost')
-        self.assertEqual(len(body['groups']), 13)
+        self.assertEqual([group['name'] for group in body['groups']], DEPARTMENTS)
+        self.assertEqual(len({g['key'] for g in body['groups']}), 15)
+        self.assertEqual(self.catalog([])['groups'], [g for g in body['groups'] if g['items']])
         for group in body['groups']:
             self.assertEqual(group['errors'], [], group['key'])
             for item in group['items']:
                 with self.subTest(group=group['key'], feature=item['menu']):
                     adapter.match(urlsplit(item['href']).path, method='GET')
+
+    def test_merged_departments_keep_their_source_permissions(self):
+        groups = {g['name']: g for g in self.catalog(['visual_design_dept'])['groups']}
+        self.assertEqual(set(groups['品牌中心']['legacy_keys']), {'tech_dept', 'visual_design_dept', 'photography_dept'})
+        for name, menu, permission in [
+            ('品牌中心', '小哈', 'visual_design_dept'),
+            ('品牌中心', '实时视频数据', 'tk_video_realtime'),
+            ('品牌中心', '定时邮件_技术部', 'tk_email_register'),
+            ('供应链中心', '样板库存管理', 'procurement_dept'),
+            ('睫毛品类事业部', '差评分析系统', 'review_analysis'),
+            ('财经管理部', '深圳看板', 'tk_total_dashboard'),
+            ('TK运营部', '深圳数据看板', 'tk_total_dashboard'),
+            ('亚马逊运营部', 'FBA追踪码/IEN查询', 'operation_fba_shipping'),
+            ('沃尔玛运营部', '智能补货中心-沃尔玛', 'walmart_replenishment'),
+        ]:
+            with self.subTest(name=name, menu=menu):
+                item, = [i for i in groups[name]['items'] if i['menu'] == menu]
+                self.assertEqual(item['required_permissions'], [permission])
+                self.assertEqual(item['allowed'], permission == 'visual_design_dept')
 
     def test_hr_quick_export_is_one_permission_scoped_card(self):
         for permissions, allowed in [([], False), (['hr_admin_dept'], True)]:
@@ -110,8 +136,8 @@ class WorkspaceIntegrationTests(unittest.TestCase):
         for ai_member, permissions in [(True, []), (False, grants), (True, grants)]:
             with self.subTest(ai_member=ai_member, permissions=permissions):
                 body = self.catalog(permissions, ai_member=ai_member)
-                tech = next(g for g in body['groups'] if g['key'] == 'tech_dept')
-                items = {i['href']: i for i in tech['items']}
+                brand = next(g for g in body['groups'] if g['key'] == 'brand_center')
+                items = {i['href']: i for i in brand['items']}
                 self.assertEqual(items['/ai/toonflow/']['required_permissions'], ['ai_dept'])
                 for path in ('/ai/video-claw', '/ai/replenishment-vben', '/ai/toonflow/'):
                     self.assertEqual(items[path]['allowed'], ai_member and bool(permissions))
@@ -120,13 +146,16 @@ class WorkspaceIntegrationTests(unittest.TestCase):
                     self.assertEqual(items[path]['allowed'], bool(permissions))
                 self.assertFalse(items['/review_analysis']['allowed'])
                 groups = [g['key'] for g in body['groups'] for i in g['items'] if i['href'] == '/review_analysis']
-                self.assertEqual(groups, ['tech_dept', 'rd_dept'])
+                self.assertEqual(groups, ['brand_center', 'lash_division'])
 
     def test_moved_features_have_one_entry_in_their_department_for_all_members(self):
         expected_targets = {
+            '用研智能体': ('/ai/user-research', 'brand_center'),
+            '经营分析': ('/ai/business-analysis', 'board'),
             '我开发的产品销售': ('/ai/developer-product-sales', 'operations'),
             '智能补货中心': ('/ai/daily-replenishment-operation', 'operations'),
-            '智能补货中心-Tiktok': ('/ai/daily-replenishment-tiktok', 'tk_project_group'),
+            '智能补货中心-Tiktok': ('/ai/daily-replenishment-tiktok', 'tk_operations'),
+            '智能补货中心-沃尔玛': ('/ai/walmart-replenishment', 'walmart_operations'),
         }
         for ai_member in (True, False):
             body = self.catalog([], ai_member=ai_member)
@@ -142,9 +171,17 @@ class WorkspaceIntegrationTests(unittest.TestCase):
                     if menu == '智能补货中心':
                         self.assertEqual(entry['iconClass'], 'fas fa-warehouse')
 
+    def test_brand_research_keeps_independent_permission(self):
+        for permissions in ([], ['ai_dept', 'tech_dept'], ['user_research']):
+            with self.subTest(permissions=permissions):
+                body = self.catalog(permissions, ai_member=False)
+                brand = next(g for g in body['groups'] if g['key'] == 'brand_center')
+                item, = [i for i in brand['items'] if i['href'] == '/ai/user-research']
+                self.assertEqual(item['required_permissions'], ['user_research'])
+                self.assertEqual(item['allowed'], 'user_research' in permissions)
+
     def test_operations_entries_keep_independent_permissions_without_ai_membership(self):
         required_permissions = {
-            '经营分析': 'business_analysis',
             '我开发的产品销售': 'ai_dept',
             '智能补货中心': 'daily_replenishment_operation',
         }

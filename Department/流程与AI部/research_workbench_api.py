@@ -1,6 +1,8 @@
 """Authenticated workbench endpoints. Never accept a client-supplied identity or data scope."""
 
 from io import BytesIO
+import re
+from urllib.parse import parse_qs, urlsplit
 
 from flask import current_app, jsonify, request, send_file
 
@@ -27,9 +29,11 @@ def overview(db, who):
     return {
         "directory_scope": people.directory_scope(db, who, tags) if who.can_view else "",
         "operator": who.operator,
+        "can_manage_studies": who.can_manage_studies,
         "workbench_admin": who.workbench_admin,
         "local_full_access": who.local_full_access,
         "can_read_private": who.can_read_private,
+        "can_read_private_columns": who.can_read_private_columns,
         "can_view_portraits": who.can_view_portraits,
         "can_import_users": who.can_import_users,
         "can_add_tags": who.can_add_tags,
@@ -38,7 +42,7 @@ def overview(db, who):
         "submit_departments": who.submit_departments,
         "can_view": who.can_view,
         "projects": ledger(db, who),
-        "tags": [v for v in tags.values() if not v["is_private"] or who.can_read_private],
+        "tags": [v for k, v in tags.items() if who.sees_field(k, v)],
     }
 
 
@@ -54,6 +58,11 @@ def user_template(db, who):
 
 def study(db, who, pid):
     row = project(db, who, pid)
+    if who.can_manage_studies:
+        from .research_agent import store
+        from .research_studies import describe, project_key
+        row["management"] = describe(store(), project_key(pid), iso(row))
+    row.pop("owner_id", None)
     if not who.can_read_private:
         row.pop("source_url")
         row.pop("file_name")
@@ -191,8 +200,26 @@ def execute(action, writing):
         handler = (writes if writing else reads).get(action)
         if not handler:
             raise Problem("操作不存在", 404)
-        if action == "progress" and data.get("event") == "finish" and data.get("sync_results") in (True, "1"):
-            result = finish_with_results(who, data)
+        if action == "progress" and data.get("event") in ("start", "manual") and data.get("source_url"):
+            from .research_agent import reader
+            from .research_studies import direct_url
+            who.require_operator()
+            url = text(data["source_url"], 1000)
+            if not direct_url(url):
+                raise Problem("请绑定飞书结果表，不能使用目录记录或填写链接")
+            if not parse_qs(urlsplit(url).query).get("table"):
+                try:
+                    data = {**data, "source_url": reader().bind_survey(url)}
+                except ValueError as exc:
+                    raise Problem(str(exc)) from exc
+        if action == "progress" and data.get("event") in ("finish", "reopen", "sync", "settings", "pause", "resume"):
+            from .research_agent import store, reader
+            from .research_studies import change_project
+            if not who.can_manage_studies:
+                raise Problem("当前账号无权管理调研", 403)
+            if not re.fullmatch(r"[a-f0-9]{32}", str(pid)):
+                raise Problem("项目不存在", 404)
+            result = change_project(store(), reader(), pid, data, who)
         else:
             with transaction() as db:
                 result = handler(db)

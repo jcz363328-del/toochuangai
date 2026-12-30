@@ -273,8 +273,11 @@ def test_http_enforces_list_direct_links_exports_and_model_input(web_client, gro
             assert 'LKK秘密标题' not in response.get_data(as_text=True)
         for key in ('COMMON', 'TK', 'LKK'):
             assert web_client.get(f'/ai/user-research/sources/{key}').status_code == (200 if key in visible else 404)
-        exported = web_client.get('/api/ai/user-research/export').json
-        assert {source['id'] for source in exported['sources']} == visible
+        exported = web_client.get('/api/ai/user-research/export')
+        if group == 'LKK':
+            assert {source['id'] for source in exported.json['sources']} == visible
+        else:
+            assert exported.status_code == 403
         result = web_client.post('/api/ai/user-research/analyze', json={'question': '胶水研究'}, headers={'X-Research-CSRF': web_client.csrf_token})
         assert result.status_code == 200
         payload = json.loads(captured[0][1]['content'])
@@ -313,7 +316,8 @@ def test_console_denies_non_admin_even_if_the_module_permission_is_granted(web_c
             assert web_client.get('/api/ai/user-research/access').status_code == 403
             assert web_client.post('/api/ai/user-research/access/rules', json={'subject_type': 'user', 'subject_key': 'research-user', 'access_group': 'LKK'}, headers=headers).status_code == 403
             assert web_client.post('/api/ai/user-research/access/sync', json={}, headers=headers).status_code == 403
-            assert web_client.post('/api/ai/user-research/import', json={}, headers=headers).status_code == 403
+            data = {'title': group, 'url': f'https://a.feishu.cn/docx/{group}', 'content': '资料正文'}
+            assert web_client.post('/api/ai/user-research/import', json=data, headers=headers).status_code == 201
     login_group(web_client, 'LKK')
     with patch.object(routes.permission_manager, 'check_user_permission', side_effect=lambda uid, key: (key == 'user_research', 'test')):
         assert web_client.get('/api/ai/user-research/access').status_code == 403
@@ -346,11 +350,11 @@ def test_common_entry_is_independent_from_ai_department():
     assert rows['user_research']['bumen'] == 'all'
     assert rows['user_research']['fujigongneng'] == ''
     from migrations.seed_user_research_permissions import MANAGEMENT_DEPARTMENTS
-    assert rows['user_research_manage']['bumen'] == MANAGEMENT_DEPARTMENTS == 'AI部；流程与AI部'
+    assert rows['user_research_manage']['bumen'] == MANAGEMENT_DEPARTMENTS == 'AI部；流程与AI部；用户体验与运营部'
 
 
 @pytest.mark.parametrize('department,admin', [
-    ('流程与AI部', True), ('AI部', True), ('用户体验与运营部', False), ('研发部', False),
+    ('流程与AI部', True), ('AI部', True), ('用户体验与运营部', True), ('研发部', False), ('品牌中心', False),
 ])
 def test_research_management_requires_department_and_management_grant(web_client, department, admin):
     from core.permissions.department_permissions import PERMISSION_CONFIG
@@ -374,4 +378,27 @@ def test_research_management_requires_department_and_management_grant(web_client
         assert web_client.get('/api/ai/user-research/access').status_code == (200 if admin else 403)
         response = web_client.post('/api/ai/user-research/import', headers={'X-Research-CSRF': web_client.csrf_token},
                                    json={'title': '部门测试', 'url': 'https://a.feishu.cn/file/test', 'content': '问卷内容'})
-        assert response.status_code == (201 if admin else 403)
+        assert library['access']['can_import_sources'] is (department != '研发部')
+        assert response.status_code == (201 if department != '研发部' else 403)
+
+
+@pytest.mark.parametrize('department', ['品牌中心', '董事会', '彩妆品类事业部', '新业务拓展部', 'TK运营部', '总经办'])
+def test_library_admin_endpoints_recheck_current_department(web_client, department):
+    prefix = '/api/ai/user-research/'
+    names = ['用户体验与运营部']
+    web_client.application.extensions['research_access_identity'] = lambda uid: {'user_id': uid, 'department_names': names}
+    headers = {'X-Research-CSRF': web_client.csrf_token}
+    with patch.object(routes.permission_manager, 'check_user_permission', return_value=(True, 'granted')):
+        assert web_client.get(prefix + 'access/me').json['can_admin_access']
+        assert web_client.get(prefix + 'export').status_code == 200
+        names[:] = [department]
+        assert not web_client.get(prefix + 'access/me').json['can_admin_access']
+        assert not web_client.get(prefix + 'library').json['can_manage']
+        for path in ['access', 'access/departments', 'access/people', 'access/preview', 'export']:
+            assert web_client.get(prefix + path).status_code == 403, path
+        for method, path in [('POST', 'access/sync'), ('PATCH', 'access/sources/sample'),
+                             ('POST', 'sync'), ('DELETE', 'sources/sample')]:
+            assert web_client.open(prefix + path, method=method, json={}, headers=headers).status_code == 403, path
+        data = {'title': '新增资料', 'url': 'https://a.feishu.cn/docx/new', 'content': '资料正文'}
+        response = web_client.post(prefix + 'import', json=data, headers=headers)
+        assert response.status_code == (403 if department == '总经办' else 201)

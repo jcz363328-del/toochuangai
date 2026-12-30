@@ -9,8 +9,47 @@ from pathlib import Path
 XIAOHA_ICON = Path(__file__).resolve().parents[3] / "static/branding/xiaoha.png"
 
 
+def launch_routes(st):
+    """Put the intro before Streamlit's first paint, including on port 8501."""
+    from jinja2 import Environment
+    from starlette.responses import FileResponse, HTMLResponse
+    from starlette.routing import Route
+
+    static = XIAOHA_ICON.parents[1]
+    template = static.parent / "templates/视觉设计部/_xiaoha_intro.html"
+    partial = Environment(autoescape=True).from_string(template.read_text(encoding="utf-8"))
+    intro = partial.render(intro_static="./intro/")
+    # Reuse the installed frontend's asset hashes and boot scripts untouched.
+    index = (Path(st.__file__).parent / "static/index.html").read_text(encoding="utf-8")
+    preload = '<link rel="preload" as="image" href="./intro/branding/xiaoha-intro-v6.webp" fetchpriority="high">'
+    shell = index.replace("<head>", "<head>" + preload, 1).replace("<body>", "<body>" + intro, 1)
+    prefix = "/" + st.get_option("server.baseUrlPath").strip("/")
+    root = prefix.rstrip("/") + "/"
+
+    async def entry(request):
+        # The portal already plays the animation over its embedded workbench.
+        embedded = request.headers.get("sec-fetch-dest") == "iframe"
+        return HTMLResponse(index if embedded else shell, headers={"Cache-Control": "no-store"})
+
+    def asset(name):
+        async def serve(request):
+            return FileResponse(static / name, headers={"Cache-Control": "public, max-age=86400"})
+
+        return Route(root + "intro/" + name, serve)
+
+    return [
+        Route(root, entry),
+        asset("branding/xiaoha-intro-v6.webp"),
+        asset("branding/xiaoha-intro-v6.mp4"),
+        asset("js/xiaoha-intro.js"),
+    ]
+
+
 def render_launch_intro(st) -> None:
-    """Play on direct opens (including Feishu), independently of the portal."""
+    """Fallback for Streamlit versions without custom application routes."""
+    if hasattr(st, "App"):
+        return
+
     from streamlit import runtime
     from streamlit.components.v1 import html
     from streamlit.runtime.media_file_storage import MediaFileStorageError

@@ -13,11 +13,14 @@ import {
   MenuUnfoldOutlined,
   PlusOutlined,
   ReloadOutlined,
+  RobotOutlined,
   SafetyCertificateOutlined,
   TableOutlined,
   TeamOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
 import { AvatarMark, clearDirectoryPages, StageLabel, useDirectory, UserDirectory } from './UserDirectory';
+import { UserConstellation } from './UserConstellation';
 import { numberLabel, stageTone } from './UserCharts';
 import { UserImport } from './UserImport';
 import { AssignTag, type DirectoryField } from './DirectorySettings';
@@ -25,6 +28,7 @@ import { api, errorText, timeLabel, safeHref, scopeLabel, type Source, type Deci
 import { DecisionView } from './DecisionView';
 import { matchesTopics, missingTopic, TopicFilters, TopicTags } from './Topics';
 import { BoardCharts } from './BoardCharts';
+import { HistoricalStudy, StudyControls, type Management } from './StudyManagement';
 import './workbench.css';
 
 type Dict = Record<string, string>;
@@ -48,6 +52,7 @@ type Project = {
   conclusion: string;
   alerts: string[];
   source_url?: string;
+  management?: Management;
   file_name?: string;
   notice_status: string;
   overlaps?: string[];
@@ -57,9 +62,11 @@ type ResearchItem = Project | LibraryStudy;
 type Overview = {
   directory_scope?: string;
   operator: boolean;
+  can_manage_studies: boolean;
   workbench_admin: boolean;
   local_full_access: boolean;
   can_read_private: boolean;
+  can_read_private_columns: boolean;
   can_view_portraits: boolean;
   can_import_users: boolean;
   can_add_tags: boolean;
@@ -87,7 +94,7 @@ type Study = {
 };
 type Pending = { id: string; match_status: string; answers: Dict; user_id: string };
 type Preview = { total: number; counts: Record<string, number>; digest: string; issues: number[]; saved: boolean };
-type Entry = { page: string; question?: string; id?: string; scope?: Scope };
+export type Entry = { page: string; assistant?: boolean; question?: string; id?: string; scope?: Scope; intro?: boolean };
 type Run = (fn: () => Promise<void>) => Promise<void>;
 const stages: Dict = { queued: '排队中', active: '进行中', done: '已完成', paused: '已暂停', unknown: '状态待确认' };
 const stageTones: Dict = { queued: 'amber', active: 'blue', done: 'green', paused: 'purple', unknown: 'slate' };
@@ -104,13 +111,15 @@ function sourceStage(stage: string) {
 
 function libraryStudies(sources: Source[]): LibraryStudy[] {
   return sources
-    .filter((s) => s.status === 'ready' && (s.kind === '调研' || s.kind === '深访'))
+    .filter((s) => !s.origin?.startsWith('project:') && (s.kind === '调研' || s.kind === '深访'))
     .map((source) => ({
       id: 'source:' + source.id,
       title: source.title,
       kind: source.kind === '调研' ? '问卷' : '深访',
       status: sourceStage(source.stage),
-      alerts: source.submissions?.stale ? ['提交数待更新'] : [],
+      alerts: source.sync_error ? ['同步异常'] : !source.url && !source.local_url ? ['待补充链接']
+        : source.status !== 'ready' && source.submissions?.count !== 0 ? ['待补充正文']
+        : source.submissions?.stale ? ['提交数待更新'] : [],
       source, department: ownerLabel(source.departments),
     }));
 }
@@ -210,7 +219,7 @@ function ReportHeader({ item }: { item: ResearchItem }) {
   );
 }
 
-function LibraryReport({ item, children }: { item: LibraryStudy; children: ReactNode }) {
+function LibraryReport({ item, children, manage }: { item: LibraryStudy; children: ReactNode; manage?: () => void }) {
   const { source } = item;
   return (
     <article className="wb-report wb-source" data-stage={item.status}>
@@ -223,7 +232,7 @@ function LibraryReport({ item, children }: { item: LibraryStudy; children: React
         <span title={source.submissions?.note}>{submissionLabel(source)}</span>
         {item.alerts.map((x) => <Tag key={x} color="warning">{x}</Tag>)}
         <span className="wb-source-date">更新于 {itemDate(item)}</span>
-        <ArrowRightOutlined />
+        {manage ? <Button className="study-manage" size="small" type="link" onClick={manage}>管理调研</Button> : <ArrowRightOutlined />}
       </small>
     </article>
   );
@@ -251,6 +260,12 @@ function Report({ p, open }: { p: Project; open: (id: string) => void }) {
 
 type WorkbenchProps = {
   entry: Entry;
+  onNavigate?: (entry: Entry) => void;
+  renderHistory?: (onSelect: () => void) => ReactNode;
+  conversationTitle?: string;
+  children?: ReactNode;
+  management?: ReactNode;
+  onImport?: () => void;
   onClose: () => void;
   sources: Source[];
   libraryLoading: boolean;
@@ -258,15 +273,24 @@ type WorkbenchProps = {
   reloadLibrary: () => Promise<unknown>;
 };
 
-export default function Workbench({ entry, onClose, sources, libraryLoading, libraryError, reloadLibrary }: WorkbenchProps) {
+export default function Workbench({ entry, onNavigate, renderHistory, conversationTitle, children, onClose, management, onImport, sources, libraryLoading, libraryError, reloadLibrary }: WorkbenchProps) {
   const { message } = App.useApp();
   const [data, setData] = useState<Overview>();
-  const [page, setPage] = useState(entry.page);
+  // Preserve the page and its filters when switching to the assistant.
+  const { page, assistant } = entry;
+  const currentPage = assistant ? '用研助手' : page;
+  function setPage(title: string) {
+    onNavigate?.(title === '用研助手' ? { ...entry, assistant: true }
+      : title === page ? { ...entry, assistant: false } : { page: title });
+    setMenu(false);
+  }
+  const [intro, setIntro] = useState(!!entry.intro);
   const [boardView, setBoardView] = useState<'cards' | 'table'>('cards');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [overviewError, setOverviewError] = useState('');
   const [pid, setPid] = useState(entry.id || '');
+  const [historyId, setHistoryId] = useState('');
   const [receipt, setReceipt] = useState('');
   const [revision, bump] = useState(0);
   const [upload, setUpload] = useState<string>();
@@ -281,7 +305,8 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
   const board = useRef<HTMLElement>(null);
   const peopleActive = page === '用户管理';
   const boardActive = page === '调研看板';
-  const directory = useDirectory(peopleActive && !!data, revision, data?.directory_scope, data?.tags);
+  const managing = page === '权限管理';
+  const directory = useDirectory(peopleActive && !!data?.can_view, revision, data?.directory_scope, data?.tags);
   useEffect(() => {
     if (boardActive && !libraryLoading) void reloadLibrary();
   }, [boardActive, libraryLoading, reloadLibrary]);
@@ -326,6 +351,12 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
   );
   useEffect(() => {
     void run(refresh);
+    function onPermissionsSaved() {
+      clearDirectoryPages();
+      void run(refresh);
+    }
+    window.addEventListener('research-controls-saved', onPermissionsSaved);
+    return () => window.removeEventListener('research-controls-saved', onPermissionsSaved);
   }, [refresh, run]);
   useEffect(() => {
     let live = true;
@@ -337,9 +368,11 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
           data &&
           (data.directory_scope !== latest.directory_scope ||
             data.operator !== latest.operator ||
+            data.can_manage_studies !== latest.can_manage_studies ||
             data.workbench_admin !== latest.workbench_admin ||
             data.local_full_access !== latest.local_full_access ||
             data.can_read_private !== latest.can_read_private ||
+            data.can_read_private_columns !== latest.can_read_private_columns ||
             data.can_view_portraits !== latest.can_view_portraits ||
             data.can_import_users !== latest.can_import_users ||
             data.can_add_tags !== latest.can_add_tags ||
@@ -371,6 +404,8 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
     };
   }, [data, onClose, boardActive, reloadLibrary]);
   const projects = data?.projects || [];
+  const manageStudies = data?.can_manage_studies ?? config.access.can_manage_studies;
+  const historical = manageStudies && historyId ? sources.find(s => s.id === historyId) : undefined;
   const libraryItems = libraryError ? [] : libraryStudies(sources);
   const studies: ResearchItem[] = [...projects, ...libraryItems];
   const filtered = studies.filter((item) => matches(item, filters));
@@ -390,15 +425,13 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
   const stageItems = boardActive ? studies.filter((item) => matches(item, { ...filters, status: '' })) : [];
   const topicItems = boardActive ? libraryItems.filter((item) => matches(item, { ...filters, topic: '', subtopic: '' })) : [];
   const update = (k: string, v: string) => setFilters((x) => ({ ...x, [k]: v }));
-  const [draft, setDraft] = useState(entry.question || '');
-  const reports = projects.filter(p => p.status === 'done' && p.conclusion)
-    .sort((a, b) => (b.completed_at || b.updated_at).localeCompare(a.completed_at || a.updated_at));
   const canSubmit = !!data?.submit_departments.length;
   const modules = [
+    { title: '用户管理', icon: <TeamOutlined /> },
+    { title: '用研助手', icon: <RobotOutlined /> },
     { title: '调研看板', icon: <AppstoreOutlined /> },
     ...(canSubmit ? [{ title: '提报需求', icon: <FormOutlined /> }] : []),
-    { title: '决策报告', icon: <SafetyCertificateOutlined /> },
-    { title: '用户管理', icon: <TeamOutlined /> },
+    ...(management ? [{ title: '权限管理', icon: <SafetyCertificateOutlined /> }] : []),
   ];
   const phase = directory.query.filters.BT;
   const statusRows = peopleActive
@@ -433,9 +466,11 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
             ? '本地管理员 · 全部可见'
             : data.can_view_portraits
               ? '本地测试 · 可预览客户照片'
-              : data.full
-                ? '全部调研 · 保密信息隐藏'
-                : '按部门授权'}
+              : data.can_read_private_columns
+                ? '用户保密列只读'
+                : data.full
+                  ? '全部调研 · 保密信息隐藏'
+                  : '按部门授权'}
     </span>
   );
   if ((data && !data.can_view) || (!data && config.access.group === 'NONE' && config.access.can_submit)) {
@@ -444,6 +479,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
         <header className="wb-toolbar">
           <Button type="text" icon={<ArrowLeftOutlined />} onClick={onClose}>返回工作台</Button>
           <span className="wb-current">调研需求</span>
+          {management}
         </header>
         <div className="wb-scroll">
           <div className="wb wb-content wb-stack" style={{ maxWidth: 824 }}>
@@ -462,11 +498,23 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
       </div>
     </main>;
   }
+  if (intro) {
+    return (
+      <main className="research-intro">
+        <UserConstellation
+          directory={directory.result}
+          fields={data?.tags || []}
+          loading={!overviewError && directory.loading}
+          onEnter={() => setIntro(false)}
+        />
+      </main>
+    );
+  }
   const sidebar = (
     <aside className={'wb-side' + (folded && !mobile ? ' is-folded' : '')}>
       <div className="wb-logo">
         <img src="/static/branding/replenishment-mark.png" alt="" width={34} height={34} />
-        <strong>用户洞察工作台</strong>
+        <strong>用户调研工作台</strong>
         {mobile && <Button type="text" aria-label="关闭导航" icon={<CloseOutlined />} onClick={() => setMenu(false)} />}
       </div>
       <div className="wb-side-scroll">
@@ -476,19 +524,15 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
               key={title}
               title={title}
               aria-label={title}
-              aria-current={page === title ? 'page' : undefined}
-              onClick={() => {
-                setPage(title);
-                setMenu(false);
-              }}
+              aria-current={currentPage === title ? 'page' : undefined}
+              onClick={() => setPage(title)}
             >
               {icon}
               <span>{title}</span>
-              {title === '决策报告' && !!reports.length && <small>{reports.length}</small>}
             </button>
           ))}
         </nav>
-        {data && (
+        {assistant ? renderHistory?.(() => setMenu(false)) : data && !managing && (
           <section className="wb-status">
             <h3>{peopleActive ? '用户阶段' : '调研状态'}</h3>
             {statusRows.map(({ name, key, count, tone }) => (
@@ -507,10 +551,9 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                     } : {});
                   } else {
                     setFilters(key === 'alert' ? { alert: '1' } : { status: key });
-                    setPage('调研看板');
                   }
+                  setPage(peopleActive ? '用户管理' : '调研看板');
                   content.current?.scrollTo(0, 0);
-                  setMenu(false);
                 }}
               >
                 <i className="wb-dot" />
@@ -522,9 +565,9 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
         )}
       </div>
       {mobile && scopeLabel}
-      <button className="wb-return" title="返回智能问答" aria-label="返回智能问答" onClick={onClose}>
+      <button className="wb-return" title="返回工作台" aria-label="返回工作台" onClick={() => location.assign(config.backUrl)}>
         <ArrowLeftOutlined />
-        <span>返回智能问答</span>
+        <span>返回工作台</span>
       </button>
     </aside>
   );
@@ -535,7 +578,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
       size="100vw"
       push={false}
       closable={false}
-      aria-label="用户洞察工作台"
+      aria-label="用户调研工作台"
       rootClassName="wb-shell"
       styles={{ body: { padding: 0, overflow: 'hidden' } }}
     >
@@ -563,10 +606,12 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
               icon={mobile ? <MenuOutlined /> : folded ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
               onClick={() => (mobile ? setMenu(true) : setFolded(!folded))}
             />
-            <span className="wb-crumb">洞察工作台</span>
-            <span className="wb-current">{page}</span>
+            <span className="wb-crumb">调研工作台</span>
+            <span className="wb-current">{currentPage}</span>
             <div className="wb-actions">
-              {!mobile && scopeLabel}
+              {!mobile && (assistant && conversationTitle
+                ? <span className="wb-conversation-title" title={conversationTitle}>{conversationTitle}</span>
+                : scopeLabel)}
               <Button
                 aria-label="刷新"
                 icon={<ReloadOutlined />}
@@ -588,12 +633,14 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
               />
             </div>
           </div>
-          <div className="wb-scroll" ref={content}>
-            <div className={'wb wb-content' + (boardActive ? ' wb-board-page' : '')}>
+          {children}
+          <div className="wb-scroll" ref={content} hidden={assistant}>
+            <div className={'wb wb-content' + (boardActive ? ' wb-board-page' : peopleActive ? ' wb-directory-page' : '')}>
               {(overviewError || err) && <Alert type="error" title={overviewError || err} showIcon />}
-              {boardActive && libraryError && (
-                <Alert type="warning" title="研究资料加载失败，当前仅显示工作台项目。请点击刷新重试。" showIcon />
+              {(boardActive || managing) && libraryError && (
+                <Alert type="warning" title={boardActive ? "研究资料加载失败，当前仅显示工作台项目。请点击刷新重试。" : "研究资料加载失败，请点击刷新重试。"} showIcon />
               )}
+              {managing && management}
               <Spin spinning={busy || (boardActive && libraryLoading)}>
                 {data && boardActive && !libraryLoading && (
                   <>
@@ -606,16 +653,21 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                           {attentionCount > 0 && <span> · {attentionCount} 项需要关注</span>}
                         </small>
                       </div>
-                      {canSubmit && <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        onClick={() => {
-                          setDraft('');
-                          setPage('提报需求');
-                        }}
-                      >
-                        提报调研
-                      </Button>}
+                      {(onImport || canSubmit) && (
+                        <div className="wb-row">
+                          {onImport && <Button icon={<UploadOutlined />} onClick={onImport}
+                            title="添加资料到共享研究库" aria-label="添加资料到共享研究库">
+                            添加资料
+                          </Button>}
+                          {canSubmit && <Button
+                            type="primary"
+                            icon={<PlusOutlined />}
+                            onClick={() => setPage('提报需求')}
+                          >
+                            提报调研
+                          </Button>}
+                        </div>
+                      )}
                     </div>
                     <BoardCharts
                       stages={stageOptions.map(([key, name]) => ({
@@ -726,7 +778,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                       ) : boardView === 'cards' ? (
                         <div className="wb-results">
                           {filtered.map((p) => 'source' in p ? (
-                            <LibraryReport key={p.id} item={p}>
+                            <LibraryReport key={p.id} item={p} manage={manageStudies ? () => setHistoryId(p.source.id) : undefined}>
                               <TopicTags source={p.source} {...topicControls} />
                             </LibraryReport>
                           ) : <Report key={p.id} p={p} open={setPid} />)}
@@ -741,9 +793,9 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                             {
                               title: '调研名称',
                               render: (_, p) => 'source' in p ? (
-                                <a href={safeHref(p.source.local_url || p.source.url)} target="_blank" rel="noopener noreferrer">
+                                <><a href={safeHref(p.source.local_url || p.source.url)} target="_blank" rel="noopener noreferrer">
                                   <Tag>资料库</Tag>{p.title}
-                                </a>
+                                </a>{manageStudies && <Button size="small" type="link" onClick={() => setHistoryId(p.source.id)}>管理调研</Button>}</>
                               ) : (
                                 <Button type="link" onClick={() => setPid(p.id)}>
                                   {p.title}
@@ -756,7 +808,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                             { title: '形式', dataIndex: 'kind' },
                             { title: '状态', render: (_, p) => 'source' in p ? p.source.stage || '未标注' : stages[p.status] },
                             { title: '进度', render: (_, p) => 'source' in p
-                              ? <span title={p.source.submissions?.note}>{submissionLabel(p.source)}{p.alerts.length ? '（待更新）' : ''}</span>
+                              ? <span title={p.source.submissions?.note}>{submissionLabel(p.source)}{p.alerts.map(a => <Tag key={a} color="warning">{a}</Tag>)}</span>
                               : <Meter p={p} /> },
                             { title: dateLabel, render: (_, p) => itemDate(p) },
                             { title: '交付日', hidden: !projects.length, render: (_, p) => 'source' in p ? '—' : p.due_date },
@@ -766,12 +818,12 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                     </section>
                   </>
                 )}
-                {data && page === '决策报告' && <Reports reports={reports} open={setPid} />}
                 {data && canSubmit && page === '提报需求' && (
                   <RequestForm
                     data={data}
-                    initial={draft}
-                    scope={draft ? entry.scope : undefined}
+                    key={entry.question}
+                    initial={entry.question || ''}
+                    scope={entry.scope}
                     run={run}
                     open={setPid}
                     submitted={async (id) => {
@@ -786,6 +838,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
                     directory={directory}
                     operator={data.operator}
                     canReadPrivate={data.can_read_private}
+                    canReadPrivateColumns={data.can_read_private_columns}
                     canImport={data.can_import_users}
                     canAddTags={data.can_add_tags}
                     refresh={refresh}
@@ -813,6 +866,7 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
           }}
         />
       )}
+      {historical && <HistoricalStudy key={historical.id} source={historical} close={() => setHistoryId('')} reload={reloadLibrary} />}
       {data && pid && (
         <ProjectPanel
           key={pid}
@@ -820,7 +874,8 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
           run={run}
           data={data}
           close={() => setPid('')}
-          refresh={refresh}
+          refresh={async () => { await Promise.all([refresh(), reloadLibrary()]); }}
+          busy={busy}
           revision={revision}
           upload={() => setUpload('results')}
         />
@@ -839,33 +894,6 @@ export default function Workbench({ entry, onClose, sources, libraryLoading, lib
       )}
     </Drawer>
   );
-}
-
-function Reports({ reports, open }: { reports: Project[]; open: (id: string) => void }) {
-  const [query, setQuery] = useState('');
-  const visible = reports.filter(p => [p.title, p.department, p.conclusion, p.audience]
-    .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-  return <section className="wb-stack">
-    <h2>团队决策报告</h2>
-    <small>项目归档后，提报部门与有权限的协作团队可以在这里查看业务结论和依据。</small>
-    <Input.Search allowClear placeholder="搜索结论、项目、部门或人群" value={query} onChange={e => setQuery(e.target.value)} />
-    {!visible.length && <Empty description={query ? '没有匹配的报告' : '暂无已归档报告'} />}
-    {visible.map(p => <article key={p.id} className="wb-box wb-stack">
-      <small>{p.department} · {p.kind} · {timeLabel(p.completed_at || p.updated_at)} 归档</small>
-      <h3>{p.title}</h3>
-      <p className="wb-memo">{p.conclusion}</p>
-      <div className="wb-row">
-        <Button onClick={() => open(p.id)}>查看项目依据</Button>
-        <Button onClick={() => {
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(new Blob([p.title, '\n', p.department, '\n\n', p.conclusion], { type: 'text/plain;charset=utf-8' }));
-          a.download = '决策报告-' + identity(p.id) + '.txt';
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        }}>下载报告</Button>
-      </div>
-    </article>)}
-  </section>;
 }
 
 function RequestForm({
@@ -1052,6 +1080,7 @@ function RequestForm({
 
 function ProjectPanel({
   id,
+  busy,
   data,
   run,
   close,
@@ -1060,6 +1089,7 @@ function ProjectPanel({
   upload,
 }: {
   id: string;
+  busy: boolean;
   data: Overview;
   run: Run;
   close: () => void;
@@ -1100,7 +1130,8 @@ function ProjectPanel({
     e.preventDefault();
     const form = values(e.currentTarget);
     void run(async () => {
-      await send('progress', { id, ...form, event: p?.status === 'queued' ? 'start' : finish ? 'finish' : 'manual' });
+      await send('progress', { id, ...form, revision: p?.management?.revision,
+        event: p?.status === 'queued' ? 'start' : finish ? 'finish' : 'manual' });
       setFinish(false);
       await refresh();
     });
@@ -1138,7 +1169,7 @@ function ProjectPanel({
             <div className="wb-box">
               <h3>归档结论</h3>
               <p className="wb-memo">{p.conclusion}</p>
-              <small>已交付至「决策报告」 · {p.department} 及授权协作团队可见</small>
+              <small>{p.department} 及授权协作团队可见</small>
             </div>
           )}
           {Object.entries(detail.stats).map(([label, stat]) => (
@@ -1154,17 +1185,24 @@ function ProjectPanel({
               <small>仅显示至少 5 条的选项</small>
             </div>
           ))}
-          {data.operator && p.status !== 'done' && (
+          {data.can_manage_studies && p.management && <StudyControls key={p.management.revision} info={p.management}
+            survey={p.kind === '问卷'} bound={!!p.source_url} disabled={busy}
+            submit={(event, changes) => run(async () => {
+              await send('progress', { id, event, revision: p.management?.revision, ...changes });
+              setFinish(false);
+              await refresh();
+            })} />}
+          {(data.operator || (data.can_manage_studies && p.status === 'active')) && ['active','queued'].includes(p.status) && (
             <form key={p.updated_at + revision} className="wb-stack" onSubmit={submit}>
               <h3>{p.status === 'queued' ? '接单安排' : '执行进度'}</h3>
-              <Label name="飞书多维表格结果表（选填，每 30 分钟核对回收量）">
+              {data.operator && <Label name="飞书多维表格结果表（选填，进行中的问卷每日 02:00 更新）">
                 <input
                   name="source_url"
                   type="url"
                   defaultValue={p.source_url || ''}
-                  placeholder="飞书结果表链接，需包含 table 参数"
+                  placeholder="粘贴结果表链接，多张结果表请指定 table"
                 />
-              </Label>
+              </Label>}
               {p.status === 'active' && (
                 <>
                   <div className="wb-pair">
@@ -1180,7 +1218,8 @@ function ProjectPanel({
                   </Label>
                   {finish && (
                     <>
-                      {p.source_url && <label className="wb-row">
+                      {p.source_url && p.kind === '问卷' && <small>完成前将最后同步一次脱敏答卷和回收量。</small>}
+                      {data.operator && p.source_url && <label className="wb-row">
                         <input name="sync_results" type="checkbox" value="1" defaultChecked={!detail.metrics.imported} />
                         归档时导入已绑定的飞书结果表并更新画像
                       </label>}
@@ -1189,18 +1228,18 @@ function ProjectPanel({
                       <Label name="业务结论（有答卷可留空，由系统生成）">
                         <textarea name="conclusion" rows={4} maxLength={8000} placeholder="请注明具体决策。系统将补充依据、人群、建议和局限。" />
                       </Label>
-                      <small>归档后报告自动交付到提报部门的「决策报告」。身份冲突和待复核内容不会自动写入画像。</small>
+                      <small>归档后可在调研看板的项目详情中查看结论。身份冲突和待复核内容不会自动写入画像。</small>
                     </>
                   )}
                 </>
               )}
               <div className="wb-row">
-                <Button type="primary" htmlType="submit">
+                {(data.operator || finish) && <Button type="primary" htmlType="submit" loading={busy}>
                   {p.status === 'queued' ? '接单并开始' : finish ? '确认完成并归档' : '更新进度'}
-                </Button>
+                </Button>}
                 {p.status === 'active' && (
                   <>
-                    <Button onClick={upload}>导入结果</Button>
+                    {data.operator && <Button onClick={upload}>导入结果</Button>}
                     <Button onClick={() => setFinish(!finish)}>{finish ? '取消结项' : '完成调研'}</Button>
                   </>
                 )}
@@ -1507,11 +1546,13 @@ function UserPanel({
             {person.accounts?.length ? (
               <div className="wb-box wb-stack">
                 <h3>
-                  身份账号 <Tag color="orange">保密</Tag>
+                  身份账号
                 </h3>
                 {person.accounts.map((a, i) => (
                   <div key={i}>
-                    {a.platform}　{a.value}
+                    {a.platform}　{a.value}　{data.tags.some(t => t.is_private &&
+                      ({ A: 'legacy', C: 'instagram', D: 'tiktok', E: 'whatsapp', F: 'email' } as Record<string, string>)[t.code] === a.platform)
+                      && <Tag color="orange">保密</Tag>}
                   </div>
                 ))}
                 <small>新增账号会与已有账号一并保留</small>
@@ -1639,7 +1680,7 @@ function UserPanel({
                 ))}
               </div>
             )}
-            {data.operator && (
+            {data.operator && data.can_read_private && (
               <details className="wb-box">
                 <summary>合并重复档案</summary>
                 <p>当前档案作为主档案，重复字段优先保留当前值，历史值、账号和调研记录一并保留。</p>

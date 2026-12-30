@@ -28,3 +28,80 @@
 .archive-transcript { margin: 32px 0; border-top: 1px solid #dee3ed; padding-top: 16px; }
 .archive-transcript summary { cursor: pointer; color: #3370ff; }
 @media (max-width: 640px) { .original-grid { gap: 12px; } .archive-document { padding: 20px 16px; } }
+
+/* Keep the reading width for documents and citations, and use the window for sheets. */
+.archive-records { max-width: none; margin: 20px clamp(16px, 2vw, 40px); padding: 24px 28px; }
+.archive-records .archive-meta { margin: 6px 0 14px; }
+.archive-records .archive-note { margin: 8px 0 16px; font-size: 12px; color: #697586; }
+.archive-records .archive-transcript article { max-width: 900px; margin: auto; }
+.record-hint { color: #245bdb; margin-right: 8px; }
+.record-sheet { margin: 20px 0 28px; }
+.sheet-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; color: #646a73; }
+.sheet-heading h2 { font-size: 17px; margin: 0; color: #1f2329; }
+.sheet-heading label, .record-dialog label { display: flex; align-items: center; margin: 0; font-size: 13px; color: #475569; cursor: pointer; }
+.sheet-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.sheet-scroll-buttons { display: flex; gap: 6px; }
+.sheet-scroll-buttons button {
+  display: grid; place-content: center; width: 30px; height: 28px; color: #245bdb;
+  border: 1px solid #d9e1ee; border-radius: 6px; font: 22px/1 Arial, sans-serif;
+}
+.sheet-scroll-buttons button:disabled, .record-dialog button:disabled { cursor: default; color: #8995aa; }
+.sheet-scroll-buttons button:enabled:hover { background: #f0f5ff; border-color: #abc4ff; }
+.sheet-heading input, .record-dialog input { width: 15px; height: 15px; margin: 0 6px 0 0; accent-color: #245bdb; }
+.record-sheet .original-table-scroll {
+  margin: 10px 0 0; max-height: 70vh; max-height: clamp(56dvh, 100dvh - 332px, 78dvh); isolation: isolate;
+  scrollbar-color: #a5b4cc #f2f5fa; scroll-padding: 60px 0 0 100px;
+}
+.record-sheet .original-table { width: max-content; border-collapse: separate; border-spacing: 0; line-height: 1.55; }
+.record-sheet :is(th, td) {
+  min-width: 100px; max-width: 320px; padding: 10px 14px;
+  border: 0; border-right: 1px solid #e6eaf1; border-bottom: 1px solid #e6eaf1;
+}
+.record-sheet thead { position: sticky; top: 0; z-index: 2; }
+.record-sheet thead th { color: #34435a; background: #f1f5fb; vertical-align: middle; }
+.record-sheet thead .original-cell-text { display: block; max-height: 22vh; overflow: auto; }
+.record-sheet th:first-child { position: sticky; left: 0; width: 100px; white-space: nowrap; box-shadow: 3px 0 6px #253c6110; }
+.record-sheet thead th:first-child { z-index: 3; }
+.record-sheet tbody th { z-index: 1; background: white; font-weight: 500; font-variant-numeric: tabular-nums; }
+.record-sheet tbody button { display: none; float: right; font-size: 13px; color: #245bdb; padding: 1px 0 1px 8px; }
+.record-sheet.has-details tbody button { display: block; }
+.record-sheet.has-details tbody tr { cursor: pointer; }
+.record-sheet.has-details tbody tr:is(:hover, :focus-within) > * { background: #f0f6ff; }
+.record-sheet.has-details td > .original-cell-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+}
+.record-sheet td:empty::after { content: '—'; color: #bbc4d0; }
+.record-sheet .original-image { display: inline-block; vertical-align: top; margin: 0 6px 4px 0; }
+.record-sheet .original-image img { max-width: 92px; max-height: 84px; object-fit: contain; }
+
+body:has(.record-dialog[open]) { overflow: hidden; }
+.record-dialog {
+  width: min(820px, 94vw); max-height: 88vh; max-height: 88dvh; padding: 0;
+  overflow: hidden; color: #1f2329; overflow-wrap: anywhere;
+}
+.record-dialog[open] { display: flex; flex-direction: column; }
+.record-dialog header, .record-dialog footer { display: flex; align-items: center; padding: 16px 24px; gap: 10px; }
+.record-dialog header { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.record-dialog h2 { font-size: 20px; margin-top: 4px; }
+.record-dialog small, .record-sheet-name, .record-empty { font-size: 13px; font-weight: normal; color: #697586; }
+.record-dialog .close-button { border-radius: 6px; width: 32px; height: 32px; flex-shrink: 0; }
+.record-dialog button:hover:not(:disabled) { background: #f0f5ff; color: #245bdb; }
+.record-dialog dl { margin: 0; padding: 0 24px; overflow: auto; overscroll-behavior: contain; line-height: 1.7; }
+.record-dialog dt { padding-top: 14px; color: #52627b; font-size: 13px; font-weight: 600; white-space: pre-wrap; }
+.record-dialog dd { margin: 4px 0 0; padding-bottom: 14px; font-size: 15px; }
+.record-dialog dd + dt { border-top: 1px solid var(--line); }
+.record-dialog .original-image { display: inline-block; vertical-align: top; margin: 6px 8px 0 0; }
+.record-dialog footer { border-top: 1px solid var(--line); justify-content: flex-end; }
+.record-dialog label { margin-right: auto; }
+@media (max-width: 760px) {
+  .archive-toolbar { flex-wrap: wrap; gap: 8px 12px; }
+  .archive-records { margin: 0; padding: 18px 12px; border-radius: 0; }
+  .record-sheet .original-table-scroll { max-height: 68dvh; }
+  .record-sheet :is(th, td) { padding: 9px; min-width: 84px; max-width: min(100vw - 136px, 280px); }
+  .record-sheet th:first-child { width: 84px; }
+  .record-dialog { width: 100%; max-width: 100%; max-height: 94dvh; border-radius: 12px; }
+  .record-dialog header, .record-dialog footer { padding: 12px 14px; gap: 6px; flex-wrap: wrap; }
+  .record-dialog header > div { flex: 1; }
+  .record-dialog dl { padding: 0 16px; }
+  .record-dialog .secondary { padding: 8px 12px; }
+}

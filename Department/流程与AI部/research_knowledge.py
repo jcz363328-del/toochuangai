@@ -48,7 +48,8 @@ def questionnaire_submissions(source):
     tables = metadata.get("tables")
     if not isinstance(tables, list):
         return result
-    candidates = [table for table in tables if isinstance(table, dict) and result_table(str(table.get("name", "")))]
+    candidates = [table for table in tables if isinstance(table, dict)
+                  and (metadata.get("survey_table") or result_table(str(table.get("name", ""))))]
     if not candidates or any(type(table.get("records")) is not int or table["records"] < 0 for table in candidates):
         result["note"] = "尚未确认完整的问卷结果表数量"
         return result
@@ -133,6 +134,10 @@ def _term_counts(row):
     return result
 
 
+class SourceConflict(ValueError):
+    """A new upload would replace an existing source."""
+
+
 class KnowledgeStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -150,6 +155,16 @@ class KnowledgeStore:
                 source_id TEXT PRIMARY KEY, department_id TEXT NOT NULL, basis TEXT NOT NULL,
                 catalog_key TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS research_studies (
+                id TEXT PRIMARY KEY, auto_sync INTEGER NOT NULL DEFAULT 1, binding TEXT,
+                last_day TEXT, last_success TEXT, error TEXT, lease TEXT, expires REAL,
+                completed_at TEXT, completed_by TEXT, owner TEXT, revision INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS research_study_events (
+                seq INTEGER PRIMARY KEY, study_id TEXT NOT NULL, event TEXT NOT NULL,
+                actor TEXT NOT NULL, recorded_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS research_study_log ON research_study_events(study_id,seq);
             CREATE TABLE IF NOT EXISTS chunks (
                 source_id TEXT NOT NULL, position INTEGER NOT NULL, content TEXT NOT NULL,
                 PRIMARY KEY (source_id, position)
@@ -239,7 +254,7 @@ class KnowledgeStore:
             db.close()
 
     def save(self, *, title, url, content="", kind="搜集", topic="", subtopic="", stage="", origin="manual",
-             status="ready", detail="", metadata=None, source_id=None, ownership=None):
+             status="ready", detail="", metadata=None, source_id=None, ownership=None, guard=None, create_only=False):
         if ownership is not None:
             from .research_access import ResearchAccess
             policy = ResearchAccess(self)
@@ -269,10 +284,16 @@ class KnowledgeStore:
                                      sort_keys=True, separators=(",", ":"))).encode()).hexdigest()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if guard:
+                guard(db)
+            if create_only and db.execute("SELECT 1 FROM sources WHERE id=? OR url=?", (source_id, url)).fetchone():
+                raise SourceConflict("该原文链接已收录，请联系资料管理员更新。")
             db.execute("""INSERT INTO source_sync_state(source_id,status,detail,checked_at) VALUES (?,?,?,?) ON CONFLICT(source_id)
                 DO UPDATE SET status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at""",
                 (source_id, status, detail, now()))
-            previous = db.execute("SELECT length(content) chars,metadata,url,kind FROM sources WHERE id=?", (source_id,)).fetchone()
+            previous = db.execute("SELECT length(content) chars,metadata,url,kind,stage FROM sources WHERE id=?", (source_id,)).fetchone()
+            if previous and ownership and not stage:
+                stage = previous["stage"]
             old_view = json.loads(previous["metadata"]).get("presentation") if previous else None
             incomplete = metadata.get("presentation_error") or (presentation or {}).get("missing_images")
             if previous and ((status != "ready" and (previous["chars"] or old_view)) or (old_view and incomplete)):
@@ -305,7 +326,8 @@ class KnowledgeStore:
             if ownership is not None:
                 # A replacement must never be searchable under the previous owner's permissions.
                 department, actor = ownership
-                policy.write_owner(db, source_id, department, "手动导入" if department else "待确认", actor)
+                basis = "跟随系统项目" if origin.startswith("project:") else "手动导入" if department else "待确认"
+                policy.write_owner(db, source_id, department, basis, actor)
             db.execute("DELETE FROM chunks WHERE source_id=?", (source_id,))
             if status == "ready":
                 db.execute("""INSERT OR IGNORE INTO source_snapshots
@@ -452,6 +474,8 @@ class KnowledgeStore:
             db.execute("DELETE FROM research_summaries WHERE source_id=?", (source_id,))
             db.execute("DELETE FROM source_sync_state WHERE source_id=?", (source_id,))
             db.execute("DELETE FROM research_source_owners WHERE source_id=?", (source_id,))
+            db.execute("DELETE FROM research_studies WHERE id=?", (source_id,))
+            db.execute("DELETE FROM research_study_events WHERE study_id=?", (source_id,))
             db.execute("DELETE FROM sources WHERE id=?", (source_id,))
 
     def retire_missing(self, origin, current_ids):
@@ -477,7 +501,7 @@ class KnowledgeStore:
                 return active[0], False
             job_id = uuid.uuid4().hex
             db.execute("""INSERT INTO jobs(id,state,progress,total,message,started_at,updated_at)
-                          VALUES (?,'running',0,0,'正在读取资料目录',?,?)""", (job_id, now(), now()))
+                          VALUES (?,'running',0,0,'正在核对进行中的问卷',?,?)""", (job_id, now(), now()))
         return job_id, True
 
     def update_job(self, job_id, *, state="running", progress=0, total=0, message="", stats=None):

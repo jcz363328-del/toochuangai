@@ -71,6 +71,7 @@ outputs/architecture-template/
 *.jpeg
 *.gif
 *.webp
+!static/branding/xiaoha-intro-v6.webp
 !innovation/static/pets/doge/spritesheet.webp
 !static/makeup-survey/palette-editorial.webp
 *.bmp

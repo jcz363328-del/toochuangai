@@ -2,9 +2,13 @@
 // to this document so that feature changes and reconnects never restart it.
 (() => {
     const source = document.currentScript.dataset.video;
+    const still = document.getElementById('xiaoha-intro-still');
     if (!source || window.xiaohaIntroStarted ||
         (window !== window.top && window.name === 'xiaoha-portal-workbench') ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        still?.remove();
+        return;
+    }
     window.xiaohaIntroStarted = true;
 
     const overlay = document.createElement('dialog');
@@ -17,6 +21,14 @@
     `;
     const video = document.createElement('video');
     video.style.cssText = 'display:block;width:100%;height:100%;object-fit:contain;pointer-events:none';
+    // Keep the exact opening composition on screen until a decoded frame
+    // reaches the compositor, even if autoplay clears the native poster early.
+    if (still) {
+        overlay.append(still);
+        const reveal = () => still.remove();
+        if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(reveal);
+        else video.addEventListener('playing', reveal, { once: true });
+    }
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;

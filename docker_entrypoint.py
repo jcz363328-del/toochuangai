@@ -3,6 +3,7 @@ import os
 from waitress import serve
 
 from app import app
+from Department.流程与AI部 import research_summaries, research_workbench_jobs
 from innovation.home_snapshots import start_home_snapshot_worker
 from lunch_push import lunch_push
 from department_permissions import permission_manager
@@ -24,6 +25,9 @@ if __name__ == "__main__":
     start_home_snapshot_worker(app)
     start_token_refresh_worker(app, permission_manager)
     start_contact_cache_worker(app)
+    research_workbench_jobs.start(app)
+    if os.environ.get("RESEARCH_SUMMARY_JOBS", "1") == "1":
+        research_summaries.start(app)
     if os.environ.get('TC_BACKGROUND_JOBS', '1') == '1':
         lunch_push.start()
     from Department.运营部.replenishment_dispatch import resume_notifications

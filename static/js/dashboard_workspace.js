@@ -11,17 +11,13 @@
     content.append(workspace);
     const sources = Array.from(document.querySelectorAll('.nav-item[data-menu][data-href]')).filter(item => item.dataset.allowed !== 'false' && item.dataset.href);
     const innovationSource = sources.find(item => item.dataset.menu === '创新提案管理');
-    const departments = new Set(['tk_project_group', 'tech_dept', 'visual_design_dept', 'photography_dept', 'ai_dept', 'warehouse_group', 'procurement_dept', 'general_office', 'rd_dept', 'finance_dept', 'hr_admin_dept', 'newcomer_group', 'shenzhen_dept']);
-    const operations = new Set(['operation_dept_1', 'operation_dept_2', 'operation_dept_3', 'operation_dept_6', 'operation_dept_7']);
-    operations.add('newcomer_group');
-    const groups = new Map([['overview', {name: '总览', sources: []}], ['favorites', {name: '我的收藏', sources: []}], ['business', {name: '业务管理', sources: []}], ['operations', {name: '运营部功能', sources: []}]]);
-    const departmentNames = {'内容生产工厂': 'tk_project_group', '仓储部组功能': 'warehouse_group', '采购部功能': 'procurement_dept', '总经办功能': 'general_office', '研发部功能': 'rd_dept', '财务部功能': 'finance_dept', '人力资源与行政部功能': 'hr_admin_dept', '新人组功能': 'newcomer_group', '深圳功能模块': 'shenzhen_dept'};
-    sources.forEach(item => {
-        const key = departmentNames[item.dataset.menu] || item.dataset.department;
-        if (operations.has(key)) groups.get('operations').sources.push(item);
-        else if (departments.has(key)) groups.set(key, {name: item.dataset.menu.replace(/功能模块$|功能$/, ''), sources: [item]});
-        else groups.get('business').sources.push(item);
-    });
+    // Only the authorized catalog defines departments. Legacy landing pages are
+    // not individual apps, even when their permission labels change.
+    const groups = new Map([
+        ['overview', {name: '总览', sources: []}],
+        ['favorites', {name: '我的收藏', sources: []}],
+        ['business', {name: '业务管理', sources: sources.filter(item => !item.hasAttribute('data-department-page'))}],
+    ]);
     let catalogError = '';
     const bootstrapUser = (await window.dashboardBootstrapReady)?.userKey || '';
     let userKey = bootstrapUser;
@@ -34,7 +30,7 @@
             if (!response.ok) throw new Error('功能目录请求失败，请刷新重试');
             catalog = await response.json();
         }
-        Array.from(groups.keys()).filter(key => !['overview', 'favorites', 'business'].includes(key)).forEach(key => groups.delete(key));
+        if (!catalog.success || !Array.isArray(catalog.groups)) throw new Error('功能目录加载失败，请刷新重试');
         userKey = catalog.user_key || userKey;
         canResume = !!window.workspaceResume && catalog.success && catalog.user_key === bootstrapUser &&
             bootstrapUser === JSON.parse(document.getElementById('dashboardClientConfig').textContent).userKey;

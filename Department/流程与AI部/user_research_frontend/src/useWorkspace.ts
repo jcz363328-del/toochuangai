@@ -7,7 +7,7 @@ function savedModel(): AnalysisModel {
   try { return localStorage.getItem(modelKey) === 'spark' ? 'spark' : 'default'; }
   catch { return 'default'; }
 }
-export function useWorkspace() {
+export function useWorkspace(assistantOpened: boolean) {
   const [answerMode, setAnswerMode] = useState<AnswerMode>('detailed');
   const [model, setModel] = useState<AnalysisModel>(savedModel);
   const modelUnavailable = model === 'spark' && !config.sparkConfigured;
@@ -56,8 +56,14 @@ export function useWorkspace() {
   const select = useCallback((id: string | null) => {
     activeRef.current = id; setActiveId(id);
     const url = new URL(location.href);
-    if (id) url.searchParams.set('conversation', id); else url.searchParams.delete('conversation');
-    history.replaceState(null, '', url);
+    if (id) {
+      url.searchParams.set('conversation', id);
+      url.searchParams.delete('view');
+    } else {
+      url.searchParams.delete('conversation');
+      url.searchParams.set('view', 'assistant');
+    }
+    history.replaceState(history.state, '', url);
   }, []);
   const loadLibrary = useCallback(async () => {
     const version = ++librarySequence.current;
@@ -82,10 +88,11 @@ export function useWorkspace() {
   }, [conversations.length, query]);
   const historyLoader = useRef(loadHistory); historyLoader.current = loadHistory;
   useEffect(() => {
+    if (!assistantOpened) return;
     ++historySequence.current;
     const timer = setTimeout(() => void historyLoader.current(), query ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [assistantOpened, query]);
 
   const applyDetail = useCallback((data: Detail) => {
     select(data.conversation.id); setTitle(data.conversation.title);

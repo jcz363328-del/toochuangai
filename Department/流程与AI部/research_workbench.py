@@ -1,4 +1,4 @@
-"""Business tables for 用户洞察工作台. One transaction per write, no schema changes on requests."""
+"""Business tables for 用户调研工作台. One transaction per write, no schema changes on requests."""
 
 from __future__ import annotations
 
@@ -8,21 +8,25 @@ import json
 import re
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from functools import cached_property
 from urllib.parse import parse_qs, urlsplit
 
 import pytds
 from cryptography.fernet import Fernet, InvalidToken
-from flask import current_app, session
+from flask import current_app, has_request_context, session
 
 from department_permissions import is_local_superadmin, permission_manager
 from secret_settings import env, sql_server_config
 
-from .research_departments import AI, IDS, SUBMITTERS, TEAM, can_read, canonical, resolve, visibility
+from .research_departments import AI, IDS, TEAM, canonical, resolve
+from . import research_controls as controls
 from .research_feishu import feishu_location
 from .research_knowledge import redact
+
+PRIVATE_COLUMNS_PERMISSION = "user_research_private_columns"
 
 CONTACT = re.compile(
     r"@|(?:\d[\s()+.-]*){8}|https?://|(?:微信|手机|邮箱|地址|instagram|tiktok|whatsapp)\s*[:：]", re.I
@@ -41,6 +45,26 @@ class Actor:
     departments: dict
     admin: bool = False
     preview: bool = False
+    rules: dict = field(default_factory=controls.empty, repr=False)
+    primary_department: str = ""
+
+    @cached_property
+    def scope(self):
+        return controls.scope(self.departments, self.rules, self.admin)
+
+    @cached_property
+    def reader(self):
+        if (self.admin or self.preview or not self.can_view or
+                (has_request_context() and session.get("local_dev_identity_override"))):
+            return {}
+        return self.rules["readers"].get(self.uid, {})
+
+    def sees_field(self, code, tag):
+        if not tag["is_private"]:
+            return True
+        if self.reader.get("mode") == "selected":
+            return code in self.reader["codes"]
+        return self.can_read_private_columns
 
     @property
     def local_full_access(self):
@@ -51,6 +75,16 @@ class Actor:
     @property
     def workbench_admin(self):
         return not self.preview and (AI in self.departments or self.local_full_access)
+
+    @property
+    def can_manage_library(self):
+        # Managing research materials does not grant operator or private profile access.
+        return not self.preview and (self.admin or AI in self.departments or TEAM in self.departments)
+
+    @property
+    def can_manage_studies(self):
+        # Study lifecycle is separate from access to raw contact details and portraits.
+        return not self.preview and (self.workbench_admin or TEAM in self.departments)
 
     @property
     def operator(self):
@@ -65,9 +99,34 @@ class Actor:
     def can_read_private(self):
         # Department-wide research visibility (full) never implies access to personal data.
         # actor() sets admin only for the loopback administrator outside impersonation.
+        if not self.can_view or self.reader.get("mode") in ("none", "selected"):
+            return False
         return self.operator or (
             self.admin and env("TC_CONTAINER_MODE") == "0" and env("RESEARCH_LOCAL_FULL_READ") == "1"
         )
+
+    @cached_property
+    def _personal_column_grant(self):
+        # Only direct grants on the signed-in Feishu account count here.
+        # Never inherit a wildcard, department, name or simulated identity.
+        if (self.preview or not self.can_view or not self.uid.startswith(("ou_", "ou-"))
+                or not has_request_context() or session.get("feishu_user_id") != self.uid
+                or session.get("local_dev_identity_override")):
+            return False
+        try:
+            if not permission_manager.is_permission_enabled(PRIVATE_COLUMNS_PERMISSION):
+                return False
+            overrides = permission_manager.get_user_permission_overrides(self.uid)
+            return overrides.get(PRIVATE_COLUMNS_PERMISSION, {}).get("is_allowed") is True
+        except Exception:
+            current_app.logger.warning("用研保密列个人权限读取失败，本次不授予额外权限")
+            return False
+
+    @property
+    def can_read_private_columns(self):
+        if self.reader:
+            return self.reader["mode"] == "all" or bool(self.reader["codes"])
+        return self.can_read_private or self._personal_column_grant
 
     def require_private_read(self):
         if not self.can_read_private:
@@ -97,35 +156,39 @@ class Actor:
 
     @property
     def full(self):
-        return visibility(self.departments, self.admin) == "FULL"
+        return self.scope[0] == "FULL"
 
     @property
     def can_view(self):
-        return visibility(self.departments, self.admin) != "NONE"
+        return self.scope[0] != "NONE"
+
+    @property
+    def can_import_sources(self):
+        return self.can_view and not self.preview
 
     @property
     def submission_targets(self):
         if self.local_full_access:
             # Attribute the project to the chosen business root, retaining the actual creator.
-            return {name: IDS[name] for name in SUBMITTERS}
+            return {name: key for name, key in IDS.items() if controls.department(name, self.rules)["can_submit"]}
         if self.preview or self.uid.startswith("dev_"):
             return {}
         return {name: key for name, key in self.departments.items()
-                if name in SUBMITTERS and key.startswith("od-")}
+                if name in IDS and controls.department(name, self.rules)["can_submit"] and key.startswith("od-")}
 
     @property
     def submit_departments(self):
         return sorted(self.submission_targets)
 
     def sees(self, department):
-        return department in IDS and can_read(visibility(self.departments, self.admin), department)
+        return department in self.scope[1]
 
     def require_operator(self):
         if not self.operator:
             raise Problem("仅用研管理员或授权用户部经办人可操作", 403)
 
 
-def research_identity(uid=None):
+def research_identity(uid=None, *, rules=None):
     current = uid is None
     uid = str(session["feishu_user_id"] if current else uid)
     debug = (permission_manager._get_debug_user_from_session().get("open_id")
@@ -138,11 +201,14 @@ def research_identity(uid=None):
         identity = resolver(uid)
         names = identity.get("department_names", [])
         departments = {canonical(n): IDS[canonical(n)] for n in names if canonical(n) in IDS}
+        primary = next(iter(departments), "")
     else:
         ctx = permission_manager._permission_context(uid)
-        departments = resolve(ctx["user_departments"]).workbench
+        membership = resolve(ctx["user_departments"])
+        departments, primary = membership.workbench, membership.primary_department
         identity = {"user_id": uid, "name": session.get("feishu_user_name", uid) if current else uid}
-    return Actor(uid, departments, local, preview), {**identity, "workbench_departments": departments}
+    return Actor(uid, departments, local, preview, controls.current() if rules is None else rules, primary_department=primary), {
+        **identity, "workbench_departments": departments}
 
 
 def actor():
@@ -253,7 +319,10 @@ def transaction():
             raise
 
 
-PROJECT_COLUMNS = """id,title,details,kind,department,budget,currency,target_count,audience,due_date,status,
+# A paused project returns to the queue with its original assignee. This keeps
+# existing SQL constraints valid and excludes it from all active-only queries.
+PROJECT_COLUMNS = """id,title,details,kind,department,budget,currency,target_count,audience,due_date,
+                 CASE WHEN status='queued' AND owner_id IS NOT NULL THEN 'paused' ELSE status END AS status,
                  received_count,valid_count,conclusion,created_at,completed_at,updated_at,notice_status"""
 
 
@@ -262,7 +331,7 @@ def project(db, who, pid, lock=False):
         raise Problem("项目不存在", 404)
     hint = " WITH (UPDLOCK)" if lock else ""
     p = db.one(
-        f"SELECT {PROJECT_COLUMNS},file_name,source_url FROM dbo.research_projects{hint} WHERE id=%s", pid
+        f"SELECT {PROJECT_COLUMNS},owner_id,file_name,source_url FROM dbo.research_projects{hint} WHERE id=%s", pid
     )
     if not p or not who.sees(p["department"]):
         raise Problem("项目不存在或当前无权访问", 404)
@@ -338,7 +407,10 @@ def submit(db, who, form, attachment):
 def set_progress(db, p, uid, event, received, valid, note="", conclusion=None, source=None):
     if valid > received:
         raise Problem("有效数量不能大于回收数量")
-    status = "done" if event == "finish" else "active"
+    status = {"finish": "done", "pause": "queued"}.get(event, "active")
+    if event in ("pause", "resume", "reopen"):
+        note = {"pause": "暂停调研", "resume": "恢复调研", "reopen": "重新开启调研"}[event]
+        event = "manual"
     db.run(
         """UPDATE dbo.research_projects SET status=%s,owner_id=COALESCE(owner_id,%s),received_count=%s,
            valid_count=%s,updated_at=SYSUTCDATETIME(),source_url=%s,conclusion=%s,
@@ -378,11 +450,16 @@ def table_id(url):
 
 
 def advance(db, who, form):
-    who.require_operator()
-    p = project(db, who, form.get("id"), True)
     event = form.get("event")
-    if event not in {"queued": ["start"], "active": ["manual", "finish"], "done": []}[p["status"]]:
+    if event not in ("finish", "pause", "reopen", "resume") or not who.can_manage_studies:
+        who.require_operator()
+    p = project(db, who, form.get("id"), True)
+    if event not in {"queued": ["start"], "active": ["manual", "finish", "pause"],
+                     "paused": ["resume"], "done": ["reopen"]}[p["status"]]:
         raise Problem("当前项目状态已变化，请刷新", 409)
+    if event in ("reopen", "resume", "pause"):
+        set_progress(db, p, who.uid, event, p["received_count"], p["valid_count"])
+        return {"id": p["id"]}
     received = integer(form.get("received_count", p["received_count"]))
     valid = integer(form.get("valid_count", p["valid_count"]))
     url = text(form.get("source_url", p["source_url"]), 1000)
@@ -418,7 +495,7 @@ def warnings(p, history, now):
     if history and history[0]["event_type"] == "sync_error":
         return result + ["同步异常"]
     if p["kind"] == "问卷" and p["valid_count"] < p["target_count"] and history:
-        if now - history[0]["recorded_at"] > timedelta(hours=2):
+        if now - history[0]["recorded_at"] > timedelta(hours=25):
             return result + ["进度待更新"]
 
         def previous(days):

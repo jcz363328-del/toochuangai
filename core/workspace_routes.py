@@ -62,22 +62,31 @@ def dashboard_workspace_catalog(
     public_listing_paths = {url_for('listing_agent.index'), url_for('listing_agent.aba_ranking_dashboard')}
     joint_allowed = allowed('tk_dashboard_full') or allowed('tk_joint_dashboard_all') or any(permission.startswith('tk_joint_shop_') for permission in permission_names)
     operation_ids = sorted(_OPERATION_DEPT_FUNCTIONS) + ['newcomer_group']
-    groups = []
-    for key, name, description in [
-        ('operations', '运营部功能', ''),
-        *[(item['function_name'], item['name'], '') for item in _normalize_dashboard_functions([])
-          if item['function_name'] in {'tk_project_group', 'tech_dept', 'visual_design_dept', 'photography_dept', 'ai_dept', 'warehouse_group', 'procurement_dept', 'general_office', 'rd_dept', 'finance_dept', 'hr_admin_dept', 'shenzhen_dept'}],
-    ]:
-        items = []
-        errors = []
+    departments = workspace_layout.department_groups()
+    # 店铺看板来自多个旧模板。按实际路由分组，保留卡片原名和逐项鉴权。
+    tk_operations_paths = {url_for(endpoint) for endpoint in (
+        'daily_replenishment_tiktok.page', 'tk_dashboard.tk_dashboard_page',
+        'tk_dashboard.tk_dashboard_82_page', 'tk_dashboard.tk_dashboard_88_page',
+        'tk_dashboard.tk_dashboard_90_page', 'tk_dashboard.tk_dashboard_sz_page',
+        'tk_dashboard.tk_dashboard_project_page', 'tk_monthly_target_import',
+        'tk_customer_service',
+    )}
+    sources = ['operations'] + [
+        item['function_name'] for item in _normalize_dashboard_functions([])
+        if item['function_name'] in workspace_layout.LEGACY_GROUPS or item['function_name'] in departments
+    ]
+    for key in sources:
+        group = departments[workspace_layout.LEGACY_GROUPS.get(key, key)]
         ids = operation_ids if key == 'operations' else [key]
         for dept_id in ids:
             endpoint = None
             try:
                 if dept_id in operation_ids or dept_id in {'tech_dept', 'visual_design_dept', 'photography_dept', 'procurement_dept', 'general_office', 'rd_dept', 'shenzhen_dept'}:
-                    html = render_template('主站/operation_dept.html', dept_id=dept_id, dept_name=name,
+                    html = render_template('主站/operation_dept.html', dept_id=dept_id, dept_name=group['name'],
                         user_id=user_id, user_name=session.get('feishu_user_name', ''),
                         can_view_review_analysis=True, can_view_amazon_reply=True,
+                        # 经营分析在工作台只由董事会提供，避免重复提取旧部门页的入口。
+                        can_business_analysis=False,
                         can_view_tk_90=True, can_view_tk_82=True, can_view_tk_88=True)
                     candidates = extract_features(html, '/' + dept_id)
                 else:
@@ -114,25 +123,30 @@ def dashboard_workspace_catalog(
                     if dept_id == 'tk_project_group' and path == url_for('tk_dashboard.tk_dashboard_project_page'):
                         item['allowed'] = joint_allowed
                         item['required_permissions'] = ['tk_dashboard_full / tk_joint_dashboard_all / tk_joint_shop_*']
-                    items.append(item)
+                    target = group
+                    if (dept_id in operation_ids or dept_id == 'tk_project_group') and path in tk_operations_paths:
+                        target = departments['tk_operations']
+                    elif dept_id == 'shenzhen_dept' and path == url_for('review_analysis.review_analysis'):
+                        # 深圳月度损益归财经，通用差评分析沿用运营入口。
+                        target = departments['operations']
+                    target['items'].append(item)
             except Exception:
                 app.logger.exception('Workspace catalog failed: %s', dept_id)
-                errors.append(dept_id)
-        groups.append({'key': key, 'name': name.replace('功能模块', '').replace('功能', '') if key != 'operations' else name, 'items': list({(item['menu'], item['href']): item for item in items}.values()), 'errors': errors,
-            'unavailable_reason': '原项目尚未配置仓储部功能页面，未虚构功能入口。' if key == 'warehouse_group' else ''})
-    operations = next(group for group in groups if group['key'] == 'operations')
-    for menu, endpoint, permission, icon in [
-        ('经营分析', 'business_analysis', 'business_analysis', 'fas fa-chart-pie'),
-        ('我开发的产品销售', 'developer_product_sales.page', 'ai_dept', 'fas fa-box-open'),
-        ('智能补货中心', 'daily_replenishment_operation.page', 'daily_replenishment_operation', 'fas fa-warehouse'),
-        ('智能补货中心-沃尔玛', 'walmart_replenishment.page', 'walmart_replenishment', 'fas fa-warehouse'),
+                group['errors'].append(dept_id)
+    for destination, menu, endpoint, permission, icon in [
+        ('board', '经营分析', 'business_analysis', 'business_analysis', 'fas fa-chart-pie'),
+        ('operations', '我开发的产品销售', 'developer_product_sales.page', 'ai_dept', 'fas fa-box-open'),
+        ('operations', '智能补货中心', 'daily_replenishment_operation.page', 'daily_replenishment_operation', 'fas fa-warehouse'),
+        ('walmart_operations', '智能补货中心-沃尔玛', 'walmart_replenishment.page', 'walmart_replenishment', 'fas fa-warehouse'),
     ]:
         href = url_for(endpoint)
-        operations['items'].append({'menu': menu, 'href': href,
+        departments[destination]['items'].append({'menu': menu, 'href': href,
             'permission': permission, 'required_permissions': [permission],
             'allowed': developer_sales_allowed if href == developer_sales_path else allowed(permission),
             'iconClass': icon, 'id': menu + '::' + href})
-    operations['items'] = list({item['href']: item for item in operations['items']}.values())
+    groups = list(departments.values())
+    for group in groups:
+        group['items'] = list({item['id']: item for item in group['items']}.values())
     # These overview-only links have no department template to extract from.
     available_items = []
     for menu, endpoint, permission, icon in [
@@ -152,8 +166,9 @@ def dashboard_workspace_catalog(
         # Resolve moves first so a tool originally in AI can be placed elsewhere
         # without exposing the rest of the AI catalog to non-members.
         groups = workspace_layout.apply_placements(groups, workspace_layout.load_placements(), available_items)
-        if not can_access_ai_workspace:
-            groups = [group for group in groups if group['key'] != 'ai_dept']
+        # 先应用管理员的分配，再隐藏空部门。未开通的应用仍计入目录。
+        groups = [group for group in groups
+                  if group['items'] and (group['key'] != 'ai_dept' or can_access_ai_workspace)]
     user_key = str(debug_state.get('user_name') or user_id).strip()
     payload = {'success': True, 'groups': groups, 'routes': routes, 'user_key': user_key, 'can_access_ai_workspace': can_access_ai_workspace}
     if management:

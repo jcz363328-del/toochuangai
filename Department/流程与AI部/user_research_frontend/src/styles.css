@@ -1,6 +1,7 @@
 :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #202735; background: #fff; font-synthesis: none; }
 * { box-sizing: border-box; }
 body { margin: 0; }
+.research-intro { height: 100dvh; overflow: hidden; background: #050b18; }
 .decision-check { display: grid; min-width: 0; gap: 8px; margin: 12px 0; padding: 14px 16px; background: #f6f8fd; border: 1px solid #e3e9f4; border-radius: 12px; color: #35435a; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .decision-check .decision-title { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
 .decision-check .decision-title strong { color: #8d5318; font-size: 15px; }
@@ -25,9 +26,6 @@ button, input, textarea { font: inherit; }
 .brand strong { display: block; font-size: 16px; font-weight: 650; letter-spacing: .5px; }
 .brand small { display: block; font-size: 10px; color: #919aab; margin-top: 4px; }
 .sidebar-new { margin: 0 4px 15px; }
-.research-shortcuts { display: flex; gap: 4px; margin: -4px 4px 16px; padding-bottom: 14px; border-bottom: 1px solid #e6eaf1; }
-.research-shortcuts .ant-btn { flex: 1; padding: 0 6px; color: #465774; font-size: 13px; gap: 6px; }
-.research-shortcuts .ant-btn:hover { color: #245bdb !important; background: #eaf0ff !important; }
 .sidebar-new button { width: 100%; min-height: 41px; color: #3569ed; background: #eaf0ff; border-color: #d7e2ff; font-weight: 500; box-shadow: none; }
 .history-search { border-color: transparent; background: #eef0f6; font-size: 12px; margin: 0 4px; width: calc(100% - 8px); }
 .history-search input { font-size: 12px; }
@@ -52,9 +50,7 @@ button, input, textarea { font: inherit; }
 .workspace-heading h1 { font-size: 15px; font-weight: 600; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-heading > div > span { display: block; font-size: 11px; color: #929bab; margin-top: 6px; }
 .pilot-tag { font-size: 10px; color: #929bab; background: #f0f2f7; flex-shrink: 0; margin: 0; }
-.header-tools { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-.knowledge-button { font-size: 12px; height: 35px; color: #5a6982; background: #ffffff; }
-.source-total { color: #3569ed; font-size: 11px; padding: 1px 5px; background: #edf2ff; border-radius: 4px; }
+.workspace-header > .ant-btn { flex-shrink: 0; }
 .chat-scroll { flex: 1; overflow: auto; min-height: 0; scrollbar-gutter: stable; }
 .chat-content { max-width: 960px; margin: 0 auto; padding: 35px 40px 20px; }
 .chat-content.is-welcome { display: flex; min-height: 100%; align-items: center; }
@@ -225,8 +221,6 @@ button, input, textarea { font: inherit; }
 .composer-note { margin: 11px 0 0; text-align: center; font-size: 10px; color: #a7b0be; line-height: 1.6; }
 .page-notice { margin: 0 0 10px; font-size: 12px; }
 .drawer-intro, .dialog-intro { margin: 0 0 22px; font-size: 12px; line-height: 1.9; color: #8c97a8; }
-.library-actions { display: flex; gap: 9px; }
-.library-actions button { flex: 1; }
 .library-status { color: #8f9aac; font-size: 11px; margin: 15px 0; line-height: 1.7; overflow-wrap: anywhere; }
 .kind-filter { margin: 16px 0 10px; }
 .library-topic-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -304,8 +298,7 @@ button, input, textarea { font: inherit; }
 }
 @media (max-width: 767px) {
   .research-app { min-height: 480px; }.workspace-header { height: 69px; padding: 0 12px; gap: 8px; }.workspace-heading { gap: 4px; }.workspace-heading h1 { font-size: 14px; }.workspace-heading > div > span { font-size: 9px; }
-  .pilot-tag { display: none; }.header-tools { gap: 2px; }.knowledge-button { height: 32px; padding: 0 8px; font-size: 11px; }.source-total { display: none; }
-  .access-console-button { width: 32px; height: 32px; padding: 0; }.access-console-label { display: none; }
+  .pilot-tag { display: none; }
   .chat-content { padding: 24px 19px 15px; }.chat-content.is-welcome { align-items: flex-start; }.welcome-panel { margin: 16px 0 0; }
   .welcome-panel .ant-welcome { gap: 0; }.welcome-panel .ant-welcome-icon { display: none; }.welcome-panel .ant-welcome-title { font-size: 25px; line-height: 1.55; }.mobile-break { display: initial; }
   .welcome-panel .ant-welcome-description { font-size: 12px; margin-top: 12px; }.welcome-overline { font-size: 9px; margin-bottom: 16px; }.welcome-capabilities { gap: 13px; font-size: 10px; margin: 19px 0 27px; }

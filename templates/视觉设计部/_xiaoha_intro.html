@@ -1,0 +1,6 @@
+{# Render this before either workbench so the first frame owns the first paint. #}
+<img id="xiaoha-intro-still" alt="" src="{{ intro_static }}branding/xiaoha-intro-v6.webp" fetchpriority="high"
+     style="position:fixed;inset:0;z-index:2147483647;width:100%;height:100%;object-fit:contain;background:#130f2e;pointer-events:none">
+<script async src="{{ intro_static }}js/xiaoha-intro.js?v=2"
+        data-video="{{ intro_static }}branding/xiaoha-intro-v6.mp4"
+        onerror="document.getElementById('xiaoha-intro-still')?.remove()"></script>
